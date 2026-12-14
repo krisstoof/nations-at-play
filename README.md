@@ -28,9 +28,9 @@ Pełna [specyfikacja MVP 0.1](docs/MVP.md) opisuje scenariusz, pętlę rozgrywki
 
 ## Technologia (propozycja)
 - Godot 4; początkowo GDScript dla interfejsu i prototypu, możliwość wydzielenia intensywnych obliczeń do C# lub GDExtension później.
-- Dane geograficzne wstępnie z Natural Earth / geoBoundaries oraz, opcjonalnie, OpenStreetMap.
+- Granice Polski dla MVP pochodzą z [PRG 2025 — źródło, walidacja i warunki wykorzystania](docs/data/ADMINISTRATIVE_BOUNDARIES.md).
 - Dane populacji: oficjalne statystyki lub źródła siatkowe (np. WorldPop), z datą i informacją o metodzie agregacji.
-- Granice wejściowe: GeoJSON; w grze format zoptymalizowany do renderowania, selekcji i poziomów szczegółowości.
+- Granice PRG w formacie Shapefile, planowany format pośredni GeoJSON, w grze format zoptymalizowany do renderowania, selekcji i poziomów szczegółowości.
 
 ## Zasady architektury
 - **Geografia ≠ administracja ≠ stan gry.** Historyczne/aktualne granice administracyjne są danymi początkowymi; w grze własność i kontrola terytorium mogą się zmieniać.
