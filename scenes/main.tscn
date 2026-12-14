@@ -1,6 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://drb1mya8acp5n"]
 
-[node name="Main" type="Control"]
+[node name="Main" type="Control" unique_id=1560300703]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -8,7 +8,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Background" type="ColorRect" parent="." unique_id=589198894]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -17,7 +17,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.067, 0.098, 0.145, 1)
 
-[node name="Content" type="VBoxContainer" parent="."]
+[node name="Content" type="VBoxContainer" parent="." unique_id=885859985]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -32,13 +32,13 @@ grow_horizontal = 2
 grow_vertical = 2
 alignment = 1
 
-[node name="Title" type="Label" parent="Content"]
+[node name="Title" type="Label" parent="Content" unique_id=722032514]
 layout_mode = 2
 theme_override_font_sizes/font_size = 36
 text = "NATIONS AT PLAY"
 horizontal_alignment = 1
 
-[node name="Subtitle" type="Label" parent="Content"]
+[node name="Subtitle" type="Label" parent="Content" unique_id=2094377192]
 layout_mode = 2
 text = "Mapa administracyjna prawdziwego świata — prototyp w przygotowaniu"
 horizontal_alignment = 1
