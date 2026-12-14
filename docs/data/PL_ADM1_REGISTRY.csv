@@ -1,0 +1,17 @@
+region_id,teryt_code,name,country_code,admin_level
+PL-ADM1-02,02,dolnośląskie,PL,ADM1
+PL-ADM1-04,04,kujawsko-pomorskie,PL,ADM1
+PL-ADM1-06,06,lubelskie,PL,ADM1
+PL-ADM1-08,08,lubuskie,PL,ADM1
+PL-ADM1-10,10,łódzkie,PL,ADM1
+PL-ADM1-12,12,małopolskie,PL,ADM1
+PL-ADM1-14,14,mazowieckie,PL,ADM1
+PL-ADM1-16,16,opolskie,PL,ADM1
+PL-ADM1-18,18,podkarpackie,PL,ADM1
+PL-ADM1-20,20,podlaskie,PL,ADM1
+PL-ADM1-22,22,pomorskie,PL,ADM1
+PL-ADM1-24,24,śląskie,PL,ADM1
+PL-ADM1-26,26,świętokrzyskie,PL,ADM1
+PL-ADM1-28,28,warmińsko-mazurskie,PL,ADM1
+PL-ADM1-30,30,wielkopolskie,PL,ADM1
+PL-ADM1-32,32,zachodniopomorskie,PL,ADM1
