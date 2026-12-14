@@ -15,6 +15,8 @@ Gracz zarządza terytoriami, ludnością i instytucjami poprzez decyzje strategi
 - Walka na poziomie operacyjnym/strategicznym: wydawanie celów dowódcom, bez mikrozarządzania oddziałami.
 
 ## Zakres pierwszego prototypu (MVP)
+Pełna [specyfikacja MVP 0.1](docs/MVP.md) opisuje scenariusz, pętlę rozgrywki i zasady symulacji.
+
 1. Uruchamialny projekt **Godot 4**.
 2. Mapa Polski z prawdziwymi granicami województw (w kolejnym kroku powiaty).
 3. Przesuwanie mapy, zoom, wybór jednostki administracyjnej.
