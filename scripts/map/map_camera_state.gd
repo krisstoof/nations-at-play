@@ -60,9 +60,14 @@ func set_viewport_size(size: Vector2) -> bool:
 	# A transient zero-sized layout must not discard the last valid camera.
 	if not _valid_size(size) or not map_bounds.has_area():
 		return false
+	var next_base_scale := _fit_scale_for(size)
+	if next_base_scale <= 0.0 and base_scale > 0.0:
+		# Preserve the last usable viewport, zoom, center, and active anchor. A later
+		# valid resize can then be computed from the state the player actually saw.
+		return false
 	if viewport_size == Vector2.ZERO:
 		viewport_size = size
-		base_scale = _fit_scale()
+		base_scale = next_base_scale
 		zoom = clampf(zoom, min_zoom, max_zoom)
 		target_zoom = zoom
 		position = _centered_position(get_effective_scale())
@@ -71,7 +76,7 @@ func set_viewport_size(size: Vector2) -> bool:
 		return base_scale > 0.0
 	if base_scale <= 0.0:
 		viewport_size = size
-		base_scale = _fit_scale()
+		base_scale = next_base_scale
 		zoom = min_zoom
 		target_zoom = min_zoom
 		position = _centered_position(get_effective_scale())
@@ -81,7 +86,7 @@ func set_viewport_size(size: Vector2) -> bool:
 		return false
 	var center_map := screen_to_map(viewport_size * 0.5)
 	viewport_size = size
-	base_scale = _fit_scale()
+	base_scale = next_base_scale
 	target_zoom = zoom
 	position = viewport_size * 0.5 - center_map * get_effective_scale()
 	_has_zoom_anchor = false
@@ -129,8 +134,13 @@ func stop_zoom_animation() -> void:
 func pan_by(delta: Vector2) -> void:
 	if not _ready_for_view() or not delta.is_finite():
 		return
+	var previous_position := position
 	position += delta
 	_clamp_position()
+	# Pan and zoom may be in flight together. Carry the screen-space zoom anchor
+	# with the actual clamped translation, not the requested drag delta.
+	if _has_zoom_anchor:
+		_zoom_anchor_screen += position - previous_position
 
 
 func screen_to_map(point: Vector2) -> Vector2:
@@ -169,7 +179,11 @@ func _valid_size(size: Vector2) -> bool:
 
 
 func _fit_scale() -> float:
-	var space := viewport_size - Vector2.ONE * fit_margin * 2.0
+	return _fit_scale_for(viewport_size)
+
+
+func _fit_scale_for(size: Vector2) -> float:
+	var space := size - Vector2.ONE * fit_margin * 2.0
 	if space.x <= 0.0 or space.y <= 0.0:
 		return 0.0
 	return minf(space.x / map_bounds.size.x, space.y / map_bounds.size.y)

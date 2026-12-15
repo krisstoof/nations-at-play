@@ -2,11 +2,12 @@ extends Control
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
+const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const DATA := "res://data/generated/prg-pl-2025"
 
 @onready var renderer: Node2D = $MapArea/MapRoot
 @onready var status: Label = $StatusOverlay
-@onready var camera: MapCameraController = $MapArea
+@onready var camera: CameraController = $MapArea
 @onready var atlas_overlay: Control = $AtlasOverlay
 
 

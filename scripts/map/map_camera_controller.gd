@@ -7,7 +7,7 @@ signal view_changed(effective_scale: float)
 
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
 
-var camera_state: MapCameraState = CameraState.new()
+var camera_state: CameraState = CameraState.new()
 var _map_root: Node2D
 var _dragging := false
 var _last_pointer := Vector2.ZERO
@@ -17,6 +17,7 @@ var _configured := false
 func _ready() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	set_process(false)
 	mouse_exited.connect(_on_mouse_exited)
 	resized.connect(_on_resized)
 
@@ -24,19 +25,21 @@ func _ready() -> void:
 func configure(map_root: Node2D, bounds: Rect2) -> bool:
 	_map_root = map_root
 	_configured = camera_state.configure(bounds, size)
+	set_process(camera_state.is_animating())
 	if _configured:
 		_apply_transform()
 		view_changed.emit(camera_state.get_effective_scale())
 	return _configured
 
 
-func get_camera_state() -> MapCameraState:
+func get_camera_state() -> CameraState:
 	return camera_state
 
 
 func set_viewport_size(viewport_size: Vector2) -> bool:
 	if not _configured or not camera_state.set_viewport_size(viewport_size):
 		return false
+	set_process(camera_state.is_animating())
 	_apply_transform()
 	view_changed.emit(camera_state.get_effective_scale())
 	return true
@@ -60,6 +63,7 @@ func pan_by(delta: Vector2) -> void:
 
 func reset_view() -> void:
 	camera_state.reset_view()
+	set_process(camera_state.is_animating())
 	_end_drag()
 	_apply_transform()
 	view_changed.emit(camera_state.get_effective_scale())

@@ -43,7 +43,7 @@ Limity i wartości domyślne są w `MapCameraState`: `MIN_ZOOM = 1`, `MAX_ZOOM =
 
 ## Zmiana rozmiaru
 
-Przy poprawnym resize stan zapamiętuje punkt mapy w centrum widoku, przelicza bazową skalę, zachowuje bieżący względny zoom i centruje zapamiętany punkt w nowym obszarze, a następnie ponownie ogranicza pozycję. Resize zatrzymuje bieżące wygładzanie na widocznym zoomie, aby zachować spójne centrum. Zerowy lub nieprawidłowy rozmiar jest ignorowany i nie kasuje ostatniego poprawnego stanu.
+Przy poprawnym resize stan zapamiętuje punkt mapy w centrum widoku, przelicza bazową skalę, zachowuje bieżący względny zoom i centruje zapamiętany punkt w nowym obszarze, a następnie ponownie ogranicza pozycję. Resize zatrzymuje bieżące wygładzanie na widocznym zoomie, aby zachować spójne centrum. Zerowy lub nieprawidłowy rozmiar oraz dodatni rozmiar, który nie mieści marginesów dopasowania, są ignorowane bez zmian ostatniego poprawnego widoku. Gdy stan nie miał jeszcze poprawnego viewportu, pozostaje gotowy do inicjalizacji przy pierwszym rozmiarze, który pozwala dopasować mapę.
 
 ## Podziałka i testy
 

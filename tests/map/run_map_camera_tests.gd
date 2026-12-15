@@ -24,12 +24,14 @@ func near(a: Vector2, b: Vector2, tolerance := 0.001) -> bool:
 
 func _initialize() -> void:
 	quit(1)
+	await process_frame
 	fit_tests()
 	zoom_tests()
 	pan_tests()
 	coordinate_tests()
 	resize_tests()
 	scale_tests()
+	await viewport_input_tests()
 	await integration_tests()
 	print("Map camera tests: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
@@ -173,6 +175,21 @@ func resize_tests() -> void:
 	var position_before := camera.position
 	check(not camera.set_viewport_size(Vector2.ZERO), "zero resize ignored")
 	check(near(camera.position, position_before), "zero resize retains last camera state")
+	var tiny := CameraState.new()
+	tiny.configure(Rect2(0, 0, 100, 100), Vector2(800, 600))
+	tiny.zoom_at(Vector2(400, 300), 4.8)
+	tiny.update(1.0)
+	check(is_equal_approx(tiny.zoom, 4.8), "tiny resize regression starts at zoom 4.8x")
+	tiny.pan_by(Vector2(75, -30))
+	var retained_zoom := tiny.zoom
+	var retained_position := tiny.position
+	var retained_center := tiny.screen_to_map(tiny.viewport_size * 0.5)
+	check(not tiny.set_viewport_size(Vector2(32, 32)), "tiny resize with no fit area is rejected")
+	check(is_equal_approx(tiny.zoom, retained_zoom), "tiny resize preserves 4.8x zoom")
+	check(near(tiny.position, retained_position), "tiny resize preserves position")
+	check(near(tiny.screen_to_map(tiny.viewport_size * 0.5), retained_center), "tiny resize preserves center point")
+	check(tiny.set_viewport_size(Vector2(800, 600)) == false, "restoring previous valid size keeps camera state")
+	check(tiny.position.is_finite() and is_finite(tiny.get_effective_scale()), "tiny resize never creates invalid transforms")
 	camera.reset_view()
 	check(is_equal_approx(camera.zoom, 1.0) and is_equal_approx(camera.target_zoom, 1.0), "reset sets zoom to one")
 	check(near(camera.map_to_screen(camera.map_bounds.get_center()), camera.viewport_size * 0.5), "reset centers complete map")
@@ -192,6 +209,77 @@ func scale_tests() -> void:
 	overlay.free()
 
 
+func viewport_input_tests() -> void:
+	var host := Control.new()
+	host.size = Vector2(800, 600)
+	root.add_child(host)
+	var area := CameraController.new()
+	area.size = Vector2(800, 600)
+	host.add_child(area)
+	var map_root := Node2D.new()
+	area.add_child(map_root)
+	check(area.configure(map_root, Rect2(0, 0, 100, 100)), "viewport camera test setup")
+	check(not area.is_processing(), "camera process is initially disabled")
+	var state := area.get_camera_state()
+	state.zoom = 4.0
+	state.target_zoom = 4.0
+	state.position = Vector2(400, 300) - state.map_bounds.get_center() * state.get_effective_scale()
+	var cursor := Vector2(400, 300)
+	var map_point := state.screen_to_map(cursor)
+	_push_button(root, MOUSE_BUTTON_RIGHT, true, cursor)
+	check(area.is_dragging(), "Viewport.push_input starts PPM drag")
+	_push_button(root, MOUSE_BUTTON_WHEEL_UP, true, cursor)
+	check(state.is_animating() and state.target_zoom > state.zoom, "wheel starts zoom while drag remains active")
+	check(area.is_processing(), "zoom animation enables process")
+	area._process(0.016)
+	_push_motion(root, cursor + Vector2(100, 0), MOUSE_BUTTON_MASK_RIGHT)
+	check(is_equal_approx(state.map_to_screen(map_point).x, cursor.x + 100.0), "drag moves anchored point by 100 pixels")
+	area._process(0.016)
+	check(is_equal_approx(state.map_to_screen(map_point).x, cursor.x + 100.0),
+		"zoom animation retains pan offset instead of snapping to stale anchor")
+	_push_button(root, MOUSE_BUTTON_RIGHT, false, cursor + Vector2(100, 0))
+	check(not area.is_dragging(), "Viewport.push_input releases PPM drag")
+	area.zoom_at(cursor, 1.2)
+	check(area.is_processing(), "new zoom enables process")
+	check(area.set_viewport_size(Vector2(640, 480)), "resize interrupts active zoom")
+	check(not area.is_processing(), "resize interruption disables process")
+	area.reset_view()
+	check(not area.is_processing(), "reset leaves process disabled")
+	state.zoom = 4.0
+	state.target_zoom = 4.0
+	state.position = Vector2(400, 300) - state.map_bounds.get_center() * state.get_effective_scale()
+	_push_button(root, MOUSE_BUTTON_WHEEL_UP, true, cursor)
+	area._process(0.016)
+	_push_button(root, MOUSE_BUTTON_RIGHT, true, cursor)
+	check(not state.is_animating() and area.is_dragging(), "drag started after wheel stops zoom smoothly")
+	check(not area.is_processing(), "drag start disables zoom process")
+	_push_motion(root, cursor + Vector2(100, 0), MOUSE_BUTTON_MASK_RIGHT)
+	var point_after_drag := state.map_to_screen(map_point)
+	area._process(0.016)
+	check(is_equal_approx(state.map_to_screen(map_point).x, point_after_drag.x),
+		"zoom then drag keeps the directly dragged position")
+	_push_button(root, MOUSE_BUTTON_RIGHT, false, cursor + Vector2(100, 0))
+	host.free()
+
+
+func _push_button(viewport: Viewport, button: MouseButton, pressed: bool, point: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	event.position = point
+	event.global_position = point
+	event.factor = 1.0
+	viewport.push_input(event, true)
+
+
+func _push_motion(viewport: Viewport, point: Vector2, mask: MouseButtonMask) -> void:
+	var event := InputEventMouseMotion.new()
+	event.position = point
+	event.global_position = point
+	event.button_mask = mask
+	viewport.push_input(event, true)
+
+
 func integration_tests() -> void:
 	var fixture := Fixture.new()
 	check(fixture.setup() == OK, "synthetic renderer fixture")
@@ -201,9 +289,14 @@ func integration_tests() -> void:
 	var view := renderer.get_region(Fixture.ID)
 	var mesh_instance: MeshInstance2D = view.get_child(0)
 	var mesh: ArrayMesh = mesh_instance.mesh
+	var parent := Control.new()
+	parent.position = Vector2(32, 18)
+	parent.scale = Vector2(1.5, 1.25)
+	root.add_child(parent)
 	var area := CameraController.new()
-	root.add_child(area)
+	area.position = Vector2(40, 28)
 	area.size = Vector2(600, 400)
+	parent.add_child(area)
 	check(area.configure(renderer, renderer.get_map_bounds()), "controller configures MapRoot")
 	var point := Vector2(4, 2)
 	var viewport_point := area.map_to_viewport(point)
@@ -222,11 +315,12 @@ func integration_tests() -> void:
 	check(fixture.data.get_region_ids() == [Fixture.ID], "camera interaction preserves region IDs")
 	area._begin_drag(Vector2(100, 100))
 	check(area.is_dragging(), "right/middle drag can begin")
-	area._notification(1005) # Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT
+	area._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	check(not area.is_dragging(), "focus loss ends drag")
 	area._begin_drag(Vector2(100, 100))
 	area._on_mouse_exited()
 	check(not area.is_dragging(), "leaving MapArea ends drag")
 	area.free()
+	parent.free()
 	renderer.free()
 	fixture.cleanup()
