@@ -51,7 +51,9 @@ func setup() -> Error:
 	labels.projected_crs = "EPSG:2180"
 	labels.city_data_source = {"provider": "Synthetic", "dataset": "Fixture", "source_url": "test://fixture",
 		"feature_type": "synthetic", "retrieved_at": "2026-01-01T00:00:00Z",
-		"source_response_sha256": "a".repeat(64), "licence": "synthetic", "coordinate_reference_system": "EPSG:2180"}
+		"source_response_sha256": "a".repeat(64), "licence": "synthetic", "coordinate_reference_system": "EPSG:2180",
+		"response_crs": "urn:ogc:def:crs:EPSG::2180", "response_axis_order": ["Northing", "Easting"],
+		"normalized_coordinate_order": ["easting", "northing"]}
 	labels.labels = [
 		{"id": "T:country", "kind": "country", "country_id": "T", "region_id": "",
 			"map_position": [4.0, 2.0], "priority": 100},

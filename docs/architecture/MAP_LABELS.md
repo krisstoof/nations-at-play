@@ -4,9 +4,9 @@ Warstwa etykiet jest niezależna od siatek i obrysów renderera. `MapLabelDataLo
 
 ## Dane i pozycje
 
-`docs/data/PRNG_CAPITALS.json` zawiera kuratorski wyciąg 18 oficjalnych rekordów miast PRNG wraz z ID PRNG/SIMC, identyfikatorem obiektu źródłowego, czasem pozyskania, adresem usługi WFS, CRS i SHA-256 odpowiedzi źródłowej. Plik powstaje poleceniem `tools/gis/extract_prng_capitals.py`; eksporter odrzuca części miejscowości i wybiera właściwą miejscowość miejską w wymaganym województwie. Opracowanie i warunki wykorzystania opisuje [rejestr źródeł](../data/DATA_LICENSING.md) i [atrybucje](../../ATTRIBUTIONS.md).
+`docs/data/PRNG_CAPITALS.json` zawiera kuratorski wyciąg 18 oficjalnych rekordów miast PRNG wraz z ID PRNG/SIMC, identyfikatorem obiektu źródłowego, czasem pozyskania, adresem usługi WFS, CRS i SHA-256 odpowiedzi źródłowej. Odpowiedź GML deklaruje `urn:ogc:def:crs:EPSG::2180`; zgodnie z osiami CRS `gml:pos` zapisuje northing, easting, a ekstraktor normalizuje punkty do `[easting, northing]` i zapisuje oba porządki w metadanych. Plik powstaje poleceniem `tools/gis/extract_prng_capitals.py`; ekstraktor odrzuca części miejscowości i wybiera właściwą miejscowość miejską w wymaganym województwie. Import PRG sprawdza następnie, czy punkt każdego miasta leży w pełnej geometrii przypisanego ADM1. Opracowanie i warunki wykorzystania opisuje [rejestr źródeł](../data/DATA_LICENSING.md) i [atrybucje](../../ATTRIBUTIONS.md).
 
-Importer PRG oblicza punkty kotwiczące dla kraju i 16 województw raz, podczas importu, algorytmem polylabel z tolerancją 1 m. Dla MultiPolygon wybiera największy poprawny fragment. Polylabel uwzględnia otwory i granice. Wynik trafia do `map_labels.json`; nie jest przechowywana ani kopiowana geometria. Współrzędne źródłowe miast są w EPSG:2180. Importer wykorzystuje wspólny początek mapy i przelicza je do jednostek mapy:
+Importer PRG oblicza punkty kotwiczące dla kraju i 16 województw raz, podczas importu, algorytmem polylabel z tolerancją 1 m. Dla MultiPolygon wybiera największy poprawny fragment. Polylabel uwzględnia otwory i granice. Geometria jest przeliczana do lokalnego układu mapy przed wyznaczeniem kotwicy; jej wynik trafia bez dodatkowego przeliczenia do `map_labels.json`. Nie jest przechowywana ani kopiowana geometria. Znormalizowane współrzędne źródłowe miast są w EPSG:2180 w kolejności easting, northing. Importer wykorzystuje wspólny początek mapy i przelicza je do jednostek mapy:
 
 - `x = (E - origin_easting_m) / meters_per_map_unit`
 - `y = (origin_northing_m - N) / meters_per_map_unit`
@@ -33,6 +33,13 @@ Testy GIS sprawdzają polylabel dla Polygon, otworów i MultiPolygon oraz transf
 
 ```sh
 python -m unittest discover -s tests/gis -v
+```
+
+Testy rzeczywistych punktów PRNG i kotwic w wygenerowanych produktach PRG uruchom po imporcie z katalogiem testowym, bez nadpisywania domyślnych danych lokalnych:
+
+```sh
+PRG_GENERATED=.godot/issue12-validation python -m unittest tests.gis.test_map_labels -v
+godot --headless --path . --script res://tests/map/run_map_label_tests.gd -- --real-data=res://.godot/issue12-validation
 ```
 
 Zwykły import PRG jest offline względem źródła miast i korzysta z zatwierdzonego wyciągu. Odświeżenie wyciągu wykonuje osobne polecenie pobierające filtr WFS:

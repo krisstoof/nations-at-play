@@ -16,15 +16,23 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 			return int(a.priority) > int(b.priority)
 		return str(a.id) < str(b.id))
 	var occupied: Array[Rect2] = []
+	var marker_visibility := {}
 	for item in sorted:
 		if item.kind == "city":
 			var anchor: Vector2 = item.anchor
 			var marker := Rect2(anchor - Vector2.ONE * (CITY_MARKER_SIZE * 0.5),
 				Vector2.ONE * CITY_MARKER_SIZE)
-			if _within(marker, area_size) and not _excluded(marker, excluded_rects):
+			var marker_visible := _within(marker, area_size) and not _excluded(marker, excluded_rects)
+			marker_visibility[str(item.id)] = marker_visible
+			if marker_visible:
 				occupied.append(marker)
 	var result: Array[Dictionary] = []
 	for item in sorted:
+		var id := str(item.id)
+		if item.kind == "city" and not marker_visibility.get(id, false):
+			result.append({"id": id, "kind": str(item.kind), "rect": Rect2(),
+				"visible": false, "marker_visible": false})
+			continue
 		var anchor: Vector2 = item.anchor
 		var text_size: Vector2 = item.size
 		var candidates := _candidate_positions(item)
@@ -42,8 +50,9 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 				accepted = rect
 				occupied.append(rect)
 				break
-		result.append({"id": str(item.id), "kind": str(item.kind),
-			"rect": accepted, "visible": accepted.has_area()})
+		result.append({"id": id, "kind": str(item.kind),
+			"rect": accepted, "visible": accepted.has_area(),
+			"marker_visible": marker_visibility.get(id, false)})
 	return result
 
 

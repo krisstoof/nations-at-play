@@ -4,6 +4,8 @@ const Layout = preload("res://scripts/map/map_label_layout.gd")
 const Style = preload("res://scripts/map/map_label_style.gd")
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const MainScene = preload("res://scenes/main.tscn")
+const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
+const MapLabelDataLoader = preload("res://scripts/data/map_label_data_loader.gd")
 
 var passed := 0
 var failed := 0
@@ -26,8 +28,37 @@ func _run() -> void:
 	_test_zoom_hysteresis()
 	_test_layout_determinism_and_exclusions()
 	await _test_main_scene_integration()
+	if "--real" in OS.get_cmdline_user_args() or not _real_data_path().is_empty():
+		_test_real_dataset()
 	print("Map label tests: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
+
+
+func _real_data_path() -> String:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--real-data="):
+			return argument.trim_prefix("--real-data=")
+	return "res://data/generated/prg-pl-2025" if "--real" in OS.get_cmdline_user_args() else ""
+
+
+func _test_real_dataset() -> void:
+	var directory := _real_data_path()
+	var map_data := MapDataLoader.new()
+	var map_status: Error = map_data.load_from_directory(directory)
+	check(map_status == OK, "real PRG products load for label validation: " + map_data.get_last_error())
+	if map_status != OK:
+		return
+	var loader := MapLabelDataLoader.new()
+	var label_status: Error = loader.load_from_directory(directory, map_data.get_metadata(), map_data.get_catalog())
+	check(label_status == OK, "real PRG map-label product passes its loader contract: " + loader.get_last_error())
+	if label_status != OK:
+		return
+	var labels := loader.get_labels()
+	var kinds := {"country": 0, "region": 0, "city": 0}
+	for row in labels:
+		kinds[row.kind] = int(kinds.get(row.kind, 0)) + 1
+	check(kinds.country == 1 and kinds.region == 16 and kinds.city == 18,
+		"real PRG label dataset contains country, 16 regions, and 18 cities")
 
 
 func _test_city_source() -> void:
@@ -89,10 +120,19 @@ func _test_layout_determinism_and_exclusions() -> void:
 	check(visible.get("high", false) and not visible.get("low", true),
 		"higher priority label wins a deterministic collision")
 	check(not visible.get("city", true), "UI exclusions suppress colliding labels")
+	var suppressed_city: Dictionary = first.filter(func(row: Dictionary) -> bool:
+		return row.id == "city")[0]
+	check(not suppressed_city.marker_visible and not suppressed_city.visible,
+		"city label is hidden whenever its marker intersects a UI exclusion")
 	var alternatives := Layout.solve([{"id": "city", "kind": "city", "anchor": Vector2(150, 100),
 		"size": Vector2(64, 18), "priority": 10}], Vector2(300, 200), [])
-	check(alternatives[0].visible and alternatives[0].rect.position != Vector2(150, 91),
+	check(alternatives[0].marker_visible and alternatives[0].visible
+		and alternatives[0].rect.position != Vector2(150, 91),
 		"city labels use a free alternate while marker anchor remains unchanged")
+	var outside_marker := Layout.solve([{"id": "city", "kind": "city", "anchor": Vector2(-4, 100),
+		"size": Vector2(64, 18), "priority": 10}], Vector2(300, 200), [])
+	check(not outside_marker[0].marker_visible and not outside_marker[0].visible,
+		"city label is hidden when its marker falls outside MapArea")
 	for viewport in [Vector2(1280, 594), Vector2(1600, 774), Vector2(1920, 954)]:
 		var safe: Array[Rect2] = [Rect2(24, 20, 244, 140), Rect2(viewport.x - 150, 120, 96, 108)]
 		for zoom in [1.0, 1.5, 2.0, 2.5, 4.0, 8.0, 16.0]:
@@ -139,6 +179,21 @@ func _test_main_scene_integration() -> void:
 			"label-enabled main scene still supports camera pan")
 		check(main.map_label_layer.get_visible_label_ids().size() > 0,
 			"camera transform signal refreshes labels on live scene")
+		var camera_transform: Transform2D = main.renderer.transform
+		var city_screen: Vector2 = main.camera.map_to_screen(Vector2(4.0, 2.0))
+		main.map_label_layer._exclusion_provider = func() -> Array[Rect2]:
+			return [Rect2(city_screen - Vector2.ONE * 10.0, Vector2.ONE * 20.0)]
+		main.map_label_layer.set_exclusions_changed()
+		check(main.renderer.transform == camera_transform,
+			"refreshing changed UI exclusions does not require or alter camera movement")
+		check(not main.map_label_layer.is_city_marker_visible("TEST-CITY")
+			and not main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
+			"stationary camera refresh hides marker and city name after UI exclusion changes")
+		main.map_label_layer._exclusion_provider = Callable()
+		main.map_label_layer.set_exclusions_changed()
+		check(main.map_label_layer.is_city_marker_visible("TEST-CITY")
+			and main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
+			"marker and label return after stationary UI exclusion is removed")
 		for resolution in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]:
 			test_viewport.size = resolution
 			await process_frame

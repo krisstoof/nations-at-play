@@ -98,7 +98,7 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 			_error = "Missing PRNG source metadata"
 			return ERR_INVALID_DATA
 		for field in ["provider", "dataset", "source_url", "feature_type", "retrieved_at",
-				"source_response_sha256", "licence", "coordinate_reference_system"]:
+				"source_response_sha256", "licence", "coordinate_reference_system", "response_crs"]:
 			if not source.get(field) is String or source[field].strip_edges().is_empty():
 				_error = "Missing PRNG source metadata field " + field
 				return ERR_INVALID_DATA
@@ -106,6 +106,10 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 		if source_digest.length() != 64 or not source_digest.is_valid_hex_number(false) \
 				or source_digest[0] in ["+", "-"] or source.coordinate_reference_system != "EPSG:2180":
 			_error = "Invalid PRNG source metadata"
+			return ERR_INVALID_DATA
+		if source.get("response_axis_order") != ["Northing", "Easting"] \
+				or source.get("normalized_coordinate_order") != ["easting", "northing"]:
+			_error = "PRNG coordinates are not normalized to [easting, northing]"
 			return ERR_INVALID_DATA
 	_labels = pending
 	_error = ""

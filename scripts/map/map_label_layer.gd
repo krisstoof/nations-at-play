@@ -8,6 +8,7 @@ const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 var _definitions: Array[Dictionary] = []
 var _labels: Dictionary = {}
 var _visible_state := {}
+var _visible_markers := {}
 var _screen_positions := {}
 var _text_measurements := {}
 var _active_exclusions: Array[Rect2] = []
@@ -76,19 +77,20 @@ func refresh_layout(_scale: float = 0.0) -> void:
 			exclusions.assign(supplied)
 	_active_exclusions = exclusions
 	var layout_items: Array[Dictionary] = []
+	var next_marker_visibility := {}
 	for definition in _definitions:
 		var id: String = definition.id
 		var kind: String = definition.kind
 		var was_visible := bool(_visible_state.get(id, false))
 		var visible := Style.is_visible(kind, zoom, was_visible, str(definition.get("role", "")))
 		_visible_state[id] = visible
+		if kind == "city":
+			next_marker_visibility[id] = false
 		var label: Label = _labels[id]
 		label.visible = false
 		if not visible:
 			continue
 		var anchor: Vector2 = _camera.map_to_screen(Vector2(definition.map_position[0], definition.map_position[1]))
-		if anchor.x < -24.0 or anchor.y < -24.0 or anchor.x > size.x + 24.0 or anchor.y > size.y + 24.0:
-			continue
 		var key := "%s|%s|%d" % [kind, label.text, Style.font_size(kind)]
 		var measured: Vector2 = _text_measurements.get(key, Vector2.ZERO)
 		if measured == Vector2.ZERO:
@@ -102,6 +104,8 @@ func refresh_layout(_scale: float = 0.0) -> void:
 	var solved := Layout.solve(layout_items, size, exclusions)
 	var next_positions := {}
 	for result in solved:
+		if result.kind == "city":
+			next_marker_visibility[result.id] = bool(result.get("marker_visible", false))
 		if not result.visible:
 			continue
 		var label: Label = _labels[result.id]
@@ -109,12 +113,12 @@ func refresh_layout(_scale: float = 0.0) -> void:
 		label.size = result.rect.size
 		label.visible = true
 		next_positions[result.id] = result.rect.position
+	_visible_markers = next_marker_visibility
 	var all_positions := next_positions.duplicate()
 	for definition in _definitions:
-		if definition.kind == "city" and _visible_state.get(definition.id, false):
+		if definition.kind == "city" and _visible_markers.get(definition.id, false):
 			var anchor: Vector2 = _camera.map_to_screen(Vector2(definition.map_position[0], definition.map_position[1]))
-			if Rect2(Vector2.ZERO, size).has_point(anchor):
-				all_positions["marker:" + definition.id] = anchor
+			all_positions["marker:" + definition.id] = anchor
 	if all_positions != _screen_positions:
 		_screen_positions = all_positions
 		queue_redraw()
@@ -132,6 +136,10 @@ func get_visible_label_ids() -> Array[String]:
 			ids.append(str(key))
 	ids.sort()
 	return ids
+
+
+func is_city_marker_visible(label_id: String) -> bool:
+	return bool(_visible_markers.get(label_id, false))
 
 
 func _text_for(definition: Dictionary) -> String:
@@ -153,20 +161,9 @@ func _color(definition: Dictionary) -> Color:
 
 func _draw() -> void:
 	for definition in _definitions:
-		if definition.kind != "city" or not _visible_state.get(definition.id, false):
+		if definition.kind != "city" or not _visible_markers.get(definition.id, false):
 			continue
 		var point: Vector2 = _camera.map_to_screen(Vector2(definition.map_position[0], definition.map_position[1]))
-		if not Rect2(Vector2.ZERO, size).has_point(point):
-			continue
-		var marker_rect := Rect2(point - Vector2.ONE * (Layout.CITY_MARKER_SIZE * 0.5),
-			Vector2.ONE * Layout.CITY_MARKER_SIZE)
-		var blocked := false
-		for exclusion in _active_exclusions:
-			if marker_rect.intersects(exclusion):
-				blocked = true
-				break
-		if blocked:
-			continue
 		if definition.get("name", "") == "Warszawa":
 			var star := PackedVector2Array()
 			for i in 10:
