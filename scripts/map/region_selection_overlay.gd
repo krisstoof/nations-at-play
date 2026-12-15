@@ -1,0 +1,157 @@
+extends Node2D
+class_name RegionSelectionOverlay
+
+const OUTLINE_SHADER = preload("res://shaders/region_selection_outline.gdshader")
+const GOLD := Color("f2c66d")
+const OUTLINE_WIDTH := 3.0
+const MITER_LIMIT := 4.0
+
+var _mesh_instance: MeshInstance2D
+var _material: ShaderMaterial
+var _mesh_cache: Dictionary = {}
+var _ring_count_cache: Dictionary = {}
+var _build_count := 0
+var _built_vertex_count := 0
+
+
+func _ready() -> void:
+	_ensure_mesh_instance()
+
+
+func show_region(region_id: String, rings: Array[PackedVector2Array], effective_scale: float) -> void:
+	_ensure_mesh_instance()
+	if not _mesh_cache.has(region_id):
+		var mesh := _build_outline_mesh(rings)
+		if mesh == null:
+			_mesh_instance.mesh = null
+			_mesh_instance.hide()
+			return
+		_mesh_cache[region_id] = mesh
+		_ring_count_cache[region_id] = rings.size()
+		_build_count += 1
+		_built_vertex_count += mesh.surface_get_array_len(0)
+	name = "Selection_%s" % region_id
+	_mesh_instance.mesh = _mesh_cache[region_id]
+	_mesh_instance.show()
+	set_effective_scale(effective_scale)
+
+
+func clear_selection() -> void:
+	_ensure_mesh_instance()
+	_mesh_instance.mesh = null
+	_mesh_instance.hide()
+	name = "RegionSelectionOverlay"
+
+
+func has_cached_region(region_id: String) -> bool:
+	return _mesh_cache.has(region_id)
+
+
+func get_cached_region_count() -> int:
+	return _mesh_cache.size()
+
+
+func get_cached_ring_count(region_id: String) -> int:
+	return int(_ring_count_cache.get(region_id, 0))
+
+
+func get_mesh_build_count() -> int:
+	return _build_count
+
+
+func get_built_vertex_count() -> int:
+	return _built_vertex_count
+
+
+func get_outline_width() -> float:
+	return OUTLINE_WIDTH
+
+
+func get_effective_screen_width(effective_scale: float) -> float:
+	if _material == null or effective_scale <= 0.0:
+		return 0.0
+	var shader_scale := float(_material.get_shader_parameter("camera_scale"))
+	var half_width := float(_material.get_shader_parameter("half_width"))
+	return 2.0 * half_width * effective_scale / maxf(shader_scale, 0.000001)
+
+
+func set_effective_scale(value: float) -> void:
+	if value <= 0.0:
+		return
+	_ensure_mesh_instance()
+	_material.set_shader_parameter("camera_scale", value)
+
+
+func _ensure_mesh_instance() -> void:
+	if _mesh_instance != null:
+		return
+	_material = ShaderMaterial.new()
+	_material.shader = OUTLINE_SHADER
+	_material.set_shader_parameter("camera_scale", 1.0)
+	_material.set_shader_parameter("half_width", OUTLINE_WIDTH * 0.5)
+	_mesh_instance = MeshInstance2D.new()
+	_mesh_instance.name = "SelectionOutline"
+	_mesh_instance.material = _material
+	_mesh_instance.modulate = GOLD
+	add_child(_mesh_instance)
+
+
+func _build_outline_mesh(rings: Array[PackedVector2Array]) -> ArrayMesh:
+	var vertices := PackedVector2Array()
+	var custom := PackedFloat32Array()
+	var indices := PackedInt32Array()
+	for ring in rings:
+		var point_count := ring.size()
+		if point_count > 1 and ring[0] == ring[-1]:
+			point_count -= 1
+		if point_count < 3:
+			continue
+		var first_vertex := vertices.size()
+		for i in point_count:
+			var current := ring[i]
+			var previous := ring[(i - 1 + point_count) % point_count]
+			var next := ring[(i + 1) % point_count]
+			var miter := _miter_offset(previous, current, next)
+			vertices.append(current)
+			vertices.append(current)
+			custom.append_array(PackedFloat32Array([miter.x, miter.y, -1.0, 0.0,
+				miter.x, miter.y, 1.0, 0.0]))
+		for i in point_count:
+			var current := first_vertex + 2 * i
+			var next := first_vertex + 2 * ((i + 1) % point_count)
+			indices.append_array(PackedInt32Array([current, current + 1, next,
+				next, current + 1, next + 1]))
+	if vertices.is_empty():
+		return null
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_CUSTOM0] = custom
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var custom_format := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+		Mesh.ARRAY_FLAG_USE_2D_VERTICES | custom_format)
+	return mesh if mesh.get_surface_count() == 1 else null
+
+
+func _miter_offset(previous: Vector2, current: Vector2, next: Vector2) -> Vector2:
+	var incoming := current - previous
+	var outgoing := next - current
+	if incoming.length_squared() <= 0.0000001 or outgoing.length_squared() <= 0.0000001:
+		return Vector2.UP
+	incoming = incoming.normalized()
+	outgoing = outgoing.normalized()
+	var incoming_normal := Vector2(-incoming.y, incoming.x)
+	var outgoing_normal := Vector2(-outgoing.y, outgoing.x)
+	var miter := incoming_normal + outgoing_normal
+	if miter.length_squared() <= 0.0000001:
+		return outgoing_normal
+	miter = miter.normalized()
+	var denominator := miter.dot(outgoing_normal)
+	if absf(denominator) <= 0.0001:
+		return outgoing_normal
+	miter /= denominator
+	if miter.length() > MITER_LIMIT:
+		miter = miter.normalized() * MITER_LIMIT
+	return miter

@@ -4,14 +4,20 @@ class_name MapCameraController
 ## The Control is MapArea. Camera math stays in MapCameraState; this node only
 ## translates local UI input and applies the resulting transform to MapRoot.
 signal view_changed(effective_scale: float)
+signal zoom_target_changed(effective_scale: float)
+signal click_requested(local_position: Vector2)
+signal clear_selection_requested
 
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
+const CLICK_DRAG_THRESHOLD := 5.0
 
 var camera_state: CameraState = CameraState.new()
 var _map_root: Node2D
 var _dragging := false
 var _last_pointer := Vector2.ZERO
 var _configured := false
+var _pending_click := false
+var _click_start := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -51,6 +57,7 @@ func zoom_at(local_position: Vector2, factor: float) -> void:
 	camera_state.zoom_at(local_position, factor)
 	set_process(camera_state.is_animating())
 	_apply_transform()
+	zoom_target_changed.emit(camera_state.base_scale * camera_state.target_zoom)
 	view_changed.emit(camera_state.get_effective_scale())
 
 
@@ -65,6 +72,7 @@ func reset_view() -> void:
 	camera_state.reset_view()
 	set_process(camera_state.is_animating())
 	_end_drag()
+	_cancel_pending_click()
 	_apply_transform()
 	view_changed.emit(camera_state.get_effective_scale())
 
@@ -135,15 +143,31 @@ func _gui_input(event: InputEvent) -> void:
 				camera_state.zoom_by_steps(button.position, direction * factor)
 				set_process(camera_state.is_animating())
 				_apply_transform()
+				zoom_target_changed.emit(camera_state.base_scale * camera_state.target_zoom)
 				view_changed.emit(camera_state.get_effective_scale())
 				accept_event()
 			return
 		if _is_drag_button(button.button_index) and _inside_area(button.position):
 			if button.pressed:
+				_cancel_pending_click()
 				_begin_drag(button.position)
 				accept_event()
 			else:
 				_end_drag()
+				accept_event()
+		if button.button_index == MOUSE_BUTTON_LEFT:
+			if button.pressed and _inside_area(button.position) and not _dragging:
+				_pending_click = true
+				_click_start = button.position
+				accept_event()
+			elif not button.pressed and _pending_click and not _dragging:
+				var should_click := _inside_area(button.position) and _click_start.distance_to(button.position) <= CLICK_DRAG_THRESHOLD
+				var hovered := get_viewport().gui_get_hovered_control()
+				if hovered != null and hovered != self and not is_ancestor_of(hovered):
+					should_click = false
+				_pending_click = false
+				if should_click:
+					click_requested.emit(button.position)
 				accept_event()
 		return
 	if event is InputEventMouseMotion and _dragging:
@@ -153,11 +177,17 @@ func _gui_input(event: InputEvent) -> void:
 		_apply_transform()
 		accept_event()
 		return
+	if event is InputEventMouseMotion and _pending_click:
+		if _click_start.distance_to((event as InputEventMouseMotion).position) > CLICK_DRAG_THRESHOLD:
+			_cancel_pending_click()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		reset_view()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		clear_selection_requested.emit()
 		get_viewport().set_input_as_handled()
 
 
@@ -170,19 +200,29 @@ func _is_drag_button(button_index: int) -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	# A release can be delivered outside MapArea. Observe it only while dragging.
-	if not _dragging:
-		return
+	# A release outside the control may bypass _gui_input. Cancel in viewport
+	# coordinates, but let in-area releases flow through GUI controls first.
 	if event is InputEventMouseButton and not event.pressed:
-		if event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
+		var button := event as InputEventMouseButton
+		if _dragging and _is_drag_button(button.button_index):
 			_end_drag()
+		if _pending_click and button.button_index == MOUSE_BUTTON_LEFT:
+			var local := get_global_transform_with_canvas().affine_inverse() * button.position
+			if not _inside_area(local):
+				_cancel_pending_click()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		_end_drag()
+		if _dragging or _pending_click:
+			_end_drag()
+			_cancel_pending_click()
+			get_viewport().set_input_as_handled()
 
 
 func _begin_drag(pointer: Vector2) -> void:
+	var was_animating := camera_state.is_animating()
 	camera_state.stop_zoom_animation()
 	set_process(false)
+	if was_animating:
+		view_changed.emit(camera_state.get_effective_scale())
 	_dragging = true
 	_last_pointer = pointer
 	Input.set_default_cursor_shape(Input.CURSOR_MOVE)
@@ -196,8 +236,14 @@ func _end_drag() -> void:
 func _on_mouse_exited() -> void:
 	if _dragging:
 		_end_drag()
+	_cancel_pending_click()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_end_drag()
+		_cancel_pending_click()
+
+
+func _cancel_pending_click() -> void:
+	_pending_click = false

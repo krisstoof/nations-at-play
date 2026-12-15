@@ -6,7 +6,7 @@
 
 `MapCameraController` (`scripts/map/map_camera_controller.gd`) jest skryptem kontrolki `MapArea`. Odbiera gesty wyłącznie w tym obszarze, aktualizuje stan i ustawia pozycję oraz jednolitą skalę istniejącego `MapRoot`. Nie tworzy `Camera2D`. `MapRenderer` nadal jednorazowo buduje węzły i siatki regionów; interakcja zmienia wyłącznie transformację korzenia. Podczas zoomu i przesuwania nie są odczytywane pliki ani przebudowywane siatki.
 
-Dekoracje atlasu i podziałka są w przezroczystej kontrolce UI nad `MapArea`. Sama mapa jest przycięta do tego obszaru. Tło i dekoracje mają `mouse_filter = IGNORE`, więc kółko i przeciąganie w obszarze mapy nie są przez nie blokowane; kontroler nie używa lewego przycisku.
+Dekoracje atlasu i podziałka są w przezroczystej kontrolce UI nad `MapArea`. Sama mapa jest przycięta do tego obszaru. Tło i dekoracje mają `mouse_filter = IGNORE`, więc gesty mapy nie są przez nie blokowane. Kontroler używa LPM wyłącznie do zgłoszenia krótkiego kliknięcia; stan i hit testing regionu obsługuje [moduł selekcji](REGION_SELECTION.md).
 
 ## Układy współrzędnych i API
 
