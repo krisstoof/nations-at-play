@@ -1,0 +1,203 @@
+extends Control
+class_name MapCameraController
+
+## The Control is MapArea. Camera math stays in MapCameraState; this node only
+## translates local UI input and applies the resulting transform to MapRoot.
+signal view_changed(effective_scale: float)
+
+const CameraState = preload("res://scripts/map/map_camera_state.gd")
+
+var camera_state: CameraState = CameraState.new()
+var _map_root: Node2D
+var _dragging := false
+var _last_pointer := Vector2.ZERO
+var _configured := false
+
+
+func _ready() -> void:
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	set_process(false)
+	mouse_exited.connect(_on_mouse_exited)
+	resized.connect(_on_resized)
+
+
+func configure(map_root: Node2D, bounds: Rect2) -> bool:
+	_map_root = map_root
+	_configured = camera_state.configure(bounds, size)
+	set_process(camera_state.is_animating())
+	if _configured:
+		_apply_transform()
+		view_changed.emit(camera_state.get_effective_scale())
+	return _configured
+
+
+func get_camera_state() -> CameraState:
+	return camera_state
+
+
+func set_viewport_size(viewport_size: Vector2) -> bool:
+	if not _configured or not camera_state.set_viewport_size(viewport_size):
+		return false
+	set_process(camera_state.is_animating())
+	_apply_transform()
+	view_changed.emit(camera_state.get_effective_scale())
+	return true
+
+
+func zoom_at(local_position: Vector2, factor: float) -> void:
+	if not _configured:
+		return
+	camera_state.zoom_at(local_position, factor)
+	set_process(camera_state.is_animating())
+	_apply_transform()
+	view_changed.emit(camera_state.get_effective_scale())
+
+
+func pan_by(delta: Vector2) -> void:
+	if not _configured:
+		return
+	camera_state.pan_by(delta)
+	_apply_transform()
+
+
+func reset_view() -> void:
+	camera_state.reset_view()
+	set_process(camera_state.is_animating())
+	_end_drag()
+	_apply_transform()
+	view_changed.emit(camera_state.get_effective_scale())
+
+
+func screen_to_map(point: Vector2) -> Vector2:
+	return camera_state.screen_to_map(point)
+
+
+func map_to_screen(point: Vector2) -> Vector2:
+	return camera_state.map_to_screen(point)
+
+
+func viewport_to_map(viewport_point: Vector2) -> Vector2:
+	# `viewport_point` is in viewport canvas coordinates. The inverse includes
+	# CanvasLayer/canvas scaling and MapArea's global layout offset.
+	var local_point: Vector2 = get_global_transform_with_canvas().affine_inverse() * viewport_point
+	return screen_to_map(local_point)
+
+
+func map_to_viewport(map_point: Vector2) -> Vector2:
+	return get_global_transform_with_canvas() * map_to_screen(map_point)
+
+
+func get_visible_map_rect() -> Rect2:
+	return camera_state.get_visible_map_rect()
+
+
+func get_effective_scale() -> float:
+	return camera_state.get_effective_scale()
+
+
+func is_dragging() -> bool:
+	return _dragging
+
+
+func _on_resized() -> void:
+	set_viewport_size(size)
+
+
+func _process(delta: float) -> void:
+	if camera_state.update(delta):
+		_apply_transform()
+		view_changed.emit(camera_state.get_effective_scale())
+		if not camera_state.is_animating():
+			set_process(false)
+
+
+func _apply_transform() -> void:
+	if not is_instance_valid(_map_root):
+		return
+	if camera_state.get_effective_scale() <= 0.0:
+		_map_root.hide()
+		return
+	_map_root.position = camera_state.position
+	_map_root.scale = Vector2.ONE * camera_state.get_effective_scale()
+	_map_root.show()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not _configured:
+		return
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		if button.button_index == MOUSE_BUTTON_WHEEL_UP or button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if button.pressed and _inside_area(button.position):
+				var direction := 1.0 if button.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
+				var factor := button.factor if button.factor > 0.0 else 1.0
+				camera_state.zoom_by_steps(button.position, direction * factor)
+				set_process(camera_state.is_animating())
+				_apply_transform()
+				view_changed.emit(camera_state.get_effective_scale())
+				accept_event()
+			return
+		if _is_drag_button(button.button_index) and _inside_area(button.position):
+			if button.pressed:
+				_begin_drag(button.position)
+				accept_event()
+			else:
+				_end_drag()
+				accept_event()
+		return
+	if event is InputEventMouseMotion and _dragging:
+		var pointer := (event as InputEventMouseMotion).position
+		camera_state.pan_by(pointer - _last_pointer)
+		_last_pointer = pointer
+		_apply_transform()
+		accept_event()
+		return
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
+		reset_view()
+		get_viewport().set_input_as_handled()
+
+
+func _inside_area(local_position: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, size).has_point(local_position)
+
+
+func _is_drag_button(button_index: int) -> bool:
+	return button_index == MOUSE_BUTTON_RIGHT or button_index == MOUSE_BUTTON_MIDDLE
+
+
+func _input(event: InputEvent) -> void:
+	# A release can be delivered outside MapArea. Observe it only while dragging.
+	if not _dragging:
+		return
+	if event is InputEventMouseButton and not event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
+			_end_drag()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_end_drag()
+
+
+func _begin_drag(pointer: Vector2) -> void:
+	camera_state.stop_zoom_animation()
+	set_process(false)
+	_dragging = true
+	_last_pointer = pointer
+	Input.set_default_cursor_shape(Input.CURSOR_MOVE)
+
+
+func _end_drag() -> void:
+	_dragging = false
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+
+
+func _on_mouse_exited() -> void:
+	if _dragging:
+		_end_drag()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_end_drag()
