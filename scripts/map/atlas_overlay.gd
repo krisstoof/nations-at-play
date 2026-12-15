@@ -8,6 +8,7 @@ const PAPER := Color("111b29")
 
 var _effective_scale := 0.0
 var _meters_per_map_unit := 0.0
+var _reserved_right_width := 0.0
 
 
 func _ready() -> void:
@@ -21,6 +22,22 @@ func set_view_scale(effective_scale: float, meters_per_map_unit: float) -> void:
 	_effective_scale = effective_scale
 	_meters_per_map_unit = meters_per_map_unit
 	queue_redraw()
+
+
+func set_reserved_right_width(width: float) -> void:
+	var next_width := maxf(width, 0.0)
+	if is_equal_approx(_reserved_right_width, next_width):
+		return
+	_reserved_right_width = next_width
+	queue_redraw()
+
+
+func get_compass_center() -> Vector2:
+	return Vector2(size.x - _reserved_right_width - 99.0, 190.0)
+
+
+func get_reserved_right_width() -> float:
+	return _reserved_right_width
 
 
 func _text(at: Vector2, text: String, height: int, color: Color, bold := false) -> void:
@@ -73,6 +90,7 @@ func _compact_number(value: float) -> String:
 
 func _draw() -> void:
 	# These decorations are drawn over the clipped, zooming MapArea.
+	var available_width := size.x - _reserved_right_width
 	var center := Vector2(49, 36)
 	draw_arc(center, 17, 0, TAU, 64, GOLD, 1.7, true)
 	var meridian := PackedVector2Array()
@@ -82,23 +100,24 @@ func _draw() -> void:
 	for y in [-7, 0, 7]:
 		draw_line(center + Vector2(-15, y), center + Vector2(15, y), GOLD, 1.15, true)
 	_text(Vector2(84, 44), "N A T I O N S   A T   P L A Y", 19, LIGHT, true)
-	_text(Vector2(size.x - 280, 42), "ATLAS ADMINISTRACYJNY", 16, MUTED)
-	draw_circle(Vector2(size.x - 304, 36), 3.5, GOLD, true, -1, true)
-	if _effective_scale <= 0.0 or size.x <= 1200.0:
+	if available_width > 580.0:
+		_text(Vector2(available_width - 280, 42), "ATLAS ADMINISTRACYJNY", 16, MUTED)
+		draw_circle(Vector2(available_width - 304, 36), 3.5, GOLD, true, -1, true)
+	if _effective_scale <= 0.0 or available_width <= 760.0:
 		return
 	draw_line(Vector2(48, 139), Vector2(95, 139), GOLD, 3)
 	_text(Vector2(46, 194), "Polska", 46, LIGHT, true)
 	_text(Vector2(48, 228), "16 województw", 20, GOLD)
-	_compass(Vector2(size.x - 99, 190))
+	_compass(get_compass_center())
 	if _meters_per_map_unit <= 0.0:
 		return
 	var meters_per_pixel := _meters_per_map_unit / _effective_scale
 	var distance := _nice_distance(meters_per_pixel * 150.0)
 	var bar_width := distance / meters_per_pixel
-	var end := Vector2(size.x - 36.0, size.y - 27.0)
+	var end := Vector2(available_width - 36.0, size.y - 27.0)
 	var start := end - Vector2(bar_width, 0)
 	# Attribution occupies the left side of this footer at the reference layout.
-	if start.x < 790.0 or end.x > size.x - 12.0:
+	if start.x < 790.0 or end.x > available_width - 12.0:
 		return
 	draw_line(start, end, MUTED, 2)
 	for point in [start, (start + end) * 0.5, end]:

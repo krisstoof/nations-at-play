@@ -60,11 +60,14 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 - Kółko myszy przybliża i oddala mapę względem położenia kursora.
 - Przytrzymaj prawy lub środkowy przycisk myszy i przeciągnij, aby przesunąć mapę.
 - Kliknij region lewym przyciskiem, aby go wyróżnić; kliknięcie pustego miejsca czyści wybór.
+- Zaznaczenie otwiera panel regionu po prawej. Zobaczysz w nim nazwę, państwo, kod TERYT oraz dostępne dane ludnościowe; brakujących wartości panel nie zastępuje zerem.
+- Przycisk × lub klawisz Escape zamyka panel przez wyczyszczenie zaznaczenia. Home przywraca widok całej Polski i zachowuje otwarty panel.
 - Klawisz Home przywraca widok całej Polski.
 - Escape anuluje aktywne przeciąganie; przy bezczynnej kamerze czyści zaznaczenie.
 
 Szczegóły kamery, konwersji współrzędnych i testów opisuje [architektura kamery mapy](docs/architecture/MAP_CAMERA.md).
 Szczegóły hit testingu i wyróżnienia regionów opisuje [architektura wyboru regionu](docs/architecture/REGION_SELECTION.md).
+Szczegóły panelu i obsługi opcjonalnych pomiarów ludności opisuje [architektura panelu regionu](docs/architecture/REGION_INFO_PANEL.md).
 
 ## Granice administracyjne Polski
 Starsze zestawy bez `map_meshes.json` wymagają ponownego importu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.

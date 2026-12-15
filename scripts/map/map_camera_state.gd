@@ -143,6 +143,52 @@ func pan_by(delta: Vector2) -> void:
 		_zoom_anchor_screen += position - previous_position
 
 
+## Moves the camera the shortest distance needed to put a map point within a
+## safe screen-space inset. Pan constraints still take precedence.
+func keep_point_in_safe_view(map_point: Vector2, margin: float = 40.0) -> bool:
+	if not _ready_for_view() or not map_point.is_finite():
+		return false
+	var inset := _safe_view_margin(margin)
+	var screen_point := map_to_screen(map_point)
+	var safe_min := Vector2.ONE * inset
+	var safe_max := viewport_size - Vector2.ONE * inset
+	var delta := Vector2.ZERO
+	if screen_point.x < safe_min.x:
+		delta.x = safe_min.x - screen_point.x
+	elif screen_point.x > safe_max.x:
+		delta.x = safe_max.x - screen_point.x
+	if screen_point.y < safe_min.y:
+		delta.y = safe_min.y - screen_point.y
+	elif screen_point.y > safe_max.y:
+		delta.y = safe_max.y - screen_point.y
+	if delta.is_zero_approx():
+		return false
+	var previous_position := position
+	pan_by(delta)
+	return not position.is_equal_approx(previous_position)
+
+
+## Fallback for programmatic selections without a click point. Keeps a positive
+## margin of the selected map-space rectangle in view where camera limits allow.
+func keep_rect_intersecting_view(bounds: Rect2, margin: float = 40.0) -> bool:
+	if not _ready_for_view() or not bounds.has_area() or not bounds.position.is_finite() or not bounds.size.is_finite():
+		return false
+	var inset := _safe_view_margin(margin)
+	var safe_min := Vector2.ONE * inset
+	var safe_max := viewport_size - Vector2.ONE * inset
+	var scale := get_effective_scale()
+	var screen_min := bounds.position * scale + position
+	var screen_max := bounds.end * scale + position
+	var delta := Vector2.ZERO
+	delta.x = _rect_axis_reveal_delta(screen_min.x, screen_max.x, safe_min.x, safe_max.x, inset)
+	delta.y = _rect_axis_reveal_delta(screen_min.y, screen_max.y, safe_min.y, safe_max.y, inset)
+	if delta.is_zero_approx():
+		return false
+	var previous_position := position
+	pan_by(delta)
+	return not position.is_equal_approx(previous_position)
+
+
 func screen_to_map(point: Vector2) -> Vector2:
 	var scale := get_effective_scale()
 	if scale <= 0.0:
@@ -217,3 +263,19 @@ func _clamp_axis(offset: float, map_start: float, map_end: float, viewport: floa
 	var low := viewport - map_end - pan_margin
 	var high := -map_start + pan_margin
 	return clampf(offset, low, high)
+
+
+func _safe_view_margin(requested: float) -> float:
+	if not is_finite(requested) or requested <= 0.0:
+		return 0.0
+	return minf(requested, maxf(minf(viewport_size.x, viewport_size.y) * 0.5 - 0.5, 0.0))
+
+
+func _rect_axis_reveal_delta(rect_min: float, rect_max: float, safe_min: float, safe_max: float, inset: float) -> float:
+	var rect_size := rect_max - rect_min
+	var required_overlap := minf(maxf(inset, 1.0), rect_size)
+	if rect_max < safe_min + required_overlap:
+		return safe_min + required_overlap - rect_max
+	if rect_min > safe_max - required_overlap:
+		return safe_max - required_overlap - rect_min
+	return 0.0
