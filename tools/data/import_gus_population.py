@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CSV_PATH = ROOT / "docs/data/PL_ADM1_POPULATION_2024.csv"
+REGISTRY_PATH = ROOT / "docs/data/PL_ADM1_REGISTRY.csv"
 METADATA_PATH = ROOT / "data/population/pl-adm1-2024/metadata.json"
 OUTPUT_PATH = ROOT / "data/population/pl-adm1-2024/population.json"
 EXPECTED_IDS = {
@@ -90,31 +91,80 @@ def validate_metadata(metadata: dict) -> None:
             raise ValueError(f"Invalid population metadata date: {key}") from exc
 
 
-def build() -> tuple[dict, dict]:
-    source_bytes = CSV_PATH.read_bytes()
+def _ascii_digits(value: str) -> bool:
+    return bool(value) and value.isascii() and value.isdigit()
+
+
+def read_registry(path: Path = REGISTRY_PATH) -> dict[str, str]:
+    expected_header = ["region_id", "teryt_code", "name", "country_code", "admin_level"]
+    result: dict[str, str] = {}
+    with path.open("r", encoding="utf-8-sig", newline="") as source:
+        reader = csv.DictReader(source)
+        if reader.fieldnames != expected_header:
+            raise ValueError(f"Registry line 1: expected columns {expected_header}")
+        for row in reader:
+            line = reader.line_num
+            if None in row or any(value is None or value == "" for value in row.values()):
+                raise ValueError(f"Registry line {line}: missing or extra field")
+            region_id = row["region_id"]
+            code = row["teryt_code"]
+            if row["country_code"] != "PL" or row["admin_level"] != "ADM1":
+                raise ValueError(f"Registry line {line}: expected a Polish ADM1 region")
+            if not _ascii_digits(code) or len(code) != 2 or region_id != f"PL-ADM1-{code}":
+                raise ValueError(f"Registry line {line}: invalid region_id / TERYT association")
+            if region_id in result or code in result.values():
+                raise ValueError(f"Registry line {line}: duplicate region ID or TERYT code")
+            result[region_id] = code
+    if set(result) != EXPECTED_IDS or len(result) != 16:
+        raise ValueError("Registry must contain exactly the 16 expected Polish ADM1 regions")
+    return result
+
+
+def build(csv_path: Path = CSV_PATH, metadata_path: Path = METADATA_PATH,
+          registry_path: Path = REGISTRY_PATH) -> tuple[dict, dict]:
+    source_bytes = csv_path.read_bytes()
+    registry = read_registry(registry_path)
     rows = []
-    with CSV_PATH.open("r", encoding="utf-8-sig", newline="") as source:
+    seen_ids: set[str] = set()
+    seen_codes: set[str] = set()
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source)
         if reader.fieldnames != ["region_id", "teryt_code", "population_people"]:
-            raise ValueError("Unexpected CSV columns")
+            raise ValueError("CSV line 1: expected columns region_id,teryt_code,population_people")
         for row in reader:
+            line = reader.line_num
+            if None in row:
+                raise ValueError(f"CSV line {line}: extra column")
+            if any(row.get(field) is None or row[field] == "" for field in reader.fieldnames):
+                raise ValueError(f"CSV line {line}: missing value")
             region_id = row["region_id"]
             code = row["teryt_code"]
             population_text = row["population_people"]
-            if not region_id or len(code) != 2 or not code.isdigit():
-                raise ValueError(f"Invalid region key: {row}")
-            if not population_text.isdigit():
-                raise ValueError(f"Invalid population count: {row}")
+            if not _ascii_digits(code) or len(code) != 2:
+                raise ValueError(f"CSV line {line}: TERYT code must contain two ASCII digits")
+            if region_id != f"PL-ADM1-{code}" or registry.get(region_id) != code:
+                raise ValueError(f"CSV line {line}: region_id does not match registered TERYT code")
+            if region_id in seen_ids:
+                raise ValueError(f"CSV line {line}: duplicate region_id")
+            if code in seen_codes:
+                raise ValueError(f"CSV line {line}: duplicate TERYT code")
+            if not _ascii_digits(population_text):
+                raise ValueError(f"CSV line {line}: population must contain ASCII digits only")
+            seen_ids.add(region_id)
+            seen_codes.add(code)
             rows.append({"region_id": region_id, "teryt_code": code,
                          "population_people": int(population_text)})
     ids = [row["region_id"] for row in rows]
+    codes = [row["teryt_code"] for row in rows]
     if len(rows) != 16 or set(ids) != EXPECTED_IDS or len(ids) != len(set(ids)):
         raise ValueError("CSV must contain exactly the 16 unique Polish ADM1 IDs")
+    if len(codes) != len(set(codes)):
+        raise ValueError("CSV must not contain duplicate TERYT codes")
     if sum(row["population_people"] for row in rows) != EXPECTED_TOTAL:
         raise ValueError("National total does not match the GUS reference total")
     rows.sort(key=lambda row: row["region_id"])
 
-    metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     validate_metadata(metadata)
     data = {"schema_version": 1, "dataset_id": metadata["dataset_id"],
             "region_count": len(rows), "national_population_people": EXPECTED_TOTAL,
@@ -125,28 +175,35 @@ def build() -> tuple[dict, dict]:
     return metadata, data
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true", help="fail if generated files are stale")
-    args = parser.parse_args()
-    metadata, data = build()
+def run(csv_path: Path = CSV_PATH, metadata_path: Path = METADATA_PATH,
+        output_path: Path = OUTPUT_PATH, registry_path: Path = REGISTRY_PATH,
+        check: bool = False) -> None:
+    # Complete validation happens before output paths are opened or modified.
+    metadata, data = build(csv_path, metadata_path, registry_path)
     outputs = {
-        METADATA_PATH: (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
-        OUTPUT_PATH: serialize_data(data),
+        metadata_path: (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+        output_path: serialize_data(data),
     }
     stale = []
     for path, content in outputs.items():
         if not path.exists() or path.read_bytes() != content:
             stale.append(path)
-    if args.check:
+    if check:
         if stale:
-            raise SystemExit("Generated population files are stale: " + ", ".join(str(p.relative_to(ROOT)) for p in stale))
+            raise SystemExit("Generated population files are stale: " + ", ".join(str(p) for p in stale))
         print("Population data is reproducible and up to date")
         return
     for path, content in outputs.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-        print(f"Wrote {path.relative_to(ROOT)}")
+        print(f"Wrote {path}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="fail if generated files are stale")
+    args = parser.parse_args()
+    run(check=args.check)
 
 
 if __name__ == "__main__":

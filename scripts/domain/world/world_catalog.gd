@@ -103,3 +103,12 @@ func get_region_ids(country_id: String) -> Array[String]:
 			ids.append(region.id)
 	ids.sort()
 	return ids
+
+
+func get_region_ids_at_level(country_id: String, admin_level: int) -> Array[String]:
+	var ids: Array[String] = []
+	for region: RegionDefinition in _regions.values():
+		if region.country_id == country_id and region.admin_level == admin_level:
+			ids.append(region.id)
+	ids.sort()
+	return ids

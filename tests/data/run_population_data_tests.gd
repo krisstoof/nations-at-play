@@ -39,13 +39,36 @@ func check(ok: bool, label: String) -> void:
 		printerr("FAIL: ", label)
 
 
-func make_catalog(with_sentinel := false) -> Catalog:
+func make_catalog(with_sentinel := false, variant := "") -> Catalog:
 	var catalog := Catalog.new()
 	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	if variant in ["wrong_country", "other_country"]:
+		catalog.add_country(Country.new("ZZ", "Test country", "ZZ"))
+	if variant == "wrong_level":
+		var root_reference := GeometryReference.new("fixture", "00", "EPSG:4258", "2025-01-01")
+		catalog.add_region(Region.new("PL-ADM1-00", "Test root", "PL", "PL", 1, "00", root_reference))
 	for code: String in CODES:
 		var id := "PL-ADM1-" + code
-		var reference := GeometryReference.new("fixture", code, "EPSG:4258", "2025-01-01")
-		catalog.add_region(Region.new(id, "Test", "PL", "PL", 1, code, reference))
+		var source_code := code
+		if variant == "swapped_codes":
+			if code == "02":
+				source_code = "04"
+			elif code == "04":
+				source_code = "02"
+		var country_id := "ZZ" if variant == "wrong_country" and code == "02" else "PL"
+		var admin_level := 2 if variant == "wrong_level" and code == "02" else 1
+		var parent_id := "PL-ADM1-00" if admin_level == 2 else country_id
+		var reference := GeometryReference.new("fixture", source_code, "EPSG:4258", "2025-01-01")
+		catalog.add_region(Region.new(id, "Test", country_id, parent_id, admin_level, source_code, reference))
+	if variant == "extra_adm1":
+		var extra_ref := GeometryReference.new("fixture", "99", "EPSG:4258", "2025-01-01")
+		catalog.add_region(Region.new("PL-ADM1-99", "Extra ADM1", "PL", "PL", 1, "99", extra_ref))
+	if variant in ["extra_adm2", "other_country"]:
+		var child_ref := GeometryReference.new("fixture", "0201", "EPSG:4258", "2025-01-01")
+		catalog.add_region(Region.new("PL-ADM2-0201", "Extra ADM2", "PL", "PL-ADM1-02", 2, "0201", child_ref))
+	if variant == "other_country":
+		var foreign_ref := GeometryReference.new("fixture", "01", "EPSG:4258", "2025-01-01")
+		catalog.add_region(Region.new("ZZ-ADM1-01", "Foreign", "ZZ", "ZZ", 1, "01", foreign_ref))
 	if with_sentinel:
 		catalog.add_population_snapshot(preload("res://scripts/domain/population/population_snapshot.gd").new(
 			"PL-ADM1-32", 7, "existing", "2024-12-31", false))
@@ -124,12 +147,24 @@ func test_success() -> void:
 	check(mazowieckie != null and mazowieckie.total_population == 5508322
 		and mazowieckie.source_id == "GUS-RD-2025-II" and not mazowieckie.is_synthetic,
 		"production source includes exact Mazowieckie snapshot and provenance")
+	var production_total := 0
+	for index in CODES.size():
+		var reference_snapshot = production_catalog.get_population_snapshot("PL-ADM1-" + CODES[index])
+		check(reference_snapshot != null and reference_snapshot.total_population == COUNTS[index],
+			"production value matches reference for TERYT " + CODES[index])
+		production_total += reference_snapshot.total_population if reference_snapshot != null else 0
+	check(production_total == TOTAL, "all production snapshots match the national reference total")
+	var extended_catalog := make_catalog(false, "other_country")
+	var extended_loader := PopulationLoader.new()
+	check(extended_loader.load_into_catalog(root_path.path_join("metadata.json"), extended_catalog) == OK,
+		"complete PL ADM1 remains valid with ADM2 and another country in WorldCatalog")
 
 
 func test_failures_are_atomic() -> void:
 	var valid_data := runtime_data()
 	var failure_cases := ["metadata hash missing", "metadata hash type", "wrong data hash",
-		"missing source hash", "bad source hash", "invalid date type", "bad admin type", "synthetic type", "wrong total", "duplicate region",
+		"missing source hash", "bad source hash", "invalid date type", "bad admin type", "synthetic type",
+		"wrong total", "single exceeds total", "duplicate region",
 		"wrong TERYT", "negative count", "missing record", "dataset mismatch"]
 	for defect in failure_cases:
 		var metadata := base_metadata(root_path.path_join("population.json"))
@@ -144,6 +179,7 @@ func test_failures_are_atomic() -> void:
 			"bad admin type": metadata.admin_level = true
 			"synthetic type": metadata.is_synthetic = "false"
 			"wrong total": data.records[0].population_people += 1
+			"single exceeds total": data.records[0].population_people = TOTAL + 1
 			"duplicate region": data.records[1].region_id = data.records[0].region_id
 			"wrong TERYT": data.records[0].teryt_code = "04"
 			"negative count": data.records[0].population_people = -1
@@ -157,6 +193,12 @@ func test_failures_are_atomic() -> void:
 		check(result != OK and catalog.get_population_snapshot("PL-ADM1-02") == null
 			and catalog.get_population_snapshot("PL-ADM1-32").total_population == 7,
 			"reject without partial catalog mutation: " + defect)
+		if defect == "wrong total":
+			check(loader.get_last_error().contains("gus-pl-adm1-population-2024-12-31")
+				and loader.get_last_error().contains("expected 37489087")
+				and loader.get_last_error().contains("received 37489088")
+				and loader.get_last_error().contains("difference 1"),
+			"aggregate mismatch reports dataset, expected, actual and difference")
 	# A collision on the last region exercises transactionality at the catalog boundary.
 	write_fixture(base_metadata(root_path.path_join("population.json")), valid_data)
 	var conflicted := make_catalog(true)
@@ -165,3 +207,11 @@ func test_failures_are_atomic() -> void:
 		and conflicted.get_population_snapshot("PL-ADM1-02") == null
 		and conflicted.get_population_snapshot("PL-ADM1-32").total_population == 7,
 		"late catalog conflict does not partially register earlier snapshots")
+	for variant in ["swapped_codes", "wrong_country", "wrong_level", "extra_adm1"]:
+		write_fixture(base_metadata(root_path.path_join("population.json")), valid_data)
+		var catalog := make_catalog(true, variant)
+		var loader := PopulationLoader.new()
+		check(loader.load_into_catalog(root_path.path_join("metadata.json"), catalog) != OK
+			and catalog.get_population_snapshot("PL-ADM1-02") == null
+			and catalog.get_population_snapshot("PL-ADM1-32").total_population == 7,
+			"reject incompatible WorldCatalog without partial registration: " + variant)

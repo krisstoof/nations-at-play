@@ -1,0 +1,3 @@
+docs/data/PL_ADM1_POPULATION_2024.csv text eol=lf
+docs/data/PL_ADM1_REGISTRY.csv text eol=lf
+data/population/**/*.json text eol=lf

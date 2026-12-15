@@ -36,3 +36,11 @@ godot --headless --path . --script res://tests/data/run_population_data_tests.gd
 godot --headless --path . --script res://tests/domain/run_domain_tests.gd
 godot --headless --path . --script res://tests/ui/run_region_info_tests.gd
 ```
+
+## Zgodność z katalogiem i walidacja CSV
+
+Loader wiąże każdy rekord z `RegionDefinition` z `WorldCatalog`: sprawdza jego ID, kod TERYT, kraj i poziom administracyjny. Wymaga też dokładnego pokrycia wszystkich regionów wskazanego kraju i poziomu. Dodatkowy ADM2 lub region innego kraju nie zmienia kompletności zestawu ADM1; dodatkowy albo brakujący ADM1 w tym samym kraju powoduje odrzucenie bez częściowego zapisu.
+
+Importer odczytuje [PL_ADM1_REGISTRY.csv](PL_ADM1_REGISTRY.csv) jako rejestr oczekiwanych ID i kodów. Sprawdza nagłówek oraz liczbę pól w każdym wierszu, wymagane wartości, ASCII digits dla kodów i populacji, unikalność i zachowanie dwucyfrowych kodów z zerem wiodącym. Niepoprawny wiersz zgłasza numer linii i przerywa przed zapisem któregokolwiek produktu.
+
+Reguły [.gitattributes](../../.gitattributes) wymuszają LF wyłącznie dla kanonicznego CSV populacji, rejestru używanego przez importer oraz runtime JSON tego zestawu. CSV jest odczytywany bez konwersji końców linii, a JSON jest emitowany jako UTF-8 bez BOM z końcowym LF. Skróty SHA-256 są liczone na tych bajtach i nadal weryfikowane podczas generowania oraz w Godocie.

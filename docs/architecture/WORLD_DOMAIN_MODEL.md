@@ -19,7 +19,7 @@ classDiagram
 
 - `CountryDefinition(id, name, source_code)` jest jedynym korzeniem ADM0 kraju. Polska ma ID i kod kraju `PL`. Kod obiektu A00 w PRG to osobny identyfikator źródłowy `0`.
 - `RegionDefinition(id, name, country_id, parent_id, admin_level, source_code, geometry_reference)` opisuje jednostkę źródłową. ADM1 wskazuje kraj, każdy następny poziom wskazuje region o jeden poziom wyżej w tym samym kraju. Rejestracja rodzica przed dzieckiem i unikalne ID wykluczają cykle.
-- `WorldCatalog` indeksuje kraje, regiony, dzieci i po jednym opcjonalnym pomiarze ludności na region. `get_children` zwraca bezpośrednie dzieci, a `get_region_ids` wszystkie poziomy kraju. Obie listy są kopiowane i sortowane leksykograficznie. `get_parent_id` zwraca pusty tekst dla korzenia lub nieznanego ID. Zapytania o brakujący obiekt zwracają `null`.
+- `WorldCatalog` indeksuje kraje, regiony, dzieci i po jednym opcjonalnym pomiarze ludności na region. `get_children` zwraca bezpośrednie dzieci, a `get_region_ids` wszystkie poziomy kraju. `get_region_ids_at_level` filtruje dodatkowo po poziomie administracyjnym, np. przy walidacji kompletnosci zestawu ADM1. Obie listy są kopiowane i sortowane leksykograficznie. `get_parent_id` zwraca pusty tekst dla korzenia lub nieznanego ID. Zapytania o brakujący obiekt zwracają `null`.
 - ID są tekstowe i niezależne od nazw oraz polityki. Przykładowa ścieżka to `PL` → `PL-ADM1-14` → `PL-ADM2-1412` → `PL-ADM3-1412011`. Oryginalny kod, np. `"02"`, pozostaje tekstem. Format TERYT dotyczy polskiego scenariusza. Podziały i połączenia wymagają jawnej migracji ID między wersjami danych.
 
 ### Kontrakt importera #4

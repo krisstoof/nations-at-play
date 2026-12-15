@@ -6,6 +6,7 @@ const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 const EXPECTED_DATASET_ID := "gus-pl-adm1-population-2024-12-31"
 const EXPECTED_SOURCE_ID := "GUS-RD-2025-II"
+const MAX_EXACT_INTEGER := 9007199254740991
 const REQUIRED_METADATA := [
 	"schema_version", "dataset_id", "source_id", "source_name", "publisher",
 	"publication_title", "publication_year", "source_url", "source_table", "source_page",
@@ -42,6 +43,16 @@ func _integer(value: Variant) -> bool:
 
 func _date(value: Variant) -> bool:
 	return value is String and DomainDate.is_valid(value)
+
+
+func _ascii_digits(value: String) -> bool:
+	if value.is_empty():
+		return false
+	for index in value.length():
+		var codepoint := value.unicode_at(index)
+		if codepoint < 48 or codepoint > 57:
+			return false
+	return true
 
 
 func _valid_metadata(metadata: Variant) -> bool:
@@ -117,6 +128,15 @@ func load_into_catalog(metadata_path: String, catalog: WorldCatalog) -> Error:
 			or parsed.records.size() != metadata.expected_region_count:
 		_error = "Population data and metadata disagree"
 		return ERR_INVALID_DATA
+	var catalog_region_ids := catalog.get_region_ids_at_level(metadata.country_id, int(metadata.admin_level))
+	if catalog.get_country(metadata.country_id) == null or catalog_region_ids.size() != metadata.expected_region_count:
+		_error = "WorldCatalog does not contain the expected region set for %s at ADM%d" % [
+			metadata.country_id, metadata.admin_level
+		]
+		return ERR_INVALID_DATA
+	var catalog_ids := {}
+	for catalog_id in catalog_region_ids:
+		catalog_ids[catalog_id] = true
 	var snapshots: Array = []
 	var ids := {}
 	var total := 0
@@ -126,17 +146,36 @@ func load_into_catalog(metadata_path: String, catalog: WorldCatalog) -> Error:
 			_error = "Invalid population record"
 			return ERR_INVALID_DATA
 		var region_id: String = row.region_id
-		var population: int = row.population_people
-		if ids.has(region_id) or row.teryt_code.length() != 2 or not row.teryt_code.is_valid_int() \
-				or region_id != "PL-ADM1-" + row.teryt_code or catalog.get_region(region_id) == null:
+		var teryt_code: String = row.teryt_code
+		var region := catalog.get_region(region_id)
+		if ids.has(region_id) or not catalog_ids.has(region_id) or teryt_code.length() != 2 \
+				or not _ascii_digits(teryt_code) \
+				or region == null or region.id != region_id or region.source_code != teryt_code \
+				or region.country_id != metadata.country_id or region.admin_level != metadata.admin_level:
 			_error = "Duplicate or unmatched population region: " + region_id
+			return ERR_INVALID_DATA
+		var population_value: Variant = row.population_people
+		if population_value > metadata.expected_national_population:
+			_error = "Population for %s exceeds expected national population %d" % [
+				region_id, metadata.expected_national_population
+			]
+			return ERR_INVALID_DATA
+		var population: int = int(population_value)
+		if total > MAX_EXACT_INTEGER - population:
+			_error = "Population total exceeds safe integer range for " + metadata.dataset_id
 			return ERR_INVALID_DATA
 		ids[region_id] = true
 		total += population
 		snapshots.append(PopulationSnapshot.new(region_id, population, metadata.source_id,
 			metadata.reference_date, metadata.is_synthetic, metadata.source_name))
-	if ids.size() != metadata.expected_region_count or total != metadata.expected_national_population:
-		_error = "Population count or national total does not match metadata"
+	if ids.size() != catalog_ids.size() or ids.size() != metadata.expected_region_count:
+		_error = "Population records do not cover the complete WorldCatalog region set"
+		return ERR_INVALID_DATA
+	if total != metadata.expected_national_population:
+		_error = "Population total mismatch for %s: expected %d, received %d, difference %d" % [
+			metadata.dataset_id, metadata.expected_national_population, total,
+			total - metadata.expected_national_population
+		]
 		return ERR_INVALID_DATA
 	var status: Error = catalog.add_population_snapshots(snapshots)
 	if status != OK:
