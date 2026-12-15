@@ -18,13 +18,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from tools.gis import geojson_converter as converter, mesh_builder
+from tools.gis import geojson_converter as converter, map_label_data, mesh_builder
 from tools.gis.geometry_validation import (
     AREA_TOLERANCE_M2, POSITION_TOLERANCE_M, compare, counts, coverage, require, validate,
 )
 from tools.gis.prg_source import acquire, digest, match, read_layer, registry
 
-FILES = ("boundaries.geojson", "region_catalog.json", "map_geometry.json", "map_meshes.json")
+FILES = ("boundaries.geojson", "region_catalog.json", "map_geometry.json", "map_meshes.json", "map_labels.json")
 REPORT = "import_report.json"
 
 
@@ -76,7 +76,7 @@ def catalog(metadata, units):
     return dict(**metadata, countries=[dict(id="PL", name="Polska", source_code="PL")], regions=regions)
 
 
-def build(stage, archive, manifest, rows):
+def build(stage, archive, manifest, rows, city_source_path):
     layers = {item["admin_level"]: item for item in manifest["layers"]}
     crs = manifest["source_crs"]
     metadata = dict(schema_version=1, dataset_id=manifest["dataset_id"], source_crs=crs,
@@ -96,7 +96,7 @@ def build(stage, archive, manifest, rows):
     source_map = {k: validate(k, converter.transform(g, crs, converter.PROJECTED))
                   for k, g in original.items()}
     require(counts(source_map) == stats, "Source projection changed counts")
-    geo, definitions, game, meshes = [stage / name for name in FILES]
+    geo, definitions, game, meshes, labels = [stage / name for name in FILES]
     save(geo, dict(type="FeatureCollection",
                    features=[converter.feature(p, g, crs) for p, g in units.values()]))
     admin = catalog(metadata, units)
@@ -109,6 +109,10 @@ def build(stage, archive, manifest, rows):
     save(game, converter.game_map(projected, metadata))
     exported = read(game)
     require(all(exported[key] == value for key, value in metadata.items()), "Map header mismatch")
+    label_data = map_label_data.build(metadata, country, projected,
+                                      map_label_data.read_city_source(city_source_path), exported)
+    save(labels, label_data)
+    require(read(labels) == label_data, "Map labels readback mismatch")
     restored = converter.reconstruct(exported)
 
     metrics = {}
@@ -129,7 +133,9 @@ def build(stage, archive, manifest, rows):
     if (not src["edge_matched"] or src["uncovered_m2"] > AREA_TOLERANCE_M2
             or src["outside_m2"] > AREA_TOLERANCE_M2 or sum(src["overlaps_m2"].values()) > AREA_TOLERANCE_M2):
         warnings.append("Review A00/A01 source coverage before claiming complete country coverage.")
-    return dict(**metadata, mesh=mesh_stats, coverage=metrics, geometry_counts=geometry_counts, warnings=warnings,
+    labels_stats = dict(label_count=len(label_data["labels"]), size_bytes=labels.stat().st_size,
+                        sha256=digest(labels), city_source_sha256=digest(city_source_path))
+    return dict(**metadata, mesh=mesh_stats, labels=labels_stats, coverage=metrics, geometry_counts=geometry_counts, warnings=warnings,
                 validation_status="source_review_required" if warnings else "passed")
 
 
@@ -149,7 +155,7 @@ def run(args):
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".prg-") as temp:
         stage = Path(temp) / "dataset"
         stage.mkdir()
-        report = build(stage, archive, manifest, rows)
+        report = build(stage, archive, manifest, rows, args.city_source)
         report.update(
             source_manifest=args.manifest.name, manifest_sha256=digest(args.manifest),
             registry_sha256=digest(args.registry),
@@ -175,6 +181,8 @@ def arguments(argv=None):
     source.add_argument("--archive", type=Path, help="Local ZIP, never access network")
     parser.add_argument("--manifest", type=Path, default=ROOT / "data/manifests/prg-pl-2025.json")
     parser.add_argument("--registry", type=Path, default=ROOT / "docs/data/PL_ADM1_REGISTRY.csv")
+    parser.add_argument("--city-source", type=Path, default=ROOT / "docs/data/PRNG_CAPITALS.json",
+                        help="Curated official PRNG WFS records for the 18 voivodeship capitals")
     parser.add_argument("--output-dir", type=Path, help="Dedicated dataset directory")
     return parser.parse_args(argv)
 

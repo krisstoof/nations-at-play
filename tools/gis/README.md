@@ -43,9 +43,9 @@ Domyślne ścieżki wynikają z położenia skryptu. Jawne ścieżki względne o
 python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --manifest data/manifests/prg-pl-2025.json --registry docs/data/PL_ADM1_REGISTRY.csv --output-dir data/generated/check
 ```
 
-Importer buduje teraz także `map_meshes.json` przez triangulację z ograniczeniami (Shapely 2.2.0 i GEOS 3.14.1 w środowisku testowym). Starszy zestaw trzech plików danych wygeneruj ponownie tym samym poleceniem. Przy braku wymaganych operacji import zatrzyma się przed publikacją. Nie zastępuj triangulacji wersją bez ograniczeń.
+Importer buduje teraz także `map_meshes.json` przez triangulację z ograniczeniami (Shapely 2.2.0 i GEOS 3.14.1 w środowisku testowym). Starszy zestaw bez `map_labels.json` wygeneruj ponownie tym samym poleceniem. Przy braku wymaganych operacji import zatrzyma się przed publikacją. Nie zastępuj triangulacji wersją bez ograniczeń.
 
-Dla czterech produktów porównaj sekcje `files` w obu raportach. Nie uruchamiaj dwóch publikacji do tego samego katalogu jednocześnie. Używaj katalogu przeznaczonego wyłącznie na wyniki. [Opis formatu i odtwarzania po awarii](../../docs/data/MAP_DATA_FORMAT.md) wyjaśnia ostrzeżenie o pokryciu A00.
+Dla pięciu produktów porównaj sekcje `files` w obu raportach. Źródło 18 stolic można odświeżyć przez `python tools/gis/extract_prng_capitals.py docs/data/PRNG_CAPITALS.json --download`; zwykły import używa wersji zatwierdzonej i nie pobiera PRNG. Nie uruchamiaj dwóch publikacji do tego samego katalogu jednocześnie. Używaj katalogu przeznaczonego wyłącznie na wyniki. [Opis formatu i odtwarzania po awarii](../../docs/data/MAP_DATA_FORMAT.md) wyjaśnia ostrzeżenie o pokryciu A00.
 
 ## Testy
 

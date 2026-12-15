@@ -65,3 +65,7 @@ Przed publiczną dystrybucją zapewnić dostęp z menu głównego do ekranu źr�
 - [ ] Sprawdzić zgodność przed publicznym wydaniem, włącznie z zawartością eksportu.
 
 Istotne niewyjaśnione ograniczenie wymaga jawnego przeglądu i decyzji właściciela po wyjaśnieniu praw. Do tego czasu wstrzymać objęte nim użycie lub dystrybucję. Nie podmieniać zbioru bez ponownej weryfikacji.
+
+## Państwowy Rejestr Nazw Geograficznych (PRNG)
+
+GUGiK udostępnia PRNG bezpłatnie i do dowolnego wykorzystania. Źródło i format pobrania opisuje [Geoportal](https://www.geoportal.gov.pl/pl/dane/panstwowy-rejestr-nazw-geograficznych-prng/). Projekt wykorzystuje 18 urzędowych rekordów miast z warstwy M1, odnotowuje datę wyciągu, URL, identyfikatory źródłowe oraz SHA-256 odpowiedzi. Mały wyciąg został zatwierdzony w `docs/data/PRNG_CAPITALS.json`; nie dołączamy pełnej bazy PRNG. Zasady atrybucji i transformację opisuje `ATTRIBUTIONS.md`.

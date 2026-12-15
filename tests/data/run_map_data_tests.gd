@@ -11,6 +11,13 @@ var passed := 0
 var failed := 0
 
 
+func _real_data_path() -> String:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--real-data="):
+			return argument.trim_prefix("--real-data=")
+	return REAL_PATH
+
+
 func _initialize() -> void:
 	quit(1)
 	var complete := integration() if "--real" in OS.get_cmdline_user_args() else synthetic()
@@ -144,7 +151,7 @@ func synthetic() -> bool:
 
 
 func integration() -> bool:
-	if loader.load_from_directory(REAL_PATH) != OK:
+	if loader.load_from_directory(_real_data_path()) != OK:
 		printerr(loader.get_last_error())
 		return false
 	var catalog := loader.get_catalog()

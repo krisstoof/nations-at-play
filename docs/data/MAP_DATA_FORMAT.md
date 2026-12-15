@@ -52,13 +52,19 @@ W `regions` każdy wpis zawiera region_id, source_geometry_type, bbox, projected
 
 ### map_meshes.json
 
-Czwarty produkt to [indeksowane siatki](../architecture/MAP_RENDERING.md) z osobnym `mesh_schema_version = 1`. Pole `geometry_schema_version` odpowiada schema_version geometrii. Plik powtarza metadane pochodzenia, odwzorowania, początku, skali i zasięgu mapy. `source_geometry_sha256` identyfikuje dokładne bajty map_geometry.json. Każdy region ma region_id oraz components. Każda część zawiera component_index, płaskie vertices w układzie mapy, indices i opis kolejnych buforów batches. Importer buduje je dopiero po walidacji geometrii. Wszystkie cztery produkty i raport są publikowane razem. Starszy zestaw bez siatek trzeba wygenerować ponownie.
+Czwarty produkt to [indeksowane siatki](../architecture/MAP_RENDERING.md) z osobnym `mesh_schema_version = 1`. Pole `geometry_schema_version` odpowiada schema_version geometrii. Plik powtarza metadane pochodzenia, odwzorowania, początku, skali i zasięgu mapy. `source_geometry_sha256` identyfikuje dokładne bajty map_geometry.json. Każdy region ma region_id oraz components. Każda część zawiera component_index, płaskie vertices w układzie mapy, indices i opis kolejnych buforów batches. Importer buduje je dopiero po walidacji geometrii. Wszystkie pięć produktów i raport są publikowane razem. Starszy zestaw bez siatek trzeba wygenerować ponownie.
+
+### map_labels.json
+
+Piąty produkt przechowuje wyłącznie definicje etykiet, bez geometrii. Powtarza sześć pól pochodzenia PRG oraz `projected_crs`, `meters_per_map_unit`, `origin_easting_m` i `origin_northing_m`. `label_schema_version` określa schemat. Tablica `labels` zawiera jedną kotwicę kraju, 16 regionów i 18 miast. Wpisy mają stabilny `id`, `kind`, `country_id`, `region_id`, `map_position` i priorytet. Miasta dodatkowo zawierają nazwę, rolę administracyjną oraz identyfikatory źródłowe PRNG/SIMC. Loader sprawdza metadane względem `map_geometry.json`, unikalność ID, przypisania regionów i skończone współrzędne.
+
+Kotwice kraju i województw importer wylicza algorytmem polylabel na geometrii w EPSG:2180; w MultiPolygon wybiera największy fragment, a otwory są uwzględniane. Współrzędne PRNG w EPSG:2180 przechodzą wspólny origin/scale: `x = (E - origin_easting_m) / meters_per_map_unit`, `y = (origin_northing_m - N) / meters_per_map_unit`. Dane i układ opisuje [architektura etykiet](../architecture/MAP_LABELS.md). Wszystkie pięć produktów i raport są publikowane razem.
 
 ### import_report.json
 
 Sekcja `mesh` obejmuje czasy, rozmiar i skrót, liczniki, błędy numeryczne, status oraz pomiary per_region. Status triangulacji pozostaje odrębny od oceny pokrycia A00.
 
-Raport zapisuje identyfikatory, skróty wejść, wersje środowiska, transformacje, atrybucję, tolerancje, liczności, pomiary pokrycia, ostrzeżenia, czas do przygotowania raportu oraz rozmiary i SHA-256 czterech produktów. Liczba wierzchołków obejmuje zamknięcia. Porównanie powtarzalności obejmuje cztery produkty dla identycznych wejść, wersji narzędzi, konfiguracji PROJ i środowiska. Raport zawiera zmienny czas wykonania.
+Raport zapisuje identyfikatory, skróty wejść, wersje środowiska, transformacje, atrybucję, tolerancje, liczności, pomiary pokrycia, ostrzeżenia, czas do przygotowania raportu oraz rozmiary i SHA-256 pięciu produktów. Liczba wierzchołków obejmuje zamknięcia. Porównanie powtarzalności obejmuje pięć produktów dla identycznych wejść, wersji narzędzi, konfiguracji PROJ i środowiska. Raport zawiera zmienny czas wykonania.
 
 ## Walidacja topologii
 

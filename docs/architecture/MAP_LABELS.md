@@ -1,0 +1,45 @@
+# Etykiety mapy
+
+Warstwa etykiet jest niezależna od siatek i obrysów renderera. `MapLabelDataLoader` wczytuje offline wygenerowane definicje, `MapLabelLayer` tworzy stały zestaw ekranowych kontrolek, `MapLabelStyle` określa hierarchię i progi zoomu, a `MapLabelLayout` rozwiązuje kolizje deterministycznie. Współrzędne etykiet regionów pochodzą z importu GIS, a pozycje miast z odrębnego źródła PRNG.
+
+## Dane i pozycje
+
+`docs/data/PRNG_CAPITALS.json` zawiera kuratorski wyciąg 18 oficjalnych rekordów miast PRNG wraz z ID PRNG/SIMC, identyfikatorem obiektu źródłowego, czasem pozyskania, adresem usługi WFS, CRS i SHA-256 odpowiedzi źródłowej. Plik powstaje poleceniem `tools/gis/extract_prng_capitals.py`; eksporter odrzuca części miejscowości i wybiera właściwą miejscowość miejską w wymaganym województwie. Opracowanie i warunki wykorzystania opisuje [rejestr źródeł](../data/DATA_LICENSING.md) i [atrybucje](../../ATTRIBUTIONS.md).
+
+Importer PRG oblicza punkty kotwiczące dla kraju i 16 województw raz, podczas importu, algorytmem polylabel z tolerancją 1 m. Dla MultiPolygon wybiera największy poprawny fragment. Polylabel uwzględnia otwory i granice. Wynik trafia do `map_labels.json`; nie jest przechowywana ani kopiowana geometria. Współrzędne źródłowe miast są w EPSG:2180. Importer wykorzystuje wspólny początek mapy i przelicza je do jednostek mapy:
+
+- `x = (E - origin_easting_m) / meters_per_map_unit`
+- `y = (origin_northing_m - N) / meters_per_map_unit`
+
+W grze kotwice mapy są zamieniane na lokalne współrzędne `MapArea` przez `MapCameraController.map_to_screen()`. Warstwa etykiet nie zmienia kamery ani danych domenowych.
+
+## Hierarchia i kolizje
+
+Zoom jest ilorazem efektywnej skali kamery i bazowej skali dopasowania. Domyślne progi z histerezą znajdują się w `map_label_style.gd`: kraj do ok. 1.45x, województwa od 1.55x, stolice od 2.65x. Histereza zapobiega migotaniu przy granicy progów. Etykiety kraju i regionów korzystają z nazw katalogu domenowego. Polska jest zapisana wielkimi literami z odstępem literowym, a prefiks „województwo” jest usuwany z nazwy regionu.
+
+Priorytet kraju wynosi 100, Warszawy 90, województw 70, pozostałych stolic 60. Układ mierzy tekst aktywną czcionką Godota, rezerwuje prostokąty markerów i przyjmuje pierwszy wolny kandydat miasta w kolejności: prawa, lewa, góra, dół, następnie cztery pozycje ukośne. Nie przesuwa punktu ani markera miasta. Etykieta o niższym priorytecie znika, jeżeli koliduje z wcześniejszą etykietą, markerem lub interfejsem. Prostokąty selektora i legendy oraz kompasu są pobierane z aktualnego układu UI; nagłówek, stopka i panel informacji pozostają poza przycinanym `MapArea`.
+
+`MapCameraController.transform_changed` emituje sygnał po zmianie transformacji, również podczas przesuwania. Warstwa aktualizuje pozycje po zmianie kamery, rozmiaru, układu panelu i legendy. Pomiary czcionki są buforowane, a węzły etykiet są tworzone tylko podczas konfiguracji warstwy. Mysz jest ignorowana przez warstwę.
+
+## Testy
+
+Uruchom syntetyczne testy etykiet i integrację rzeczywistej sceny z poleceniem:
+
+```sh
+godot --headless --path . --script res://tests/map/run_map_label_tests.gd
+```
+
+Testy GIS sprawdzają polylabel dla Polygon, otworów i MultiPolygon oraz transformację pozycji i kompletny zestaw stolic:
+
+```sh
+python -m unittest discover -s tests/gis -v
+```
+
+Zwykły import PRG jest offline względem źródła miast i korzysta z zatwierdzonego wyciągu. Odświeżenie wyciągu wykonuje osobne polecenie pobierające filtr WFS:
+
+```sh
+python tools/gis/extract_prng_capitals.py docs/data/PRNG_CAPITALS.json --download
+python tools/gis/import_prg.py --download
+```
+
+Najpierw przejrzyj zmianę źródła i jej SHA-256. Testy z innym katalogiem danych mogą użyć `--real-data=res://.godot/issue12-validation-1` po separatorze `--`.

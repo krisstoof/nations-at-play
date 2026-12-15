@@ -1,0 +1,339 @@
+{
+  "cities": [
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-5059",
+      "name": "Białystok",
+      "priority": 60,
+      "prng_id": "5059",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        593338.132855,
+        778756.299173
+      ],
+      "region_id": "PL-ADM1-20",
+      "role": "voivodeship_capital",
+      "simc_id": "0922410",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.5059",
+      "source_name": "Białystok",
+      "source_province": "podlaskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-13957",
+      "name": "Bydgoszcz",
+      "priority": 60,
+      "prng_id": "13957",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        584785.58,
+        433270.03
+      ],
+      "region_id": "PL-ADM1-04",
+      "role": "voivodeship_capital",
+      "simc_id": "0928363",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.13957",
+      "source_name": "Bydgoszcz",
+      "source_province": "kujawsko-pomorskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-32211",
+      "name": "Gdańsk",
+      "priority": 60,
+      "prng_id": "32211",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        720924.12,
+        477020.57
+      ],
+      "region_id": "PL-ADM1-22",
+      "role": "voivodeship_capital",
+      "simc_id": "0933016",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.32211",
+      "source_name": "Gdańsk",
+      "source_province": "pomorskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-35181",
+      "name": "Gorzów Wielkopolski",
+      "priority": 60,
+      "prng_id": "35181",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        547226.062753,
+        246108.818145
+      ],
+      "region_id": "PL-ADM1-08",
+      "role": "voivodeship_capital",
+      "simc_id": "0935140",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.35181",
+      "source_name": "Gorzów Wielkopolski",
+      "source_province": "lubuskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-51380",
+      "name": "Katowice",
+      "priority": 60,
+      "prng_id": "51380",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        266354.834991,
+        501678.403959
+      ],
+      "region_id": "PL-ADM1-24",
+      "role": "voivodeship_capital",
+      "simc_id": "0937474",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.51380",
+      "source_name": "Katowice",
+      "source_province": "śląskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-52837",
+      "name": "Kielce",
+      "priority": 60,
+      "prng_id": "52837",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        335138.02,
+        614758.99
+      ],
+      "region_id": "PL-ADM1-26",
+      "role": "voivodeship_capital",
+      "simc_id": "0945930",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.52837",
+      "source_name": "Kielce",
+      "source_province": "świętokrzyskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-61204",
+      "name": "Kraków",
+      "priority": 60,
+      "prng_id": "61204",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        244256.23,
+        567071.76
+      ],
+      "region_id": "PL-ADM1-12",
+      "role": "voivodeship_capital",
+      "simc_id": "0950463",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.61204",
+      "source_name": "Kraków",
+      "source_province": "małopolskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-70301",
+      "name": "Lublin",
+      "priority": 60,
+      "prng_id": "70301",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        382119.06,
+        749399.07
+      ],
+      "region_id": "PL-ADM1-06",
+      "role": "voivodeship_capital",
+      "simc_id": "0954700",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.70301",
+      "source_name": "Lublin",
+      "source_province": "lubelskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-92776",
+      "name": "Olsztyn",
+      "priority": 60,
+      "prng_id": "92776",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        657888.22,
+        598008.8
+      ],
+      "region_id": "PL-ADM1-28",
+      "role": "voivodeship_capital",
+      "simc_id": "0964465",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.92776",
+      "source_name": "Olsztyn",
+      "source_province": "warmińsko-mazurskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-93352",
+      "name": "Opole",
+      "priority": 60,
+      "prng_id": "93352",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        311739.449705,
+        424307.766832
+      ],
+      "region_id": "PL-ADM1-16",
+      "role": "voivodeship_capital",
+      "simc_id": "0965016",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.93352",
+      "source_name": "Opole",
+      "source_province": "opolskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-109574",
+      "name": "Poznań",
+      "priority": 60,
+      "prng_id": "109574",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        506994.04,
+        359820.27
+      ],
+      "region_id": "PL-ADM1-30",
+      "role": "voivodeship_capital",
+      "simc_id": "0969400",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.109574",
+      "source_name": "Poznań",
+      "source_province": "wielkopolskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-119861",
+      "name": "Rzeszów",
+      "priority": 60,
+      "prng_id": "119861",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        245845.78,
+        714674.89
+      ],
+      "region_id": "PL-ADM1-18",
+      "role": "voivodeship_capital",
+      "simc_id": "0974133",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.119861",
+      "source_name": "Rzeszów",
+      "source_province": "podkarpackie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-134621",
+      "name": "Szczecin",
+      "priority": 60,
+      "prng_id": "134621",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        626980.56,
+        204542.39
+      ],
+      "region_id": "PL-ADM1-32",
+      "role": "voivodeship_capital",
+      "simc_id": "0977976",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.134621",
+      "source_name": "Szczecin",
+      "source_province": "zachodniopomorskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-140213",
+      "name": "Toruń",
+      "priority": 60,
+      "prng_id": "140213",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        572300.88,
+        474465.57
+      ],
+      "region_id": "PL-ADM1-04",
+      "role": "voivodeship_capital",
+      "simc_id": "0982724",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.140213",
+      "source_name": "Toruń",
+      "source_province": "kujawsko-pomorskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-144333",
+      "name": "Warszawa",
+      "priority": 90,
+      "prng_id": "144333",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        486770.449258,
+        637349.830898
+      ],
+      "region_id": "PL-ADM1-14",
+      "role": "country_and_voivodeship_capital",
+      "simc_id": "0918123",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.144333",
+      "source_name": "Warszawa",
+      "source_province": "mazowieckie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-151543",
+      "name": "Wrocław",
+      "priority": 60,
+      "prng_id": "151543",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        361947.069746,
+        362739.429369
+      ],
+      "region_id": "PL-ADM1-02",
+      "role": "voivodeship_capital",
+      "simc_id": "0986283",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.151543",
+      "source_name": "Wrocław",
+      "source_province": "dolnośląskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-161263",
+      "name": "Zielona Góra",
+      "priority": 60,
+      "prng_id": "161263",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        458318.66,
+        259767.96
+      ],
+      "region_id": "PL-ADM1-08",
+      "role": "voivodeship_capital",
+      "simc_id": "0988313",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.161263",
+      "source_name": "Zielona Góra",
+      "source_province": "lubuskie"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-73598",
+      "name": "Łódź",
+      "priority": 60,
+      "prng_id": "73598",
+      "projected_crs": "EPSG:2180",
+      "projected_xy_m": [
+        432653.21,
+        531640.19
+      ],
+      "region_id": "PL-ADM1-10",
+      "role": "voivodeship_capital",
+      "simc_id": "0957650",
+      "source_feature_id": "M1_UrzedoweNazwyMiejscowosci.73598",
+      "source_name": "Łódź",
+      "source_province": "łódzkie"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "coordinate_reference_system": "EPSG:2180",
+    "dataset": "Państwowy Rejestr Nazw Geograficznych (PRNG)",
+    "feature_type": "M1_UrzedoweNazwyMiejscowosci",
+    "licence": "Dane bezpłatne i do dowolnego wykorzystania; Geoportal.gov.pl, PRNG.",
+    "provider": "Główny Urząd Geodezji i Kartografii",
+    "retrieved_at": "2026-12-15T18:47:27+01:00",
+    "source_response_sha256": "7ef23d1366b28d4bc043113b84f49ed57979b006d846582a5bcb79957e712735",
+    "source_url": "https://mapy.geoportal.gov.pl/wss/service/PZGiK/PRNG/WFS/GeographicalNames"
+  }
+}
