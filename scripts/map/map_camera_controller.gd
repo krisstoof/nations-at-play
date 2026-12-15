@@ -68,6 +68,13 @@ func pan_by(delta: Vector2) -> void:
 	_apply_transform()
 
 
+func keep_map_rect_visible(bounds: Rect2) -> void:
+	if not _configured:
+		return
+	camera_state.keep_rect_intersecting_view(bounds)
+	_apply_transform()
+
+
 func reset_view() -> void:
 	camera_state.reset_view()
 	set_process(camera_state.is_animating())

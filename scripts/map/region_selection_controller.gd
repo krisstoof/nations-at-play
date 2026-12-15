@@ -48,6 +48,12 @@ func get_hit_tester() -> HitTester:
 	return _hit_tester
 
 
+func get_selected_region_bounds() -> Rect2:
+	if _hit_tester == null or _selection == null:
+		return Rect2()
+	return _hit_tester.get_region_bounds(_selection.get_selected_region_id())
+
+
 func _on_click_requested(local_position: Vector2) -> void:
 	var map_position := _camera.screen_to_map(local_position)
 	var region_id := _hit_tester.find_region(map_position)

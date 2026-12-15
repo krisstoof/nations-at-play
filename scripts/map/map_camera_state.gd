@@ -143,6 +143,28 @@ func pan_by(delta: Vector2) -> void:
 		_zoom_anchor_screen += position - previous_position
 
 
+## Moves the camera only when a map-space rectangle is completely outside the
+## visible area. The requested translation is minimal; normal map bounds still
+## take precedence through pan_by() clamping.
+func keep_rect_intersecting_view(bounds: Rect2) -> void:
+	if not _ready_for_view() or not bounds.has_area() or not bounds.position.is_finite() or not bounds.size.is_finite():
+		return
+	var scale := get_effective_scale()
+	var screen_min := bounds.position * scale + position
+	var screen_max := bounds.end * scale + position
+	var delta := Vector2.ZERO
+	if screen_max.x < 0.0:
+		delta.x = -screen_max.x
+	elif screen_min.x > viewport_size.x:
+		delta.x = viewport_size.x - screen_min.x
+	if screen_max.y < 0.0:
+		delta.y = -screen_max.y
+	elif screen_min.y > viewport_size.y:
+		delta.y = viewport_size.y - screen_min.y
+	if not delta.is_zero_approx():
+		pan_by(delta)
+
+
 func screen_to_map(point: Vector2) -> Vector2:
 	var scale := get_effective_scale()
 	if scale <= 0.0:

@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/map/atlas_frame.gd" id="3"]
 [ext_resource type="Script" path="res://scripts/map/map_camera_controller.gd" id="4"]
 [ext_resource type="Script" path="res://scripts/map/atlas_overlay.gd" id="5"]
+[ext_resource type="PackedScene" path="res://scenes/ui/region_info_panel.tscn" id="6"]
 
 [node name="Main" type="Control" unique_id=1560300703]
 layout_mode = 3
@@ -52,3 +53,5 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 script = ExtResource("5")
+
+[node name="RegionInfoPanel" parent="." instance=ExtResource("6")]

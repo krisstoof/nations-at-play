@@ -1,0 +1,67 @@
+extends Node
+class_name RegionInfoController
+
+signal panel_open_changed(is_open: bool)
+
+const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
+const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
+const RegionSelection = preload("res://scripts/map/region_selection.gd")
+const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
+const RegionInfoViewModelScript = preload("res://scripts/ui/region_info_view_model.gd")
+
+var _catalog: WorldCatalog
+var _selection_controller: SelectionController
+var _panel: RegionInfoPanelScript
+var _configured := false
+
+
+func configure(catalog: WorldCatalog, selection_controller: SelectionController, panel: RegionInfoPanelScript) -> Error:
+	if _configured or catalog == null or selection_controller == null or panel == null:
+		return ERR_INVALID_PARAMETER
+	_catalog = catalog
+	_selection_controller = selection_controller
+	_panel = panel
+	_selection_controller.selection_changed.connect(_on_selection_changed)
+	_panel.close_requested.connect(_on_close_requested)
+	_configured = true
+	_on_selection_changed("", _selection_controller.get_selected_region_id())
+	return OK
+
+
+func is_open() -> bool:
+	return _panel != null and _panel.visible
+
+
+func get_panel() -> RegionInfoPanelScript:
+	return _panel
+
+
+func _on_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
+	if not _configured:
+		return
+	if current_region_id.is_empty():
+		_panel.set_view_model(null)
+		_set_open(false)
+		return
+	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, current_region_id)
+	if not view_model.is_available:
+		_panel.set_view_model(null)
+		_set_open(false)
+		return
+	_panel.set_view_model(view_model)
+	_set_open(true)
+
+
+func _on_close_requested() -> void:
+	if _selection_controller == null:
+		return
+	var selection: RegionSelection = _selection_controller.get_selection_state()
+	if selection != null:
+		selection.clear()
+
+
+func _set_open(value: bool) -> void:
+	if _panel.visible == value:
+		return
+	_panel.visible = value
+	panel_open_changed.emit(value)

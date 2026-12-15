@@ -1,0 +1,326 @@
+extends SceneTree
+
+const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
+const Region = preload("res://scripts/domain/geography/region_definition.gd")
+const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
+const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
+const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+const Renderer = preload("res://scripts/map/map_renderer.gd")
+const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
+const RegionInfoController = preload("res://scripts/ui/region_info_controller.gd")
+const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
+const PanelScene = preload("res://scenes/ui/region_info_panel.tscn")
+const AtlasOverlay = preload("res://scripts/map/atlas_overlay.gd")
+const Fixture = preload("res://tests/map/region_selection_fixture.gd")
+
+const NO_BREAK_SPACE := " "
+const REGION_A := "TEST-01"
+const REGION_B := "TEST-02"
+
+var passed := 0
+var failed := 0
+var _host: Control
+var _camera: CameraController
+var _atlas: Control
+var _panel: Control
+var _selection: SelectionController
+var _info: RegionInfoController
+var _renderer: Renderer
+var _event_counts := {"click": 0, "selection": 0}
+
+
+func _initialize() -> void:
+	await process_frame
+	view_model_tests()
+	await panel_integration_tests()
+	print("Region info tests: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed > 0 else 0)
+
+
+func check(condition: bool, label: String) -> void:
+	if condition:
+		passed += 1
+	else:
+		failed += 1
+		printerr("FAIL: ", label)
+
+
+func _make_catalog(population: int = -1, synthetic := false, reference_date := "2024-12-31") -> WorldCatalog:
+	var catalog := WorldCatalog.new()
+	var country := Country.new("PL", "Polska", "PL")
+	catalog.add_country(country)
+	var ref := GeometryReference.new("fixture", "02", "EPSG:4258", "2025-01-01")
+	var region := Region.new("PL-ADM1-02", "Zachodniopomorskie", "PL", "PL", 1, "02", ref)
+	catalog.add_region(region)
+	var empty_ref := GeometryReference.new("fixture", "14", "EPSG:4258", "2025-01-01")
+	catalog.add_region(Region.new("PL-ADM1-14", "Mazowieckie", "PL", "PL", 1, "14", empty_ref))
+	var child_ref := GeometryReference.new("fixture", "0201", "EPSG:4258", "2025-01-01")
+	catalog.add_region(Region.new("PL-ADM2-0201", "Testowy powiat", "PL", "PL-ADM1-02", 2, "0201", child_ref))
+	if population >= 0:
+		catalog.add_population_snapshot(PopulationSnapshot.new("PL-ADM1-02", population, "fixture-source", reference_date, synthetic))
+	return catalog
+
+
+func _make_fixture_info_catalog() -> WorldCatalog:
+	var catalog := WorldCatalog.new()
+	catalog.add_country(Country.new("T", "Państwo testowe", "T"))
+	for definition in [[REGION_A, "Region testowy o wyjątkowo długiej nazwie administracyjnej", "01"], [REGION_B, "Region B", "02"]]:
+		var reference := GeometryReference.new("fixture", definition[2], "EPSG:4258", "2025-01-01")
+		catalog.add_region(Region.new(definition[0], definition[1], "T", "T", 1, definition[2], reference))
+	catalog.add_population_snapshot(PopulationSnapshot.new(REGION_A, 1234567, "panel-fixture", "2024-12-31", false))
+	return catalog
+
+
+func view_model_tests() -> void:
+	var catalog := _make_catalog(1234)
+	var model := RegionInfoViewModel.new(catalog, "PL-ADM1-02")
+	check(model.is_available and model.region_id == "PL-ADM1-02", "view model resolves region by stable ID")
+	check(model.region_name == "Zachodniopomorskie" and model.country_name == "Polska", "view model exposes region and country names")
+	check(model.administrative_type == "Województwo" and model.source_code == "02" and model.source_code_label == "Kod TERYT",
+		"Polish ADM1 type and leading-zero TERYT code are preserved")
+	check(model.has_population and model.population_text == "1" + NO_BREAK_SPACE + "234", "real snapshot count is exact and grouped with nonbreaking space")
+	check(model.population_reference_date == "2024-12-31" and model.population_reference_date_text == "31.12.2024",
+		"population source date stays unchanged and gets Polish display format")
+	check(model.population_source == "fixture-source" and model.population_status.is_empty(), "real snapshot source is visible without synthetic label")
+	var missing := RegionInfoViewModel.new(catalog, "PL-ADM1-14")
+	check(not missing.has_population and missing.population_text == "Brak danych" and missing.population_reference_date_text.is_empty()
+		and missing.population_source.is_empty(), "missing snapshot has no fake zero, date, or source")
+	var synthetic_catalog := _make_catalog(0, true, "")
+	var synthetic := RegionInfoViewModel.new(synthetic_catalog, "PL-ADM1-02")
+	check(synthetic.has_population and synthetic.population_text == "0", "known zero remains a measured value")
+	check(synthetic.population_is_synthetic and synthetic.population_status == "Dane testowe"
+		and synthetic.population_reference_date_text.is_empty(), "synthetic snapshot is explicitly labeled and permits absent date")
+	check(RegionInfoViewModel.format_population(1234) == "1" + NO_BREAK_SPACE + "234"
+		and RegionInfoViewModel.format_population(123456) == "123" + NO_BREAK_SPACE + "456"
+		and RegionInfoViewModel.format_population(1234567) == "1" + NO_BREAK_SPACE + "234" + NO_BREAK_SPACE + "567"
+		and RegionInfoViewModel.format_population(1234567890) == "1" + NO_BREAK_SPACE + "234" + NO_BREAK_SPACE + "567" + NO_BREAK_SPACE + "890",
+		"integer formatting groups large values without floating point")
+	check(RegionInfoViewModel.format_date("") == "" and RegionInfoViewModel.format_date("2024-12-31") == "31.12.2024",
+		"optional dates format or remain empty")
+	var child := RegionInfoViewModel.new(catalog, "PL-ADM2-0201")
+	check(child.administrative_type == "Jednostka administracyjna · poziom 2", "non-ADM1 uses a neutral level fallback")
+	check(not RegionInfoViewModel.new(catalog, "UNKNOWN").is_available and not RegionInfoViewModel.new(null, "PL-ADM1-02").is_available,
+		"unknown region and missing input fail safely")
+
+
+func panel_integration_tests() -> void:
+	var fixture := Fixture.new()
+	check(fixture.setup() == OK, "synthetic map data and meshes load")
+	_host = Control.new()
+	_host.size = Vector2(1280, 720)
+	root.add_child(_host)
+	_camera = CameraController.new()
+	_camera.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_host.add_child(_camera)
+	_renderer = Renderer.new()
+	check(_renderer.build(fixture.data, fixture.meshes) == OK, "synthetic map renderer builds")
+	_camera.add_child(_renderer)
+	check(_camera.configure(_renderer, _renderer.get_map_bounds()), "synthetic camera configures")
+	_selection = SelectionController.new()
+	_host.add_child(_selection)
+	check(_selection.configure(fixture.data, _camera, _renderer) == OK, "selection controller configures")
+	_panel = PanelScene.instantiate()
+	_panel.name = "RegionInfoPanel"
+	_host.add_child(_panel)
+	_panel.set_panel_width(320.0)
+	_panel.offset_top = 0.0
+	_panel.offset_bottom = 0.0
+	_atlas = AtlasOverlay.new()
+	_atlas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_host.add_child(_atlas)
+	# Keep the info panel above the decorative overlay.
+	_host.move_child(_panel, _host.get_child_count() - 1)
+	_info = RegionInfoController.new()
+	_host.add_child(_info)
+	check(_info.configure(_make_fixture_info_catalog(), _selection, _panel) == OK, "info controller configures from the indexed catalog")
+	_info.panel_open_changed.connect(_on_test_panel_open_changed)
+	_camera.click_requested.connect(func(_point: Vector2): _event_counts["click"] += 1)
+	_selection.selection_changed.connect(func(_previous: String, _current: String): _event_counts["selection"] += 1)
+	await process_frame
+	check(not _panel.visible, "panel starts hidden")
+	var panel_instance_id := _panel.get_instance_id()
+	var original_mesh: ArrayMesh = (_renderer.get_region(REGION_A).get_child(0) as MeshInstance2D).mesh
+	var overlay_builds_before := _renderer.get_selection_overlay().get_mesh_build_count()
+	var initial_clicks := int(_event_counts["click"])
+	var initial_selections := int(_event_counts["selection"])
+	# Positive control ensures the closure counters are live.
+	_push_map_click(Vector2(10.5, 2.5))
+	check(int(_event_counts["click"]) == initial_clicks + 1 and int(_event_counts["selection"]) == initial_selections + 1
+		and _selection.get_selected_region_id() == REGION_B, "positive click increments shared counters and opens for region B")
+	check(_panel.visible and _panel.get_instance_id() == panel_instance_id, "selecting B opens the same panel instance")
+	check(_camera.size.x < _host.size.x and _atlas.get_reserved_right_width() > 0.0
+		and _atlas.get_compass_center().x < _camera.size.x,
+		"open panel reserves map width and moves atlas decorations")
+	var map_scale_before := _camera.get_camera_state().zoom
+	var click_count_before_panel_input := int(_event_counts["click"])
+	var selection_count_before_panel_input := int(_event_counts["selection"])
+	var panel_point := _panel.get_global_rect().position + Vector2(50, 90)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, panel_point)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, panel_point)
+	_push_button(root, MOUSE_BUTTON_WHEEL_UP, true, panel_point)
+	_push_button(root, MOUSE_BUTTON_RIGHT, true, panel_point)
+	_push_button(root, MOUSE_BUTTON_RIGHT, false, panel_point)
+	check(_selection.get_selected_region_id() == REGION_B and not _camera.is_dragging()
+		and _camera.get_camera_state().target_zoom == map_scale_before,
+		"panel blocks selection, camera wheel zoom, and right-button drag")
+	check(int(_event_counts["click"]) == click_count_before_panel_input
+		and int(_event_counts["selection"]) == selection_count_before_panel_input,
+		"panel input emits no map click or selection signal")
+	# Region B has no measurement; all old panel values are replaced.
+	var displayed_population: Label = _panel.get_node("Padding/Content/Scroll/Details/PopulationValue")
+	var displayed_date: Label = _panel.get_node("Padding/Content/Scroll/Details/PopulationDate")
+	var displayed_source: Label = _panel.get_node("Padding/Content/Scroll/Details/PopulationSource")
+	check(displayed_population.text == "Brak danych" and not displayed_date.visible and not displayed_source.visible,
+		"panel shows missing population without stale date or source")
+	_selection.get_selection_state().select(REGION_A)
+	check(_panel.visible and _panel.get_instance_id() == panel_instance_id, "B-to-A change updates the existing panel")
+	check(displayed_population.text == "1" + NO_BREAK_SPACE + "234" + NO_BREAK_SPACE + "567"
+		and displayed_date.text == "Data odniesienia: 31.12.2024" and displayed_source.text == "Źródło: panel-fixture",
+		"selected region displays exact count, reference date, and source")
+	_selection.get_selection_state().select(REGION_B)
+	check(displayed_population.text == "Brak danych" and not displayed_date.visible and not displayed_source.visible,
+		"changing from a measured region to missing data clears every stale population field")
+	_camera.click_requested.emit(_camera.map_to_screen(Vector2(9, 2)))
+	check(not _panel.visible and _selection.get_selected_region_id().is_empty(),
+		"clicking empty map space while open clears the selection and panel")
+	_selection.get_selection_state().select(REGION_A)
+	check(_panel.get_instance_id() == panel_instance_id, "reselecting the same ID creates no panel instance")
+	var connection_count := _selection.get_signal_connection_list("selection_changed").size()
+	for index in 100:
+		_selection.get_selection_state().select(REGION_A if index % 2 == 0 else REGION_B)
+	check(_panel.get_instance_id() == panel_instance_id and _host.get_child_count() == 5,
+		"100 selection changes keep a stable panel and scene node count")
+	check(_selection.get_signal_connection_list("selection_changed").size() == connection_count,
+		"selection listener count remains stable")
+	check(_renderer.get_selection_overlay().get_mesh_build_count() <= overlay_builds_before + 2
+		and (_renderer.get_region(REGION_A).get_child(0) as MeshInstance2D).mesh == original_mesh,
+		"selection changes preserve region meshes and cached outlines")
+	# Home resets only the camera; selection and panel remain.
+	_push_key(root, KEY_HOME)
+	check(_panel.visible and not _selection.get_selected_region_id().is_empty(), "Home preserves selected region and panel")
+	# First Escape cancels the gesture, second clears selection and closes panel.
+	var drag_point := _camera.map_to_viewport(Vector2(7, 2))
+	_camera._begin_drag(_camera.get_global_transform_with_canvas().affine_inverse() * drag_point)
+	_push_key(root, KEY_ESCAPE)
+	check(not _camera.is_dragging() and _panel.visible, "Escape during drag cancels only the gesture")
+	_push_key(root, KEY_ESCAPE)
+	check(not _panel.visible and _selection.get_selected_region_id().is_empty(), "idle Escape clears selection and closes panel")
+	# Clicking an empty map area also closes the panel.
+	_push_map_click(Vector2(9, 2))
+	check(not _panel.visible and _selection.get_selected_region_id().is_empty(), "empty map click leaves panel hidden")
+	# Close button consumes the click before the map can see it.
+	_push_map_click(Vector2(0.5, 2))
+	var close_button: Button = _panel.get_node("Padding/Content/Header/CloseButton")
+	var close_point := close_button.get_global_rect().get_center()
+	var clicks_before_close := int(_event_counts["click"])
+	_push_button(root, MOUSE_BUTTON_LEFT, true, close_point)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, close_point)
+	check(not _panel.visible and _selection.get_selected_region_id().is_empty(), "close button clears selection and hides panel")
+	check(int(_event_counts["click"]) == clicks_before_close, "close-button click does not leak to MapArea")
+	# Focus loss clears pending camera gestures even with the panel present.
+	_push_button(root, MOUSE_BUTTON_RIGHT, true, _camera.map_to_viewport(Vector2(0.5, 2)))
+	_camera._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	check(not _camera.is_dragging(), "focus loss does not leave camera drag active")
+	# Opening and closing at representative zoom levels preserves the relative zoom.
+	for level in [1.0, 4.0, 16.0]:
+		_selection.get_selection_state().clear()
+		await process_frame
+		_camera.camera_state.zoom = level
+		_camera.camera_state.target_zoom = level
+		_camera.camera_state.position = _camera.size * 0.5 - _camera.camera_state.map_bounds.get_center() * _camera.get_effective_scale()
+		_camera._apply_transform()
+		_selection.get_selection_state().select(REGION_A)
+		await process_frame
+		check(_panel.visible and is_equal_approx(_camera.camera_state.zoom, level),
+			"opening panel at %.0fx preserves zoom" % level)
+		_selection.get_selection_state().clear()
+		await process_frame
+		check(not _panel.visible and is_equal_approx(_camera.camera_state.zoom, level),
+			"closing panel at %.0fx preserves zoom" % level)
+	# Opening during a zoom keeps the transform that was visible at that instant.
+	_camera.reset_view()
+	_camera.zoom_at(_camera.size * 0.5, 4.0)
+	_camera._process(0.016)
+	var in_flight_zoom := _camera.camera_state.zoom
+	_selection.get_selection_state().select(REGION_A)
+	await process_frame
+	check(_panel.visible and is_equal_approx(_camera.camera_state.zoom, in_flight_zoom)
+		and _camera.camera_state.position.is_finite(), "opening during zoom preserves the visible transform")
+	_selection.get_selection_state().clear()
+	await process_frame
+	# Exercise all requested logical viewport sizes and a narrow/tall case.
+	for dimensions in [Vector2(1280, 720), Vector2(1600, 900), Vector2(1920, 1080), Vector2(2560, 1440), Vector2(720, 1280)]:
+		_host.size = dimensions
+		_panel.set_panel_width(minf(360.0, maxf(280.0, dimensions.x * 0.30)))
+		await process_frame
+		_selection.get_selection_state().select(REGION_A)
+		await process_frame
+		var title: Label = _panel.get_node("Padding/Content/Scroll/Details/Name")
+		var scroll: ScrollContainer = _panel.get_node("Padding/Content/Scroll")
+		check(title.autowrap_mode != TextServer.AUTOWRAP_OFF and close_button.visible,
+			"long region name wraps and close control remains available at %s" % dimensions)
+		check(title.get_global_rect().size.x <= scroll.size.x + 1.0,
+			"long region title stays within available panel width at %s" % dimensions)
+		check(_panel.get_global_rect().end.x <= _host.get_global_rect().end.x + 0.1,
+			"panel stays within viewport width at %s" % dimensions)
+		_selection.get_selection_state().clear()
+		await process_frame
+	# Resize with an open panel preserves zoom and valid transforms.
+	_selection.get_selection_state().select(REGION_A)
+	_camera.zoom_at(Vector2(300, 240), 4.0)
+	_camera._process(0.016)
+	var zoom_before_resize := _camera.camera_state.zoom
+	_host.size = Vector2(1600, 900)
+	await process_frame
+	check(_panel.visible and is_equal_approx(_camera.camera_state.zoom, zoom_before_resize)
+		and _camera.camera_state.position.is_finite(), "resize with open panel preserves zoom and camera state")
+	# Close through signal path to restore full map area, then tear down.
+	_selection.get_selection_state().clear()
+	await process_frame
+	check(_camera.size.x == _host.size.x and _atlas.get_reserved_right_width() == 0.0,
+		"closing panel restores full map area and atlas space")
+	_host.free()
+	fixture.cleanup()
+
+
+func _on_test_panel_open_changed(is_open: bool) -> void:
+	var width := minf(360.0, maxf(280.0, _host.size.x * 0.30))
+	_panel.set_panel_width(width)
+	_camera.offset_right = -width if is_open else 0.0
+	_atlas.set_reserved_right_width(width if is_open else 0.0)
+	if is_open:
+		call_deferred("_reveal_selected_after_layout")
+
+
+func _reveal_selected_after_layout() -> void:
+	await process_frame
+	if _panel.visible:
+		_camera.keep_map_rect_visible(_selection.get_selected_region_bounds())
+
+
+func _push_map_click(map_point: Vector2) -> void:
+	var point := _camera.map_to_viewport(map_point)
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	root.push_input(motion, true)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, point)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, point)
+
+
+func _push_button(viewport: Viewport, button: MouseButton, pressed: bool, point: Vector2) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	event.position = point
+	event.global_position = point
+	event.factor = 1.0
+	viewport.push_input(event, true)
+
+
+func _push_key(viewport: Viewport, key: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.pressed = true
+	viewport.push_input(event, true)

@@ -62,6 +62,11 @@ func get_region_rings(region_id: String) -> Array[PackedVector2Array]:
 	return result
 
 
+func get_region_bounds(region_id: String) -> Rect2:
+	var region: Dictionary = _regions_by_id.get(region_id, {})
+	return region.get("bounds", Rect2())
+
+
 func find_region(map_position: Vector2) -> String:
 	if not _configured or not map_position.is_finite() or not _contains(_map_bounds, map_position):
 		return ""

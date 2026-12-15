@@ -229,15 +229,23 @@ func input_and_renderer_tests() -> void:
 		"A-B-A selection prepares a region outline once and reuses cached A")
 
 	# Pan, wheel, Home and secondary buttons do not alter the selected ID.
-	var click_requests := 0
-	var selection_changes := 0
-	camera.click_requested.connect(func(_point: Vector2): click_requests += 1)
-	controller.selection_changed.connect(func(_previous: String, _current: String): selection_changes += 1)
+	var signal_counts := {"click_requests": 0, "selection_changes": 0}
+	camera.click_requested.connect(func(_point: Vector2): signal_counts["click_requests"] += 1)
+	controller.selection_changed.connect(func(_previous: String, _current: String): signal_counts["selection_changes"] += 1)
 	camera.reset_view()
 	region_screen = camera.map_to_screen(map_point)
-	var baseline_clicks := click_requests
-	var baseline_changes := selection_changes
 	var second_screen := camera.map_to_screen(Vector2(10.5, 2.5))
+	# Positive control: shared Dictionary mutation is visible outside each lambda.
+	_push_button(root, MOUSE_BUTTON_LEFT, true, second_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, second_screen)
+	check(signal_counts["click_requests"] == 1 and signal_counts["selection_changes"] == 1
+		and controller.get_selected_region_id() == SECOND_REGION, "positive click updates shared signal counters")
+	_push_button(root, MOUSE_BUTTON_LEFT, true, region_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, region_screen)
+	check(signal_counts["click_requests"] == 2 and signal_counts["selection_changes"] == 2
+		and controller.get_selected_region_id() == FIRST_REGION, "positive reselection increments both counters")
+	var baseline_clicks: int = signal_counts["click_requests"]
+	var baseline_changes: int = signal_counts["selection_changes"]
 	# PPM -> LMB -> LMB release -> PPM release.
 	_push_button(root, MOUSE_BUTTON_RIGHT, true, region_screen)
 	_push_button(root, MOUSE_BUTTON_LEFT, true, second_screen)
@@ -269,7 +277,7 @@ func input_and_renderer_tests() -> void:
 	check(camera.is_dragging() and controller.get_selected_region_id() == FIRST_REGION,
 		"drag suppresses clicks on another region and empty area")
 	_push_button(root, MOUSE_BUTTON_RIGHT, false, region_screen + Vector2(30, 0))
-	check(click_requests == baseline_clicks and selection_changes == baseline_changes,
+	check(signal_counts["click_requests"] == baseline_clicks and signal_counts["selection_changes"] == baseline_changes,
 		"mixed drag and LMB sequences emit no click or selection signals")
 	_push_button(root, MOUSE_BUTTON_RIGHT, true, region_screen)
 	_push_button(root, MOUSE_BUTTON_RIGHT, false, region_screen)
