@@ -39,8 +39,15 @@ Pełna [specyfikacja MVP 0.1](docs/MVP.md) opisuje scenariusz, pętlę rozgrywki
 - Symulacja oddzielona od prezentacji; nie tworzymy obiektu dla każdego mieszkańca.
 - Działania gracza odbywają się na poziomie regionu / grupy, a nie jednostek fizycznych.
 - Traktujemy dane geograficzne i demograficzne jako **przybliżenia z konkretnego roku**, nie jako aktualną „prawdę na żywo”.
-- Nie wykorzystujemy bez zezwolenia kafelków, oznaczeń ani interfejsu Google Maps. Respektujemy licencje danych oraz zasady atrybucji.
+- Wykluczamy zasoby i usługi Google Maps oraz korzystanie z publicznych serwerów kafelków OSM jako zaplecza gry.
 - Dane mapowe i kod rozdzielone: repozytorium nie musi zawierać dużych plików źródłowych.
+
+## Licencje i źródła
+Decyzja o licencji autorskiego kodu gry pozostaje po stronie właściciela. Osobno dokumentujemy prawa do danych, silnika i bibliotek.
+
+- [Rejestr źródeł i zasady dopuszczania danych](docs/data/DATA_LICENSING.md)
+- [Źródła i przetworzenia danych wykorzystanych w grze](ATTRIBUTIONS.md)
+- [Godot, narzędzia GIS i wymagane informacje o oprogramowaniu](THIRD_PARTY_NOTICES.md)
 
 ## Plan
 Zobacz [docs/ROADMAP.md](docs/ROADMAP.md) oraz [GitHub Issues](../../issues) — zadania zawierają kryteria akceptacji.

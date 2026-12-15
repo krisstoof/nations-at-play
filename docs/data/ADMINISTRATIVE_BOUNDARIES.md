@@ -44,13 +44,7 @@ Wszystkie kody TERYT traktować jako tekst, również przy otwieraniu CSV w arku
 
 ## Wykorzystanie w grze i redystrybucja
 
-Porównano [tekst z 2024 r.](https://eli.gov.pl/api/acts/DU/2024/1151/text.html) z [tekstem jednolitym z 2026 r.](https://eli.gov.pl/api/acts/DU/2026/1389/text.pdf). W zakresie PRG art. 40a ust. 2 pkt 1 lit. a znosi opłatę, art. 40c ust. 5 wyłącza wydawanie licencji, a ust. 3 wymaga wskazania źródła w publikowanym opracowaniu. Nie znaleziono późniejszej zmiany tych zasad ani osobnych warunków w ZIP lub przy odnośniku do edycji.
-
-[Ustawa o otwartych danych](https://eli.gov.pl/api/acts/DU/2023/1524/text.html) w art. 2 pkt 12 i art. 5 przewiduje ponowne wykorzystanie w dowolnym celu. W połączeniu z powyższymi przepisami pozwala to wykorzystać i rozpowszechniać dane oraz opracowaną mapę również w płatnej grze, przy zachowaniu warunków źródłowych. Stosować [warunki GUGiK](https://www.gov.pl/web/gugik/ponowne-wykorzystanie-informacji-sektora-publicznego) w napisach gry i dokumentacji każdej dystrybucji danych. Podać urząd, czas wytworzenia i pozyskania, rzeczywiste przetworzenia oraz znanego twórcę, jeśli dotyczy. Wydanie określa rok wytworzenia, brak osobnej deklaracji dokładnego dnia produkcji paczki.
-
-> Źródło danych: Główny Urząd Geodezji i Kartografii, Państwowy Rejestr Granic (PRG), stan podziału administracyjnego na 01.01.2025. Edycja 2025, pobrano 14.12.2026. Opracowanie Nations at Play obejmuje wybór województw i zestawienie kodów z TERC GUS na 01.01.2025.
-
-Po konwersji uzupełnić opis o faktyczne transformacje i uproszczenia. Licencja kodu nie obejmuje PRG. Nie przypisujemy danym CC, MIT ani ODbL. Ogólna polityka źródeł zewnętrznych pozostaje w #5.
+[Rejestr źródeł](DATA_LICENSING.md) opisuje odrębne podstawy wykorzystania PRG i TERC, warunki komercyjne i kontrolę przed wydaniem. Do opracowania dołączyć [atrybucje obu źródeł](../../ATTRIBUTIONS.md) wraz z opisem przetworzeń.
 
 ## Powtórzenie kontroli
 
