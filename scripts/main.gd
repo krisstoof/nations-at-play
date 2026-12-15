@@ -12,6 +12,7 @@ const MapModeSelectorScript = preload("res://scripts/ui/map_mode_selector.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
+const CAMERA_LAYOUT_MARGIN := 24.0
 
 @onready var renderer: MapRendererScript = $MapArea/MapRoot
 @onready var status: Label = $StatusOverlay
@@ -25,6 +26,7 @@ var map_mode_controller: MapModeControllerScript
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
 var _reveal_generation := 0
+var _mode_reveal_generation := 0
 
 
 func _ready() -> void:
@@ -64,6 +66,8 @@ func setup_from_data(data: MapData, meshes: MeshData) -> Error:
 		return ERR_INVALID_DATA
 	if not camera.configure(renderer, renderer.get_map_bounds()):
 		return ERR_INVALID_DATA
+	camera.set_fit_rect(get_camera_fit_rect())
+	camera.user_interaction_started.connect(_on_camera_user_interaction)
 	selection_controller = SelectionController.new()
 	selection_controller.name = "RegionSelectionController"
 	add_child(selection_controller)
@@ -107,11 +111,21 @@ func _on_map_mode_requested(mode: int) -> void:
 
 
 func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
+	var selected_id := ""
+	var selected_point := Vector2.ZERO
+	var should_reveal := false
+	if selection_controller != null and region_info_controller != null and region_info_controller.is_open() \
+			and selection_controller.has_selected_map_point():
+		selected_id = selection_controller.get_selected_region_id()
+		selected_point = selection_controller.get_selected_map_point()
+		should_reveal = _is_map_point_visible(selected_point, get_map_exclusion_rects())
 	map_mode_selector.set_active_mode(current_mode)
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
 	atlas_overlay.set_map_mode(current_mode)
-	if region_info_controller != null and region_info_controller.is_open():
-		_schedule_selected_region_reveal()
+	_mode_reveal_generation += 1
+	if should_reveal:
+		call_deferred("_reveal_selected_after_mode_layout", selected_id, selected_point,
+			_mode_reveal_generation, _reveal_generation)
 
 
 ## Returns current overlay-control bounds in MapArea-local logical pixels.
@@ -142,6 +156,45 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 	return result
 
 
+func get_camera_fit_rect() -> Rect2:
+	var fit_rect := Rect2(Vector2.ZERO, camera.size)
+	var exclusions := get_map_exclusion_rects()
+	if not exclusions.is_empty():
+		var left_edge := exclusions[0].end.x
+		if camera.size.x - left_edge > CAMERA_LAYOUT_MARGIN * 2.0:
+			fit_rect.position.x = left_edge
+			fit_rect.size.x = camera.size.x - left_edge
+	return fit_rect
+
+
+func _is_map_point_visible(map_point: Vector2, exclusions: Array[Rect2]) -> bool:
+	var screen_point := camera.map_to_screen(map_point)
+	if not Rect2(Vector2.ZERO, camera.size).has_point(screen_point):
+		return false
+	for rect in exclusions:
+		if rect.has_point(screen_point):
+			return false
+	return true
+
+
+func _reveal_selected_after_mode_layout(selected_id: String, map_point: Vector2,
+		mode_generation: int, reveal_generation: int) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if mode_generation != _mode_reveal_generation or reveal_generation != _reveal_generation:
+		return
+	if region_info_controller == null or not region_info_controller.is_open() \
+			or selection_controller.get_selected_region_id() != selected_id \
+			or not selection_controller.has_selected_map_point() \
+			or not selection_controller.get_selected_map_point().is_equal_approx(map_point):
+		return
+	var screen_point := camera.map_to_screen(map_point)
+	for rect in get_map_exclusion_rects():
+		if rect.has_point(screen_point):
+			camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN, get_map_exclusion_rects())
+			return
+
+
 func _panel_width() -> float:
 	return minf(360.0, maxf(280.0, size.x * 0.30))
 
@@ -151,26 +204,26 @@ func _on_main_resized() -> void:
 		return
 	region_info_panel.set_panel_width(_panel_width())
 	if region_info_controller != null:
-		_apply_panel_layout(region_info_controller.is_open())
+		_apply_panel_layout(region_info_controller.is_open(), false)
 
 
 func _on_panel_open_changed(is_open: bool) -> void:
-	_apply_panel_layout(is_open)
+	_apply_panel_layout(is_open, is_open)
 
 
-func _apply_panel_layout(is_open: bool) -> void:
+func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
 	_reveal_generation += 1
 	var width := _panel_width()
 	region_info_panel.set_panel_width(width)
 	camera.offset_right = -width if is_open else 0.0
 	atlas_overlay.set_reserved_right_width(width if is_open else 0.0)
-	if is_open:
+	if is_open and reveal_on_open:
 		_schedule_selected_region_reveal()
 
 
 func _on_map_area_resized() -> void:
-	if region_info_controller != null and region_info_controller.is_open():
-		_schedule_selected_region_reveal()
+	if camera != null and camera.camera_state != null:
+		camera.set_fit_rect(get_camera_fit_rect())
 
 
 func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
@@ -178,6 +231,11 @@ func _on_region_selection_changed(_previous_region_id: String, current_region_id
 	if current_region_id.is_empty() or region_info_controller == null or not region_info_controller.is_open():
 		return
 	_schedule_selected_region_reveal()
+
+
+func _on_camera_user_interaction() -> void:
+	_reveal_generation += 1
+	_mode_reveal_generation += 1
 
 
 func _schedule_selected_region_reveal() -> void:
@@ -207,4 +265,4 @@ func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 	if use_click_point and selection_controller.has_selected_map_point():
 		camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN, get_map_exclusion_rects())
 	else:
-		camera.keep_map_rect_visible(bounds, REGION_SAFE_MARGIN)
+		camera.keep_map_rect_visible(bounds, REGION_SAFE_MARGIN, get_map_exclusion_rects())

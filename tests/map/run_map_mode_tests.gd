@@ -338,6 +338,19 @@ func main_scene_integration_test() -> void:
 		await process_frame
 		check(main.region_info_controller.is_open() and main.renderer.get_region(Fixture.ID).is_selected(),
 			"synthetic scene selection opens its information panel")
+		main.camera.reset_view()
+		var available_fit: Rect2 = main.get_camera_fit_rect()
+		var fitted_bounds: Rect2 = main.renderer.get_map_bounds()
+		var fitted_screen := Rect2(main.camera.map_to_screen(fitted_bounds.position),
+			fitted_bounds.size * main.camera.get_effective_scale())
+		check(fitted_screen.position.x >= available_fit.position.x + 24.0 - 0.01
+			and fitted_screen.end.x <= available_fit.end.x - 24.0 + 0.01,
+			"Home fits the synthetic map between the actual left selector and open info panel")
+		var fit_position: Vector2 = main.camera.camera_state.position
+		main.camera.pan_by(Vector2(50.0, 0.0))
+		check(not main.camera.camera_state.position.is_equal_approx(fit_position),
+			"live main camera allows bounded pan at 1x")
+		main.camera.reset_view()
 		var population_button: Button = selector.get_mode_button(ModeController.Mode.POPULATION)
 		var zoom_before: float = main.camera.camera_state.zoom
 		var selection_events_before := scene_selection_event_count

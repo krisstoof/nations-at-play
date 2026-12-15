@@ -39,7 +39,7 @@ Kółko przybliża/oddala pod kursorem. Stan zapisuje punkt mapy pod kursorem i 
 
 Prawy lub środkowy przycisk rozpoczyna przeciąganie. Pozycja mapy podąża o tę samą różnicę ekranową niezależnie od zoomu. Nie ma bezwładności. Start przeciągania zatrzymuje animację na aktualnym zoomie. Zwolnienie przycisku poza MapArea, opuszczenie obszaru, Escape albo utrata fokusu kończy przeciąganie. Home resetuje zoom, położenie, kotwicę i przeciąganie.
 
-Limity i wartości domyślne są w `MapCameraState`: `MIN_ZOOM = 1`, `MAX_ZOOM = 16`, `ZOOM_STEP = 1.20`, `ZOOM_RESPONSE = 14`, `FIT_MARGIN = 24` oraz `ZOOM_EPSILON = 0.0005`. Przesuwanie ogranicza każdą oś niezależnie; jeżeli mapa w danej osi mniejsza niż viewport, pozostaje wycentrowana. Przy większej mapie przesunięcie nie pozwala całkiem zgubić jej krawędzi. Ograniczenia używają wyłącznie prostokąta granic.
+Camera limits are configured in MapCameraState: MIN_ZOOM = 1, MAX_ZOOM = 16, ZOOM_STEP = 1.20, ZOOM_RESPONSE = 14, FIT_MARGIN = 24 and ZOOM_EPSILON = 0.0005. Panning is constrained independently on each axis. At minimum zoom, the map can move through unused space while staying inside the fit rectangle; at higher zoom, the limits preserve a visible map portion. Constraints use only map and fit rectangles.
 
 ## Zmiana rozmiaru
 
@@ -56,3 +56,13 @@ godot --headless --path . --script res://tests/map/run_map_camera_tests.gd
 ```
 
 Weryfikują dopasowanie i proporcje, zoom oraz kotwicę, limity, przesuwanie, konwersję współrzędnych, resize, reset, podziałkę oraz zachowanie referencji do istniejących siatek przy zmianie transformacji. Test mapy PRG i rendererów są opisane w [MAP_RENDERING.md](MAP_RENDERING.md).
+
+## Camera fit area and UI transitions
+
+`MapCameraState.set_fit_rect(rect)` accepts a MapArea-local rectangle in which the full map should fit at zoom 1. The main view derives it from the real right edge of the left mode selector and legend; an open information panel narrows the MapArea on the right. Home therefore fits the map to the area between the visible panels.
+
+Pan limits use the same rectangle. At minimum zoom, the map can move through unused space while staying fully inside the fit area. At higher zoom levels, each axis keeps part of the map visible at its pan limits. These calculations use only the map and fit rectangles.
+
+A mode change does not restore a selected point by itself. Before changing the selector layout, the controller records whether the clicked point is visible. After layout settles, it pans only if the new selector or legend actually covers that point. A new manual pan or zoom cancels pending mode correction. Resize preserves the current view center; a new selection or opening the information panel retains its own reveal behavior.
+
+Camera tests cover zoom levels 1x, 2x, 4x, 8x and 16x with the information panel open and closed, using fit areas for 1280x720, 1600x900 and 1920x1080.
