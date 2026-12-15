@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://bmu2dhagi2lis"
+
+[deps]
+
+files=["res://docs/data/PL_ADM1_REGISTRY.teryt.translation", "res://docs/data/PL_ADM1_REGISTRY.name.translation", "res://docs/data/PL_ADM1_REGISTRY.country.translation", "res://docs/data/PL_ADM1_REGISTRY.admin.translation"]
+
+source_file="res://docs/data/PL_ADM1_REGISTRY.csv"
+dest_files=["res://docs/data/PL_ADM1_REGISTRY.teryt.translation", "res://docs/data/PL_ADM1_REGISTRY.name.translation", "res://docs/data/PL_ADM1_REGISTRY.country.translation", "res://docs/data/PL_ADM1_REGISTRY.admin.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true
