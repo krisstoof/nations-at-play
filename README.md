@@ -53,16 +53,18 @@ Decyzja o licencji autorskiego kodu gry pozostaje po stronie właściciela. Osob
 Zobacz [docs/ROADMAP.md](docs/ROADMAP.md) oraz [GitHub Issues](../../issues) — zadania zawierają kryteria akceptacji.
 
 ## Uruchamianie
-Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę główną. Scena startuje bez danych i jeszcze nie rysuje mapy.
+Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę główną. Po wygenerowaniu danych scena pokazuje [mapę 16 województw](docs/architecture/MAP_RENDERING.md) z granicami PRG 2025. Działa offline. Bez danych wyświetla polecenie importu.
 
 ## Granice administracyjne Polski
-Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.
+Starsze zestawy bez `map_meshes.json` wymagają ponownego importu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.
 
 ```sh
 python tools/gis/import_prg.py --download
 python -m unittest discover -s tests/gis -v
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd -- --real
+godot --headless --path . --script res://tests/map/run_map_render_tests.gd
+godot --headless --path . --script res://tests/map/run_map_render_tests.gd -- --real
 ```
 
 W trybie offline użyj `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip`. [Format mapy i API loadera](docs/data/MAP_DATA_FORMAT.md) opisują też wykrytą różnicę pokrycia między granicą kraju a województwami.

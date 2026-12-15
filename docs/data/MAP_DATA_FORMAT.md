@@ -50,9 +50,15 @@ Jedna jednostka mapy odpowiada 1000 m w odwzorowaniu. X rośnie na wschód, Y na
 
 W `regions` każdy wpis zawiera region_id, source_geometry_type, bbox, projected_area_m2 oraz polygons. Pole w m² jest pomiarem w odwzorowaniu, bez statusu powierzchni ewidencyjnej. Każdy wielokąt ma zamknięty `exterior` i tablicę własnych zamkniętych `holes`. Oba rodzaje prostokątów (bbox i map_bounds) mają kolejność [min_x, min_y, max_x, max_y].
 
+### map_meshes.json
+
+Czwarty produkt to [indeksowane siatki](../architecture/MAP_RENDERING.md) z osobnym `mesh_schema_version = 1`. Pole `geometry_schema_version` odpowiada schema_version geometrii. Plik powtarza metadane pochodzenia, odwzorowania, początku, skali i zasięgu mapy. `source_geometry_sha256` identyfikuje dokładne bajty map_geometry.json. Każdy region ma region_id oraz components. Każda część zawiera component_index, płaskie vertices w układzie mapy, indices i opis kolejnych buforów batches. Importer buduje je dopiero po walidacji geometrii. Wszystkie cztery produkty i raport są publikowane razem. Starszy zestaw bez siatek trzeba wygenerować ponownie.
+
 ### import_report.json
 
-Raport zapisuje identyfikatory, skróty wejść, wersje środowiska, transformacje, atrybucję, tolerancje, liczności, pomiary pokrycia, ostrzeżenia, czas do przygotowania raportu oraz rozmiary i SHA-256 trzech produktów. Liczba wierzchołków obejmuje zamknięcia. Porównanie powtarzalności obejmuje trzy produkty dla identycznych wejść, wersji narzędzi, konfiguracji PROJ i środowiska. Raport zawiera zmienny czas wykonania.
+Sekcja `mesh` obejmuje czasy, rozmiar i skrót, liczniki, błędy numeryczne, status oraz pomiary per_region. Status triangulacji pozostaje odrębny od oceny pokrycia A00.
+
+Raport zapisuje identyfikatory, skróty wejść, wersje środowiska, transformacje, atrybucję, tolerancje, liczności, pomiary pokrycia, ostrzeżenia, czas do przygotowania raportu oraz rozmiary i SHA-256 czterech produktów. Liczba wierzchołków obejmuje zamknięcia. Porównanie powtarzalności obejmuje cztery produkty dla identycznych wejść, wersji narzędzi, konfiguracji PROJ i środowiska. Raport zawiera zmienny czas wykonania.
 
 ## Walidacja topologii
 
@@ -62,13 +68,13 @@ Porównanie po normalizacji kolejności wymaga tej samej struktury i przesunięc
 
 **Wynik PRG 2025 wymaga przeglądu źródła** (`source_review_required`). Wszystkie etapy mają 16 obiektów, 18 części, 2 otwory, 414 595 pozycji, 34 pary wspólnych granic i zero nakładających się powierzchni między województwami. Już w źródle A00 poza unią A01 obejmuje 8 777 430 961,72 m², a A01 poza A00 około 489,88 m². Największa część pierwszej różnicy ma zasięg 14,070–19,638°E i 53,912–55,036°N. Nie przypisujemy tych obszarów województwom ani nie deklarujemy pełnego pokrycia kraju. Przyczyna i zakres administracyjny wymagają odrębnej weryfikacji. Konwersja nie wprowadziła różnic przekraczających tolerancje.
 
-Renderer MVP wykorzysta zweryfikowaną geometrię ADM1. Pełne pokrycie ADM0 nie zostało ustalone. Warstwa A00 służy wyłącznie do porównania i nie uzupełnia granic województw.
+Renderer MVP wykorzystuje zweryfikowaną geometrię ADM1. Pełne pokrycie ADM0 nie zostało ustalone. Warstwa A00 służy wyłącznie do porównania i nie uzupełnia granic województw.
 
 ## Publikacja i odzyskiwanie
 
 Program przygotowuje zestaw w katalogu tymczasowym obok celu. Po walidacji przenosi stary katalog pod nazwę z końcówką `.previous`, po czym przenosi nowy na miejsce. Błąd drugiej operacji uruchamia przywracanie starego katalogu. Między operacjami istnieje krótka przerwa w dostępności ścieżki. Nie wczytywać ani nie publikować równolegle. Po przerwaniu procesu sprawdzić raport i sumy kontrolne. Jeśli celu brakuje, przywrócić nazwę katalogu `.previous`. Jeśli obie wersje istnieją, zachować poprawną, przenieść drugą poza miejsce publikacji i dopiero wtedy ponowić import. Obecność kopii blokuje następną wymianę.
 
-## Godot i kontrakt dla #6
+## Godot i ładowanie danych
 
 [Loader](../../scripts/data/map_data_loader.gd) jest klasą RefCounted, bez sieci i zależności GIS. Przykład w funkcji zwracającej Error
 
@@ -85,4 +91,4 @@ return OK
 
 Loader sprawdza oba pliki przed publikacją. Rejestruje kraj przed regionami, zamienia datę null na pusty tekst i zamyka [WorldCatalog](../architecture/WORLD_DOMAIN_MODEL.md). Geometria pozostaje oddzielnie. Brak danych zwraca błąd z instrukcją importu. Nieudana próba zachowuje poprzedni katalog i geometrię. Przed pierwszym sukcesem katalog jest null. `get_region_ids()` zwraca posortowaną kopię ID, `get_map_bounds()` zwraca Rect2, a brakująca geometria daje pusty słownik. Pełna kontrola topologii należy do importera.
 
-Renderer powinien pobrać głęboką kopię geometrii raz na region, zachować wspólną skalę osi, wszystkie części i otwory oraz dopiero przy triangulacji pominąć końcowe powtórzenie, jeśli wymaga tego API. Pliki nie zawierają ludności ani stanu politycznego. Brak uproszczeń i LOD zwiększa koszt pamięci i wczytywania. Integracja sceny i eksport danych do wydania gry pozostają poza tym zadaniem.
+[MapMeshLoader](../../scripts/data/map_mesh_loader.gd) weryfikuje powiązanie siatek z geometrią przed budową widoku. Renderer pobiera pierścienie raz na region do obrysów. Pliki nie zawierają ludności ani stanu politycznego. Brak uproszczeń i LOD zwiększa koszt pamięci i wczytywania. Pakowanie danych w eksport gry pozostaje do realizacji.

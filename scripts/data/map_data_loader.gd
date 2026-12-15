@@ -14,6 +14,15 @@ var _catalog: WorldCatalog
 var _geometry := {}
 var _bounds := Rect2()
 var _error := ""
+var _metadata := {}
+
+
+func get_metadata() -> Dictionary:
+	return _metadata.duplicate(true)
+
+
+func get_component_count(id: String) -> int:
+	return _geometry[id].polygons.size() if _geometry.has(id) else 0
 
 
 func get_catalog() -> WorldCatalog:
@@ -214,6 +223,13 @@ func load_from_directory(path: String) -> Error:
 	if bounds != data.map_bounds:
 		_error = "Inconsistent map bounds"
 		return ERR_INVALID_DATA
+	var metadata := data.duplicate()
+	metadata.erase("regions")
+	metadata.source_geometry_sha256 = FileAccess.get_sha256(path.path_join("map_geometry.json"))
+	if metadata.source_geometry_sha256.is_empty():
+		_error = "Cannot hash map_geometry.json"
+		return ERR_FILE_CANT_READ
+	_metadata = metadata
 	catalog.seal()
 	_catalog = catalog
 	_geometry = pending

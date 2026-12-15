@@ -1,0 +1,118 @@
+extends SceneTree
+
+const Fixture = preload("res://tests/map/map_fixture.gd")
+const Renderer = preload("res://scripts/map/map_renderer.gd")
+const View = preload("res://scripts/map/region_map_view.gd")
+const DATA = "res://data/generated/prg-pl-2025"
+
+var passed := 0
+var failed := 0
+
+
+func check(condition: bool, label: String) -> void:
+	if condition:
+		passed += 1
+	else:
+		failed += 1
+		printerr("FAIL: ", label)
+
+
+func _initialize() -> void:
+	quit(1)
+	var fixture := Fixture.new()
+	var renderer := Renderer.new()
+	var ok := integration(fixture, renderer) if "--real" in OS.get_cmdline_user_args() else synthetic(fixture, renderer)
+	check(ok, "suite completed")
+	renderer.free()
+	fixture.cleanup()
+	print("Render tests: %d passed, %d failed" % [passed, failed])
+	if failed == 0:
+		quit(0)
+
+
+func synthetic(f: Fixture, renderer: Renderer) -> bool:
+	if f.setup() != OK:
+		return false
+	check(f.meshes.load_from_directory(f.directory, f.data) != OK, "missing mesh")
+	check(f.load_mesh(f.source) == OK, "valid fixture")
+	var saved := f.meshes.get_region_mesh_data(Fixture.ID)
+	check(saved.size() == 2, "independent components")
+	check(f.load_mesh("{") != OK, "invalid JSON")
+	for defect in ["schema", "archive", "date", "geometry", "dataset", "scale", "bounds",
+			"missing", "duplicate", "missing part", "duplicate part", "coordinate", "odd",
+			"negative", "fractional", "overflow", "incomplete", "empty", "reversed", "batch"]:
+		var bad := f.source.duplicate(true)
+		var parts: Array = bad.regions[0].components
+		var first: Dictionary = parts[0]
+		match defect:
+			"schema": bad.mesh_schema_version = 2
+			"archive": bad.source_archive_sha256 = "b".repeat(64)
+			"date": bad.geometry_snapshot_date = "2024-01-01"
+			"geometry": bad.source_geometry_sha256 = "0".repeat(64)
+			"dataset": bad.dataset_id = "other"
+			"scale": bad.meters_per_map_unit = 1
+			"bounds": bad.map_bounds[2] = 9
+			"missing": bad.regions.clear()
+			"duplicate": bad.regions.append(bad.regions[0])
+			"missing part": parts.pop_back()
+			"duplicate part": parts[1].component_index = 0
+			"coordinate": first.vertices[0] = "nan"
+			"odd": first.vertices.pop_back()
+			"negative": first.indices[0] = -1
+			"fractional": first.indices[0] = 0.25
+			"overflow": first.indices[0] = 8
+			"incomplete": first.indices.pop_back()
+			"empty": first.indices.clear()
+			"reversed": first.indices = [0,5,1]
+			"batch": first.batches = [{"origin": [1], "index_count": 24}]
+		check(f.load_mesh(bad) != OK and f.meshes.get_region_mesh_data(Fixture.ID) == saved, defect)
+	f._write("map_geometry.json", "{}")
+	check(f.load_mesh(f.source) != OK, "disk hash changed")
+	check(renderer.build(f.data, f.meshes) == OK, "build after failure")
+	var view := renderer.get_region(Fixture.ID)
+	if view == null:
+		return false
+	check(view.get_region_id() == Fixture.ID and view.get_child_count() == 2, "region identity")
+	var instance: MeshInstance2D = view.get_child(0)
+	var mesh := instance.mesh
+	check(mesh is ArrayMesh and mesh.surface_get_array_index_len(0) == 24, "indexed triangles")
+	for size in [Vector2(1200, 600), Vector2(600, 1100)]:
+		renderer.fit(size)
+		check(renderer.scale.x == renderer.scale.y and renderer.scale.x > 0, "uniform")
+		check((renderer.transform * Vector2(4, 2)).is_equal_approx(size/2), "center")
+		check(renderer.position.x >= 23.99 and renderer.position.y >= 23.99, "margins")
+	renderer.fit(Vector2.ZERO)
+	check(not renderer.visible, "empty viewport")
+	view.set_fill_color(Color.RED)
+	check(instance.modulate == Color.RED and instance.mesh == mesh, "recolor and refit preserve mesh")
+	check(renderer.build(f.data, Fixture.MeshData.new()) != OK and renderer.get_region(Fixture.ID) == view,
+		"failed rebuild preserves view")
+	var large := View.new()
+	check(large.build("test", [[Fixture.large_buffer()]], Color.WHITE) == OK, "large buffer")
+	check(large.get_child_count() == 1 and large.get_child(0).mesh.surface_get_array_index_len(0) == 65538,
+		"32-bit indices and one node")
+	large.free()
+	return true
+
+
+func integration(f: Fixture, renderer: Renderer) -> bool:
+	if f.data.load_from_directory(DATA) != OK or f.meshes.load_from_directory(DATA, f.data) != OK:
+		printerr(f.data.get_last_error(), f.meshes.get_last_error())
+		return false
+	if renderer.build(f.data, f.meshes) != OK:
+		return false
+	var parts := 0
+	var surfaces := 0
+	var indices := 0
+	check(f.meshes.get_region_ids() == f.data.get_region_ids(), "same IDs")
+	for id in f.meshes.get_region_ids():
+		var view := renderer.get_region(id)
+		check(view != null and view.get_region_id() == id, id)
+		parts += f.meshes.get_region_mesh_data(id).size()
+		for fill in view.get_children():
+			surfaces += fill.mesh.get_surface_count()
+			indices += fill.mesh.surface_get_array_index_len(0)
+	check(f.meshes.get_region_ids().size() == 16 and parts == 18, "complete map")
+	check(indices == 1243629 and surfaces < 1000, "all indices, bounded nodes")
+	print("Fill surfaces: ", surfaces, " triangles: ", indices / 3)
+	return true

@@ -1,0 +1,71 @@
+# Mapa województw Polski
+
+Scena [main.tscn](../../scenes/main.tscn) przedstawia podział administracyjny Polski. Wyświetla wyłącznie A01, zachowując ostrzeżenie `source_review_required` o różnicy A00/A01. Kolory rozróżniają jednostki i nie oznaczają wartości statystycznych ani politycznych. Stopka podaje źródła i datę podziału, nieznana data geometrii pozostaje null. Zobacz [atrybucje](../../ATTRIBUTIONS.md) i [format danych](../data/MAP_DATA_FORMAT.md).
+
+## Budowanie siatek offline
+
+[Importer](../../tools/gis/import_prg.py) po walidacji geograficznej przekazuje odczytany map_geometry.json i SHA-256 jego bajtów do [mesh_builder.py](../../tools/gis/mesh_builder.py). Każdy Polygon, również każdą część MultiPolygon, przetwarza osobno z jej własnymi otworami. [Triangulacja Delaunaya z ograniczeniami](https://shapely.readthedocs.io/en/stable/reference/shapely.constrained_delaunay_triangles.html) respektuje krawędzie pierścieni, w tym wklęsłości i otwory. Nie łączy rozłącznych części. Brak wsparcia tej operacji lub walidacji pokrycia kończy import błędem.
+
+Wierzchołki sortujemy według X i Y. Współdzielimy tylko dokładnie równe pozycje. Powtórzenie pierwszego punktu na końcu pierścienia nie tworzy kolejnego wierzchołka. Dodatni iloczyn wektorowy w zapisanych współrzędnych oznacza na ekranie z Y w dół obieg zgodny z ruchem wskazówek zegara. Trójki indeksów obracamy do najmniejszego indeksu na początku i sortujemy przed podziałem na bufory.
+
+Po indeksacji odtwarzamy trójkąty. Sprawdzamy skończoność, indeksy, orientację i poprawność figur. GEOS przez `coverage_is_valid` sprawdza brak nakładania i dopasowanie krawędzi. Dopiero wtedy wykonujemy `coverage_union_all`. Unia musi być pojedynczym poprawnym wielokątem o tej samej liczbie otworów. Pole różnicy symetrycznej ze źródłem wykrywa także ubytki, wyjście poza obrys i wejście w otwory. Niezależnie porównujemy sumę pól trójkątów z polem części. Limit obu odchyleń to 10⁻⁷ km² (0,1 m²) na część, zgodny z budżetem błędu arytmetyki double importera dla sumowania wielu pól. Największe odchylenie w PRG wyniosło 0,000284 m². Kontrole dotyczą geometrii przed rasteryzacją.
+
+## Kontrakt map_meshes.json
+
+- `mesh_schema_version` i `geometry_schema_version` są niezależne, obecnie obie mają wartość 1.
+- Wspólne pola to dataset_id, source_archive_sha256, source_crs, administrative_reference_date, geometry_snapshot_date, projected_crs, meters_per_map_unit, origin_easting_m, origin_northing_m i map_bounds. Dodatkowy source_geometry_sha256 wiąże siatkę z konkretnym plikiem, również przy niezmienionym ID zbioru.
+- Tablica regions jest sortowana po region_id. Kolejność components odpowiada polygons w geometrii. component_index liczymy od zera. vertices to płaskie [x0, y0, x1, y1, …] w układzie mapy, indices zawiera kolejne trójki całkowitych indeksów tej części.
+- Opcjonalne batches dzielą indices kolejno na bloki długości index_count. Każdy ma origin [x,y]. Suma długości musi odpowiadać całej tablicy. Bez batches obowiązuje jeden blok z początkiem [0,0].
+
+Po ponownym odczycie wynik porównujemy z zatwierdzonymi buforami. Błąd zatrzymuje publikację całego zestawu. W razie braku siatek, także dla starszych danych, uruchomić `python tools/gis/import_prg.py --download` lub skorzystać z [procedury offline](../../tools/gis/README.md).
+
+## Precyzja i granice
+
+Bezpośredni zapis globalnych pozycji w float32 na tej mapie powodował 50 kolizji wierzchołków w obrębie części. 767 trójkątów wymagało przeniesienia do innych buforów z powodu kolizji, utraty pola lub zmiany orientacji. Pierwszy blok zachowuje bezpieczne trójkąty. Dla pozostałych wybieramy początek przy środku pierwszego oczekującego trójkąta, reprezentowalny w float32. Powtarzamy kontrolę lokalnych pozycji i orientacji w float32 oraz po odczycie tych wartości do double. Brak postępu przerywa import.
+
+Loader odejmuje początek przed utworzeniem Vector2, odtwarza lokalne indeksy i sprawdza orientację każdej ściany. Pozycja MeshInstance2D przywraca przesunięcie. Pułap błędu pozycji 5 cm wynika z połowy odstępu float32 na każdej osi dla zakresu do 1024 km (około 4,32 cm po przekątnej z niewielkim zapasem). Dla nowego zasięgu trzeba ponownie sprawdzić ten budżet. Maksimum zmierzone po kwantyzacji buforów wyniosło 4,272 cm, poniżej 0,0001 piksela przy testowanym dopasowaniu. Ten limit dotyczy buforów przed macierzą GPU. Pole pojedynczego długiego trójkąta po kwantyzacji zmieniło się maksymalnie o około 2332 m². Nie jest to miara ubytku mapy. Do pomiarów i późniejszego wyboru obszarów należy używać geometrii źródłowej.
+
+Obrysy to jedna indeksowana powierzchnia PRIMITIVE_LINES z oryginalnych pierścieni. Każdy domykamy oddzielnie. Wspólne krawędzie są powtórzone, ich jednolita nieprzezroczysta barwa i szerokość jednego piksela zapobiegają kumulacji krycia. Na tej skali bardzo bliskie punkty obrysu mogą trafić w ten sam piksel lub Vector2. Nie każdy otwór jest rozróżnialny w widoku kraju. Dane pierścieni pozostają nienaruszone.
+
+## Scena i cykl życia
+
+[Kontroler](../../scripts/main.gd) najpierw wyświetla stan ładowania. MapDataLoader buduje zamknięty WorldCatalog, zachowuje geometrię i skrót pliku. [MapMeshLoader](../../scripts/data/map_mesh_loader.gd) weryfikuje nagłówki, skrót rzeczywistego pliku, identyfikatory, części i bufory. Nieudana próba nie zastępuje poprawnych danych. Komunikat startowy podaje polecenie generowania, a dziennik zawiera przyczynę. Godot nie uruchamia Pythona i nie korzysta z sieci.
+
+- Main zawiera Background z ramką atlasu i atrybucją, MapArea z [MapRoot](../../scenes/map/map_view.tscn) oraz StatusOverlay.
+- [MapRenderer](../../scripts/map/map_renderer.gd) buduje warstwę poza drzewem. Po sukcesie podmienia poprzednią. [RegionMapView](../../scripts/map/region_map_view.gd) wiąże stabilne ID z buforami. Każdy blok ma osobny [ArrayMesh](https://docs.godotengine.org/en/stable/classes/class_arraymesh.html) z PackedVector2Array, PackedInt32Array i flagą ARRAY_FLAG_USE_2D_VERTICES. Kolejność posortowanych ID wyznacza kolory. Zmiana koloru modyfikuje tylko modulate.
+- Dla marginesu M = 24 i wymiarów obszaru W, H jednolita skala wynosi `min((W−2M)/Mw, (H−2M)/Mh)`. Pozycja to środek obszaru minus przeskalowany środek prostokąta mapy. Przy braku miejsca widok jest ukryty. Zmiana rozmiaru nie buduje zasobów od nowa. Ustawienia projektu zachowują proporcje logicznego widoku 1600×900, więc przy innych proporcjach okna mogą wystąpić pasy.
+- Późniejsza kamera może zmieniać transformację MapRoot. Przyszły wybór regionu powinien przeliczać pozycję do układu mapy i badać oryginalne pierścienie z otworami. Oba rozszerzenia pozostają poza tym demonstratorem.
+
+## Pomiary 15.12.2026
+
+Windows 10.0.26300, AMD Ryzen 9 8940HX, NVIDIA GeForce RTX 5060 Laptop GPU, sterownik 621.40. Python 3.12.14, pyshp 3.2.0, pyproj 3.8.0, PROJ 9.8.1, Shapely 2.2.0, GEOS 3.14.1 i NumPy 2.5.5. Godot 4.8.stable.steam.6b1d9928d, GL Compatibility, OpenGL 3.3.
+
+| Pomiar | Wynik |
+| --- | --- |
+| Import z pamięci podręcznej / offline do raportu | 37,83 s / 38,39 s |
+| Generowanie siatki w drugim przebiegu | 22,15 s, w tym CDT 3,08 s i walidacja wraz z indeksowaniem 18,66 s |
+| Zapis siatki | 22 147 106 B, SHA-256 `3162aebff434eb5d55cc102851ce9373cd124e594aee05c1d1f6354b15d9745e` |
+| 16 regionów, 18 części, 2 otwory | 414 595 pozycji pierścieni, 414 575 wierzchołków unikalnych w obrębie części, 414 543 trójkąty i 1 243 629 indeksów |
+| Okno 1920×1080 | Odczyt i walidacja 1430 ms, budowa 183 ms, pierwsza klatka mapy 1675 ms od rozpoczęcia tworzenia sceny |
+| Drzewo i geometria | 77 węzłów z korzeniem, 53 powierzchnie wypełnienia i 1 obrysów |
+| Stabilny widok | Około 144 FPS na 120 klatkach po 90 rozgrzewkowych, 113 wywołań rysowania całej sceny w próbkowanej klatce |
+| Liczniki Godota | Pamięć statyczna około 58,7 MB, szczyt 280,2 MB, pamięć wideo 38,3 MB. Nie jest to pełny pomiar pamięci procesu. |
+
+Cztery produkty miały identyczne skróty w obu przebiegach. Pomiary dotyczą jednego urządzenia i statycznej mapy. Parsowanie JSON i budowanie zasobów odbywa się jednorazowo na głównym wątku. W tym czasie interfejs czeka na wynik. Nie wykonujemy tych operacji w każdej klatce.
+
+## Testy i kontrola ręczna
+
+Uruchomić [testy GIS, domeny i loaderów](../../tools/gis/README.md). Następnie w katalogu projektu wykonać
+
+```sh
+godot --headless --path . --script res://tests/map/run_map_render_tests.gd
+godot --headless --path . --script res://tests/map/run_map_render_tests.gd -- --real
+godot --path . --resolution 1600x900 --script res://tests/map/capture_map.gd -- --fixture
+godot --path . --resolution 1920x1080 --script res://tests/map/capture_map.gd
+godot --path .
+```
+
+1. Tryb headless sprawdza dane, bufory, ponowne dopasowanie i zachowanie widoku po błędzie. Nie bada pikseli.
+2. Graficzny test syntetyczny zapisuje `.godot/mesh-fixture.png` i porównuje piksele tła, otworu, przerwy oraz obu części. Czerwony trójkąt potwierdza odczyt indeksów 65535–65537 przez GPU.
+3. Sprawdzić `.godot/poland.png` i `.godot/poland-resized.png`. Na północy powinno być wybrzeże, po zachodniej stronie województwo lubuskie. Policz 16 pól barwnych, sprawdź obrysy i brak linii triangulacji. Zmień rozmiar okna, sprawdź centrowanie, proporcje, skalę i stopkę. Zrzuty są lokalne i nie trafiają do Git.
+4. W czystej kopii bez data/generated sprawdzić czytelny komunikat z poleceniem importu i brak zastępczej mapy.
