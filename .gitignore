@@ -23,3 +23,7 @@ Thumbs.db
 *.gpkg
 *.tif
 *.tiff
+
+# Offline GIS tooling
+/.venv/
+__pycache__/
