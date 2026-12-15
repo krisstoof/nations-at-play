@@ -1,0 +1,18 @@
+extends RefCounted
+
+
+static func is_valid(value: String) -> bool:
+	var parts := value.split("-")
+	if parts.size() != 3 or parts[0].length() != 4 or parts[1].length() != 2 or parts[2].length() != 2:
+		return false
+	for part in parts:
+		if not part.is_valid_int() or part.begins_with("+"):
+			return false
+	var year := parts[0].to_int()
+	var month := parts[1].to_int()
+	var day := parts[2].to_int()
+	if year < 1 or month < 1 or month > 12:
+		return false
+	var leap := year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+	var days := [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	return day >= 1 and day <= days[month - 1]

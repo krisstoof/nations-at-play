@@ -1,0 +1,176 @@
+extends SceneTree
+
+const CountryDefinition = preload("res://scripts/domain/geography/country_definition.gd")
+const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
+const RegionDefinition = preload("res://scripts/domain/geography/region_definition.gd")
+const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
+const PopulationState = preload("res://scripts/domain/population/population_state.gd")
+const TerritorialControl = preload("res://scripts/domain/politics/territorial_control.gd")
+const RegionState = preload("res://scripts/domain/world/region_state.gd")
+const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
+const WorldState = preload("res://scripts/domain/world/world_state.gd")
+
+const ROOT := "PL-ADM1-14"
+const CHILD := "PL-ADM2-1412"
+
+var catalog := WorldCatalog.new()
+var world := WorldState.new()
+var control := TerritorialControl.new("PL", "PL")
+var ids: Array[String] = []
+var states: Array[RegionState] = []
+var completed_groups := 0
+var passed := 0
+var failed := 0
+
+
+func _initialize() -> void:
+	# Fail closed if a runtime error interrupts the suite.
+	quit(1)
+	_register()
+	_population()
+	_partitions()
+	_updates()
+	check(completed_groups == 4, "all test groups finished")
+	print("Domain tests: %d passed, %d failed" % [passed, failed])
+	if failed == 0:
+		quit(0)
+
+
+func check(condition: bool, label: String) -> void:
+	if condition:
+		passed += 1
+	else:
+		failed += 1
+		printerr("FAIL: ", label)
+
+
+func region(id: String, parent: String, level: int, country := "PL") -> RegionDefinition:
+	var geometry := GeometryReference.new("fixture", id, "EPSG:4258", "2025-01-01")
+	return RegionDefinition.new(id, "Test", country, parent, level, id.get_slice("-", 2), geometry)
+
+
+func _register() -> void:
+	var pl := CountryDefinition.new("PL", "Polska", "PL")
+	check(catalog.add_country(pl) == OK, "register PL")
+	check(catalog.add_country(pl) != OK, "duplicate country")
+	check(catalog.add_country(CountryDefinition.new("T", "Test", "T")) == OK, "second country")
+	check(catalog.add_country(CountryDefinition.new(" ", "Bad", "T")) != OK, "empty ID")
+	var file := FileAccess.open("res://docs/data/PL_ADM1_REGISTRY.csv", FileAccess.READ)
+	file.get_csv_line()
+	while not file.eof_reached():
+		var row := file.get_csv_line()
+		if row.size() == 1 and row[0].is_empty():
+			continue
+		var geo := GeometryReference.new("prg-pl-2025", row[1], "EPSG:4258", "2025-01-01")
+		var item := RegionDefinition.new(row[0], row[2], row[3], row[3], 1, row[1], geo)
+		check(catalog.add_region(item) == OK, "register " + row[0])
+		ids.push_front(item.id)
+		var snapshot := PopulationSnapshot.new(item.id, 100, "synthetic", "2024-12-31", true)
+		check(catalog.add_population_snapshot(snapshot) == OK, "baseline " + item.id)
+		states.append(RegionState.new(item.id, control, 25, PopulationState.new(snapshot.total_population)))
+	check(ids.size() == 16 and catalog.get_region_ids("PL").size() == 16, "16 definitions")
+	check(catalog.get_region("PL-ADM1-02").source_code == "02", "leading zero")
+	check(catalog.add_region(region(CHILD, ROOT, 2)) == OK, "ADM2")
+	check(catalog.add_region(region("PL-ADM3-1412011", CHILD, 3)) == OK, "ADM3")
+	check(catalog.get_parent_id(CHILD) == ROOT and catalog.get_children(ROOT) == [CHILD], "parent index")
+	check(catalog.add_region(catalog.get_region(ROOT)) != OK, "duplicate region")
+	check(catalog.add_country(CountryDefinition.new(ROOT, "Test", "X")) != OK, "ID collision")
+	check(catalog.add_region(region("X-A-b", "missing", 2)) != OK, "missing parent")
+	check(catalog.add_region(region("X-A-b", "X", 1, "X")) != OK, "missing country")
+	check(catalog.add_region(region("X-A-b", "X-A-b", 2)) != OK, "self parent")
+	check(catalog.add_region(region("X-A-b", "PL", 0)) != OK, "invalid level")
+	check(catalog.add_region(region("X-A-b", ROOT, 3)) != OK, "level gap")
+	check(catalog.add_region(region("T-area-b", ROOT, 2, "T")) != OK, "foreign parent")
+	check(catalog.add_region(region("T-area-b", "T", 1, "T")) == OK, "foreign code")
+	check(catalog.add_population_snapshot(catalog.get_population_snapshot(ROOT)) != OK, "duplicate snapshot")
+	check(catalog.get_children("PL") == sorted_ids(), "sorted children")
+	catalog.get_children("PL").clear()
+	check(catalog.get_children("PL").size() == 16, "children isolation")
+	completed_groups += 1
+
+
+func sorted_ids() -> Array[String]:
+	var sorted := ids.duplicate()
+	sorted.sort()
+	return sorted
+
+
+func _population() -> void:
+	check(not PopulationSnapshot.new(ROOT, -1, "test", "", true).is_valid(), "negative baseline")
+	check(not PopulationSnapshot.new(ROOT, 1, "test", "", false).is_valid(), "missing date")
+	check(not PopulationSnapshot.new(ROOT, 1, "test", "2025-02-29", true).is_valid(), "invalid date")
+	check(not PopulationState.new(-1).is_valid(), "negative population")
+	check(not PopulationState.new(1, -1, 0, true).is_valid(), "negative capacity")
+	check(not PopulationState.new(1, 1, -1, true).is_valid(), "negative reservation")
+	check(not PopulationState.new(1, 2, 0, true).is_valid(), "capacity exceeds population")
+	check(not PopulationState.new(2, 1, 2, true).is_valid(), "overbooked")
+	check(not PopulationState.new(2, 1).is_valid(), "unknown with capacity")
+	check(PopulationState.new(20, 12, 4, true).available_workforce == 8, "available workforce")
+	check(PopulationState.new(0).available_workforce == null, "unknown workforce")
+	check(PopulationState.new(0, 0, 0, true).available_workforce == 0, "measured zero")
+	completed_groups += 1
+
+
+func _partitions() -> void:
+	var child := RegionState.new(CHILD, control, 20, PopulationState.new(7))
+	var root := RegionState.new(ROOT, control, 25, PopulationState.new(100))
+	check(world.initialize(catalog, [ROOT, CHILD], [root, child]) != OK, "overlap")
+	check(world.initialize(catalog, [ROOT, ROOT], [root, root]) != OK, "duplicate active")
+	check(world.initialize(catalog, ["missing"], [child]) != OK, "unknown active")
+	check(world.initialize(catalog, [ROOT], []) != OK, "missing state")
+	check(world.initialize(catalog, [ROOT], [child]) != OK, "unexpected state")
+	check(world.initialize(catalog, [ROOT, ids[0]], [root, root]) != OK, "duplicate state")
+	var invalid := RegionState.new(ROOT, TerritorialControl.new("PL", "X"), 10)
+	check(world.initialize(catalog, [ROOT], [invalid]) != OK, "unknown initial controller")
+	check(world.initialize(catalog, [ROOT], [RegionState.new(ROOT, control, 0, null, ["x"])]) != OK,
+		"initial orders must be empty")
+	check(world.get_active_region_ids().is_empty(), "failed initialization is atomic")
+	var partial := WorldState.new()
+	check(partial.initialize(catalog, [CHILD], [child]) == OK, "active child")
+	check(partial.aggregate_population(ROOT).total_population == 7, "inactive ancestor")
+	var sum := partial.aggregate_population("PL")
+	check(not sum.coverage_complete and sum.subtotal == 7 and sum.total_population == null, "uncovered")
+	check(catalog.add_country(CountryDefinition.new("Y", "Y", "Y")) == ERR_LOCKED, "sealed")
+	check(world.initialize(catalog, ids, states) == OK, "initialize ADM1")
+	check(world.get_active_region_ids() == sorted_ids(), "sorted active IDs")
+	world.get_active_region_ids().clear()
+	sum = world.aggregate_population("PL")
+	check(sum.complete and sum.total_population == 1600 and sum.known_regions == 16, "no double count")
+	check(not world.aggregate_population(CHILD).complete, "inactive child")
+	check(not world.aggregate_population("missing").found, "unknown area")
+	check(world.replace_region_state(RegionState.new(ROOT, control, 0)) == OK, "missing population")
+	sum = world.aggregate_population("PL")
+	check(sum.coverage_complete and sum.unknown_regions == 1 and sum.total_population == null, "partial data")
+	check(world.update_population(ROOT, PopulationState.new(0)) == OK, "known zero")
+	check(world.aggregate_population(ROOT).total_population == 0, "zero total")
+	check(world.aggregate_population("PL").total_population == 1500, "current total")
+	check(catalog.get_population_snapshot(ROOT).total_population == 100, "historical total")
+	completed_groups += 1
+
+
+func _updates() -> void:
+	var original := catalog.get_region(ROOT)
+	check(world.get_region_state(ROOT).territorial_control == control, "initial control")
+	check(world.update_territorial_control(ROOT, TerritorialControl.new("PL", "T")) == OK, "transfer control")
+	var current := world.get_region_state(ROOT).territorial_control
+	check(current.owner_country_id == "PL" and current.controller_country_id == "T", "split control")
+	check(world.get_initial_territorial_control(ROOT).controller_country_id == "PL", "initial baseline")
+	check(original == catalog.get_region(ROOT) and original.parent_id == "PL" and original.country_id == "PL"
+		and original.geometry_reference.feature_id == "14" and original.geometry_reference.geometry_snapshot_date == "",
+		"source preserved")
+	check(world.update_territorial_control(ROOT, TerritorialControl.new("X", "T")) != OK, "bad owner")
+	check(world.update_territorial_control(ROOT, TerritorialControl.new("PL", "X")) != OK, "bad controller")
+	check(world.update_population(ROOT, PopulationState.new(-1)) != OK, "invalid replacement")
+	check(world.replace_region_state(RegionState.new(ROOT, control, -1)) != OK, "low index")
+	check(world.replace_region_state(RegionState.new(ROOT, control, 101)) != OK, "high index")
+	check(world.replace_region_state(RegionState.new(ROOT, control, 5, null, [" "])) != OK, "empty order")
+	check(world.replace_region_state(RegionState.new(ROOT, control, 5, null, ["a", "a"])) != OK, "duplicate order")
+	check(world.get_region_state(ROOT).territorial_control == current
+		and world.aggregate_population(ROOT).total_population == 0, "atomic failure")
+	var orders: Array[String] = ["a"]
+	check(world.replace_region_state(RegionState.new(ROOT, current, 100, PopulationState.new(1), orders)) == OK,
+		"validated replacement")
+	orders.clear()
+	world.get_region_state(ROOT).active_order_ids.clear()
+	check(world.get_region_state(ROOT).active_order_ids == ["a"], "order isolation")
+	completed_groups += 1
