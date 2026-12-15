@@ -54,19 +54,24 @@ func _ready() -> void:
 		return
 	var label_data := MapLabelData.new()
 	var label_definitions: Array[Dictionary] = []
+	var label_warning_reason := ""
 	if FileAccess.file_exists(data_directory.path_join("map_labels.json")):
 		if label_data.load_from_directory(data_directory, data.get_metadata(), data.get_catalog()) != OK:
-			_failed(label_data.get_last_error())
-			return
-		label_definitions = label_data.get_labels()
-	elif data_directory == DEFAULT_DATA_DIRECTORY:
-		_failed("Map labels are missing. Run python tools/gis/import_prg.py --download")
-		return
+			label_warning_reason = label_data.get_last_error()
+		else:
+			label_definitions = label_data.get_labels()
+	else:
+		label_warning_reason = "Brak pliku map_labels.json."
 	var loaded := Time.get_ticks_msec()
 	var setup_error := setup_from_data(data, meshes, label_definitions)
 	if setup_error != OK:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
 		return
+	if not label_warning_reason.is_empty():
+		var message := "Mapa działa bez etykiet. Powód: %s\nWygeneruj dane ponownie poleceniem:\npython tools/gis/import_prg.py --download" % label_warning_reason
+		push_warning(message)
+		status.text = message
+		status.show()
 	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
 
 

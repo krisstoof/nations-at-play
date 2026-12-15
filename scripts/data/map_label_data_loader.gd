@@ -16,6 +16,7 @@ func get_labels() -> Array[Dictionary]:
 
 
 func load_from_directory(path: String, map_metadata: Dictionary, catalog: Variant) -> Error:
+	_error = ""
 	var file := FileAccess.open(path.path_join("map_labels.json"), FileAccess.READ)
 	if file == null:
 		_error = "Cannot open map_labels.json. Run python tools/gis/import_prg.py --download"
@@ -65,6 +66,7 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 			"country":
 				country_count += 1
 				if row.id != row.country_id + ":country" or row.region_id != "":
+					_error = "Invalid country label: " + row.id
 					return ERR_INVALID_DATA
 				expected_country_id = row.country_id
 			"region":
@@ -73,18 +75,22 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 				if not row.get("region_id") is String or region == null \
 						or region.country_id != row.country_id \
 						or row.id != row.region_id:
+					_error = "Invalid region label: " + row.id
 					return ERR_INVALID_DATA
 			"city":
 				city_count += 1
 				var region: Variant = catalog.get_region(row.get("region_id", ""))
 				if not row.get("name") is String or row.name.is_empty() \
 						or city_names.has(row.name) or region == null or region.country_id != row.country_id:
+					_error = "Invalid city label: " + row.id
 					return ERR_INVALID_DATA
 				if not row.get("role") is String or not row.get("source") is Dictionary \
 						or not row.source.get("prng_id") is String or row.source.prng_id.is_empty():
+					_error = "Invalid city source metadata: " + row.id
 					return ERR_INVALID_DATA
 				city_names[row.name] = true
 			_:
+				_error = "Unknown label kind: " + str(row.kind)
 				return ERR_INVALID_DATA
 		ids[row.id] = true
 		pending.append(row.duplicate(true))

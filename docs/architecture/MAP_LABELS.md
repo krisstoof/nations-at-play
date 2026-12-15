@@ -2,6 +2,8 @@
 
 Warstwa etykiet jest niezależna od siatek i obrysów renderera. `MapLabelDataLoader` wczytuje offline wygenerowane definicje, `MapLabelLayer` tworzy stały zestaw ekranowych kontrolek, `MapLabelStyle` określa hierarchię i progi zoomu, a `MapLabelLayout` rozwiązuje kolizje deterministycznie. Współrzędne etykiet regionów pochodzą z importu GIS, a pozycje miast z odrębnego źródła PRNG.
 
+`map_labels.json` jest opcjonalnym produktem. Brak pliku lub jego błędna zawartość pomija wyłącznie warstwę etykiet; mapa, kamera, zaznaczanie, tryby i panel informacji działają dalej, o ile wymagane dane geometrii i siatek są poprawne. Gra wyświetla powód walidacji oraz polecenie ponownego wygenerowania danych: `python tools/gis/import_prg.py --download`. Walidacja geometrii pozostaje obowiązkowa.
+
 ## Dane i pozycje
 
 `docs/data/PRNG_CAPITALS.json` zawiera kuratorski wyciąg 18 oficjalnych rekordów miast PRNG wraz z ID PRNG/SIMC, identyfikatorem obiektu źródłowego, czasem pozyskania, adresem usługi WFS, CRS i SHA-256 odpowiedzi źródłowej. Odpowiedź GML deklaruje `urn:ogc:def:crs:EPSG::2180`; zgodnie z osiami CRS `gml:pos` zapisuje northing, easting, a ekstraktor normalizuje punkty do `[easting, northing]` i zapisuje oba porządki w metadanych. Plik powstaje poleceniem `tools/gis/extract_prng_capitals.py`; ekstraktor odrzuca części miejscowości i wybiera właściwą miejscowość miejską w wymaganym województwie. Import PRG sprawdza następnie, czy punkt każdego miasta leży w pełnej geometrii przypisanego ADM1. Opracowanie i warunki wykorzystania opisuje [rejestr źródeł](../data/DATA_LICENSING.md) i [atrybucje](../../ATTRIBUTIONS.md).

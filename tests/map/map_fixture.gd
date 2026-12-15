@@ -22,6 +22,12 @@ func load_mesh(contents: Variant) -> Error:
 	return meshes.load_from_directory(directory, data)
 
 
+func remove_map_labels() -> void:
+	var path := directory.path_join("map_labels.json")
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+
+
 func setup() -> Error:
 	if DirAccess.make_dir_recursive_absolute(directory) != OK:
 		return ERR_CANT_CREATE

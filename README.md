@@ -73,7 +73,7 @@ Szczegóły panelu i obsługi opcjonalnych pomiarów ludności opisuje [architek
 Szczegóły trybu administracyjnego i choroplety ludności opisuje [architektura trybów mapy](docs/architecture/MAP_MODES.md).
 
 ## Granice administracyjne Polski
-Starsze zestawy bez `map_meshes.json` lub `map_labels.json` wymagają ponownego importu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.
+Starsze zestawy bez `map_meshes.json` wymagają ponownego importu, bo siatki są wymagane do renderowania. Bez opcjonalnego `map_labels.json` mapa uruchomi się bez etykiet i pokaże polecenie odtworzenia produktu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.
 
 ```sh
 python tools/gis/import_prg.py --download

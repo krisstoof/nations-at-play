@@ -6,6 +6,7 @@ const Fixture = preload("res://tests/map/map_fixture.gd")
 const MainScene = preload("res://scenes/main.tscn")
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
 const MapLabelDataLoader = preload("res://scripts/data/map_label_data_loader.gd")
+const MapModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
 
 var passed := 0
 var failed := 0
@@ -28,6 +29,8 @@ func _run() -> void:
 	_test_zoom_hysteresis()
 	_test_layout_determinism_and_exclusions()
 	await _test_main_scene_integration()
+	await _test_main_scene_label_fallback(false)
+	await _test_main_scene_label_fallback(true)
 	if "--real" in OS.get_cmdline_user_args() or not _real_data_path().is_empty():
 		_test_real_dataset()
 	print("Map label tests: %d passed, %d failed" % [passed, failed])
@@ -200,6 +203,58 @@ func _test_main_scene_integration() -> void:
 			check(main.camera.size.x > 0 and main.camera.size.y > 0
 				and main.map_label_layer.get_visible_label_ids().size() > 0,
 				"real main.tscn keeps labels configured at %dx%d" % [resolution.x, resolution.y])
+	main.queue_free()
+	await process_frame
+	test_viewport.queue_free()
+	await process_frame
+	fixture.cleanup()
+
+
+func _test_main_scene_label_fallback(invalid_labels: bool) -> void:
+	var test_viewport := SubViewport.new()
+	test_viewport.size = Vector2i(1280, 720)
+	test_viewport.handle_input_locally = true
+	root.add_child(test_viewport)
+	var fixture := Fixture.new()
+	var fixture_ready := fixture.setup() == OK and fixture.load_mesh(fixture.source) == OK
+	check(fixture_ready, "legacy-compatible synthetic map products load")
+	if not fixture_ready:
+		fixture.cleanup()
+		test_viewport.queue_free()
+		return
+	if invalid_labels:
+		fixture._write("map_labels.json", "{}")
+	else:
+		fixture.remove_map_labels()
+	var main: Control = MainScene.instantiate()
+	main.data_directory = fixture.directory
+	test_viewport.add_child(main)
+	for _frame in 6:
+		await process_frame
+	var case_name := "invalid label data" if invalid_labels else "pre-PR #40 package without map_labels.json"
+	check(main._data_initialized, case_name + " still initializes the map")
+	check(main.map_label_layer == null, case_name + " skips only the optional label layer")
+	check(main.camera.camera_state != null and main.renderer.get_region(Fixture.ID) != null,
+		case_name + " keeps camera and map geometry active")
+	check(main.selection_controller != null and main.region_info_controller != null
+		and main.map_mode_controller != null,
+		case_name + " keeps selection, information panel, and map modes initialized")
+	check(main.status.visible and main.status.text.contains("Wygeneruj dane ponownie")
+		and main.status.text.contains("python tools/gis/import_prg.py --download"),
+		case_name + " shows the data regeneration warning")
+	if invalid_labels:
+		check(main.status.text.contains("Unsupported label dataset schema or projected CRS"),
+			"invalid label warning includes the loader's exact validation reason")
+	else:
+		check(main.status.text.contains("Brak pliku map_labels.json"),
+			"legacy package warning explains that map_labels.json is missing")
+	main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
+	check(main.selection_controller.get_selected_region_id() == Fixture.ID,
+		case_name + " still allows region selection")
+	check(main.region_info_controller.is_open(), case_name + " still opens the region information panel")
+	check(main.map_mode_controller.get_current_mode() == MapModeController.Mode.ADMINISTRATIVE
+		and main.map_mode_controller.get_available_modes().has(MapModeController.Mode.POPULATION),
+		case_name + " retains administrative and population map modes")
 	main.queue_free()
 	await process_frame
 	test_viewport.queue_free()
