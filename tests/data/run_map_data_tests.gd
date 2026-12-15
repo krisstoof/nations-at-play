@@ -43,6 +43,8 @@ func fixture() -> Array:
 		{"exterior": [[5,0],[5,1],[6,0],[5,0]], "holes": []}
 	]
 	var data := {"schema_version": 1, "dataset_id": "synthetic", "source_crs": "EPSG:4258",
+		"source_archive_sha256": admin.source_archive_sha256,
+		"administrative_reference_date": "2025-01-01", "geometry_snapshot_date": null,
 		"projected_crs": "EPSG:2180", "origin_easting_m": 1, "origin_northing_m": 2,
 		"meters_per_map_unit": 1000, "map_bounds": [0,0,6,4],
 		"regions": [{"region_id": ID, "source_geometry_type": "MultiPolygon",
@@ -77,13 +79,35 @@ func synthetic() -> bool:
 	loader.get_region_ids().clear()
 	check(loader.get_region_geometry(ID).polygons[0].holes.size() == 1 and loader.get_region_ids() == [ID],
 		"deep copies")
+	var saved_geometry := loader.get_region_geometry(ID)
+	var saved_bounds := loader.get_map_bounds()
+	for index in 2:
+		for field in Loader.PROVENANCE:
+			for missing in [true, false]:
+				var invalid := fixture()
+				if missing:
+					invalid[index].erase(field)
+				else:
+					invalid[index][field] = false
+				check(load_pair(invalid) != OK and loader.get_catalog() == catalog
+					and loader.get_region_geometry(ID) == saved_geometry and loader.get_map_bounds() == saved_bounds,
+					"invalid header %d %s missing=%s" % [index, field, missing])
 	for defect in ["version", "dataset", "missing", "duplicate", "json", "type", "open", "short",
+			"hash", "bad hash", "reference date", "snapshot date", "invalid date", "empty date",
 			"level", "parent", "bbox", "scale", "crs", "unknown", "empty", "wrong date", "duplicate shape"]:
 		var pair := fixture()
 		var row: Dictionary = pair[1].regions[0]
 		match defect:
 			"version": pair[0].schema_version = 2
 			"dataset": pair[1].dataset_id = "other"
+			"hash": pair[1].source_archive_sha256 = "b".repeat(64)
+			"bad hash":
+				for header in pair:
+					header.source_archive_sha256 = "g".repeat(64)
+			"reference date": pair[1].administrative_reference_date = "2024-01-01"
+			"snapshot date": pair[1].geometry_snapshot_date = "2025-01-01"
+			"invalid date": pair[1].administrative_reference_date = "2025-02-29"
+			"empty date": pair[1].geometry_snapshot_date = ""
 			"missing": pair[1].regions.clear()
 			"duplicate": pair[0].regions.append(pair[0].regions[0])
 			"json": pair[1] = "{"
@@ -105,7 +129,8 @@ func synthetic() -> bool:
 				other.geometry_reference.feature_id = "04"
 				pair[0].regions.append(other)
 				pair[1].regions.append(row)
-		check(load_pair(pair) != OK and loader.get_catalog() == catalog and loader.get_region_ids() == [ID],
+		check(load_pair(pair) != OK and loader.get_catalog() == catalog and loader.get_region_ids() == [ID]
+			and loader.get_region_geometry(ID) == saved_geometry and loader.get_map_bounds() == saved_bounds,
 			"reject and preserve: " + defect)
 	for name in ["region_catalog.json", "map_geometry.json"]:
 		DirAccess.remove_absolute(directory.path_join(name))

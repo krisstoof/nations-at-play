@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from tools.gis.import_prg import FILES, arguments, publish, run, save
+from tools.gis.import_prg import FILES, arguments, publish, read, run, save
 from tools.gis.prg_source import acquire, digest, match, registry, verify
 
 
@@ -118,3 +118,10 @@ class ImportTests(unittest.TestCase):
         report = run(arguments(["--archive", os.environ["PRG_ARCHIVE"], "--output-dir", str(self.path / "out")]))
         self.assertEqual(report["geometry_counts"]["game"]["parts"], 18)
         self.assertEqual(report["geometry_counts"]["game"]["holes"], 2)
+        admin = read(self.path / "out/region_catalog.json")
+        geometry = read(self.path / "out/map_geometry.json")
+        for key in ("schema_version", "dataset_id", "source_crs", "source_archive_sha256",
+                    "administrative_reference_date", "geometry_snapshot_date"):
+            self.assertEqual(admin[key], geometry[key])
+            self.assertEqual(admin[key], report[key])
+        self.assertIsNone(geometry["geometry_snapshot_date"])

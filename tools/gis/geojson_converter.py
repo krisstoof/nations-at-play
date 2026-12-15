@@ -1,4 +1,7 @@
 """RFC 7946 and common-origin game coordinates."""
+from datetime import date
+import re
+
 import numpy as np
 from pyproj import Transformer
 import shapely as sh
@@ -40,6 +43,17 @@ def project_collection(collection):
 
 
 def game_map(projected, metadata):
+    require(type(metadata.get("schema_version")) is int and metadata["schema_version"] == 1,
+            "Expected schema version 1")
+    for field in ("dataset_id", "source_crs", "source_archive_sha256"):
+        require(isinstance(metadata.get(field), str) and metadata[field].strip(), f"Invalid {field}")
+    require(re.fullmatch(r"[a-fA-F0-9]{64}", metadata["source_archive_sha256"]), "Invalid archive hash")
+    for field in ("administrative_reference_date", "geometry_snapshot_date"):
+        require(field in metadata, f"Missing {field}")
+        value = metadata[field]
+        if field == "geometry_snapshot_date" and value is None:
+            continue
+        require(isinstance(value, str) and date.fromisoformat(value).isoformat() == value, f"Invalid {field}")
     west, south, east, north = sh.total_bounds(list(projected.values()))
     regions = []
     for key, g in sorted(projected.items()):

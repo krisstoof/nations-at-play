@@ -12,13 +12,16 @@ from tools.gis.geometry_validation import compare, coverage, validate
 SQUARE = sh.box(18, 50, 19, 51)
 ISLAND = sh.box(20, 52, 21, 53)
 HOLED = sh.Polygon(SQUARE.exterior, [sh.box(18.2, 50.2, 18.4, 50.4).exterior])
+HEADER = dict(schema_version=1, dataset_id="synthetic", source_crs="EPSG:4258",
+              source_archive_sha256="a"*64, administrative_reference_date="2025-01-01",
+              geometry_snapshot_date=None)
 
 
 def convert(geometries):
     collection = dict(type="FeatureCollection", features=[
         feature({"region_id": key}, g, "EPSG:4258") for key, g in geometries.items()])
     projected = project_collection(json.loads(json.dumps(collection)))
-    result = json.loads(json.dumps(game_map(projected, {})))
+    result = json.loads(json.dumps(game_map(projected, HEADER)))
     restored = reconstruct(result)
     for key in projected:
         assert projected[key].equals_exact(restored[key], 1e-7)
@@ -26,6 +29,16 @@ def convert(geometries):
 
 
 class GeometryTests(unittest.TestCase):
+    def test_map_header(self):
+        data = convert({"A": SQUARE})
+        self.assertEqual({k: data[k] for k in HEADER}, HEADER)
+        for field in HEADER:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                game_map({"A": SQUARE}, {k: v for k, v in HEADER.items() if k != field})
+        for invalid in (42, "a"*63, "g"*64):
+            with self.assertRaises(ValueError):
+                game_map({"A": SQUARE}, dict(HEADER, source_archive_sha256=invalid))
+
     def parts(self, geometry):
         return convert({"A": geometry})["regions"][0]["polygons"]
 
@@ -79,7 +92,7 @@ class GeometryTests(unittest.TestCase):
         self.assertAlmostEqual(point.y, -5300000, places=5)
 
     def test_shared_scale(self):
-        data = game_map({"a": sh.box(5, 0, 1005, 1000), "b": sh.box(1005, 0, 3005, 1000)}, {})
+        data = game_map({"a": sh.box(5, 0, 1005, 1000), "b": sh.box(1005, 0, 3005, 1000)}, HEADER)
         self.assertEqual(data["regions"][1]["bbox"], (1, 0, 3, 1))
         self.assertEqual(data["map_bounds"], [0, 0, 3, 1])
 

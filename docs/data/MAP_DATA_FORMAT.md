@@ -8,7 +8,26 @@
 
 Importer sprawdza długość i SHA-256 archiwum, ścieżki wpisów i CRC całego ZIP. Tylko pięć składników Shapefile każdej z warstw A00 i A01 trafia do czytnika w pamięci. Sprawdzane są PRJ, CPG, typ jednostki, kod, nazwa i geometria. Nazwy porównujemy po Unicode NFC, usunięciu skrajnych białych znaków i `casefold`, zachowując znaki diakrytyczne. Pozycja w pliku nie ma wpływu na ID. Import nie naprawia ani nie upraszcza granic.
 
+### Rejestr CSV w edytorze Godota
+
+Plik `docs/data/.gdignore` wyłącza skanowanie tego katalogu przez importer zasobów Godota. Dzięki temu edytor nie interpretuje kolumn `PL_ADM1_REGISTRY.csv` jako języków i nie generuje plików tłumaczeń ani `.csv.import`. Rejestr pozostaje dostępny bezpośrednio z dysku dla Pythona i testów przez `FileAccess`. Właściwe zasoby lokalizacyjne w innych katalogach są nadal importowane. Gra korzysta z wygenerowanego katalogu JSON.
+
 ## Zawartość data/generated/prg-pl-2025/
+
+### Wspólny nagłówek katalogu i geometrii gry
+
+Pliki `region_catalog.json` i `map_geometry.json` muszą mieć identyczne wartości wszystkich sześciu pól. Loader sprawdza obecność, typ i wartość każdego pola przed udostępnieniem zestawu.
+
+| Pole | Wymagana wartość |
+| --- | --- |
+| `schema_version` | Liczba o wartości całkowitej 1 |
+| `dataset_id` | Niepusty tekst, dla tej edycji `prg-pl-2025` |
+| `source_crs` | Tekst `EPSG:4258` |
+| `source_archive_sha256` | Tekst złożony z 64 cyfr szesnastkowych, skrót źródłowego ZIP |
+| `administrative_reference_date` | Data podziału w formacie YYYY-MM-DD, w tej edycji `2025-01-01` |
+| `geometry_snapshot_date` | Data w formacie YYYY-MM-DD lub jawne `null`, gdy nieznana jak w PRG 2025 |
+
+Brak pola, nieprawidłowy typ lub rozbieżność powodują odrzucenie pary plików. Poprzedni katalog, geometria i zasięg pozostają dostępne. Starsze zestawy bez skrótu w pliku geometrii należy ponownie wygenerować [importerem](../../tools/gis/README.md). Python weryfikuje skrót ZIP względem manifestu. Godot porównuje nagłówki bez dostępu do archiwum.
 
 ### boundaries.geojson
 
@@ -42,6 +61,8 @@ Porównujemy w EPSG:2180 trzy etapy. Pierwszy to bezpośrednio przekształcone A
 Porównanie po normalizacji kolejności wymaga tej samej struktury i przesunięcia pozycji najwyżej 10⁻⁷ m. To margines na arytmetykę double przy współrzędnych rzędu miliona metrów. Dla sum długości granic par przyjęto 0,001 m, a dla różnic pól 0,1 m². Są to budżety błędu sumowania setek tysięcy odcinków i odejmowania pól rzędu 10¹¹ m². Nie określają dokładności geodezyjnej. Zmiana liczby części, otworów, wierzchołków, zgodności krawędzi lub przekroczenie tolerancji przerywa import.
 
 **Wynik PRG 2025 wymaga przeglądu źródła** (`source_review_required`). Wszystkie etapy mają 16 obiektów, 18 części, 2 otwory, 414 595 pozycji, 34 pary wspólnych granic i zero nakładających się powierzchni między województwami. Już w źródle A00 poza unią A01 obejmuje 8 777 430 961,72 m², a A01 poza A00 około 489,88 m². Największa część pierwszej różnicy ma zasięg 14,070–19,638°E i 53,912–55,036°N. Nie przypisujemy tych obszarów województwom ani nie deklarujemy pełnego pokrycia kraju. Przyczyna i zakres administracyjny wymagają odrębnej weryfikacji. Konwersja nie wprowadziła różnic przekraczających tolerancje.
+
+Renderer MVP wykorzysta zweryfikowaną geometrię ADM1. Pełne pokrycie ADM0 nie zostało ustalone. Warstwa A00 służy wyłącznie do porównania i nie uzupełnia granic województw.
 
 ## Publikacja i odzyskiwanie
 

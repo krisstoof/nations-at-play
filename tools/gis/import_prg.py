@@ -70,7 +70,7 @@ def catalog(metadata, units):
     regions = []
     for key, (props, _) in units.items():
         fields = {k: props[k] for k in ("name", "country_id", "parent_id", "admin_level", "source_code")}
-        reference = {k: v for k, v in metadata.items() if k != "schema_version"}
+        reference = {k: v for k, v in metadata.items() if k not in ("schema_version", "source_archive_sha256")}
         reference["feature_id"] = fields["source_code"]
         regions.append(dict(id=key, **fields, geometry_reference=reference))
     return dict(**metadata, countries=[dict(id="PL", name="Polska", source_code="PL")], regions=regions)
@@ -80,6 +80,7 @@ def build(stage, archive, manifest, rows):
     layers = {item["admin_level"]: item for item in manifest["layers"]}
     crs = manifest["source_crs"]
     metadata = dict(schema_version=1, dataset_id=manifest["dataset_id"], source_crs=crs,
+                    source_archive_sha256=manifest["sha256"],
                     administrative_reference_date=manifest["reference_date"],
                     geometry_snapshot_date=manifest["geometry_snapshot_date"])
     with ZipFile(archive) as source:
@@ -99,7 +100,6 @@ def build(stage, archive, manifest, rows):
     save(geo, dict(type="FeatureCollection",
                    features=[converter.feature(p, g, crs) for p, g in units.values()]))
     admin = catalog(metadata, units)
-    admin["source_archive_sha256"] = manifest["sha256"]
     save(definitions, admin)
     require(read(definitions) == admin, "Catalog readback mismatch")
     collection = read(geo)
@@ -107,7 +107,10 @@ def build(stage, archive, manifest, rows):
     del collection
     require(list(projected) == list(units), "GeoJSON IDs differ from catalog")
     save(game, converter.game_map(projected, metadata))
-    restored = converter.reconstruct(read(game))
+    exported = read(game)
+    require(all(exported[key] == value for key, value in metadata.items()), "Map header mismatch")
+    restored = converter.reconstruct(exported)
+    del exported
     metrics = {}
     geometry_counts = {}
     for label, geometries in (("source", source_map), ("geojson", projected), ("game", restored)):
@@ -143,7 +146,7 @@ def run(args):
         report = build(stage, archive, manifest, rows)
         report.update(
             source_manifest=args.manifest.name, manifest_sha256=digest(args.manifest),
-            source_archive_sha256=manifest["sha256"], registry_sha256=digest(args.registry),
+            registry_sha256=digest(args.registry),
             attribution=manifest["attribution"], projected_crs=converter.PROJECTED,
             transformation="ADM1 / XY to WGS84 RFC 7946, oriented rings, EPSG:2180, km east/south from NW",
             versions=dict(python=platform.python_version(), pyshp=shapefile.__version__,

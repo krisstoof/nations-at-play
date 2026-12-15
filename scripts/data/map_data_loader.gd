@@ -4,6 +4,11 @@ const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const PROVENANCE := [
+	"schema_version", "dataset_id", "source_crs", "source_archive_sha256",
+	"administrative_reference_date", "geometry_snapshot_date"
+]
 
 var _catalog: WorldCatalog
 var _geometry := {}
@@ -70,23 +75,23 @@ func _strings(record: Dictionary, keys: Array) -> bool:
 
 
 func _header(data: Dictionary) -> bool:
-	return (
-		_number(data.get("schema_version")) and data.schema_version == 1
-		and _strings(data, ["dataset_id", "source_crs"]) and data.source_crs == "EPSG:4258"
-		and data.get("regions") is Array and not data.regions.is_empty()
-	)
+	if not data.has_all(PROVENANCE) or not _number(data.schema_version) or data.schema_version != 1:
+		return false
+	if not _strings(data, ["dataset_id", "source_crs", "source_archive_sha256", "administrative_reference_date"]):
+		return false
+	if data.source_crs != "EPSG:4258" or not DomainDate.is_valid(data.administrative_reference_date):
+		return false
+	var digest: String = data.source_archive_sha256
+	if digest.length() != 64 or not digest.is_valid_hex_number(false) or digest[0] in ["+", "-"]:
+		return false
+	var snapshot: Variant = data.geometry_snapshot_date
+	if snapshot != null and (not snapshot is String or not DomainDate.is_valid(snapshot)):
+		return false
+	return data.get("regions") is Array and not data.regions.is_empty()
 
 
 func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
-	if not _strings(data, ["source_archive_sha256", "administrative_reference_date"]):
-		return false
-	if data.source_archive_sha256.length() != 64 or not data.source_archive_sha256.is_valid_hex_number(false):
-		return false
-	if not data.has("geometry_snapshot_date"):
-		return false
 	var snapshot: Variant = data.geometry_snapshot_date
-	if snapshot != null and (not snapshot is String or snapshot.is_empty()):
-		return false
 	if not data.get("countries") is Array or data.countries.size() != 1:
 		return false
 	var country: Variant = data.countries[0]
@@ -185,8 +190,12 @@ func load_from_directory(path: String) -> Error:
 	if data.is_empty():
 		return ERR_FILE_CANT_READ
 	_error = "Invalid map metadata or mismatched dataset"
-	if not _map_header(data) or data.dataset_id != admin.dataset_id or data.source_crs != admin.source_crs:
+	if not _map_header(data):
 		return ERR_INVALID_DATA
+	for field in PROVENANCE:
+		if not is_same(data[field], admin[field]):
+			_error = "Map and catalog disagree on " + field
+			return ERR_INVALID_DATA
 	if data.regions.size() != admin.regions.size():
 		return ERR_INVALID_DATA
 	var pending := {}
