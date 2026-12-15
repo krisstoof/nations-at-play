@@ -1,0 +1,67 @@
+# Dane mapy Polski — schemat 1
+
+[Instrukcja importu i testów](../../tools/gis/README.md) opisuje generowanie plików poza grą. [Manifest](../../data/manifests/prg-pl-2025.json) wskazuje archiwum, jego rozmiar, SHA-256, daty i oczekiwane liczności. [Rejestr ADM1](PL_ADM1_REGISTRY.csv) dostarcza klucze i nazwy wyświetlane. Zestaw dotyczy jednego kraju i poziomu ADM1.
+
+## Źródło i przepływ
+
+Źródło danych: Główny Urząd Geodezji i Kartografii, Państwowy Rejestr Granic (PRG), stan podziału administracyjnego na 01.01.2025. Edycja 2025, pobrano 14.12.2026. Opracowanie Nations at Play obejmuje wybór A01, dopasowanie do TERC, kontrolę względem A00, zmianę układu, orientacji pierścieni, początku i skali. [Warunki wykorzystania PRG](ADMINISTRATIVE_BOUNDARIES.md) obowiązują również przy publikacji mapy.
+
+Importer sprawdza długość i SHA-256 archiwum, ścieżki wpisów i CRC całego ZIP. Tylko pięć składników Shapefile każdej z warstw A00 i A01 trafia do czytnika w pamięci. Sprawdzane są PRJ, CPG, typ jednostki, kod, nazwa i geometria. Nazwy porównujemy po Unicode NFC, usunięciu skrajnych białych znaków i `casefold`, zachowując znaki diakrytyczne. Pozycja w pliku nie ma wpływu na ID. Import nie naprawia ani nie upraszcza granic.
+
+## Zawartość data/generated/prg-pl-2025/
+
+### boundaries.geojson
+
+Kolekcja RFC 7946 z 16 obiektami Feature w kolejności rosnących ID. Transformacja z ETRS89 (EPSG:4258) do WGS84 używa `always_xy=True`. Pozycje to [długość, szerokość] w stopniach. Brak pola crs. Polygon zawiera pierścień zewnętrzny przeciwny do ruchu wskazówek zegara i opcjonalne otwory o odwrotnym kierunku. MultiPolygon grupuje takie wielokąty. Każdy pierścień ma co najmniej cztery pozycje z powtórzonym początkiem.
+
+`id` i `properties.region_id` są identyczne. Właściwości obejmują `source_code`, nazwę rejestrową `name`, oryginalną `source_name`, `country_id`, `parent_id`, liczbowy `admin_level`, `dataset_id` i oryginalne pola DBF w `source_attributes`. Kody pozostają tekstem.
+
+### region_catalog.json
+
+Nagłówek zawiera `schema_version`, `dataset_id`, `source_archive_sha256`, `administrative_reference_date`, `geometry_snapshot_date` i `source_crs`. Tablica `countries` zawiera jeden wpis PL, Polska, PL (id, name, source_code). Każdy element `regions` ma id, name, country_id, parent_id, admin_level, source_code oraz geometry_reference. Referencja powtarza dataset_id, source_crs i obie daty, a feature_id odpowiada JPT_KOD_JE. Data geometrii pozostaje null. Kraj jest jedynym korzeniem ADM0.
+
+### map_geometry.json
+
+Nagłówek podaje wersję, zbiór, daty, źródłowy CRS, projected_crs, meters_per_map_unit, origin_easting_m, origin_northing_m i map_bounds. Konwerter czyta zapisany GeoJSON. EPSG:2180 z wymuszonym XY zwraca E na wschód i N na północ w metrach. Początek całej mapy wyznaczają minimalne E i maksymalne N.
+
+- `x = (E − min_E) / 1000`
+- `y = (max_N − N) / 1000`
+
+Jedna jednostka mapy odpowiada 1000 m w odwzorowaniu. X rośnie na wschód, Y na południe. Odwrócenie Y daje ujemne pole zorientowane obrysu i dodatnie otworu w liczbowych współrzędnych mapy. Zapis zachowuje precyzję liczb zmiennoprzecinkowych Pythona bez zaokrąglania dziesiętnego.
+
+W `regions` każdy wpis zawiera region_id, source_geometry_type, bbox, projected_area_m2 oraz polygons. Pole w m² jest pomiarem w odwzorowaniu, bez statusu powierzchni ewidencyjnej. Każdy wielokąt ma zamknięty `exterior` i tablicę własnych zamkniętych `holes`. Oba rodzaje prostokątów (bbox i map_bounds) mają kolejność [min_x, min_y, max_x, max_y].
+
+### import_report.json
+
+Raport zapisuje identyfikatory, skróty wejść, wersje środowiska, transformacje, atrybucję, tolerancje, liczności, pomiary pokrycia, ostrzeżenia, czas do przygotowania raportu oraz rozmiary i SHA-256 trzech produktów. Liczba wierzchołków obejmuje zamknięcia. Porównanie powtarzalności obejmuje trzy produkty dla identycznych wejść, wersji narzędzi, konfiguracji PROJ i środowiska. Raport zawiera zmienny czas wykonania.
+
+## Walidacja topologii
+
+Porównujemy w EPSG:2180 trzy etapy. Pierwszy to bezpośrednio przekształcone A00 i A01. Drugi pochodzi z ponownego odczytu GeoJSON. Trzeci odtwarza współrzędne metryczne z pliku gry przez odwrotność skali i przesunięcia. Na każdym etapie liczymy sumę pól, pole unii, obie różnice względem A00, przecięcia par o dodatnim polu, długości wspólnych krawędzi oraz zgodność pokrycia GEOS. Styki punktowe i liniowe nie są nakładaniem powierzchni.
+
+Porównanie po normalizacji kolejności wymaga tej samej struktury i przesunięcia pozycji najwyżej 10⁻⁷ m. To margines na arytmetykę double przy współrzędnych rzędu miliona metrów. Dla sum długości granic par przyjęto 0,001 m, a dla różnic pól 0,1 m². Są to budżety błędu sumowania setek tysięcy odcinków i odejmowania pól rzędu 10¹¹ m². Nie określają dokładności geodezyjnej. Zmiana liczby części, otworów, wierzchołków, zgodności krawędzi lub przekroczenie tolerancji przerywa import.
+
+**Wynik PRG 2025 wymaga przeglądu źródła** (`source_review_required`). Wszystkie etapy mają 16 obiektów, 18 części, 2 otwory, 414 595 pozycji, 34 pary wspólnych granic i zero nakładających się powierzchni między województwami. Już w źródle A00 poza unią A01 obejmuje 8 777 430 961,72 m², a A01 poza A00 około 489,88 m². Największa część pierwszej różnicy ma zasięg 14,070–19,638°E i 53,912–55,036°N. Nie przypisujemy tych obszarów województwom ani nie deklarujemy pełnego pokrycia kraju. Przyczyna i zakres administracyjny wymagają odrębnej weryfikacji. Konwersja nie wprowadziła różnic przekraczających tolerancje.
+
+## Publikacja i odzyskiwanie
+
+Program przygotowuje zestaw w katalogu tymczasowym obok celu. Po walidacji przenosi stary katalog pod nazwę z końcówką `.previous`, po czym przenosi nowy na miejsce. Błąd drugiej operacji uruchamia przywracanie starego katalogu. Między operacjami istnieje krótka przerwa w dostępności ścieżki. Nie wczytywać ani nie publikować równolegle. Po przerwaniu procesu sprawdzić raport i sumy kontrolne. Jeśli celu brakuje, przywrócić nazwę katalogu `.previous`. Jeśli obie wersje istnieją, zachować poprawną, przenieść drugą poza miejsce publikacji i dopiero wtedy ponowić import. Obecność kopii blokuje następną wymianę.
+
+## Godot i kontrakt dla #6
+
+[Loader](../../scripts/data/map_data_loader.gd) jest klasą RefCounted, bez sieci i zależności GIS. Przykład w funkcji zwracającej Error
+
+```gdscript
+var loader := preload("res://scripts/data/map_data_loader.gd").new()
+var status := loader.load_from_directory("res://data/generated/prg-pl-2025")
+if status != OK:
+    printerr(loader.get_last_error())
+    return status
+var catalog := loader.get_catalog()
+var geometry := loader.get_region_geometry("PL-ADM1-14")
+return OK
+```
+
+Loader sprawdza oba pliki przed publikacją. Rejestruje kraj przed regionami, zamienia datę null na pusty tekst i zamyka [WorldCatalog](../architecture/WORLD_DOMAIN_MODEL.md). Geometria pozostaje oddzielnie. Brak danych zwraca błąd z instrukcją importu. Nieudana próba zachowuje poprzedni katalog i geometrię. Przed pierwszym sukcesem katalog jest null. `get_region_ids()` zwraca posortowaną kopię ID, `get_map_bounds()` zwraca Rect2, a brakująca geometria daje pusty słownik. Pełna kontrola topologii należy do importera.
+
+Renderer powinien pobrać głęboką kopię geometrii raz na region, zachować wspólną skalę osi, wszystkie części i otwory oraz dopiero przy triangulacji pominąć końcowe powtórzenie, jeśli wymaga tego API. Pliki nie zawierają ludności ani stanu politycznego. Brak uproszczeń i LOD zwiększa koszt pamięci i wczytywania. Integracja sceny i eksport danych do wydania gry pozostają poza tym zadaniem.

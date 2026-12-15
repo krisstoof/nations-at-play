@@ -1,0 +1,120 @@
+from io import BytesIO
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from tools.gis.import_prg import FILES, arguments, publish, run, save
+from tools.gis.prg_source import acquire, digest, match, registry, verify
+
+
+class ImportTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name)
+        self.file = self.path / "test.csv"
+        self.header = "region_id,teryt_code,name,country_code,admin_level"
+        self.rows = [f"PL-ADM1-{i:02},{i:02},Test {i},PL,ADM1" for i in range(16)]
+        self.keys = {"02": ("PL-ADM1-02", "Łąka")}
+        self.attrs = {"JPT_KOD_JE": "02", "JPT_NAZWA_": " ŁĄKA ", "JPT_SJR_KO": "WOJ"}
+
+    def registry(self):
+        self.file.write_text("\n".join([self.header, *self.rows]), encoding="utf-8")
+        return registry(self.file)
+
+    def test_string_codes(self):
+        self.assertIn("02", self.registry())
+        props, _ = match([(self.attrs, None)], self.keys, "test")["PL-ADM1-02"]
+        self.assertEqual(props["source_name"], " ŁĄKA ")
+        self.assertEqual(props["name"], "Łąka")
+
+    def test_duplicate(self):
+        self.rows[-1] = self.rows[0]
+        with self.assertRaises(ValueError):
+            self.registry()
+        with self.assertRaises(ValueError):
+            match([(self.attrs, None)] * 2, self.keys, "test")
+
+    def test_missing(self):
+        self.rows.pop()
+        with self.assertRaises(ValueError):
+            self.registry()
+        with self.assertRaises(ValueError):
+            match([], self.keys, "test")
+
+    def test_unexpected(self):
+        with self.assertRaises(ValueError):
+            match([(self.attrs, None)], {}, "test")
+
+    def test_name(self):
+        self.attrs["JPT_NAZWA_"] = "Laka"
+        with self.assertRaises(ValueError):
+            match([(self.attrs, None)], self.keys, "test")
+
+    def test_download_and_cache(self):
+        with ZipFile(self.file, "w") as archive:
+            archive.writestr("safe", "test")
+        content = self.file.read_bytes()
+        manifest = dict(source_url="https://example.invalid", size_bytes=len(content), sha256=digest(self.file))
+        target = self.path / "cached.zip"
+        with patch("tools.gis.prg_source.urlopen") as fetch:
+            for body in (content[:-1], content):
+                response = BytesIO(body)
+                response.url = manifest["source_url"]
+                response.status = 200
+                fetch.return_value = response
+                if body != content:
+                    with self.assertRaises(ValueError):
+                        acquire(target, manifest, True)
+                    self.assertFalse(target.exists())
+                else:
+                    acquire(target, manifest, True)
+                    acquire(target, manifest, True)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(target.read_bytes(), content)
+
+    def test_hash(self):
+        self.file.write_bytes(b"fixture")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            verify(self.file, {"size_bytes": 7, "sha256": "0"*64})
+
+    def test_traversal(self):
+        for name in ("../escape", "/absolute", r"folder\..\escape", "C:/bad"):
+            with ZipFile(self.file, "w") as archive:
+                archive.writestr(name, "x")
+            with self.assertRaisesRegex(ValueError, "Unsafe"):
+                verify(self.file, {"size_bytes": self.file.stat().st_size, "sha256": digest(self.file)})
+
+    def test_deterministic(self):
+        save(self.file, {"b": 1, "a": "Ł"})
+        first = self.file.read_bytes()
+        save(self.file, {"a": "Ł", "b": 1})
+        self.assertEqual(self.file.read_bytes(), first)
+        with self.assertRaises(ValueError):
+            save(self.file, {"bad": float("nan")})
+
+    def test_restore_after_failed_rename(self):
+        old = self.path / "output"
+        old.mkdir()
+        (old / FILES[0]).write_bytes(b"previous")
+        with self.assertRaises(OSError):
+            publish(self.path / "absent-stage", old)
+        self.assertEqual((old / FILES[0]).read_bytes(), b"previous")
+
+    def test_staging_failure(self):
+        output = self.path / "output"
+        output.mkdir()
+        (output / FILES[0]).write_bytes(b"previous")
+        with patch("tools.gis.import_prg.acquire"), patch("tools.gis.import_prg.build", side_effect=ValueError):
+            with self.assertRaises(ValueError):
+                run(arguments(["--download", "--output-dir", str(output)]))
+        self.assertEqual((output / FILES[0]).read_bytes(), b"previous")
+
+    @unittest.skipUnless(os.getenv("PRG_ARCHIVE"), "set PRG_ARCHIVE for integration")
+    def test_real(self):
+        report = run(arguments(["--archive", os.environ["PRG_ARCHIVE"], "--output-dir", str(self.path / "out")]))
+        self.assertEqual(report["geometry_counts"]["game"]["parts"], 18)
+        self.assertEqual(report["geometry_counts"]["game"]["holes"], 2)

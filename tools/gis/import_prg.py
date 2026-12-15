@@ -1,0 +1,177 @@
+"""Build the offline Polish ADM1 dataset from the checked-in manifest."""
+import argparse
+from datetime import date
+import json
+from pathlib import Path
+import platform
+import sys
+import tempfile
+import time
+from zipfile import ZipFile
+
+import numpy
+import pyproj
+import shapefile
+import shapely
+
+ROOT = Path(__file__).resolve().parents[2]
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
+
+from tools.gis import geojson_converter as converter
+from tools.gis.geometry_validation import (
+    AREA_TOLERANCE_M2, POSITION_TOLERANCE_M, compare, counts, coverage, require, validate,
+)
+from tools.gis.prg_source import acquire, digest, match, read_layer, registry
+
+FILES = ("boundaries.geojson", "region_catalog.json", "map_geometry.json")
+REPORT = "import_report.json"
+
+
+def encode(value):
+    if isinstance(value, date):
+        return value.isoformat()
+    raise TypeError(type(value).__name__)
+
+
+def save(path, data):
+    path.write_text(json.dumps(data, default=encode, sort_keys=True, ensure_ascii=False,
+                               separators=(",", ":"), allow_nan=False), encoding="utf-8")
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def publish(stage, destination):
+    backup = destination.with_name(destination.name + ".previous")
+    require(not backup.exists(), f"Review previous interrupted publish: {backup}")
+    if destination.exists():
+        require(not destination.is_symlink() and
+                all(p.name in (*FILES, REPORT) and p.is_file() for p in destination.iterdir()),
+                "Output directory contains unrelated files")
+        destination.rename(backup)
+    try:
+        stage.rename(destination)
+    except OSError:
+        if backup.exists():
+            backup.rename(destination)
+        raise
+    if backup.exists():
+        try:
+            for name in (*FILES, REPORT):
+                (backup / name).unlink(missing_ok=True)
+            backup.rmdir()
+        except OSError as error:
+            print(f"Published, previous files remain: {error}", file=sys.stderr)
+
+
+def catalog(metadata, units):
+    regions = []
+    for key, (props, _) in units.items():
+        fields = {k: props[k] for k in ("name", "country_id", "parent_id", "admin_level", "source_code")}
+        reference = {k: v for k, v in metadata.items() if k != "schema_version"}
+        reference["feature_id"] = fields["source_code"]
+        regions.append(dict(id=key, **fields, geometry_reference=reference))
+    return dict(**metadata, countries=[dict(id="PL", name="Polska", source_code="PL")], regions=regions)
+
+
+def build(stage, archive, manifest, rows):
+    layers = {item["admin_level"]: item for item in manifest["layers"]}
+    crs = manifest["source_crs"]
+    metadata = dict(schema_version=1, dataset_id=manifest["dataset_id"], source_crs=crs,
+                    administrative_reference_date=manifest["reference_date"],
+                    geometry_snapshot_date=manifest["geometry_snapshot_date"])
+    with ZipFile(archive) as source:
+        [(attrs, border)] = read_layer(source, layers["ADM0"], crs)
+        require(attrs["JPT_SJR_KO"] == "PAN" and attrs["JPT_KOD_JE"] == "0", "Expected A00 country")
+        units = match(read_layer(source, layers["ADM1"], crs), rows, manifest["dataset_id"])
+    country = validate("A00", converter.transform(border, crs, converter.PROJECTED))
+    original = {k: g for k, (_, g) in units.items()}
+    stats = counts(original)
+    for field, value in stats.items():
+        if field != "vertices":
+            require(value == layers["ADM1"][field], f"A01 count mismatch: {field}")
+    source_map = {k: validate(k, converter.transform(g, crs, converter.PROJECTED))
+                  for k, g in original.items()}
+    require(counts(source_map) == stats, "Source projection changed counts")
+    geo, definitions, game = [stage / name for name in FILES]
+    save(geo, dict(type="FeatureCollection",
+                   features=[converter.feature(p, g, crs) for p, g in units.values()]))
+    admin = catalog(metadata, units)
+    admin["source_archive_sha256"] = manifest["sha256"]
+    save(definitions, admin)
+    require(read(definitions) == admin, "Catalog readback mismatch")
+    collection = read(geo)
+    projected = converter.project_collection(collection)
+    del collection
+    require(list(projected) == list(units), "GeoJSON IDs differ from catalog")
+    save(game, converter.game_map(projected, metadata))
+    restored = converter.reconstruct(read(game))
+    metrics = {}
+    geometry_counts = {}
+    for label, geometries in (("source", source_map), ("geojson", projected), ("game", restored)):
+        print(f"Validating {label} coverage", flush=True)
+        metrics[label] = coverage(country, geometries)
+        geometry_counts[label] = counts(geometries)
+        compare(source_map, geometries, metrics["source"], metrics[label])
+    src = metrics["source"]
+    warnings = []
+    if (not src["edge_matched"] or src["uncovered_m2"] > AREA_TOLERANCE_M2
+            or src["outside_m2"] > AREA_TOLERANCE_M2 or sum(src["overlaps_m2"].values()) > AREA_TOLERANCE_M2):
+        warnings.append("Review A00/A01 source coverage before claiming complete country coverage.")
+    return dict(**metadata, coverage=metrics, geometry_counts=geometry_counts, warnings=warnings,
+                validation_status="source_review_required" if warnings else "passed")
+
+
+def run(args):
+    started = time.monotonic()
+    manifest = read(args.manifest)
+    dataset = manifest["dataset_id"]
+    require(dataset == "prg-pl-2025" and manifest["edition"] == "2025"
+            and manifest["reference_date"] == "2025-01-01" and manifest["geometry_snapshot_date"] is None,
+            "Expected historical PRG 2025 manifest")
+    archive = args.archive or ROOT / "data/raw" / (dataset + ".zip")
+    output = args.output_dir or ROOT / "data/generated" / dataset
+    rows = registry(args.registry)
+    acquire(archive, manifest, args.download)
+    print("Verified", archive, flush=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".prg-") as temp:
+        stage = Path(temp) / "dataset"
+        stage.mkdir()
+        report = build(stage, archive, manifest, rows)
+        report.update(
+            source_manifest=args.manifest.name, manifest_sha256=digest(args.manifest),
+            source_archive_sha256=manifest["sha256"], registry_sha256=digest(args.registry),
+            attribution=manifest["attribution"], projected_crs=converter.PROJECTED,
+            transformation="ADM1 / XY to WGS84 RFC 7946, oriented rings, EPSG:2180, km east/south from NW",
+            versions=dict(python=platform.python_version(), pyshp=shapefile.__version__,
+                          pyproj=pyproj.__version__, shapely=shapely.__version__, numpy=numpy.__version__,
+                          proj=pyproj.proj_version_str, geos=shapely.geos_version_string),
+            tolerances=dict(area_m2=AREA_TOLERANCE_M2, position_m=POSITION_TOLERANCE_M, edge_m=0.001),
+            files={name: dict(size_bytes=(stage/name).stat().st_size, sha256=digest(stage/name))
+                   for name in FILES}, elapsed_seconds=time.monotonic()-started)
+        save(stage / REPORT, report)
+        require(read(stage / REPORT) == report, "Report readback failed")
+        publish(stage, output)
+    print(output, report["validation_status"], report["warnings"])
+    return report
+
+
+def arguments(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--download", action="store_true", help="Download or reuse verified cached ZIP")
+    source.add_argument("--archive", type=Path, help="Local ZIP, never access network")
+    parser.add_argument("--manifest", type=Path, default=ROOT / "data/manifests/prg-pl-2025.json")
+    parser.add_argument("--registry", type=Path, default=ROOT / "docs/data/PL_ADM1_REGISTRY.csv")
+    parser.add_argument("--output-dir", type=Path, help="Dedicated dataset directory")
+    return parser.parse_args(argv)
+
+
+if __name__ == "__main__":
+    try:
+        run(arguments())
+    except Exception as error:
+        sys.exit(f"Import failed: {error}. Offline: python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip")
