@@ -59,9 +59,12 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 
 - Kółko myszy przybliża i oddala mapę względem położenia kursora.
 - Przytrzymaj prawy lub środkowy przycisk myszy i przeciągnij, aby przesunąć mapę.
+- Kliknij region lewym przyciskiem, aby go wyróżnić; kliknięcie pustego miejsca czyści wybór.
 - Klawisz Home przywraca widok całej Polski.
+- Escape anuluje aktywne przeciąganie; przy bezczynnej kamerze czyści zaznaczenie.
 
 Szczegóły kamery, konwersji współrzędnych i testów opisuje [architektura kamery mapy](docs/architecture/MAP_CAMERA.md).
+Szczegóły hit testingu i wyróżnienia regionów opisuje [architektura wyboru regionu](docs/architecture/REGION_SELECTION.md).
 
 ## Granice administracyjne Polski
 Starsze zestawy bez `map_meshes.json` wymagają ponownego importu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.

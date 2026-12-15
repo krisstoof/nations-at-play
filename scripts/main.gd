@@ -3,12 +3,15 @@ extends Control
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
+const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
 const DATA := "res://data/generated/prg-pl-2025"
 
-@onready var renderer: Node2D = $MapArea/MapRoot
+@onready var renderer: MapRendererScript = $MapArea/MapRoot
 @onready var status: Label = $StatusOverlay
 @onready var camera: CameraController = $MapArea
 @onready var atlas_overlay: Control = $AtlasOverlay
+var selection_controller: SelectionController
 
 
 func _ready() -> void:
@@ -31,6 +34,12 @@ func _ready() -> void:
 		return
 	if not camera.configure(renderer, renderer.get_map_bounds()):
 		_failed("Nieprawidłowy rozmiar obszaru mapy.")
+		return
+	selection_controller = SelectionController.new()
+	selection_controller.name = "RegionSelectionController"
+	add_child(selection_controller)
+	if selection_controller.configure(data, camera, renderer) != OK:
+		_failed("Nie można przygotować wyboru regionu.")
 		return
 	var metadata := data.get_metadata()
 	var meters_per_map_unit := float(metadata.get("meters_per_map_unit", 0.0))

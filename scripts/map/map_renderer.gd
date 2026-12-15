@@ -3,6 +3,7 @@ extends Node2D
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const RegionView = preload("res://scripts/map/region_map_view.gd")
+const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
 
 # Stable IDs choose swatches independently of the source feature order.
 const PALETTE := [
@@ -13,6 +14,9 @@ const PALETTE := [
 var _layer: Node2D
 var _views := {}
 var _bounds := Rect2()
+var _source_geometry := {}
+var _selection_overlay: SelectionOverlay
+var _selected_id := ""
 
 
 func get_map_bounds() -> Rect2:
@@ -21,6 +25,32 @@ func get_map_bounds() -> Rect2:
 
 func get_region(id: String) -> RegionView:
 	return _views.get(id)
+
+
+func get_region_ids() -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(_views.keys())
+	ids.sort()
+	return ids
+
+
+func get_selection_overlay() -> SelectionOverlay:
+	return _selection_overlay
+
+
+func set_selected_region(id: String, effective_scale: float) -> void:
+	if _selected_id == id:
+		if _selection_overlay != null:
+			_selection_overlay.set_effective_scale(effective_scale)
+		return
+	if _views.has(_selected_id):
+		(_views[_selected_id] as RegionView).set_selected(false)
+	_selected_id = id if _views.has(id) else ""
+	if _selected_id.is_empty():
+		_selection_overlay.clear_selection()
+		return
+	(_views[_selected_id] as RegionView).set_selected(true)
+	_selection_overlay.show_region(_selected_id, _source_geometry[_selected_id].polygons, effective_scale)
 
 
 func fit(area: Vector2, margin: float = 24.0) -> void:
@@ -49,6 +79,7 @@ func build(data: MapData, meshes: MeshData) -> Error:
 	var views := {}
 	var vertices := PackedVector2Array()
 	var lines := PackedInt32Array()
+	var geometry_cache := {}
 	for id in meshes.get_region_ids():
 		var view := RegionView.new()
 		pending.add_child(view)
@@ -57,7 +88,9 @@ func build(data: MapData, meshes: MeshData) -> Error:
 			pending.free()
 			return ERR_CANT_CREATE
 		views[id] = view
-		for polygon in data.get_region_geometry(id).polygons:
+		var source_geometry: Dictionary = data.get_region_geometry(id)
+		geometry_cache[id] = source_geometry
+		for polygon in source_geometry.polygons:
 			_append_ring(polygon.exterior, vertices, lines)
 			for hole in polygon.holes:
 				_append_ring(hole, vertices, lines)
@@ -79,8 +112,16 @@ func build(data: MapData, meshes: MeshData) -> Error:
 	pending.add_child(borders)
 	if _layer != null:
 		_layer.free()
+	if _selection_overlay != null:
+		_selection_overlay.free()
 	_layer = pending
 	_views = views
+	_source_geometry = geometry_cache
 	_bounds = data.get_map_bounds()
 	add_child(_layer)
+	_selection_overlay = SelectionOverlay.new()
+	_selection_overlay.name = "RegionSelectionOverlay"
+	_selection_overlay.z_index = 2
+	add_child(_selection_overlay)
+	_selected_id = ""
 	return OK
