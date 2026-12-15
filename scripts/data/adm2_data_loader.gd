@@ -35,7 +35,17 @@ func _read_json(path: String) -> Variant:
 	if parser.parse(file.get_as_text()) != OK:
 		_error = "%s, wiersz %d: %s" % [path.get_file(), parser.get_error_line(), parser.get_error_message()]
 		return null
+	if not parser.data is Dictionary:
+		_error = "Nieprawidłowy korzeń JSON w produkcie ADM2: " + path.get_file()
+		return null
 	return parser.data
+
+
+func _reject(status: Error, reason: String) -> Error:
+	_vertices.clear()
+	_lod_metadata.clear()
+	_error = reason if not reason.is_empty() else "Odrzucono nieprawidłowy pakiet ADM2"
+	return status
 
 
 func _finite_number(value: Variant) -> bool:
@@ -183,7 +193,10 @@ func _ascii_digits(value: String) -> bool:
 
 func _load_lod(root: Variant, lod: int, path: String, metadata: Dictionary,
 		map_bounds: Array, catalog_sha256: String, terc_sha256: String) -> bool:
-	if not root is Dictionary or not _same_metadata(root, metadata):
+	if not root is Dictionary:
+		_error = "Nieprawidłowy korzeń JSON w produkcie granic ADM2 LOD%d" % lod
+		return false
+	if not _same_metadata(root, metadata):
 		return false
 	if not _integer(root.get("adm2_border_schema_version")) or root.adm2_border_schema_version != 1 \
 			or not _integer(root.get("admin_level")) or root.admin_level != 2 \
@@ -252,34 +265,32 @@ func load_into_catalog(path: String, metadata: Dictionary, catalog: Variant,
 		_error = "Brak opcjonalnych produktów ADM2; uruchom ponownie tools/gis/import_prg.py"
 		return ERR_FILE_CANT_READ
 	if not FileAccess.file_exists(catalog_path):
-		_error = "Niekompletny pakiet ADM2: brak " + CATALOG_FILE
-		return ERR_INVALID_DATA
+		return _reject(ERR_INVALID_DATA, "Niekompletny pakiet ADM2: brak " + CATALOG_FILE)
 	var catalog_root: Variant = _read_json(catalog_path)
-	if not catalog_root is Dictionary or not _same_metadata(catalog_root, metadata):
-		return ERR_INVALID_DATA
+	if not catalog_root is Dictionary:
+		return _reject(ERR_INVALID_DATA, _error)
+	if not _same_metadata(catalog_root, metadata):
+		return _reject(ERR_INVALID_DATA, _error)
 	var catalog_bytes_hash := FileAccess.get_sha256(catalog_path)
 	if not _hex_digest(catalog_bytes_hash):
-		_error = "Nie można sprawdzić SHA-256 katalogu ADM2"
-		return ERR_FILE_CANT_READ
+		return _reject(ERR_FILE_CANT_READ, "Nie można sprawdzić SHA-256 katalogu ADM2")
 	var definitions := _load_catalog(catalog_root, catalog)
-	if definitions.size() != catalog_root.get("unit_count", -1):
-		return ERR_INVALID_DATA
+	if not _error.is_empty():
+		return _reject(ERR_INVALID_DATA, _error)
+	var unit_count: Variant = catalog_root.get("unit_count")
+	if not _integer(unit_count) or int(unit_count) != definitions.size():
+		return _reject(ERR_INVALID_DATA, "Nieprawidłowa liczba jednostek w katalogu ADM2")
 	for lod in LOD_FILES:
 		if not FileAccess.file_exists(lod_paths[lod]):
-			_error = "Niekompletny pakiet ADM2: brak " + LOD_FILES[lod]
-			_vertices.clear()
-			return ERR_INVALID_DATA
+			return _reject(ERR_INVALID_DATA, "Niekompletny pakiet ADM2: brak " + LOD_FILES[lod])
 		var root: Variant = _read_json(lod_paths[lod])
+		if not root is Dictionary:
+			return _reject(ERR_INVALID_DATA, _error)
 		if not _load_lod(root, lod, lod_paths[lod], metadata, map_bounds, catalog_bytes_hash,
 				catalog_root.terc_archive_sha256):
-			_vertices.clear()
-			_lod_metadata.clear()
-			return ERR_INVALID_DATA
+			return _reject(ERR_INVALID_DATA, _error)
 	var status: Error = catalog.add_regions(definitions)
 	if status != OK:
-		_vertices.clear()
-		_lod_metadata.clear()
-		_error = "Nie można atomowo zarejestrować ADM2: " + error_string(status)
-		return status
+		return _reject(status, "Nie można atomowo zarejestrować ADM2: " + error_string(status))
 	_error = ""
 	return OK

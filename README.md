@@ -73,10 +73,10 @@ Szczegóły panelu i obsługi opcjonalnych pomiarów ludności opisuje [architek
 Szczegóły trybu administracyjnego i choroplety ludności opisuje [architektura trybów mapy](docs/architecture/MAP_MODES.md). Hierarchię powiatów i poziomy szczegółowości granic opisuje [architektura ADM2/LOD](docs/architecture/ADM2_MAP_LOD.md).
 
 ## Granice administracyjne Polski
-Starsze zestawy bez `map_meshes.json` wymagają ponownego importu, bo siatki są wymagane do renderowania. Bez opcjonalnego `map_labels.json` mapa uruchomi się bez etykiet i pokaże polecenie odtworzenia produktu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.
+Starsze zestawy bez `map_meshes.json` wymagają ponownego importu, bo siatki są wymagane do renderowania. Bez opcjonalnych produktów ADM2 mapa województw nadal działa. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu. Pełny import powiatów wymaga pobrania historycznego TERC 2025-01-01 z eTERYT; [instrukcja importu](tools/gis/README.md#terc-2025-i-import-adm1-bez-powiatow) opisuje weryfikację SHA-256. Aby wygenerować mapę województw bez TERC, dodaj `--adm1-only`.
 
 ```sh
-python tools/gis/import_prg.py --download
+python tools/gis/import_prg.py --download --adm1-only
 python -m unittest discover -s tests/gis -v
 python tools/data/import_gus_population.py --check
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd
@@ -88,7 +88,7 @@ godot --headless --path . --script res://tests/map/run_map_camera_tests.gd
 godot --headless --path . --script res://tests/map/run_map_label_tests.gd
 ```
 
-W trybie offline użyj `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip`. [Format mapy i API loadera](docs/data/MAP_DATA_FORMAT.md) opisują też wykrytą różnicę pokrycia między granicą kraju a województwami.
+Jeśli pobrano TERC, pełny import wykonaj przez `python tools/gis/import_prg.py --download --terc-archive data/raw/terc`. W trybie offline użyj `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --adm1-only`. [Format mapy i API loadera](docs/data/MAP_DATA_FORMAT.md) opisują też wykrytą różnicę pokrycia między granicą kraju a województwami.
 
 ## Etykiety mapy
 

@@ -9,6 +9,7 @@ from tools.gis.geometry_validation import require, validate
 
 TOLERANCES_M = {1: 200.0, 2: 35.0}
 COVERAGE_GAP_CHECK_M = 0.1
+OUTSIDE_LENGTH_TOLERANCE_M = 1e-6
 
 
 def catalog(metadata, units, terc_sha256, source_geometry_sha256, origin_e, origin_n,
@@ -125,17 +126,36 @@ def _coverage_for_lod(by_parent, tolerance):
     return result, valid_source_coverages, topology_errors
 
 
-def _simplify_shared_border_network(original_line, polygons, tolerance):
-    """Simplify a deduplicated internal line network only for a valid polygon coverage."""
+def _outside_length(line, polygonal_coverage):
+    return float(sh.difference(line, polygonal_coverage).length)
+
+
+def _simplify_shared_border_network(original_line, polygons, parent, actual_coverage, tolerance):
+    """Simplify internal borders without letting them leave the parent or ADM2 coverage."""
+    parent_outside = _outside_length(original_line, parent)
+    coverage_outside = _outside_length(original_line, actual_coverage)
     if not sh.coverage_is_valid(polygons, gap_width=COVERAGE_GAP_CHECK_M):
-        return original_line, False, "source coverage invalid; unsimplified borders used", 0.0
-    simplified = original_line.simplify(tolerance, preserve_topology=True)
-    if simplified.is_empty != original_line.is_empty or not simplified.is_valid:
-        return original_line, True, "line simplification validation failed; original borders used", 0.0
-    deviation = 0.0 if original_line.is_empty else float(sh.hausdorff_distance(original_line, simplified))
-    if deviation > tolerance + 0.001:
-        return original_line, True, f"deviation {deviation:.3f}m exceeds tolerance; original borders used", 0.0
-    return simplified, True, "", deviation
+        return original_line, False, "source coverage invalid; unsimplified borders used", 0.0, parent_outside, coverage_outside, 0.0
+
+    used_tolerance = tolerance
+    while used_tolerance >= 0.01:
+        simplified = original_line.simplify(used_tolerance, preserve_topology=True)
+        if simplified.is_empty != original_line.is_empty or not simplified.is_valid:
+            used_tolerance *= 0.5
+            continue
+        deviation = 0.0 if original_line.is_empty else float(sh.hausdorff_distance(original_line, simplified))
+        parent_outside = _outside_length(simplified, parent)
+        coverage_outside = _outside_length(simplified, actual_coverage)
+        if (deviation <= tolerance + 0.001
+                and parent_outside <= OUTSIDE_LENGTH_TOLERANCE_M
+                and coverage_outside <= OUTSIDE_LENGTH_TOLERANCE_M):
+            return simplified, True, "", deviation, parent_outside, coverage_outside, used_tolerance
+        used_tolerance *= 0.5
+
+    original_deviation = 0.0
+    return (original_line, True, "no safe simplification tolerance; original borders used",
+            original_deviation, _outside_length(original_line, parent),
+            _outside_length(original_line, actual_coverage), 0.0)
 
 
 def build(metadata, units, adm1_geometries, terc_sha256, origin_e, origin_n,
@@ -149,10 +169,12 @@ def build(metadata, units, adm1_geometries, terc_sha256, origin_e, origin_n,
         by_parent.setdefault(parents[region_id], {})[region_id] = geometry
 
     parent_coverage = {}
+    adm2_coverage = {}
     for parent_id in sorted(by_parent):
         parts = list(by_parent[parent_id].values())
         parent_geometry = adm1_geometries[parent_id]
         union = sh.coverage_union_all(parts) if sh.coverage_is_valid(parts) else sh.union_all(parts)
+        adm2_coverage[parent_id] = union
         difference = sh.symmetric_difference(union, parent_geometry)
         parent_coverage[parent_id] = {
             "county_count": len(parts),
@@ -173,15 +195,26 @@ def build(metadata, units, adm1_geometries, terc_sha256, origin_e, origin_n,
         lines_by_parent = {}
         max_deviation = 0.0
         post_vertices = 0
+        outside_parent_length = 0.0
+        outside_coverage_length = 0.0
+        effective_tolerances = {}
         for parent_id, original_entries in by_parent.items():
             original_line = source_internal[parent_id]
-            lines, source_valid, error, deviation = _simplify_shared_border_network(
-                original_line, list(original_entries.values()), tolerance)
+            lines, source_valid, error, deviation, parent_outside, coverage_outside, effective_tolerance = \
+                _simplify_shared_border_network(original_line, list(original_entries.values()),
+                    adm1_geometries[parent_id], adm2_coverage[parent_id], tolerance)
             if source_valid:
                 valid_coverages += 1
             if error:
                 errors.append(f"{parent_id}: {error}")
+            if parent_outside > OUTSIDE_LENGTH_TOLERANCE_M:
+                errors.append(f"{parent_id}: {parent_outside:.6f}m of borders outside ADM1 parent")
+            if coverage_outside > OUTSIDE_LENGTH_TOLERANCE_M:
+                errors.append(f"{parent_id}: {coverage_outside:.6f}m of borders outside ADM2 coverage")
             max_deviation = max(max_deviation, deviation)
+            outside_parent_length += parent_outside
+            outside_coverage_length += coverage_outside
+            effective_tolerances[parent_id] = effective_tolerance
             post_vertices += sh.get_num_coordinates(lines).item()
             lines_by_parent[parent_id] = lines
         merged_lines = sh.union_all(list(lines_by_parent.values()))
@@ -214,6 +247,9 @@ def build(metadata, units, adm1_geometries, terc_sha256, origin_e, origin_n,
             "output_boundary_vertices": post_vertices,
             "vertex_reduction_percent": reduction,
             "maximum_boundary_deviation_m": max_deviation,
+            "outside_parent_boundary_length_m": outside_parent_length,
+            "outside_adm2_coverage_length_m": outside_coverage_length,
+            "effective_tolerance_by_adm1_m": effective_tolerances,
             "topology_errors": errors,
             "valid_source_coverages": valid_coverages,
             "adm1_parent_count": len(by_parent),

@@ -42,13 +42,17 @@ class Adm2ProductTests(unittest.TestCase):
 
     def test_shared_border_line_simplification_is_topology_safe_and_within_tolerance(self):
         source = sh.LineString([(0, 0), (1, 0.1), (2, 0), (3, 0.1), (4, 0)])
-        simplified, valid, error, deviation = _simplify_shared_border_network(
-            source, [self.left, self.right], 0.2)
+        left, right = sh.box(-1, -1, 2, 1), sh.box(2, -1, 5, 1)
+        parent = left.union(right)
+        simplified, valid, error, deviation, outside_parent, outside_coverage, _effective = \
+            _simplify_shared_border_network(source, [left, right], parent, parent, 0.2)
         self.assertTrue(valid)
         self.assertFalse(error)
         self.assertTrue(simplified.is_valid)
         self.assertLess(sh.get_num_coordinates(simplified), sh.get_num_coordinates(source))
         self.assertLessEqual(deviation, 0.2)
+        self.assertEqual(outside_parent, 0.0)
+        self.assertEqual(outside_coverage, 0.0)
 
     def test_invalid_source_coverage_falls_back_without_repair(self):
         gap = sh.box(1.01, 0, 2, 1)
@@ -57,12 +61,55 @@ class Adm2ProductTests(unittest.TestCase):
         self.assertEqual(valid, 0)
         self.assertTrue(errors)
         self.assertTrue(simplified["b"].equals_exact(gap, 0))
-        lines, source_is_valid, error, deviation = _simplify_shared_border_network(
-            _shared_internal_borders(source.items()), list(source.values()), 200.0)
+        source_line = _shared_internal_borders(source.items())
+        lines, source_is_valid, error, _deviation, outside_parent, outside_coverage, _effective = \
+            _simplify_shared_border_network(source_line, list(source.values()), gap, gap, 200.0)
         self.assertFalse(source_is_valid)
         self.assertIn("source coverage invalid", error)
-        self.assertEqual(deviation, 0.0)
+        self.assertEqual(outside_parent, 0.0)
+        self.assertEqual(outside_coverage, 0.0)
         self.assertTrue(lines.is_empty)
+
+    def test_concave_shared_border_simplification_stays_inside_parent_and_coverage(self):
+        shared = [(0, 500), (500, 530), (1000, 500)]
+        county_a = sh.Polygon(shared + [(1000, 1000), (0, 1000)])
+        county_b = sh.Polygon(shared + [(1000, 0), (600, 0), (500, 520), (400, 0), (0, 0)])
+        parent = county_a.union(county_b)
+        source_coverage = sh.union_all([county_a, county_b])
+        source_line = _shared_internal_borders([("a", county_a), ("b", county_b)])
+        naive = source_line.simplify(200.0, preserve_topology=True)
+        self.assertAlmostEqual(naive.difference(parent).length, 7.6923, places=3)
+
+        for tolerance in (200.0, 35.0):
+            simplified, valid, _error, deviation, outside_parent, outside_coverage, effective = \
+                _simplify_shared_border_network(source_line, [county_a, county_b], parent,
+                    source_coverage, tolerance)
+            self.assertTrue(valid)
+            self.assertLessEqual(deviation, tolerance + 0.001)
+            self.assertLessEqual(outside_parent, 1e-6)
+            self.assertLessEqual(outside_coverage, 1e-6)
+            self.assertLessEqual(simplified.difference(parent).length, 1e-6)
+            self.assertLessEqual(simplified.difference(source_coverage).length, 1e-6)
+            self.assertLessEqual(effective, tolerance)
+
+    def test_simplification_respects_holes_and_disconnected_enclaves(self):
+        county_with_hole = sh.Polygon([(0, 0), (5, 0), (5, 10), (0, 10), (0, 0)],
+                                      holes=[[(1, 3), (3, 3), (3, 7), (1, 7), (1, 3)]])
+        neighbor = sh.box(5, 0, 10, 10)
+        enclave = sh.box(20, 2, 21, 3)
+        source = [("a", county_with_hole), ("b", neighbor), ("island", enclave)]
+        coverage = sh.union_all([geometry for _key, geometry in source])
+        parent = coverage
+        lines = _shared_internal_borders(source)
+        self.assertEqual(len(sh.get_parts(parent)), 2)
+        self.assertEqual(len(county_with_hole.interiors), 1)
+        simplified, valid, error, _deviation, outside_parent, outside_coverage, _effective = \
+            _simplify_shared_border_network(lines, [geometry for _key, geometry in source],
+                parent, coverage, 35.0)
+        self.assertTrue(valid)
+        self.assertFalse(error)
+        self.assertEqual(outside_parent, 0.0)
+        self.assertEqual(outside_coverage, 0.0)
 
     def test_build_writes_two_lod_products_on_common_map_origin(self):
         metadata = {"schema_version": 1, "dataset_id": "synthetic", "source_crs": "EPSG:4258",

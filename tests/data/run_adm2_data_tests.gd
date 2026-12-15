@@ -1,6 +1,11 @@
 extends SceneTree
 
 const Loader = preload("res://scripts/data/map_data_loader.gd")
+const Adm2Loader = preload("res://scripts/data/adm2_data_loader.gd")
+const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
+const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const Region = preload("res://scripts/domain/geography/region_definition.gd")
+const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
 const ID := "PL-ADM1-02"
 const TYPE_COUNTS := {"land_county": 1, "city_with_county_rights": 1}
 
@@ -17,6 +22,7 @@ func _initialize() -> void:
 	_write_base()
 	_write_adm2()
 	_test_valid_hierarchy()
+	_test_loader_clears_buffers_after_rejection()
 	_test_atomic_rejection()
 	_test_adm1_only_compatibility()
 	_cleanup()
@@ -114,6 +120,35 @@ func _new_loader() -> Loader:
 	var status: Error = loader.load_from_directory(directory)
 	check(status == OK, "ADM1 package remains valid: " + loader.get_last_error())
 	return loader
+
+
+func _new_adm1_catalog() -> WorldCatalog:
+	var catalog := WorldCatalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	var reference := GeometryReference.new("synthetic", "02", "EPSG:4258", "2025-01-01")
+	catalog.add_region(Region.new(ID, "testowe", "PL", "PL", 1, "02", reference))
+	return catalog
+
+
+func _test_loader_clears_buffers_after_rejection() -> void:
+	_write_adm2()
+	var map_loader := _new_loader()
+	var adm2_loader := Adm2Loader.new()
+	var status: Error = adm2_loader.load_into_catalog(directory, map_loader.get_metadata(),
+		_new_adm1_catalog(), [0.0, 0.0, 6.0, 4.0])
+	check(status == OK and not adm2_loader.get_vertices(1).is_empty()
+		and not adm2_loader.get_lod_metadata(2).is_empty(),
+		"valid ADM2 load populates both LOD buffers and metadata")
+	_write("adm2_borders_lod2.json", [])
+	status = adm2_loader.load_into_catalog(directory, map_loader.get_metadata(),
+		_new_adm1_catalog(), [0.0, 0.0, 6.0, 4.0])
+	check(status == ERR_INVALID_DATA and not adm2_loader.get_last_error().is_empty(),
+		"invalid JSON root rejects a previously loaded package with a reason")
+	check(adm2_loader.get_vertices(1).is_empty() and adm2_loader.get_vertices(2).is_empty()
+		and adm2_loader.get_lod_metadata(1).is_empty()
+		and adm2_loader.get_lod_metadata(2).is_empty(),
+		"rejected ADM2 package clears all previously loaded LOD data")
+	_write_adm2()
 
 
 func _test_valid_hierarchy() -> void:

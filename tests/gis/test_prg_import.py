@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from tools.gis.import_prg import FILES, arguments, publish, read, run, save
+from tools.gis.import_prg import ADM1_FILES, ADM2_FILES, FILES, arguments, publish, read, run, save
 from tools.gis.prg_source import acquire, digest, match, registry, verify
 
 
@@ -113,6 +113,32 @@ class ImportTests(unittest.TestCase):
                 run(arguments(["--download", "--output-dir", str(output)]))
         self.assertEqual((output / FILES[0]).read_bytes(), b"previous")
 
+    def test_adm1_only_does_not_require_terc_or_publish_adm2_products(self):
+        output = self.path / "adm1-only"
+        report_stub = {"validation_status": "passed", "warnings": [], "adm2": {"enabled": False}}
+        def build_adm1_products(stage, _archive, _manifest, _rows, _city_source, _terc, include_adm2):
+            self.assertFalse(include_adm2)
+            for name in ADM1_FILES:
+                (stage / name).write_text("synthetic product", encoding="utf-8")
+            return report_stub
+        with patch("tools.gis.import_prg.acquire"), \
+                patch("tools.gis.import_prg.build", side_effect=build_adm1_products) as build:
+            result = run(arguments(["--archive", str(self.file), "--adm1-only",
+                                    "--output-dir", str(output)]))
+        self.assertEqual(result["adm2"], {"enabled": False})
+        self.assertTrue(build.called)
+        self.assertEqual(set(result["files"]), set(ADM1_FILES))
+        self.assertTrue(all((output / name).is_file() for name in ADM1_FILES))
+        self.assertTrue(all((output / name).exists() is False for name in ADM2_FILES))
+
+    def test_full_import_requires_terc_archive(self):
+        with patch("tools.gis.import_prg.acquire") as acquire_source:
+            with self.assertRaisesRegex(ValueError, "--adm1-only or --terc-archive"):
+                run(arguments(["--archive", str(self.file), "--terc-archive",
+                               str(self.path / "missing-terc.zip"), "--output-dir",
+                               str(self.path / "out")]))
+        acquire_source.assert_not_called()
+
     @unittest.skipUnless(os.getenv("PRG_ARCHIVE"), "set PRG_ARCHIVE for integration")
     def test_real(self):
         first_output = self.path / "out-first"
@@ -129,6 +155,8 @@ class ImportTests(unittest.TestCase):
                             lod_stats["input_boundary_vertices"])
             self.assertLessEqual(lod_stats["maximum_boundary_deviation_m"],
                                  lod_stats["tolerance_m"] + 0.001)
+            self.assertLessEqual(lod_stats["outside_parent_boundary_length_m"], 1e-6)
+            self.assertLessEqual(lod_stats["outside_adm2_coverage_length_m"], 1e-6)
         adm2 = read(first_output / "adm2_region_catalog.json")
         self.assertEqual(len(adm2["regions"]), 380)
         self.assertEqual(adm2["unit_type_counts"], {"land_county": 314, "city_with_county_rights": 66})

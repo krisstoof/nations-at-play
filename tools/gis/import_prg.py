@@ -24,9 +24,10 @@ from tools.gis.geometry_validation import (
 )
 from tools.gis.prg_source import acquire, digest, match, match_adm2, read_layer, read_terc_archive, registry
 
-FILES = ("boundaries.geojson", "region_catalog.json", "map_geometry.json", "map_meshes.json",
-         "map_labels.json", "adm2_region_catalog.json", "adm2_borders_lod1.json",
-         "adm2_borders_lod2.json")
+ADM1_FILES = ("boundaries.geojson", "region_catalog.json", "map_geometry.json", "map_meshes.json",
+              "map_labels.json")
+ADM2_FILES = ("adm2_region_catalog.json", "adm2_borders_lod1.json", "adm2_borders_lod2.json")
+FILES = (*ADM1_FILES, *ADM2_FILES)
 REPORT = "import_report.json"
 
 
@@ -80,7 +81,7 @@ def catalog(metadata, units):
     return dict(**metadata, countries=[dict(id="PL", name="Polska", source_code="PL")], regions=regions)
 
 
-def build(stage, archive, manifest, rows, city_source_path, terc_archive):
+def build(stage, archive, manifest, rows, city_source_path, terc_archive=None, include_adm2=True):
     layers = {item["admin_level"]: item for item in manifest["layers"]}
     crs = manifest["source_crs"]
     metadata = dict(schema_version=1, dataset_id=manifest["dataset_id"], source_crs=crs,
@@ -91,10 +92,12 @@ def build(stage, archive, manifest, rows, city_source_path, terc_archive):
         [(attrs, border)] = read_layer(source, layers["ADM0"], crs)
         require(attrs["JPT_SJR_KO"] == "PAN" and attrs["JPT_KOD_JE"] == "0", "Expected A00 country")
         units = match(read_layer(source, layers["ADM1"], crs), rows, manifest["dataset_id"])
-        terc_rows = read_terc_archive(terc_archive, manifest)
-        adm1_codes = {props["source_code"] for props, _geometry in units.values()}
-        adm2_units = match_adm2(read_layer(source, layers["ADM2"], crs), terc_rows,
-                                adm1_codes, manifest["dataset_id"])
+        if include_adm2:
+            require(terc_archive is not None, "ADM2 requires a verified TERC archive; use --adm1-only")
+            terc_rows = read_terc_archive(terc_archive, manifest)
+            adm1_codes = {props["source_code"] for props, _geometry in units.values()}
+            adm2_units = match_adm2(read_layer(source, layers["ADM2"], crs), terc_rows,
+                                    adm1_codes, manifest["dataset_id"])
     country = validate("A00", converter.transform(border, crs, converter.PROJECTED))
     original = {k: g for k, (_, g) in units.items()}
     stats = counts(original)
@@ -103,13 +106,15 @@ def build(stage, archive, manifest, rows, city_source_path, terc_archive):
             require(value == layers["ADM1"][field], f"A01 count mismatch: {field}")
     source_map = {k: validate(k, converter.transform(g, crs, converter.PROJECTED))
                   for k, g in original.items()}
-    adm2_source_map = {k: validate(k, converter.transform(g, crs, converter.PROJECTED))
-                       for k, (_, g) in adm2_units.items()}
-    adm2_source_stats = counts({key: geometry for key, (_properties, geometry) in adm2_units.items()})
-    for field, value in adm2_source_stats.items():
-        if field != "vertices":
-            require(value == layers["ADM2"][field], f"A02 count mismatch: {field}")
-    require(counts(adm2_source_map) == adm2_source_stats, "A02 projection changed geometry counts")
+    adm2_source_map = {}
+    if include_adm2:
+        adm2_source_map = {k: validate(k, converter.transform(g, crs, converter.PROJECTED))
+                           for k, (_, g) in adm2_units.items()}
+        adm2_source_stats = counts({key: geometry for key, (_properties, geometry) in adm2_units.items()})
+        for field, value in adm2_source_stats.items():
+            if field != "vertices":
+                require(value == layers["ADM2"][field], f"A02 count mismatch: {field}")
+        require(counts(adm2_source_map) == adm2_source_stats, "A02 projection changed geometry counts")
     require(counts(source_map) == stats, "Source projection changed counts")
     geo, definitions, game, meshes, labels = [stage / name for name in FILES[:5]]
     save(geo, dict(type="FeatureCollection",
@@ -143,32 +148,34 @@ def build(stage, archive, manifest, rows, city_source_path, terc_archive):
     save(meshes, mesh_data)
     require(read(meshes) == mesh_data, "Mesh readback mismatch")
     mesh_stats.update(size_bytes=meshes.stat().st_size, sha256=digest(meshes))
-    terc_sha256 = digest(terc_archive)
     geometry_sha256 = digest(game)
-    adm2_catalog = adm2_products.catalog(metadata, adm2_units, terc_sha256,
-        geometry_sha256, exported["origin_easting_m"], exported["origin_northing_m"],
-        exported["meters_per_map_unit"], exported["map_bounds"])
-    adm2_catalog_path = stage / "adm2_region_catalog.json"
-    save(adm2_catalog_path, adm2_catalog)
-    require(read(adm2_catalog_path) == adm2_catalog, "ADM2 catalog readback mismatch")
-    adm2_catalog_sha256 = digest(adm2_catalog_path)
-    adm2_projected_units = {key: (properties, adm2_source_map[key])
-                            for key, (properties, _geometry) in adm2_units.items()}
-    adm2_catalog_readback, adm2_borders, adm2_stats = adm2_products.build(
-        metadata, adm2_projected_units, source_map, terc_sha256, exported["origin_easting_m"],
-        exported["origin_northing_m"], exported["meters_per_map_unit"],
-        exported["map_bounds"], adm2_catalog_sha256, geometry_sha256)
-    require(adm2_catalog_readback == adm2_catalog, "ADM2 catalog changed during border generation")
-    for name, product in adm2_borders.items():
-        path = stage / name
-        save(path, product)
-        require(read(path) == product, f"{name} readback mismatch")
-    adm2_stats["catalog_size_bytes"] = adm2_catalog_path.stat().st_size
-    adm2_stats["catalog_sha256"] = adm2_catalog_sha256
-    adm2_stats["products"] = {
-        name: {"size_bytes": (stage / name).stat().st_size, "sha256": digest(stage / name)}
-        for name in ("adm2_region_catalog.json", *adm2_borders.keys())
-    }
+    adm2_stats = {"enabled": False, "reason": "ADM1-only import requested"}
+    if include_adm2:
+        terc_sha256 = digest(terc_archive)
+        adm2_catalog = adm2_products.catalog(metadata, adm2_units, terc_sha256,
+            geometry_sha256, exported["origin_easting_m"], exported["origin_northing_m"],
+            exported["meters_per_map_unit"], exported["map_bounds"])
+        adm2_catalog_path = stage / "adm2_region_catalog.json"
+        save(adm2_catalog_path, adm2_catalog)
+        require(read(adm2_catalog_path) == adm2_catalog, "ADM2 catalog readback mismatch")
+        adm2_catalog_sha256 = digest(adm2_catalog_path)
+        adm2_projected_units = {key: (properties, adm2_source_map[key])
+                                for key, (properties, _geometry) in adm2_units.items()}
+        adm2_catalog_readback, adm2_borders, adm2_stats = adm2_products.build(
+            metadata, adm2_projected_units, source_map, terc_sha256, exported["origin_easting_m"],
+            exported["origin_northing_m"], exported["meters_per_map_unit"],
+            exported["map_bounds"], adm2_catalog_sha256, geometry_sha256)
+        require(adm2_catalog_readback == adm2_catalog, "ADM2 catalog changed during border generation")
+        for name, product in adm2_borders.items():
+            path = stage / name
+            save(path, product)
+            require(read(path) == product, f"{name} readback mismatch")
+        adm2_stats["catalog_size_bytes"] = adm2_catalog_path.stat().st_size
+        adm2_stats["catalog_sha256"] = adm2_catalog_sha256
+        adm2_stats["products"] = {
+            name: {"size_bytes": (stage / name).stat().st_size, "sha256": digest(stage / name)}
+            for name in ("adm2_region_catalog.json", *adm2_borders.keys())
+        }
     src = metrics["source"]
     warnings = []
     if (not src["edge_matched"] or src["uncovered_m2"] > AREA_TOLERANCE_M2
@@ -176,12 +183,13 @@ def build(stage, archive, manifest, rows, city_source_path, terc_archive):
         warnings.append("Review A00/A01 source coverage before claiming complete country coverage.")
     labels_stats = dict(label_count=len(label_data["labels"]), size_bytes=labels.stat().st_size,
                         sha256=digest(labels), city_source_sha256=digest(city_source_path))
-    for parent_id, metrics_for_parent in adm2_stats["coverage_by_adm1"].items():
-        if metrics_for_parent["symmetric_difference_m2"] > 0.1:
-            warnings.append("ADM2/ADM1 source coverage discrepancy for %s: %.3f m2" % (
-                parent_id, metrics_for_parent["symmetric_difference_m2"]))
-    for lod_metrics in adm2_stats["lod"].values():
-        warnings.extend(lod_metrics["topology_errors"])
+    if include_adm2:
+        for parent_id, metrics_for_parent in adm2_stats["coverage_by_adm1"].items():
+            if metrics_for_parent["symmetric_difference_m2"] > 0.1:
+                warnings.append("ADM2/ADM1 source coverage discrepancy for %s: %.3f m2" % (
+                    parent_id, metrics_for_parent["symmetric_difference_m2"]))
+        for lod_metrics in adm2_stats["lod"].values():
+            warnings.extend(lod_metrics["topology_errors"])
     return dict(**metadata, mesh=mesh_stats, labels=labels_stats, adm2=adm2_stats,
                 coverage=metrics, geometry_counts=geometry_counts, warnings=warnings,
                 validation_status="source_review_required" if warnings else "passed")
@@ -196,6 +204,8 @@ def run(args):
             "Expected historical PRG 2025 manifest")
     archive = args.archive or ROOT / "data/raw" / (dataset + ".zip")
     terc_archive = args.terc_archive or ROOT / "data/raw/terc"
+    if not args.adm1_only and not terc_archive.is_file():
+        raise ValueError(f"Missing official TERC 2025 archive at {terc_archive}; use --adm1-only or --terc-archive PATH")
     output = args.output_dir or ROOT / "data/generated" / dataset
     rows = registry(args.registry)
     acquire(archive, manifest, args.download)
@@ -204,7 +214,7 @@ def run(args):
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".prg-") as temp:
         stage = Path(temp) / "dataset"
         stage.mkdir()
-        report = build(stage, archive, manifest, rows, args.city_source, terc_archive)
+        report = build(stage, archive, manifest, rows, args.city_source, terc_archive, not args.adm1_only)
         report.update(
             source_manifest=args.manifest.name, manifest_sha256=digest(args.manifest),
             registry_sha256=digest(args.registry),
@@ -215,7 +225,7 @@ def run(args):
                           proj=pyproj.proj_version_str, geos=shapely.geos_version_string),
             tolerances=dict(area_m2=AREA_TOLERANCE_M2, position_m=POSITION_TOLERANCE_M, edge_m=0.001),
             files={name: dict(size_bytes=(stage/name).stat().st_size, sha256=digest(stage/name))
-                   for name in FILES}, elapsed_seconds=time.monotonic()-started)
+                   for name in FILES if (stage/name).is_file()}, elapsed_seconds=time.monotonic()-started)
         save(stage / REPORT, report)
         require(read(stage / REPORT) == report, "Report readback failed")
         publish(stage, output)
@@ -233,7 +243,9 @@ def arguments(argv=None):
     parser.add_argument("--city-source", type=Path, default=ROOT / "docs/data/PRNG_CAPITALS.json",
                         help="Curated official PRNG WFS records for the 18 voivodeship capitals")
     parser.add_argument("--terc-archive", type=Path, default=ROOT / "data/raw/terc",
-                        help="Cached official TERC 2025 archive; it is verified and never downloaded")
+                        help="Official TERC 2025 ZIP (SHA-256 verified); obtain via GUS eTERYT")
+    parser.add_argument("--adm1-only", action="store_true",
+                        help="Generate the complete ADM1 map without requiring TERC or ADM2 products")
     parser.add_argument("--output-dir", type=Path, help="Dedicated dataset directory")
     return parser.parse_args(argv)
 
@@ -242,4 +254,5 @@ if __name__ == "__main__":
     try:
         run(arguments())
     except Exception as error:
-        sys.exit(f"Import failed: {error}. Offline: python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip")
+        sys.exit(f"Import failed: {error}. ADM1-only: python tools/gis/import_prg.py "
+                 "--archive data/raw/prg-pl-2025.zip --adm1-only")
