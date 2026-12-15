@@ -8,6 +8,7 @@ const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
 const RegionInfoControllerScript = preload("res://scripts/ui/region_info_controller.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
+const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
 
 @onready var renderer: MapRendererScript = $MapArea/MapRoot
@@ -33,9 +34,12 @@ func _ready() -> void:
 	var start := Time.get_ticks_msec()
 	var data := MapData.new()
 	var meshes := MeshData.new()
-	if data.load_from_directory(data_directory) != OK:
+	var population_path := POPULATION_METADATA_PATH if data_directory == DEFAULT_DATA_DIRECTORY else ""
+	if data.load_from_directory(data_directory, population_path) != OK:
 		_failed(data.get_last_error())
 		return
+	if not data.get_population_error().is_empty():
+		push_warning("Dane ludnościowe są niedostępne: " + data.get_population_error())
 	if meshes.load_from_directory(data_directory, data) != OK:
 		_failed(meshes.get_last_error())
 		return

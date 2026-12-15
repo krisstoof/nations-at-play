@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "dataset_id": "gus-pl-adm1-population-2024-12-31",
+  "region_count": 16,
+  "national_population_people": 37489087,
+  "records": [
+    {"region_id": "PL-ADM1-02","teryt_code": "02","population_people": 2868242},
+    {"region_id": "PL-ADM1-04","teryt_code": "04","population_people": 1984479},
+    {"region_id": "PL-ADM1-06","teryt_code": "06","population_people": 1996440},
+    {"region_id": "PL-ADM1-08","teryt_code": "08","population_people": 969819},
+    {"region_id": "PL-ADM1-10","teryt_code": "10","population_people": 2345924},
+    {"region_id": "PL-ADM1-12","teryt_code": "12","population_people": 3429084},
+    {"region_id": "PL-ADM1-14","teryt_code": "14","population_people": 5508322},
+    {"region_id": "PL-ADM1-16","teryt_code": "16","population_people": 930296},
+    {"region_id": "PL-ADM1-18","teryt_code": "18","population_people": 2062997},
+    {"region_id": "PL-ADM1-20","teryt_code": "20","population_people": 1132641},
+    {"region_id": "PL-ADM1-22","teryt_code": "22","population_people": 2359493},
+    {"region_id": "PL-ADM1-24","teryt_code": "24","population_people": 4291441},
+    {"region_id": "PL-ADM1-26","teryt_code": "26","population_people": 1157991},
+    {"region_id": "PL-ADM1-28","teryt_code": "28","population_people": 1349172},
+    {"region_id": "PL-ADM1-30","teryt_code": "30","population_people": 3479986},
+    {"region_id": "PL-ADM1-32","teryt_code": "32","population_people": 1622760}
+  ]
+}

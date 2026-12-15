@@ -49,7 +49,7 @@ func _init(catalog: WorldCatalog, selected_region_id: String) -> void:
 	population_text = format_population(snapshot.total_population)
 	population_reference_date = snapshot.reference_date
 	population_reference_date_text = format_date(snapshot.reference_date)
-	population_source = snapshot.source_id
+	population_source = snapshot.source_name if not snapshot.source_name.is_empty() else snapshot.source_id
 	population_is_synthetic = snapshot.is_synthetic
 	if population_is_synthetic:
 		population_status = "Dane testowe"

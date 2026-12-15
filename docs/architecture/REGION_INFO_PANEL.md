@@ -13,9 +13,9 @@ Przepływ to: kliknięcie mapy → `RegionSelectionController` → stabilne ID �
 
 Polski region ADM1 ma etykietę „Województwo”; inne poziomy dostają neutralną etykietę poziomu administracyjnego. `source_code` jest wyświetlany jako tekst, zachowując zera wiodące. Brak kraju lub kodu pokazuje „Brak danych”.
 
-Brak `PopulationSnapshot` daje „Brak danych” oraz puste datę i źródło. Nie jest zamieniany na zero. Dostępny pomiar pokazuje dokładne całkowite `total_population`; znane zero pozostaje „0”. Separator grup to wąska spacja nierozdzielająca. Data źródłowa pozostaje w modelu bez zmian, a tekst prezentacyjny ma format `DD.MM.YYYY`. Opcjonalna data syntetycznego pomiaru może być pusta. Syntetyczna wartość jest jawnie oznaczona „Dane testowe”. Panel używa istniejącego `source_id`; nie tworzy ani nie importuje żadnych danych ludności.
+Brak `PopulationSnapshot` daje „Brak danych” oraz puste datę i źródło. Nie jest zamieniany na zero. Dostępny pomiar pokazuje dokładne całkowite `total_population`; znane zero pozostaje „0”. Separator grup to wąska spacja nierozdzielająca. Data źródłowa pozostaje w modelu bez zmian, a tekst prezentacyjny ma format `DD.MM.YYYY`. Opcjonalna data syntetycznego pomiaru może być pusta. Syntetyczna wartość jest jawnie oznaczona „Dane testowe”. Panel pokazuje czytelny `source_name`, a gdy go nie podano, używa stabilnego `source_id`.
 
-Importer prawdziwych pomiarów i metadane źródeł są zakresem Issue #10. Po jego realizacji wystarczy, że importer zarejestruje `PopulationSnapshot` w katalogu przed `seal()`; panel odczytuje te same indeksy bez zmian modelu.
+Loader `PopulationDataLoader` weryfikuje zestaw GUS 2024 i rejestruje snapshoty atomowo w `WorldCatalog` przed `seal()`. Brak lub błąd w opcjonalnym zestawie ludności nie blokuje poprawnej mapy. Szczegóły plików, hashy, źródła i testów opisuje [format danych ludności](../data/POPULATION_DATA_FORMAT.md).
 
 ## Panel, wejście i kamera
 

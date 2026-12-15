@@ -83,6 +83,25 @@ func _register() -> void:
 	check(catalog.add_region(region("T-area-b", ROOT, 2, "T")) != OK, "foreign parent")
 	check(catalog.add_region(region("T-area-b", "T", 1, "T")) == OK, "foreign code")
 	check(catalog.add_population_snapshot(catalog.get_population_snapshot(ROOT)) != OK, "duplicate snapshot")
+	var transactional := WorldCatalog.new()
+	transactional.add_country(CountryDefinition.new("PL", "Polska", "PL"))
+	transactional.add_region(region("PL-ADM1-01", "PL", 1))
+	transactional.add_region(region("PL-ADM1-02", "PL", 1))
+	var valid_batch: Array = [
+		PopulationSnapshot.new("PL-ADM1-01", 10, "fixture", "2024-12-31", false),
+		PopulationSnapshot.new("PL-ADM1-02", 20, "fixture", "2024-12-31", false),
+	]
+	check(transactional.add_population_snapshots(valid_batch) == OK
+		and transactional.get_population_snapshot("PL-ADM1-02").total_population == 20,
+		"population batch registration")
+	var atomic := WorldCatalog.new()
+	atomic.add_country(CountryDefinition.new("PL", "Polska", "PL"))
+	atomic.add_region(region("PL-ADM1-01", "PL", 1))
+	check(atomic.add_population_snapshots([
+		PopulationSnapshot.new("PL-ADM1-01", 10, "fixture", "2024-12-31", false),
+		PopulationSnapshot.new("PL-ADM1-MISSING", 20, "fixture", "2024-12-31", false),
+	]) == ERR_DOES_NOT_EXIST and atomic.get_population_snapshot("PL-ADM1-01") == null,
+	"invalid population batch is atomic")
 	check(catalog.get_children("PL") == sorted_ids(), "sorted children")
 	catalog.get_children("PL").clear()
 	check(catalog.get_children("PL").size() == 16, "children isolation")

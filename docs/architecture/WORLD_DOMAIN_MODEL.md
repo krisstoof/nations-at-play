@@ -28,7 +28,7 @@ Na podstawie [dokumentacji PRG](../data/ADMINISTRATIVE_BOUNDARIES.md) importer m
 
 ## Ludność i kontrola
 
-`PopulationSnapshot(region_id, total_population, source_id, reference_date, is_synthetic)` zachowuje historyczny pomiar. Dla rzeczywistych danych wymagana jest data, preferowana w MVP to 2024-12-31. `DomainDate` sprawdza istniejący dzień kalendarza w formacie YYYY-MM-DD. Tylko jawnie syntetyczny pomiar może pomijać datę. Scenariusz przekazuje liczbę osób do nowego `PopulationState`. Aktualizacje nie zmieniają pomiaru.
+`PopulationSnapshot(region_id, total_population, source_id, reference_date, is_synthetic, source_name)` zachowuje historyczny pomiar i opcjonalną etykietę źródła do prezentacji. Dla rzeczywistych danych wymagana jest data, preferowana w MVP to 2024-12-31. `DomainDate` sprawdza istniejący dzień kalendarza w formacie YYYY-MM-DD. Tylko jawnie syntetyczny pomiar może pomijać datę. `WorldCatalog.add_population_snapshots()` weryfikuje całą partię przed atomowym dopisaniem jej do niezapieczętowanego katalogu. Scenariusz przekazuje liczbę osób do nowego `PopulationState`. Aktualizacje nie zmieniają pomiaru.
 
 Liczby osób są całkowite. Obowiązuje `0 ≤ reserved_workforce ≤ workforce_capacity ≤ total_population`. Przy `workforce_known = true` dostępność jest różnicą pojemności i rezerwacji. Przy `false` oba pola muszą wynosić zero, a `available_workforce` zwraca `null`. Nie szacujemy pracowników z liczby mieszkańców. Brak `PopulationState` oznacza brak pomiaru, a `PopulationState.new(0)` znane zero mieszkańców.
 
