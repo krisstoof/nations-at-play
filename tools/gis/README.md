@@ -43,30 +43,37 @@ Domyślne ścieżki wynikają z położenia skryptu. Jawne ścieżki względne o
 python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --manifest data/manifests/prg-pl-2025.json --registry docs/data/PL_ADM1_REGISTRY.csv --output-dir data/generated/check
 ```
 
-Porównaj sekcje `files` w obu raportach. Nie uruchamiaj dwóch publikacji do tego samego katalogu jednocześnie. Używaj katalogu przeznaczonego wyłącznie na wyniki. [Opis formatu i odtwarzania po awarii](../../docs/data/MAP_DATA_FORMAT.md) wyjaśnia ostrzeżenie o pokryciu A00.
+Importer buduje teraz także `map_meshes.json` przez triangulację z ograniczeniami (Shapely 2.2.0 i GEOS 3.14.1 w środowisku testowym). Starszy zestaw trzech plików danych wygeneruj ponownie tym samym poleceniem. Przy braku wymaganych operacji import zatrzyma się przed publikacją. Nie zastępuj triangulacji wersją bez ograniczeń.
+
+Dla czterech produktów porównaj sekcje `files` w obu raportach. Nie uruchamiaj dwóch publikacji do tego samego katalogu jednocześnie. Używaj katalogu przeznaczonego wyłącznie na wyniki. [Opis formatu i odtwarzania po awarii](../../docs/data/MAP_DATA_FORMAT.md) wyjaśnia ostrzeżenie o pokryciu A00.
 
 ## Testy
 
-Pierwsze trzy polecenia nie wymagają danych ani sieci. Ostatnie dwa wymagają wygenerowanego zestawu lub projektu Godota. Zastąp `godot` ścieżką do pliku wykonywalnego, jeśli nie ma go w PATH.
+Testy syntetyczne nie wymagają danych ani sieci. Tryb `--real` wymaga pełnego wygenerowanego zestawu. Zastąp `godot` ścieżką do pliku wykonywalnego, jeśli nie ma go w PATH.
 
 ```sh
 python -m unittest discover -s tests/gis -v
 godot --headless --path . --script res://tests/domain/run_domain_tests.gd
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd -- --real
+godot --headless --path . --script res://tests/map/run_map_render_tests.gd
+godot --headless --path . --script res://tests/map/run_map_render_tests.gd -- --real
 godot --headless --path . --quit-after 120
 ```
+
+[Testy graficzne i pomiary](../../docs/architecture/MAP_RENDERING.md) wymagają okna Godota. Ustawienie `PRG_GENERATED` włącza dodatkowo kontrolę trójkątów odczytanych z dysku.
 
 Opcjonalna integracja Pythona z oryginalnym ZIP generuje wyniki w katalogu tymczasowym. W PowerShell użyj
 
 ```powershell
+$env:PRG_GENERATED = 'data/generated/prg-pl-2025'
 $env:PRG_ARCHIVE = 'data/raw/prg-pl-2025.zip'
 python -m unittest discover -s tests/gis -v
-Remove-Item Env:PRG_ARCHIVE
+Remove-Item Env:PRG_ARCHIVE, Env:PRG_GENERATED
 ```
 
 W powłoce POSIX użyj
 
 ```sh
-PRG_ARCHIVE=data/raw/prg-pl-2025.zip python -m unittest discover -s tests/gis -v
+PRG_GENERATED=data/generated/prg-pl-2025 PRG_ARCHIVE=data/raw/prg-pl-2025.zip python -m unittest discover -s tests/gis -v
 ```

@@ -18,13 +18,13 @@ ROOT = Path(__file__).resolve().parents[2]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from tools.gis import geojson_converter as converter
+from tools.gis import geojson_converter as converter, mesh_builder
 from tools.gis.geometry_validation import (
     AREA_TOLERANCE_M2, POSITION_TOLERANCE_M, compare, counts, coverage, require, validate,
 )
 from tools.gis.prg_source import acquire, digest, match, read_layer, registry
 
-FILES = ("boundaries.geojson", "region_catalog.json", "map_geometry.json")
+FILES = ("boundaries.geojson", "region_catalog.json", "map_geometry.json", "map_meshes.json")
 REPORT = "import_report.json"
 
 
@@ -96,7 +96,7 @@ def build(stage, archive, manifest, rows):
     source_map = {k: validate(k, converter.transform(g, crs, converter.PROJECTED))
                   for k, g in original.items()}
     require(counts(source_map) == stats, "Source projection changed counts")
-    geo, definitions, game = [stage / name for name in FILES]
+    geo, definitions, game, meshes = [stage / name for name in FILES]
     save(geo, dict(type="FeatureCollection",
                    features=[converter.feature(p, g, crs) for p, g in units.values()]))
     admin = catalog(metadata, units)
@@ -110,7 +110,7 @@ def build(stage, archive, manifest, rows):
     exported = read(game)
     require(all(exported[key] == value for key, value in metadata.items()), "Map header mismatch")
     restored = converter.reconstruct(exported)
-    del exported
+
     metrics = {}
     geometry_counts = {}
     for label, geometries in (("source", source_map), ("geojson", projected), ("game", restored)):
@@ -118,12 +118,18 @@ def build(stage, archive, manifest, rows):
         metrics[label] = coverage(country, geometries)
         geometry_counts[label] = counts(geometries)
         compare(source_map, geometries, metrics["source"], metrics[label])
+    print("Building constrained meshes", flush=True)
+    mesh_data, mesh_stats = mesh_builder.build_meshes(exported, digest(game))
+    require([r["region_id"] for r in mesh_data["regions"]] == list(units), "Mesh IDs differ")
+    save(meshes, mesh_data)
+    require(read(meshes) == mesh_data, "Mesh readback mismatch")
+    mesh_stats.update(size_bytes=meshes.stat().st_size, sha256=digest(meshes))
     src = metrics["source"]
     warnings = []
     if (not src["edge_matched"] or src["uncovered_m2"] > AREA_TOLERANCE_M2
             or src["outside_m2"] > AREA_TOLERANCE_M2 or sum(src["overlaps_m2"].values()) > AREA_TOLERANCE_M2):
         warnings.append("Review A00/A01 source coverage before claiming complete country coverage.")
-    return dict(**metadata, coverage=metrics, geometry_counts=geometry_counts, warnings=warnings,
+    return dict(**metadata, mesh=mesh_stats, coverage=metrics, geometry_counts=geometry_counts, warnings=warnings,
                 validation_status="source_review_required" if warnings else "passed")
 
 
