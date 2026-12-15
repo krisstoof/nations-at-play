@@ -7,7 +7,8 @@ const SelectionController = preload("res://scripts/map/region_selection_controll
 const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
 const RegionInfoController = preload("res://scripts/ui/region_info_controller.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
-const DATA := "res://data/generated/prg-pl-2025"
+const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
+const REGION_SAFE_MARGIN := 40.0
 
 @onready var renderer: MapRendererScript = $MapArea/MapRoot
 @onready var status: Label = $StatusOverlay
@@ -16,6 +17,9 @@ const DATA := "res://data/generated/prg-pl-2025"
 @onready var region_info_panel: RegionInfoPanelScript = $RegionInfoPanel
 var selection_controller: SelectionController
 var region_info_controller: RegionInfoController
+var data_directory := DEFAULT_DATA_DIRECTORY
+var _data_initialized := false
+var _reveal_generation := 0
 
 
 func _ready() -> void:
@@ -29,39 +33,49 @@ func _ready() -> void:
 	var start := Time.get_ticks_msec()
 	var data := MapData.new()
 	var meshes := MeshData.new()
-	if data.load_from_directory(DATA) != OK:
+	if data.load_from_directory(data_directory) != OK:
 		_failed(data.get_last_error())
 		return
-	if meshes.load_from_directory(DATA, data) != OK:
+	if meshes.load_from_directory(data_directory, data) != OK:
 		_failed(meshes.get_last_error())
 		return
 	var loaded := Time.get_ticks_msec()
+	var setup_error := setup_from_data(data, meshes)
+	if setup_error != OK:
+		_failed("Nie można przygotować warstw mapy i panelu regionu.")
+		return
+	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
+
+
+## Initializes the existing main scene from already validated data. Keeping the
+## injection point explicit allows scene-level tests to use synthetic datasets.
+func setup_from_data(data: MapData, meshes: MeshData) -> Error:
+	if _data_initialized or data == null or meshes == null:
+		return ERR_INVALID_PARAMETER
 	if renderer.build(data, meshes) != OK:
-		_failed("Nie można utworzyć siatek mapy.")
-		return
+		return ERR_INVALID_DATA
 	if not camera.configure(renderer, renderer.get_map_bounds()):
-		_failed("Nieprawidłowy rozmiar obszaru mapy.")
-		return
+		return ERR_INVALID_DATA
 	selection_controller = SelectionController.new()
 	selection_controller.name = "RegionSelectionController"
 	add_child(selection_controller)
 	if selection_controller.configure(data, camera, renderer) != OK:
-		_failed("Nie można przygotować wyboru regionu.")
-		return
+		return ERR_INVALID_DATA
 	region_info_controller = RegionInfoController.new()
 	region_info_controller.name = "RegionInfoController"
 	add_child(region_info_controller)
 	region_info_controller.panel_open_changed.connect(_on_panel_open_changed)
 	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel) != OK:
-		_failed("Nie można przygotować panelu regionu.")
-		return
+		return ERR_INVALID_DATA
+	selection_controller.selection_changed.connect(_on_region_selection_changed)
 	var metadata := data.get_metadata()
 	var meters_per_map_unit := float(metadata.get("meters_per_map_unit", 0.0))
 	camera.view_changed.connect(atlas_overlay.set_view_scale.bind(meters_per_map_unit))
 	atlas_overlay.set_view_scale(camera.get_effective_scale(), meters_per_map_unit)
 	_apply_panel_layout(false)
 	status.hide()
-	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
+	_data_initialized = true
+	return OK
 
 
 func _failed(message: String) -> void:
@@ -86,23 +100,52 @@ func _on_panel_open_changed(is_open: bool) -> void:
 
 
 func _apply_panel_layout(is_open: bool) -> void:
+	_reveal_generation += 1
 	var width := _panel_width()
 	region_info_panel.set_panel_width(width)
 	camera.offset_right = -width if is_open else 0.0
 	atlas_overlay.set_reserved_right_width(width if is_open else 0.0)
 	if is_open:
-		call_deferred("_reveal_selected_region_after_layout")
+		_schedule_selected_region_reveal()
 
 
 func _on_map_area_resized() -> void:
 	if region_info_controller != null and region_info_controller.is_open():
-		call_deferred("_reveal_selected_region_after_layout")
+		_schedule_selected_region_reveal()
 
 
-func _reveal_selected_region_after_layout() -> void:
+func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
+	_reveal_generation += 1
+	if current_region_id.is_empty() or region_info_controller == null or not region_info_controller.is_open():
+		return
+	_schedule_selected_region_reveal()
+
+
+func _schedule_selected_region_reveal() -> void:
+	if selection_controller == null or not region_info_controller.is_open():
+		return
+	_reveal_generation += 1
+	var selected_id := selection_controller.get_selected_region_id()
+	if selected_id.is_empty():
+		return
+	var use_click_point := selection_controller.has_selected_map_point()
+	var map_point := selection_controller.get_selected_map_point()
+	var bounds := selection_controller.get_selected_region_bounds()
+	call_deferred("_reveal_selected_region_after_layout", selected_id, _reveal_generation,
+		use_click_point, map_point, bounds)
+
+
+func _reveal_selected_region_after_layout(selected_id: String, generation: int,
+		use_click_point: bool, map_point: Vector2, bounds: Rect2) -> void:
 	await get_tree().process_frame
-	if region_info_controller == null or not region_info_controller.is_open():
+	if generation != _reveal_generation or region_info_controller == null or not region_info_controller.is_open():
+		return
+	if selection_controller.get_selected_region_id() != selected_id:
 		return
 	atlas_overlay.set_reserved_right_width(_panel_width())
-	var bounds := selection_controller.get_selected_region_bounds()
-	camera.keep_map_rect_visible(bounds)
+	if camera.size.x <= 0.0 or camera.size.y <= 0.0:
+		return
+	if use_click_point and selection_controller.has_selected_map_point():
+		camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN)
+	else:
+		camera.keep_map_rect_visible(bounds, REGION_SAFE_MARGIN)

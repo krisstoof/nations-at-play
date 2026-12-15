@@ -11,8 +11,10 @@ const SelectionController = preload("res://scripts/map/region_selection_controll
 const RegionInfoController = preload("res://scripts/ui/region_info_controller.gd")
 const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 const PanelScene = preload("res://scenes/ui/region_info_panel.tscn")
+const MainScene = preload("res://scenes/main.tscn")
 const AtlasOverlay = preload("res://scripts/map/atlas_overlay.gd")
 const Fixture = preload("res://tests/map/region_selection_fixture.gd")
+const VisibilityFixture = preload("res://tests/ui/region_visibility_fixture.gd")
 
 const NO_BREAK_SPACE := " "
 const REGION_A := "TEST-01"
@@ -34,6 +36,7 @@ func _initialize() -> void:
 	await process_frame
 	view_model_tests()
 	await panel_integration_tests()
+	await main_scene_visibility_tests()
 	print("Region info tests: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
@@ -284,6 +287,137 @@ func panel_integration_tests() -> void:
 	fixture.cleanup()
 
 
+func main_scene_visibility_tests() -> void:
+	var fixture := VisibilityFixture.new()
+	check(fixture.setup() == OK, "visibility fixture loads synthetic MultiPolygon and concave regions")
+	var main := MainScene.instantiate()
+	root.size = Vector2(1600, 900)
+	main.data_directory = fixture.directory
+	root.add_child(main)
+	await process_frame
+	await process_frame
+	await process_frame
+	check(main.selection_controller != null and main.region_info_controller != null,
+		"actual main.tscn loads and initializes from synthetic data without touching production PRG")
+	await process_frame
+	var camera: CameraController = main.camera
+	var selection: SelectionController = main.selection_controller
+	var panel: Control = main.region_info_panel
+	var initial_mesh: ArrayMesh = (main.renderer.get_region("TEST-02").get_child(0) as MeshInstance2D).mesh
+	check(selection.get_hit_tester().find_region(Vector2(12, 7)).is_empty()
+		and selection.get_hit_tester().find_region(Vector2(10.03, 7)) == "TEST-02",
+		"synthetic concavity excludes its notch and retains the clicked western stem")
+	var zoom_levels := [1.0, 4.0, 8.0, 16.0]
+	var click_cases := [
+		[Vector2(10.03, 7), "TEST-02"],
+		[Vector2(3.0, 7), "TEST-01"],
+		[Vector2(12.0, 0.03), "TEST-02"],
+		[Vector2(12.0, 13.97), "TEST-02"],
+		[Vector2(8.0, 7), "TEST-01"],
+	]
+	for level in zoom_levels:
+		for click_case in click_cases:
+			var click_point: Vector2 = click_case[0]
+			var expected_id: String = click_case[1]
+			selection.get_selection_state().clear()
+			await process_frame
+			camera.camera_state.zoom = level
+			camera.camera_state.target_zoom = level
+			var requested_screen := Vector2(
+				camera.size.x - 32.0 if expected_id == "TEST-02" else 32.0,
+				32.0 if click_point.y < 1.0 else (camera.size.y - 32.0 if click_point.y > 13.0 else camera.size.y * 0.5)
+			)
+			camera.camera_state.position = requested_screen - click_point * camera.get_effective_scale()
+			camera.camera_state._clamp_position()
+			camera._apply_transform()
+			var click_screen := camera.map_to_viewport(click_point)
+			_push_mouse_motion(root, click_screen)
+			_push_button(root, MOUSE_BUTTON_LEFT, true, click_screen)
+			_push_button(root, MOUSE_BUTTON_LEFT, false, click_screen)
+			var region_id := selection.get_selected_region_id()
+			check(region_id == expected_id,
+				"real main-scene input selects the intended synthetic region at %.0fx / %s" % [level, click_point])
+			check(selection.has_selected_map_point() and selection.get_selected_map_point().distance_to(click_point) < 0.001,
+				"clicked map anchor is recorded for the selected region")
+			await process_frame
+			await process_frame
+			var anchor_screen := camera.map_to_screen(click_point)
+			var safe_margin := minf(40.0, minf(camera.size.x, camera.size.y) * 0.5 - 0.5)
+			var viewport_rect := Rect2(Vector2.ZERO, camera.size)
+			check(panel.visible and anchor_screen.x >= 0.0 and anchor_screen.y >= 0.0
+				and anchor_screen.x <= viewport_rect.end.x and anchor_screen.y <= viewport_rect.end.y,
+				"clicked point remains visible after panel layout at %.0fx / %s" % [level, click_point])
+			var safe_rect := Rect2(Vector2.ONE * safe_margin, camera.size - Vector2.ONE * safe_margin * 2.0)
+			if level > 1.0 and click_point.x > 10.0 and click_point.y == 7.0:
+				check(anchor_screen.x <= camera.size.x - safe_margin + 0.01,
+					"right-edge click receives the configured margin when camera limits permit")
+			check(is_equal_approx(camera.camera_state.zoom, level),
+				"opening info panel preserves zoom %.0fx" % level)
+			check((main.renderer.get_region("TEST-02").get_child(0) as MeshInstance2D).mesh == initial_mesh,
+				"revealing selection reuses existing region ArrayMesh")
+			# An already-safe point must not produce another camera movement.
+			if anchor_screen.x >= safe_rect.position.x and anchor_screen.y >= safe_rect.position.y \
+				and anchor_screen.x <= safe_rect.end.x and anchor_screen.y <= safe_rect.end.y:
+				var safe_position := camera.camera_state.position
+				camera.keep_map_point_in_safe_view(click_point, 40.0)
+				check(camera.camera_state.position.is_equal_approx(safe_position),
+					"camera stays still when selected point is already safe")
+		selection.get_selection_state().clear()
+		await process_frame
+	# Change the selected region synchronously, before the clicked anchor's deferred layout runs.
+	camera.camera_state.zoom = 16.0
+	camera.camera_state.target_zoom = 16.0
+	var race_point := Vector2(10.03, 7.0)
+	camera.camera_state.position = Vector2(camera.size.x - 32.0, camera.size.y * 0.5) \
+		- race_point * camera.get_effective_scale()
+	camera.camera_state._clamp_position()
+	camera._apply_transform()
+	var race_screen := camera.map_to_viewport(race_point)
+	_push_mouse_motion(root, race_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, race_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, race_screen)
+	check(selection.has_selected_map_point(), "right-edge click queues a region-specific reveal anchor")
+	selection.get_selection_state().select("TEST-01")
+	check(not selection.has_selected_map_point(), "selection change discards the queued previous-region anchor")
+	await process_frame
+	await process_frame
+	check(selection.get_selected_region_id() == "TEST-01" and panel.visible
+		and camera.get_visible_map_rect().intersection(selection.get_selected_region_bounds()).has_area(),
+		"deferred layout follows the new programmatic selection, not the old click")
+	selection.get_selection_state().clear()
+	await process_frame
+	# Programmatic selection has no click anchor, so use the bbox fallback with positive overlap.
+	camera.camera_state.zoom = 16.0
+	camera.camera_state.target_zoom = 16.0
+	camera.camera_state.position = Vector2(32, 32) - Vector2(13.5, 13.5) * camera.get_effective_scale()
+	camera.camera_state._clamp_position()
+	camera._apply_transform()
+	selection.get_selection_state().select("TEST-02")
+	await process_frame
+	await process_frame
+	var bbox := selection.get_selected_region_bounds()
+	var visible_bbox := camera.get_visible_map_rect().intersection(bbox)
+	var bbox_screen := Rect2(bbox.position * camera.get_effective_scale() + camera.camera_state.position,
+		bbox.size * camera.get_effective_scale()).intersection(Rect2(Vector2.ZERO, camera.size))
+	check(panel.visible and visible_bbox.has_area() and bbox_screen.size.x >= 40.0 and bbox_screen.size.y >= 40.0
+		and camera.camera_state.zoom == 16.0,
+		"programmatic selection uses its bbox fallback while preserving zoom")
+	# A quick close or selection change invalidates an older deferred reveal.
+	selection.get_selection_state().select("TEST-01")
+	check(not selection.has_selected_map_point(), "programmatic selection does not reuse the previous region's click point")
+	selection.get_selection_state().clear()
+	var position_after_close := camera.camera_state.position
+	await process_frame
+	await process_frame
+	check(not panel.visible and selection.get_selected_region_id().is_empty(),
+		"close and selection changes cancel stale deferred camera reveals")
+	check(camera.camera_state.position.is_equal_approx(position_after_close),
+		"cancelled deferred reveal does not pan toward an older selection")
+	main.queue_free()
+	await process_frame
+	fixture.cleanup()
+
+
 func _on_test_panel_open_changed(is_open: bool) -> void:
 	var width := minf(360.0, maxf(280.0, _host.size.x * 0.30))
 	_panel.set_panel_width(width)
@@ -301,12 +435,16 @@ func _reveal_selected_after_layout() -> void:
 
 func _push_map_click(map_point: Vector2) -> void:
 	var point := _camera.map_to_viewport(map_point)
+	_push_mouse_motion(root, point)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, point)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, point)
+
+
+func _push_mouse_motion(viewport: Viewport, point: Vector2) -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	motion.global_position = point
-	root.push_input(motion, true)
-	_push_button(root, MOUSE_BUTTON_LEFT, true, point)
-	_push_button(root, MOUSE_BUTTON_LEFT, false, point)
+	viewport.push_input(motion, true)
 
 
 func _push_button(viewport: Viewport, button: MouseButton, pressed: bool, point: Vector2) -> void:

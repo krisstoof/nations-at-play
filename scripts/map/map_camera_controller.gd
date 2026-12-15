@@ -68,11 +68,22 @@ func pan_by(delta: Vector2) -> void:
 	_apply_transform()
 
 
-func keep_map_rect_visible(bounds: Rect2) -> void:
+func keep_map_point_in_safe_view(map_point: Vector2, margin: float = 40.0) -> bool:
 	if not _configured:
-		return
-	camera_state.keep_rect_intersecting_view(bounds)
-	_apply_transform()
+		return false
+	var moved := camera_state.keep_point_in_safe_view(map_point, margin)
+	if moved:
+		_apply_transform()
+	return moved
+
+
+func keep_map_rect_visible(bounds: Rect2, margin: float = 40.0) -> bool:
+	if not _configured:
+		return false
+	var moved := camera_state.keep_rect_intersecting_view(bounds, margin)
+	if moved:
+		_apply_transform()
+	return moved
 
 
 func reset_view() -> void:
