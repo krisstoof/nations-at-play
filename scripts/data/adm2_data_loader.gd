@@ -70,20 +70,50 @@ func _hex_digest(value: Variant) -> bool:
 		and not value.begins_with("-") and value.is_valid_hex_number(false)
 
 
+func _same_typed_value(left: Variant, right: Variant) -> bool:
+	return typeof(left) == typeof(right) and left == right
+
+
+func _string_field_matches(root: Dictionary, field: String, expected: Variant, product: String) -> bool:
+	if not root.has(field) or not root[field] is String:
+		_error = "Nieprawidłowy typ pola %s w produkcie %s" % [field, product]
+		return false
+	if not expected is String:
+		_error = "Nieprawidłowy typ oczekiwanej wartości pola %s dla produktu %s" % [field, product]
+		return false
+	if root[field] != expected:
+		_error = "Niezgodna wartość pola %s w produkcie %s" % [field, product]
+		return false
+	return true
+
+
+func _digest_field_matches(root: Dictionary, field: String, expected: Variant, product: String) -> bool:
+	if not root.has(field) or not _hex_digest(root[field]):
+		_error = "Nieprawidłowy SHA-256 w polu %s produktu %s" % [field, product]
+		return false
+	if not _hex_digest(expected):
+		_error = "Nieprawidłowy oczekiwany SHA-256 dla pola %s produktu %s" % [field, product]
+		return false
+	if root[field] != expected:
+		_error = "Niezgodny SHA-256 w polu %s produktu %s" % [field, product]
+		return false
+	return true
+
+
 func _same_metadata(root: Dictionary, metadata: Dictionary) -> bool:
 	for field in PROVENANCE:
-		if not root.has(field) or not metadata.has(field) or typeof(root[field]) != typeof(metadata[field]) \
-				or root[field] != metadata[field]:
+		if not root.has(field) or not metadata.has(field) \
+				or not _same_typed_value(root[field], metadata[field]):
 			_error = "Produkt ADM2 ma niezgodne metadane: " + field
 			return false
 	for field in ["projected_crs", "meters_per_map_unit", "origin_easting_m", "origin_northing_m", "map_bounds"]:
-		if not root.has(field) or not metadata.has(field) or typeof(root[field]) != typeof(metadata[field]) \
-				or root[field] != metadata[field]:
+		if not root.has(field) or not metadata.has(field) \
+				or not _same_typed_value(root[field], metadata[field]):
 			_error = "Produkt ADM2 ma niezgodny układ mapy: " + field
 			return false
 	if metadata.has("source_geometry_sha256"):
-		if root.get("source_geometry_sha256") != metadata.source_geometry_sha256:
-			_error = "Produkt ADM2 odnosi się do innej geometrii mapy"
+		if not _digest_field_matches(root, "source_geometry_sha256",
+				metadata.source_geometry_sha256, "ADM2"):
 			return false
 	return true
 
@@ -95,9 +125,10 @@ func _load_catalog(root: Variant, catalog: Variant) -> Array[RegionDefinition]:
 	if not _integer(root.get("schema_version")) or root.schema_version != 1:
 		_error = "Nieprawidłowa wersja katalogu ADM2"
 		return []
-	if not _integer(root.get("admin_level")) or root.admin_level != 2 \
-			or root.get("source_layer") != "A02_Granice_powiatow":
+	if not _integer(root.get("admin_level")) or root.admin_level != 2:
 		_error = "Nieprawidłowy poziom lub warstwa katalogu ADM2"
+		return []
+	if not _string_field_matches(root, "source_layer", "A02_Granice_powiatow", CATALOG_FILE):
 		return []
 	if not _hex_digest(root.get("terc_archive_sha256")):
 		_error = "Nieprawidłowy SHA-256 źródła TERC w katalogu ADM2"
@@ -155,8 +186,8 @@ func _load_catalog(root: Variant, catalog: Variant) -> Array[RegionDefinition]:
 			_error = "Nieprawidłowe geometry_reference dla " + region_id
 			return []
 		for field in ["dataset_id", "source_crs", "administrative_reference_date", "geometry_snapshot_date"]:
-			if not reference.has(field) or not root.has(field) or typeof(reference[field]) != typeof(root[field]) \
-					or reference[field] != root[field]:
+			if not reference.has(field) or not root.has(field) \
+					or not _same_typed_value(reference[field], root[field]):
 				_error = "Niezgodne geometry_reference %s dla %s" % [field, region_id]
 				return []
 		var snapshot: String = "" if root.geometry_snapshot_date == null else root.geometry_snapshot_date
@@ -201,13 +232,15 @@ func _load_lod(root: Variant, lod: int, path: String, metadata: Dictionary,
 	if not _integer(root.get("adm2_border_schema_version")) or root.adm2_border_schema_version != 1 \
 			or not _integer(root.get("admin_level")) or root.admin_level != 2 \
 			or not _integer(root.get("lod")) or root.lod != lod \
-			or root.get("projected_crs") != "EPSG:2180" \
-			or root.get("vertex_layout") != "flat_xy_line_pairs" \
-			or root.get("adm2_catalog_sha256") != catalog_sha256 \
-			or root.get("terc_archive_sha256") != terc_sha256 \
 			or not _finite_number(root.get("simplification_tolerance_m")) \
 			or root.simplification_tolerance_m <= 0.0:
 		_error = "Nieprawidłowy nagłówek granic ADM2 LOD%d" % lod
+		return false
+	var product_name := "granice ADM2 LOD%d" % lod
+	if not _string_field_matches(root, "projected_crs", "EPSG:2180", product_name) \
+			or not _string_field_matches(root, "vertex_layout", "flat_xy_line_pairs", product_name) \
+			or not _digest_field_matches(root, "adm2_catalog_sha256", catalog_sha256, product_name) \
+			or not _digest_field_matches(root, "terc_archive_sha256", terc_sha256, product_name):
 		return false
 	var vertices: Variant = root.get("vertices")
 	if not vertices is Array or vertices.size() < 4 or vertices.size() % 4 != 0:

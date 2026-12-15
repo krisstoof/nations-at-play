@@ -23,6 +23,7 @@ func _initialize() -> void:
 	_write_adm2()
 	_test_valid_hierarchy()
 	_test_loader_clears_buffers_after_rejection()
+	_test_json_string_field_types()
 	_test_atomic_rejection()
 	_test_adm1_only_compatibility()
 	_cleanup()
@@ -43,6 +44,14 @@ func _write(name: String, data: Variant) -> void:
 	var file := FileAccess.open(directory.path_join(name), FileAccess.WRITE)
 	file.store_string(JSON.stringify(data))
 	file.close()
+
+
+func _mutate_json(path: String, field: String, value: Variant) -> void:
+	var file := FileAccess.open(path, FileAccess.READ)
+	var root: Dictionary = JSON.parse_string(file.get_as_text())
+	file.close()
+	root[field] = value
+	_write(path.get_file(), root)
 
 
 func _base_data() -> Array:
@@ -148,6 +157,46 @@ func _test_loader_clears_buffers_after_rejection() -> void:
 		and adm2_loader.get_lod_metadata(1).is_empty()
 		and adm2_loader.get_lod_metadata(2).is_empty(),
 		"rejected ADM2 package clears all previously loaded LOD data")
+	_write_adm2()
+
+
+func _test_json_string_field_types() -> void:
+	var invalid_values: Array = [null, "42", 42.0, true, [], {}]
+	var cases := [
+		["adm2_region_catalog.json", "source_layer"],
+		["adm2_region_catalog.json", "source_geometry_sha256"],
+		["adm2_region_catalog.json", "terc_archive_sha256"],
+		["adm2_borders_lod1.json", "source_geometry_sha256"],
+		["adm2_borders_lod1.json", "vertex_layout"],
+		["adm2_borders_lod1.json", "adm2_catalog_sha256"],
+		["adm2_borders_lod1.json", "terc_archive_sha256"],
+	]
+	for test_case in cases:
+		for invalid_value in invalid_values:
+			_write_adm2()
+			var file_name: String = test_case[0]
+			var field: String = test_case[1]
+			_mutate_json(directory.path_join(file_name), field, invalid_value)
+			var map_loader := Loader.new()
+			var map_status: Error = map_loader.load_from_directory(directory)
+			var package_loader := Adm2Loader.new()
+			var catalog := _new_adm1_catalog()
+			var status: Error = package_loader.load_into_catalog(directory, map_loader.get_metadata(),
+				catalog, [0.0, 0.0, 6.0, 4.0])
+			var case_name := "%s.%s=%s" % [file_name, field, type_string(typeof(invalid_value))]
+			check(map_status == OK, case_name + " keeps the ADM1 data loader successful")
+			check(status == ERR_INVALID_DATA and not package_loader.get_last_error().is_empty(),
+				case_name + " is rejected with a concrete reason")
+			check(not map_loader.get_adm2_warning().is_empty()
+				and map_loader.get_catalog().get_region_ids_at_level("PL", 1) == [ID]
+				and map_loader.get_catalog().get_region_ids_at_level("PL", 2).is_empty(),
+				case_name + " leaves the application data loader usable with ADM1")
+			check(catalog.get_region_ids_at_level("PL", 1) == [ID]
+				and catalog.get_region_ids_at_level("PL", 2).is_empty(),
+				case_name + " preserves ADM1 and registers no ADM2")
+			check(package_loader.get_vertices(1).is_empty()
+				and package_loader.get_lod_metadata(1).is_empty(),
+				case_name + " leaves no partial LOD buffer or metadata")
 	_write_adm2()
 
 
