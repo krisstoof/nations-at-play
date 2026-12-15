@@ -19,3 +19,9 @@ Wybraliśmy 16 województw, zachowaliśmy dwucyfrowe kody i zapisaliśmy nazwy m
 Daty plików pochodzą z metadanych ZIP. Dostępne materiały nie potwierdzają osobno dokładnego dnia wytworzenia informacji. Przy dalszym wykorzystaniu należy zachować informacje o pochodzeniu i opisać własne zmiany.
 
 Przed publicznym wydaniem należy także umieścić wymagane oznaczenia w grze, w tym bezpośrednio na mapie, jeśli wymagają tego warunki dostawcy.
+
+## Ludność województw
+
+Źródło: **Główny Urząd Statystyczny**, [*Rocznik Demograficzny 2025*](https://stat.gov.pl/files/gfx/portalinformacyjny/pl/defaultaktualnosci/5515/3/19/1/rocznik_demograficzny_2025_pl.pdf), tablica II, strona 34. Wartości przedstawiają ludność na **31.12.2024**, jednostka: osoby; użyty podział administracyjny: **01.01.2025**. Dane pozyskano i opracowano w projekcie 15.12.2026. Projekt przepisał 16 wartości wojewódzkich, przypisał kody TERYT i identyfikatory regionów oraz zapisał wynik w CSV i deterministycznym JSON; wartości nie były estymowane ani modyfikowane. Suma sprawdzona z tabelą GUS: 37 489 087.
+
+GUS wymaga podania źródła, czasu wytworzenia i pozyskania oraz informacji o przetworzeniu i nie odpowiada za wynik przetworzenia. Nie deklarujemy licencji CC dla tej publikacji. [Metadane i skróty SHA-256](data/population/pl-adm1-2024/metadata.json) identyfikują użyte pliki. Szczegóły: [format danych ludności](docs/data/POPULATION_DATA_FORMAT.md) i [zasady ponownego wykorzystania GUS](https://bip.stat.gov.pl/kontakt/ponowne-wykorzystywanie-informacji-sektora-publicznego/).

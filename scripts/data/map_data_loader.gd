@@ -5,6 +5,7 @@ const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const PopulationDataLoader = preload("res://scripts/data/population_data_loader.gd")
 const PROVENANCE := [
 	"schema_version", "dataset_id", "source_crs", "source_archive_sha256",
 	"administrative_reference_date", "geometry_snapshot_date"
@@ -15,6 +16,7 @@ var _geometry := {}
 var _bounds := Rect2()
 var _error := ""
 var _metadata := {}
+var _population_error := ""
 
 
 func get_metadata() -> Dictionary:
@@ -46,6 +48,10 @@ func get_map_bounds() -> Rect2:
 
 func get_last_error() -> String:
 	return _error
+
+
+func get_population_error() -> String:
+	return _population_error
 
 
 func _read(path: String) -> Dictionary:
@@ -187,7 +193,7 @@ func _map_header(data: Dictionary) -> bool:
 	)
 
 
-func load_from_directory(path: String) -> Error:
+func load_from_directory(path: String, population_metadata_path: String = "") -> Error:
 	var admin := _read(path.path_join("region_catalog.json"))
 	if admin.is_empty():
 		return ERR_FILE_CANT_READ
@@ -229,6 +235,12 @@ func load_from_directory(path: String) -> Error:
 	if metadata.source_geometry_sha256.is_empty():
 		_error = "Cannot hash map_geometry.json"
 		return ERR_FILE_CANT_READ
+	_population_error = ""
+	if not population_metadata_path.is_empty():
+		var population_loader := PopulationDataLoader.new()
+		var population_status: Error = population_loader.load_into_catalog(population_metadata_path, catalog)
+		if population_status != OK:
+			_population_error = population_loader.get_last_error()
 	_metadata = metadata
 	catalog.seal()
 	_catalog = catalog

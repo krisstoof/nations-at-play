@@ -61,6 +61,7 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 - Przytrzymaj prawy lub środkowy przycisk myszy i przeciągnij, aby przesunąć mapę.
 - Kliknij region lewym przyciskiem, aby go wyróżnić; kliknięcie pustego miejsca czyści wybór.
 - Zaznaczenie otwiera panel regionu po prawej. Zobaczysz w nim nazwę, państwo, kod TERYT oraz dostępne dane ludnościowe; brakujących wartości panel nie zastępuje zerem.
+- Dla 16 województw dostępna jest historyczna liczba ludności GUS na 31.12.2024. Panel podaje datę odniesienia i źródło; zobacz [opis danych i importu](docs/data/POPULATION_DATA_FORMAT.md).
 - Przycisk × lub klawisz Escape zamyka panel przez wyczyszczenie zaznaczenia. Home przywraca widok całej Polski i zachowuje otwarty panel.
 - Klawisz Home przywraca widok całej Polski.
 - Escape anuluje aktywne przeciąganie; przy bezczynnej kamerze czyści zaznaczenie.
@@ -75,7 +76,9 @@ Starsze zestawy bez `map_meshes.json` wymagają ponownego importu. Po [przygotow
 ```sh
 python tools/gis/import_prg.py --download
 python -m unittest discover -s tests/gis -v
+python tools/data/import_gus_population.py --check
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd
+godot --headless --path . --script res://tests/data/run_population_data_tests.gd
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd -- --real
 godot --headless --path . --script res://tests/map/run_map_render_tests.gd
 godot --headless --path . --script res://tests/map/run_map_render_tests.gd -- --real

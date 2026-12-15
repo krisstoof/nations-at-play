@@ -19,7 +19,7 @@ classDiagram
 
 - `CountryDefinition(id, name, source_code)` jest jedynym korzeniem ADM0 kraju. Polska ma ID i kod kraju `PL`. Kod obiektu A00 w PRG to osobny identyfikator źródłowy `0`.
 - `RegionDefinition(id, name, country_id, parent_id, admin_level, source_code, geometry_reference)` opisuje jednostkę źródłową. ADM1 wskazuje kraj, każdy następny poziom wskazuje region o jeden poziom wyżej w tym samym kraju. Rejestracja rodzica przed dzieckiem i unikalne ID wykluczają cykle.
-- `WorldCatalog` indeksuje kraje, regiony, dzieci i po jednym opcjonalnym pomiarze ludności na region. `get_children` zwraca bezpośrednie dzieci, a `get_region_ids` wszystkie poziomy kraju. Obie listy są kopiowane i sortowane leksykograficznie. `get_parent_id` zwraca pusty tekst dla korzenia lub nieznanego ID. Zapytania o brakujący obiekt zwracają `null`.
+- `WorldCatalog` indeksuje kraje, regiony, dzieci i po jednym opcjonalnym pomiarze ludności na region. `get_children` zwraca bezpośrednie dzieci, a `get_region_ids` wszystkie poziomy kraju. `get_region_ids_at_level` filtruje dodatkowo po poziomie administracyjnym, np. przy walidacji kompletnosci zestawu ADM1. Obie listy są kopiowane i sortowane leksykograficznie. `get_parent_id` zwraca pusty tekst dla korzenia lub nieznanego ID. Zapytania o brakujący obiekt zwracają `null`.
 - ID są tekstowe i niezależne od nazw oraz polityki. Przykładowa ścieżka to `PL` → `PL-ADM1-14` → `PL-ADM2-1412` → `PL-ADM3-1412011`. Oryginalny kod, np. `"02"`, pozostaje tekstem. Format TERYT dotyczy polskiego scenariusza. Podziały i połączenia wymagają jawnej migracji ID między wersjami danych.
 
 ### Kontrakt importera #4
@@ -28,7 +28,7 @@ Na podstawie [dokumentacji PRG](../data/ADMINISTRATIVE_BOUNDARIES.md) importer m
 
 ## Ludność i kontrola
 
-`PopulationSnapshot(region_id, total_population, source_id, reference_date, is_synthetic)` zachowuje historyczny pomiar. Dla rzeczywistych danych wymagana jest data, preferowana w MVP to 2024-12-31. `DomainDate` sprawdza istniejący dzień kalendarza w formacie YYYY-MM-DD. Tylko jawnie syntetyczny pomiar może pomijać datę. Scenariusz przekazuje liczbę osób do nowego `PopulationState`. Aktualizacje nie zmieniają pomiaru.
+`PopulationSnapshot(region_id, total_population, source_id, reference_date, is_synthetic, source_name)` zachowuje historyczny pomiar i opcjonalną etykietę źródła do prezentacji. Dla rzeczywistych danych wymagana jest data, preferowana w MVP to 2024-12-31. `DomainDate` sprawdza istniejący dzień kalendarza w formacie YYYY-MM-DD. Tylko jawnie syntetyczny pomiar może pomijać datę. `WorldCatalog.add_population_snapshots()` weryfikuje całą partię przed atomowym dopisaniem jej do niezapieczętowanego katalogu. Scenariusz przekazuje liczbę osób do nowego `PopulationState`. Aktualizacje nie zmieniają pomiaru.
 
 Liczby osób są całkowite. Obowiązuje `0 ≤ reserved_workforce ≤ workforce_capacity ≤ total_population`. Przy `workforce_known = true` dostępność jest różnicą pojemności i rezerwacji. Przy `false` oba pola muszą wynosić zero, a `available_workforce` zwraca `null`. Nie szacujemy pracowników z liczby mieszkańców. Brak `PopulationState` oznacza brak pomiaru, a `PopulationState.new(0)` znane zero mieszkańców.
 

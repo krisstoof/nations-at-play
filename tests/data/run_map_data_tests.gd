@@ -132,6 +132,11 @@ func synthetic() -> bool:
 		check(load_pair(pair) != OK and loader.get_catalog() == catalog and loader.get_region_ids() == [ID]
 			and loader.get_region_geometry(ID) == saved_geometry and loader.get_map_bounds() == saved_bounds,
 			"reject and preserve: " + defect)
+	check(load_pair(fixture()) == OK
+		and loader.load_from_directory(directory, directory.path_join("missing_population_metadata.json")) == OK
+		and not loader.get_population_error().is_empty() and loader.get_catalog().get_region(ID) != null
+		and loader.get_catalog().get_population_snapshot(ID) == null,
+		"missing optional population data keeps the validated map available")
 	for name in ["region_catalog.json", "map_geometry.json"]:
 		DirAccess.remove_absolute(directory.path_join(name))
 	DirAccess.remove_absolute(directory)

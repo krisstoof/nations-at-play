@@ -52,15 +52,23 @@ func add_region(definition: RegionDefinition) -> Error:
 
 
 func add_population_snapshot(snapshot: PopulationSnapshot) -> Error:
+	return add_population_snapshots([snapshot])
+
+
+## Validates the whole batch before registering any historical population data.
+func add_population_snapshots(snapshots: Array) -> Error:
 	if _sealed:
 		return ERR_LOCKED
-	if snapshot == null or not snapshot.is_valid():
-		return ERR_INVALID_PARAMETER
-	if not _regions.has(snapshot.region_id):
-		return ERR_DOES_NOT_EXIST
-	if _snapshots.has(snapshot.region_id):
-		return ERR_ALREADY_EXISTS
-	_snapshots[snapshot.region_id] = snapshot
+	var pending := {}
+	for snapshot in snapshots:
+		if snapshot == null or not snapshot is PopulationSnapshot or not snapshot.is_valid():
+			return ERR_INVALID_PARAMETER
+		if not _regions.has(snapshot.region_id):
+			return ERR_DOES_NOT_EXIST
+		if _snapshots.has(snapshot.region_id) or pending.has(snapshot.region_id):
+			return ERR_ALREADY_EXISTS
+		pending[snapshot.region_id] = snapshot
+	_snapshots.merge(pending)
 	return OK
 
 
@@ -92,6 +100,15 @@ func get_region_ids(country_id: String) -> Array[String]:
 	var ids: Array[String] = []
 	for region: RegionDefinition in _regions.values():
 		if region.country_id == country_id:
+			ids.append(region.id)
+	ids.sort()
+	return ids
+
+
+func get_region_ids_at_level(country_id: String, admin_level: int) -> Array[String]:
+	var ids: Array[String] = []
+	for region: RegionDefinition in _regions.values():
+		if region.country_id == country_id and region.admin_level == admin_level:
 			ids.append(region.id)
 	ids.sort()
 	return ids

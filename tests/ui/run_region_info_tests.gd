@@ -49,7 +49,8 @@ func check(condition: bool, label: String) -> void:
 		printerr("FAIL: ", label)
 
 
-func _make_catalog(population: int = -1, synthetic := false, reference_date := "2024-12-31") -> WorldCatalog:
+func _make_catalog(population: int = -1, synthetic := false, reference_date := "2024-12-31",
+		source_name := "") -> WorldCatalog:
 	var catalog := WorldCatalog.new()
 	var country := Country.new("PL", "Polska", "PL")
 	catalog.add_country(country)
@@ -61,7 +62,8 @@ func _make_catalog(population: int = -1, synthetic := false, reference_date := "
 	var child_ref := GeometryReference.new("fixture", "0201", "EPSG:4258", "2025-01-01")
 	catalog.add_region(Region.new("PL-ADM2-0201", "Testowy powiat", "PL", "PL-ADM1-02", 2, "0201", child_ref))
 	if population >= 0:
-		catalog.add_population_snapshot(PopulationSnapshot.new("PL-ADM1-02", population, "fixture-source", reference_date, synthetic))
+		catalog.add_population_snapshot(PopulationSnapshot.new("PL-ADM1-02", population, "fixture-source",
+			reference_date, synthetic, source_name))
 	return catalog
 
 
@@ -86,6 +88,10 @@ func view_model_tests() -> void:
 	check(model.population_reference_date == "2024-12-31" and model.population_reference_date_text == "31.12.2024",
 		"population source date stays unchanged and gets Polish display format")
 	check(model.population_source == "fixture-source" and model.population_status.is_empty(), "real snapshot source is visible without synthetic label")
+	var named_source := RegionInfoViewModel.new(
+		_make_catalog(12, false, "2024-12-31", "GUS - Rocznik Demograficzny 2025"), "PL-ADM1-02")
+	check(named_source.population_source == "GUS - Rocznik Demograficzny 2025",
+		"view model prefers the readable source name while retaining the source ID in the snapshot")
 	var missing := RegionInfoViewModel.new(catalog, "PL-ADM1-14")
 	check(not missing.has_population and missing.population_text == "Brak danych" and missing.population_reference_date_text.is_empty()
 		and missing.population_source.is_empty(), "missing snapshot has no fake zero, date, or source")

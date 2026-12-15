@@ -22,6 +22,10 @@ var _is_synthetic: bool
 var is_synthetic: bool:
 	get: return _is_synthetic
 	set(_value): push_error("PopulationSnapshot.is_synthetic is read-only")
+var _source_name: String
+var source_name: String:
+	get: return _source_name
+	set(_value): push_error("PopulationSnapshot.source_name is read-only")
 
 
 func _init(
@@ -29,13 +33,15 @@ func _init(
 		p_total_population: int,
 		p_source_id: String,
 		p_reference_date: String,
-		p_is_synthetic: bool
+		p_is_synthetic: bool,
+		p_source_name: String = ""
 ) -> void:
 	_region_id = p_region_id
 	_total_population = p_total_population
 	_source_id = p_source_id
 	_reference_date = p_reference_date
 	_is_synthetic = p_is_synthetic
+	_source_name = p_source_name
 
 
 func is_valid() -> bool:
