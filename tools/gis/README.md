@@ -8,8 +8,8 @@ Windows PowerShell
 
 ```powershell
 python -m venv .venv
-.venv/Scripts/python -m pip install -r tools/gis/requirements.txt
-.venv/Scripts/Activate.ps1
+.\.venv\Scripts\python.exe -m pip install -r tools/gis/requirements.txt
+.\.venv\Scripts\Activate.ps1
 ```
 
 Linux i macOS
