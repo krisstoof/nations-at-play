@@ -14,7 +14,6 @@ const PALETTE := [
 var _layer: Node2D
 var _views := {}
 var _bounds := Rect2()
-var _source_geometry := {}
 var _selection_overlay: SelectionOverlay
 var _selected_id := ""
 
@@ -38,7 +37,11 @@ func get_selection_overlay() -> SelectionOverlay:
 	return _selection_overlay
 
 
-func set_selected_region(id: String, effective_scale: float) -> void:
+func needs_selection_geometry(id: String) -> bool:
+	return _views.has(id) and _selection_overlay != null and not _selection_overlay.has_cached_region(id)
+
+
+func set_selected_region(id: String, effective_scale: float, rings: Array[PackedVector2Array] = []) -> void:
 	if _selected_id == id:
 		if _selection_overlay != null:
 			_selection_overlay.set_effective_scale(effective_scale)
@@ -50,7 +53,7 @@ func set_selected_region(id: String, effective_scale: float) -> void:
 		_selection_overlay.clear_selection()
 		return
 	(_views[_selected_id] as RegionView).set_selected(true)
-	_selection_overlay.show_region(_selected_id, _source_geometry[_selected_id].polygons, effective_scale)
+	_selection_overlay.show_region(_selected_id, rings, effective_scale)
 
 
 func fit(area: Vector2, margin: float = 24.0) -> void:
@@ -79,7 +82,6 @@ func build(data: MapData, meshes: MeshData) -> Error:
 	var views := {}
 	var vertices := PackedVector2Array()
 	var lines := PackedInt32Array()
-	var geometry_cache := {}
 	for id in meshes.get_region_ids():
 		var view := RegionView.new()
 		pending.add_child(view)
@@ -89,7 +91,6 @@ func build(data: MapData, meshes: MeshData) -> Error:
 			return ERR_CANT_CREATE
 		views[id] = view
 		var source_geometry: Dictionary = data.get_region_geometry(id)
-		geometry_cache[id] = source_geometry
 		for polygon in source_geometry.polygons:
 			_append_ring(polygon.exterior, vertices, lines)
 			for hole in polygon.holes:
@@ -116,7 +117,6 @@ func build(data: MapData, meshes: MeshData) -> Error:
 		_selection_overlay.free()
 	_layer = pending
 	_views = views
-	_source_geometry = geometry_cache
 	_bounds = data.get_map_bounds()
 	add_child(_layer)
 	_selection_overlay = SelectionOverlay.new()

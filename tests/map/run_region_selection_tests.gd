@@ -7,7 +7,8 @@ const SelectionController = preload("res://scripts/map/region_selection_controll
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const Renderer = preload("res://scripts/map/map_renderer.gd")
 const Fixture = preload("res://tests/map/region_selection_fixture.gd")
-const MapFixture = preload("res://tests/map/map_fixture.gd")
+const FIRST_REGION := "TEST-01"
+const SECOND_REGION := "TEST-02"
 const REAL_DATA := "res://data/generated/prg-pl-2025"
 const REAL_REFERENCE := "res://.godot/region_selection_reference.json"
 
@@ -54,6 +55,10 @@ func geometry_tests() -> void:
 	check(tester.find_region(Vector2(5, 0)).is_empty(), "gap between parts is empty")
 	check(tester.find_region(Vector2(4, 4)) == "TEST-01", "outer bottom/right vertex remains inclusive")
 	check(tester.find_region(Vector2(1, 1)) == "TEST-00", "shared vertex tie is deterministic by ID")
+	var copied_rings := tester.get_region_rings("TEST-01")
+	copied_rings[0][0] = Vector2(999, 999)
+	check(tester.find_region(Vector2(0.5, 2)) == "TEST-01",
+		"outline ring values cannot mutate the hit tester's prepared geometry")
 	var geometry_file := FileAccess.open(fixture.directory.path_join("map_geometry.json"), FileAccess.READ)
 	var geometry_json := JSON.new()
 	geometry_json.parse(geometry_file.get_as_text())
@@ -93,9 +98,8 @@ func state_tests() -> void:
 
 
 func input_and_renderer_tests() -> void:
-	var fixture := MapFixture.new()
+	var fixture := Fixture.new()
 	check(fixture.setup() == OK, "renderer input fixture data loads")
-	check(fixture.load_mesh(fixture.source) == OK, "renderer input fixture meshes load")
 	var renderer := Renderer.new()
 	check(renderer.build(fixture.data, fixture.meshes) == OK, "selection renderer builds once")
 	var host := Control.new()
@@ -109,14 +113,14 @@ func input_and_renderer_tests() -> void:
 	var controller := SelectionController.new()
 	host.add_child(controller)
 	check(controller.configure(fixture.data, camera, renderer) == OK, "selection controller integrates camera, data, and renderer")
-	var view = renderer.get_region(MapFixture.ID)
+	var view = renderer.get_region(FIRST_REGION)
 	var mesh_instance: MeshInstance2D = view.get_child(0)
 	var retained_mesh: ArrayMesh = mesh_instance.mesh
 	var base_color: Color = mesh_instance.modulate
 	var region_screen := camera.map_to_screen(Vector2(0.5, 0.5))
 	_push_button(root, MOUSE_BUTTON_LEFT, true, region_screen)
 	_push_button(root, MOUSE_BUTTON_LEFT, false, region_screen)
-	check(controller.get_selected_region_id() == MapFixture.ID, "LMB click selects the region under the pointer")
+	check(controller.get_selected_region_id() == FIRST_REGION, "LMB click selects the region under the pointer")
 	var camera_state = camera.get_camera_state()
 	var map_point := Vector2(0.5, 0.5)
 	for level in [1.0, 2.0, 4.0, 8.0, 16.0]:
@@ -127,28 +131,29 @@ func input_and_renderer_tests() -> void:
 		var transformed_point := camera.map_to_screen(map_point)
 		_push_button(root, MOUSE_BUTTON_LEFT, true, transformed_point)
 		_push_button(root, MOUSE_BUTTON_LEFT, false, transformed_point)
-		check(controller.get_selected_region_id() == MapFixture.ID, "same source point selects at zoom %.0fx" % level)
+		check(controller.get_selected_region_id() == FIRST_REGION, "same source point selects at zoom %.0fx" % level)
 	# A camera translation changes the screen point, not the geographic hit result.
 	camera_state.position += Vector2(30, -20)
 	camera._apply_transform()
 	var panned_point := camera.map_to_screen(map_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, true, panned_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, false, panned_point)
-	check(controller.get_selected_region_id() == MapFixture.ID, "selection follows a panned camera")
+	check(controller.get_selected_region_id() == FIRST_REGION, "selection follows a panned camera")
 	check(camera.set_viewport_size(Vector2(640, 480)), "selection camera resizes")
 	var resized_point := camera.map_to_screen(map_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, true, resized_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, false, resized_point)
-	check(controller.get_selected_region_id() == MapFixture.ID, "same point selects after viewport resize")
+	check(controller.get_selected_region_id() == FIRST_REGION, "same point selects after viewport resize")
 	camera.reset_view()
 	var reset_point := camera.map_to_screen(map_point)
 	camera.zoom_at(reset_point, 1.5)
 	var animating_point := camera.map_to_screen(map_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, true, animating_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, false, animating_point)
-	check(controller.get_selected_region_id() == MapFixture.ID, "selection uses visible transform during zoom animation")
+	check(controller.get_selected_region_id() == FIRST_REGION, "selection uses visible transform during zoom animation")
 	check(view.is_selected() and mesh_instance.modulate != base_color, "selected fill is lightly tinted")
-	check(renderer.get_selection_overlay().get_line_count() == 3, "outline contains exterior and both hole/part rings")
+	var overlay = renderer.get_selection_overlay()
+	check(overlay.get_cached_ring_count(FIRST_REGION) == 3, "outline contains exterior and both hole/part rings")
 	var selected_color: Color = mesh_instance.modulate
 	view.set_fill_color(Color("778899"))
 	var changed_base: Color = view.get_base_fill_color()
@@ -157,42 +162,127 @@ func input_and_renderer_tests() -> void:
 		"selected fill tracks changed base color and restores exactly")
 	view.set_selected(true)
 	check(mesh_instance.mesh == retained_mesh, "selection preserves ArrayMesh reference")
-	var initial_nodes := renderer.get_selection_overlay().get_child_count()
+	var initial_nodes := overlay.get_child_count()
+	var initial_build_count := overlay.get_mesh_build_count()
 	for i in 12:
 		renderer.set_selected_region("", camera.get_effective_scale())
-		renderer.set_selected_region(MapFixture.ID, camera.get_effective_scale())
-	check(renderer.get_selection_overlay().get_child_count() == initial_nodes, "repeated selection does not grow outline node count")
-	var first_outline: Line2D = renderer.get_selection_overlay().get_child(0)
-	var scale_width: float = first_outline.width * camera.get_effective_scale()
+		renderer.set_selected_region(FIRST_REGION, camera.get_effective_scale(), controller.get_hit_tester().get_region_rings(FIRST_REGION))
+	check(overlay.get_child_count() == initial_nodes, "repeated selection does not grow outline node count")
+	check(overlay.get_mesh_build_count() == initial_build_count, "reselection reuses cached outline mesh without rebuilding")
+	check(is_equal_approx(overlay.get_effective_screen_width(camera.get_effective_scale()), 3.0),
+		"outline has a stable three-pixel width at current zoom")
 	camera.zoom_at(region_screen, 2.0)
 	camera._process(0.08)
-	var zoomed_outline: Line2D = renderer.get_selection_overlay().get_child(0)
-	var target_width := zoomed_outline.width
-	var target_scale: float = camera.get_camera_state().base_scale * camera.get_camera_state().target_zoom
-	check(is_equal_approx(target_width * target_scale, 3.0), "outline width uses target zoom scale")
+	check(is_equal_approx(overlay.get_effective_screen_width(camera.get_effective_scale()), 3.0),
+		"shader keeps outline width constant during zoom animation")
 	for i in 200:
 		if camera.get_camera_state().is_animating():
 			camera._process(0.016)
-	check(is_equal_approx(zoomed_outline.width * camera.get_effective_scale(), 3.0),
-		"outline reaches three logical pixels when zoom animation settles")
-	check(is_equal_approx(target_width, zoomed_outline.width),
-		"cached outline width does not rebuild during animation frames")
-	check(mesh_instance.mesh == retained_mesh and renderer.get_region(MapFixture.ID) == view,
+	check(is_equal_approx(overlay.get_effective_screen_width(camera.get_effective_scale()), 3.0),
+		"outline remains three logical pixels when zoom animation settles")
+	# Exercise the full zoom range, a fast wheel burst, reversal, and a camera drag
+	# while observing the cached shader stroke width at every sampled frame.
+	camera.zoom_at(region_screen, 16.0)
+	for delta in [0.016, 0.033, 0.008, 0.016]:
+		for frame in 30:
+			if camera.get_camera_state().is_animating():
+				camera._process(delta)
+				check(is_equal_approx(overlay.get_effective_screen_width(camera.get_effective_scale()), 3.0),
+					"outline width stays constant on zoom-in animation frames")
+	check(is_equal_approx(camera.get_camera_state().zoom, camera.get_camera_state().max_zoom),
+		"fast zoom-in burst respects maximum zoom")
+	camera.zoom_at(region_screen, 1.0 / 16.0)
+	for frame in 30:
+		if camera.get_camera_state().is_animating():
+			camera._process(0.016)
+	camera.zoom_at(region_screen, 16.0)
+	camera.zoom_at(region_screen, 1.0 / 16.0)
+	for frame in 200:
+		if camera.get_camera_state().is_animating():
+			camera._process(0.016)
+			check(is_equal_approx(overlay.get_effective_screen_width(camera.get_effective_scale()), 3.0),
+				"outline width stays constant through zoom direction reversal")
+	check(not camera.get_camera_state().is_animating(), "reversed zoom animation reaches its target")
+	camera.zoom_at(region_screen, 2.0)
+	camera._process(0.016)
+	var selected_during_zoom := camera.map_to_screen(Vector2(10.5, 2.5))
+	_push_button(root, MOUSE_BUTTON_LEFT, true, selected_during_zoom)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, selected_during_zoom)
+	check(controller.get_selected_region_id() == SECOND_REGION and
+		is_equal_approx(overlay.get_effective_screen_width(camera.get_effective_scale()), 3.0),
+		"selecting a second region during zoom uses current transform and stable outline width")
+	_push_button(root, MOUSE_BUTTON_RIGHT, true, selected_during_zoom)
+	check(not camera.get_camera_state().is_animating(), "starting a drag interrupts zoom without leaving animation active")
+	_push_button(root, MOUSE_BUTTON_RIGHT, false, selected_during_zoom)
+	camera.reset_view()
+	_push_button(root, MOUSE_BUTTON_LEFT, true, camera.map_to_screen(map_point))
+	_push_button(root, MOUSE_BUTTON_LEFT, false, camera.map_to_screen(map_point))
+	check(controller.get_selected_region_id() == FIRST_REGION and
+		is_equal_approx(overlay.get_effective_screen_width(camera.get_effective_scale()), 3.0),
+		"Home reset and reselection restore cached outline at base zoom")
+	check(mesh_instance.mesh == retained_mesh and renderer.get_region(FIRST_REGION) == view,
 		"camera zoom preserves all map meshes and region nodes")
+	var before_third_build := overlay.get_mesh_build_count()
+	renderer.set_selected_region("TEST-00", camera.get_effective_scale(), controller.get_hit_tester().get_region_rings("TEST-00"))
+	renderer.set_selected_region(FIRST_REGION, camera.get_effective_scale(), controller.get_hit_tester().get_region_rings(FIRST_REGION))
+	check(overlay.get_mesh_build_count() == before_third_build + 1 and overlay.get_cached_region_count() == 3,
+		"A-B-A selection prepares a region outline once and reuses cached A")
 
 	# Pan, wheel, Home and secondary buttons do not alter the selected ID.
+	var click_requests := 0
+	var selection_changes := 0
+	camera.click_requested.connect(func(_point: Vector2): click_requests += 1)
+	controller.selection_changed.connect(func(_previous: String, _current: String): selection_changes += 1)
+	camera.reset_view()
+	region_screen = camera.map_to_screen(map_point)
+	var baseline_clicks := click_requests
+	var baseline_changes := selection_changes
+	var second_screen := camera.map_to_screen(Vector2(10.5, 2.5))
+	# PPM -> LMB -> LMB release -> PPM release.
+	_push_button(root, MOUSE_BUTTON_RIGHT, true, region_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, second_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, second_screen)
+	check(camera.is_dragging() and controller.get_selected_region_id() == FIRST_REGION,
+		"LMB down/up during an active PPM drag neither commits nor ends the drag")
+	_push_button(root, MOUSE_BUTTON_RIGHT, false, second_screen)
+	# Middle button has the same selection suppression.
+	_push_button(root, MOUSE_BUTTON_MIDDLE, true, region_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, second_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, second_screen)
+	check(camera.is_dragging() and controller.get_selected_region_id() == FIRST_REGION,
+		"LMB down/up during a middle-button drag does not select")
+	_push_button(root, MOUSE_BUTTON_MIDDLE, false, second_screen)
+	# LMB -> PPM -> PPM release -> LMB release cancels the pending click.
+	_push_button(root, MOUSE_BUTTON_LEFT, true, region_screen)
+	_push_button(root, MOUSE_BUTTON_RIGHT, true, region_screen)
+	_push_button(root, MOUSE_BUTTON_RIGHT, false, region_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, region_screen)
+	check(not camera.is_dragging() and controller.get_selected_region_id() == FIRST_REGION,
+		"starting a drag cancels an earlier pending LMB click")
+	# A drag followed by a click on another region or on empty space emits no click.
+	_push_button(root, MOUSE_BUTTON_RIGHT, true, region_screen)
+	_push_motion(root, region_screen + Vector2(30, 0), MOUSE_BUTTON_MASK_RIGHT)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, second_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, second_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, Vector2(400, 500))
+	_push_button(root, MOUSE_BUTTON_LEFT, false, Vector2(400, 500))
+	check(camera.is_dragging() and controller.get_selected_region_id() == FIRST_REGION,
+		"drag suppresses clicks on another region and empty area")
+	_push_button(root, MOUSE_BUTTON_RIGHT, false, region_screen + Vector2(30, 0))
+	check(click_requests == baseline_clicks and selection_changes == baseline_changes,
+		"mixed drag and LMB sequences emit no click or selection signals")
 	_push_button(root, MOUSE_BUTTON_RIGHT, true, region_screen)
 	_push_button(root, MOUSE_BUTTON_RIGHT, false, region_screen)
 	_push_button(root, MOUSE_BUTTON_MIDDLE, true, region_screen)
 	_push_button(root, MOUSE_BUTTON_MIDDLE, false, region_screen)
 	_push_button(root, MOUSE_BUTTON_WHEEL_UP, true, region_screen)
-	check(controller.get_selected_region_id() == MapFixture.ID, "PPM, middle button, and wheel preserve selection")
+	check(controller.get_selected_region_id() == FIRST_REGION, "PPM, middle button, and wheel preserve selection")
 	_push_key(root, KEY_HOME)
-	check(controller.get_selected_region_id() == MapFixture.ID, "Home preserves selection")
+	check(controller.get_selected_region_id() == FIRST_REGION, "Home preserves selection")
 	# Escape during a camera drag cancels only the drag; next Escape clears selection.
 	_push_button(root, MOUSE_BUTTON_RIGHT, true, region_screen)
 	_push_key(root, KEY_ESCAPE)
-	check(not camera.is_dragging() and controller.get_selected_region_id() == MapFixture.ID,
+	check(not camera.is_dragging() and controller.get_selected_region_id() == FIRST_REGION,
 		"Escape during drag cancels gesture before clearing selection")
 	_push_key(root, KEY_ESCAPE)
 	check(controller.get_selected_region_id().is_empty(), "Escape with no active gesture clears selection")
@@ -247,7 +337,6 @@ func input_and_renderer_tests() -> void:
 	host.free()
 	fixture.cleanup()
 	# Retained to ensure no accidental unused-value optimization assumptions in debug builds.
-	check(scale_width > 0.0, "outline starts with positive width")
 
 
 func _push_button(viewport: Viewport, button: MouseButton, pressed: bool, point: Vector2) -> void:
@@ -321,6 +410,7 @@ func real_data_tests() -> void:
 			check(false, "benchmark includes %s points" % kind)
 		else:
 			_print_benchmark(kind, samples_by_kind[kind], tester, 500)
+	_print_outline_benchmark(data, tester)
 
 
 func _print_benchmark(kind: String, points: Array, tester: HitTester, iterations: int) -> void:
@@ -336,3 +426,32 @@ func _print_benchmark(kind: String, points: Array, tester: HitTester, iterations
 	print("Region hit-test benchmark (%s): n=%d median=%d us p95=%d us max=%d us | %s Godot %s" % [
 		kind, durations.size(), durations[middle], durations[p95], durations[-1], OS.get_name(),
 		Engine.get_version_info().get("string", "unknown")])
+
+
+func _print_outline_benchmark(data: MapData, tester: HitTester) -> void:
+	var ids := data.get_region_ids()
+	if ids.size() < 2:
+		return
+	var first_id := ids[0]
+	for region_id in ids:
+		if tester.get_region_rings(region_id).size() > tester.get_region_rings(first_id).size():
+			first_id = region_id
+	var second_id := ids[-1] if ids[-1] != first_id else ids[0]
+	var overlay := preload("res://scripts/map/region_selection_overlay.gd").new()
+	var scale := 1.0
+	var started := Time.get_ticks_usec()
+	overlay.show_region(first_id, tester.get_region_rings(first_id), scale)
+	var first_build := Time.get_ticks_usec() - started
+	started = Time.get_ticks_usec()
+	overlay.show_region(first_id, tester.get_region_rings(first_id), scale)
+	var cached_reselect := Time.get_ticks_usec() - started
+	started = Time.get_ticks_usec()
+	overlay.show_region(second_id, tester.get_region_rings(second_id), scale)
+	var second_build := Time.get_ticks_usec() - started
+	started = Time.get_ticks_usec()
+	overlay.show_region(first_id, tester.get_region_rings(first_id), scale)
+	var return_to_first := Time.get_ticks_usec() - started
+	print("Outline CPU preparation (headless, no GPU frame timing): first %s=%d us, cached reselect=%d us, B %s=%d us, A reselect=%d us | meshes=%d vertices=%d" % [
+		first_id, first_build, cached_reselect, second_id, second_build, return_to_first,
+		overlay.get_mesh_build_count(), overlay.get_built_vertex_count()])
+	overlay.free()

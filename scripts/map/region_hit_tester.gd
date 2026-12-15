@@ -5,12 +5,14 @@ const MapData = preload("res://scripts/data/map_data_loader.gd")
 const EDGE_EPSILON := 0.0001 # Map units; 10 cm for the PRG projection scale.
 
 var _regions: Array[Dictionary] = []
+var _regions_by_id := {}
 var _map_bounds := Rect2()
 var _configured := false
 
 
 func configure(data: MapData) -> Error:
 	_regions.clear()
+	_regions_by_id.clear()
 	_configured = false
 	if data == null or data.get_catalog() == null:
 		return ERR_INVALID_DATA
@@ -39,11 +41,25 @@ func configure(data: MapData) -> Error:
 					return ERR_INVALID_DATA
 				holes.append(packed_hole)
 			parts.append({"bounds": _ring_bounds(exterior), "exterior": exterior, "holes": holes})
-		_regions.append({"id": id, "bounds": Rect2(source.bbox[0], source.bbox[1],
-			source.bbox[2] - source.bbox[0], source.bbox[3] - source.bbox[1]), "parts": parts})
+		var prepared := {"id": id, "bounds": Rect2(source.bbox[0], source.bbox[1],
+			source.bbox[2] - source.bbox[0], source.bbox[3] - source.bbox[1]), "parts": parts}
+		_regions.append(prepared)
+		_regions_by_id[id] = prepared
 	_regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
 	_configured = not _regions.is_empty()
 	return OK if _configured else ERR_INVALID_DATA
+
+
+## Returns value-copied packed rings from the immutable hit-test cache.
+## Mutating the returned list or arrays cannot alter the tester's geometry.
+func get_region_rings(region_id: String) -> Array[PackedVector2Array]:
+	var result: Array[PackedVector2Array] = []
+	var region: Dictionary = _regions_by_id.get(region_id, {})
+	for part in region.get("parts", []):
+		result.append(part.exterior)
+		for hole in part.holes:
+			result.append(hole)
+	return result
 
 
 func find_region(map_position: Vector2) -> String:

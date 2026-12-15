@@ -58,13 +58,17 @@ func _on_click_requested(local_position: Vector2) -> void:
 
 
 func _on_selection_changed(previous_id: String, current_id: String) -> void:
-	_renderer.set_selected_region(current_id, _camera.get_effective_scale())
+	var rings: Array[PackedVector2Array] = []
+	if not current_id.is_empty() and _renderer.needs_selection_geometry(current_id):
+		rings = _hit_tester.get_region_rings(current_id)
+	_renderer.set_selected_region(current_id, _camera.get_effective_scale(), rings)
 	selection_changed.emit(previous_id, current_id)
 
 
 func _on_view_changed(effective_scale: float) -> void:
-	if not _camera.get_camera_state().is_animating():
-		_renderer.set_selected_region(_selection.get_selected_region_id(), effective_scale)
+	# The cached outline mesh stays in map space. Only this uniform changes each
+	# camera frame so its stroke remains a constant screen-space width in flight.
+	_renderer.set_selected_region(_selection.get_selected_region_id(), effective_scale)
 
 
 func _on_zoom_target_changed(effective_scale: float) -> void:

@@ -19,17 +19,17 @@ Prostokąty kandydatów są inkluzywne na każdej krawędzi. Tolerancja numerycz
 
 ## Wejście i cykl życia
 
-Klik rozpoczyna się i kończy w MapArea. Ruch większy niż 5 pikseli logicznych, przeciąganie PPM/środkowym przyciskiem, utrata fokusu lub wyjście kursora anuluje oczekujący klik. PPM i środkowy przycisk nadal sterują kamerą. Kółko oraz Home nie zmieniają zaznaczenia. Escape najpierw anuluje aktywny gest; przy braku gestu czyści zaznaczenie. Interaktywne kontrolki UI przejmują zdarzenia przed mapą. Kliknięcie pustego obszaru czyści wybór.
+Klik rozpoczyna się i kończy w MapArea. Ruch większy niż 5 pikseli logicznych, przeciąganie PPM/środkowym przyciskiem, utrata fokusu lub wyjście kursora anuluje oczekujący klik. Gdy przeciąganie już trwa, zdarzenia LPM są ignorowane; kliknięcie rozpoczęte przed przeciąganiem również jest anulowane. Dzięki temu kolejność wciśnięcia i zwolnienia LPM oraz PPM/środkowego przycisku nie emituje kliknięcia ani zmiany wyboru w trakcie przesuwania. PPM i środkowy przycisk nadal sterują kamerą. Kółko oraz Home nie zmieniają zaznaczenia. Escape najpierw anuluje aktywny gest; przy braku gestu czyści zaznaczenie. Interaktywne kontrolki UI przejmują zdarzenia przed mapą. Kliknięcie pustego obszaru czyści wybór.
 
 `RegionSelectionController.selection_changed` przekazuje stare i nowe ID, co pozwala późniejszemu panelowi z Issue #9 reagować bez zależności selekcji od panelu. Obecnie nie ma hover, wielokrotnego wyboru ani informacji o ludności.
 
 ## Wygląd i wydajność
 
-Wybrane wypełnienie jest wyliczane zawsze z zachowanego koloru bazowego, więc zmiana trybu koloru nie kumuluje tintu. Złoty `#F2C66D` kontur rysuje oddzielne `Line2D` dla każdego pierścienia każdej części, również otworów; nie wypełnia otworów ani nie łączy rozłącznych poligonów. Overlay jest dzieckiem MapRoot i podlega przycięciu MapArea.
+Wybrane wypełnienie jest wyliczane zawsze z zachowanego koloru bazowego, więc zmiana trybu koloru nie kumuluje tintu. Złoty `#F2C66D` kontur obejmuje każdy pierścień każdej części, również otwory; nie wypełnia otworów ani nie łączy rozłącznych poligonów. Overlay jest dzieckiem MapRoot i podlega przycięciu MapArea.
 
-Punkty ścieżek tworzymy tylko przy zmianie wyboru. Nie powstają węzły na odcinek. `Line2D.width` otrzymuje wartość odpowiadającą docelowemu zoomowi przy zdarzeniu zoomu, a nie w każdej klatce animacji; po zakończeniu animacji kamera ustawia dokładną szerokość 3 pikseli logicznych. W czasie krótkiego przejścia grubość może się nieznacznie różnić. Pan zmienia wyłącznie transformację MapRoot. Wypełnienia i ich ArrayMesh nie są przebudowywane.
+Obrys to jeden `MeshInstance2D` z trójkątami obwiedni konturu i shaderem GL Compatibility. Wierzchołki oraz miter joins przygotowujemy raz dla regionu; shader używa jednolitego parametru skali, żeby zachować szerokość 3 pikseli logicznych podczas zoomu. Każda klatka animacji zmienia wyłącznie transformację MapRoot i parametr shadera O(1); nie przelicza pierścieni, nie buduje nowego `ArrayMesh` i nie tworzy węzłów. Gotowy mesh obrysu jest cache'owany osobno dla wybranych wcześniej ID. Hit tester przekazuje wartości spakowanych pierścieni ze swojego przygotowanego cache; renderer nie zatrzymuje dodatkowych kopii słowników geometrii źródłowej. Pan i zoom nie przebudowują siatek wypełnienia.
 
-Renderer przechowuje geometrię źródłową potrzebną do granic i obrysu. Hit tester przygotowuje niezależny cache jednokrotnie przy inicjalizacji, a potem wykonuje test wyłącznie przy kliknięciu. Na obecnych 16 regionach filtrowanie bbox wystarcza; nie dodajemy indeksu przestrzennego.
+Hit tester przygotowuje niezależny cache pierścieni jednokrotnie przy inicjalizacji, a potem wykonuje test wyłącznie przy kliknięciu. Na obecnych 16 regionach filtrowanie bbox wystarcza; nie dodajemy indeksu przestrzennego.
 
 ## Testy i benchmark
 
@@ -39,7 +39,7 @@ Testy syntetyczne bez PRG:
 godot --headless --path . --script res://tests/map/run_region_selection_tests.gd
 ```
 
-Testy obejmują wklęsłość, bbox, otwory, MultiPolygon, wspólne granice, deterministyczne ID, wejście przez `Viewport.push_input`, zoom/pan, UI, reset, referencje ArrayMesh i liczbę węzłów obrysu.
+Testy obejmują wklęsłość, bbox, otwory, MultiPolygon, wspólne granice, deterministyczne ID, wejście przez `Viewport.push_input`, mieszane kolejności LPM i przeciągania, zoom/pan, UI, reset, stabilną szerokość shadera, cache meshów i zachowanie referencji ArrayMesh.
 
 Jeśli wygenerowane PRG jest dostępne lokalnie, przygotuj niezależne punkty przez Shapely, a potem uruchom rozszerzony test:
 
@@ -48,6 +48,6 @@ python tests/gis/generate_region_selection_reference.py data/generated/prg-pl-20
 godot --headless --path . --script res://tests/map/run_region_selection_tests.gd -- --real
 ```
 
-Przy lokalnym środowisku importera można dodać `data/raw/lib` do `PYTHONPATH`. Plik referencyjny jest lokalnym artefaktem `.godot`, nie trafia do Git. Tryb `--real` sprawdza 16 ID, 18 części, oba otwory, punkty wewnętrzne, wspólne granice i obszar poza zbiorem; następnie raportuje medianę, p95 i maksimum dla próbek wnętrza, zewnętrza, granic i najbardziej złożonej części. Wartości benchmarku zależą od sprzętu i wersji Godota.
+Przy lokalnym środowisku importera można dodać `data/raw/lib` do `PYTHONPATH`. Plik referencyjny jest lokalnym artefaktem `.godot`, nie trafia do Git. Tryb `--real` sprawdza 16 ID, 18 części, oba otwory, punkty wewnętrzne, wspólne granice i obszar poza zbiorem; następnie raportuje medianę, p95 i maksimum dla próbek wnętrza, zewnętrza, granic i najbardziej złożonej części. Raportuje też czas CPU na pierwsze przygotowanie konturu, ponowne zaznaczenie cache'owanego regionu oraz sekwencję A→B→A. W trybie headless czasy dotyczą wyłącznie przygotowania geometrii CPU i nie są pomiarem GPU ani klatki renderowania. Dla pomiaru interakcji graficznej uruchom projekt z rzeczywistymi danymi, zaznacz jeden złożony region, wykonaj A→B→A i porównaj `Engine.get_frames_per_second()` z widokiem bez zaznaczenia przy 1×, 4×, 8× i 16×. Wartości zależą od sprzętu i wersji Godota.
 
 Jeżeli sandbox Godota nie ma dostępu do lokalnego `data/generated`, skopiuj `region_catalog.json` i `map_geometry.json` do pominiętego przez Git `.godot/real-data-test`, a następnie użyj `-- --real --real-data=res://.godot/real-data-test`.

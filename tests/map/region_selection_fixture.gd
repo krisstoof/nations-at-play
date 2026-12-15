@@ -1,10 +1,12 @@
 extends RefCounted
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
+const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const REGION_IDS := ["TEST-00", "TEST-01", "TEST-02"]
 
 var directory := "res://.godot/selection-test-" + str(Time.get_ticks_usec())
 var data := MapData.new()
+var meshes := MeshData.new()
 
 
 func _rectangle(min_x: float, min_y: float, max_x: float, max_y: float, hole := false) -> Array:
@@ -52,11 +54,31 @@ func setup() -> Error:
 	var geometry_file := FileAccess.open(directory.path_join("map_geometry.json"), FileAccess.WRITE)
 	geometry_file.store_string(JSON.stringify(geometry))
 	geometry_file.close()
-	return data.load_from_directory(directory)
+	var status := data.load_from_directory(directory)
+	if status != OK:
+		return status
+	var metadata := data.get_metadata()
+	var mesh_root := {"mesh_schema_version": 1, "geometry_schema_version": metadata.schema_version,
+		"dataset_id": metadata.dataset_id, "source_crs": metadata.source_crs,
+		"source_archive_sha256": metadata.source_archive_sha256,
+		"administrative_reference_date": metadata.administrative_reference_date,
+		"geometry_snapshot_date": metadata.geometry_snapshot_date, "projected_crs": metadata.projected_crs,
+		"meters_per_map_unit": metadata.meters_per_map_unit, "origin_easting_m": metadata.origin_easting_m,
+		"origin_northing_m": metadata.origin_northing_m, "map_bounds": metadata.map_bounds,
+		"source_geometry_sha256": metadata.source_geometry_sha256, "regions": []}
+	for definition in region_defs:
+		var components := []
+		for component_index in definition.geometry.polygons.size():
+			components.append({"component_index": component_index, "vertices": [0,0,1,0,0,1], "indices": [0,1,2]})
+		mesh_root.regions.append({"region_id": definition.id, "components": components})
+	var mesh_file := FileAccess.open(directory.path_join("map_meshes.json"), FileAccess.WRITE)
+	mesh_file.store_string(JSON.stringify(mesh_root))
+	mesh_file.close()
+	return meshes.load_from_directory(directory, data)
 
 
 func cleanup() -> void:
-	for filename in ["region_catalog.json", "map_geometry.json"]:
+	for filename in ["region_catalog.json", "map_geometry.json", "map_meshes.json"]:
 		var path := directory.path_join(filename)
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)

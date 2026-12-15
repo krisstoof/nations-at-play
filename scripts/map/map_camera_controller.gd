@@ -156,11 +156,11 @@ func _gui_input(event: InputEvent) -> void:
 				_end_drag()
 				accept_event()
 		if button.button_index == MOUSE_BUTTON_LEFT:
-			if button.pressed and _inside_area(button.position):
+			if button.pressed and _inside_area(button.position) and not _dragging:
 				_pending_click = true
 				_click_start = button.position
 				accept_event()
-			elif not button.pressed and _pending_click:
+			elif not button.pressed and _pending_click and not _dragging:
 				var should_click := _inside_area(button.position) and _click_start.distance_to(button.position) <= CLICK_DRAG_THRESHOLD
 				var hovered := get_viewport().gui_get_hovered_control()
 				if hovered != null and hovered != self and not is_ancestor_of(hovered):
