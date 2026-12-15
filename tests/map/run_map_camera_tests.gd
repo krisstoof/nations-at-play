@@ -26,6 +26,7 @@ func _initialize() -> void:
 	quit(1)
 	await process_frame
 	fit_tests()
+	fit_rect_and_min_zoom_pan_tests()
 	zoom_tests()
 	pan_tests()
 	coordinate_tests()
@@ -49,6 +50,56 @@ func fit_tests() -> void:
 	check(camera.configure(Rect2(100, 50, 400, 200), Vector2(500, 900)), "portrait fit")
 	check(is_equal_approx(camera.base_scale, 1.13), "portrait chooses constrained axis")
 	check(near(camera.map_to_screen(Vector2(100, 50)), Vector2(24, 337)), "portrait centered")
+
+
+func fit_rect_and_min_zoom_pan_tests() -> void:
+	var bounds := Rect2(100, 50, 400, 200)
+	var viewport := Vector2(1280, 720)
+	var camera := CameraState.new()
+	check(camera.configure(bounds, viewport), "fit-area camera configures")
+	var fit_area := Rect2(320, 0, 960, 720)
+	check(camera.set_fit_rect(fit_area), "left UI panel reserves camera fit space")
+	var first := camera.map_to_screen(bounds.position)
+	var last := camera.map_to_screen(bounds.end)
+	check(first.x >= fit_area.position.x and last.x <= fit_area.end.x
+		and first.y >= 24.0 and last.y <= fit_area.end.y - 24.0,
+		"zoom 1 fits the map between left UI and open right panel bounds")
+	var before_pan := camera.position
+	camera.pan_by(Vector2(100, 0))
+	check(camera.position.x > before_pan.x,
+		"map can pan at minimum zoom while staying inside the available fit area")
+	var at_min := Rect2(camera.map_to_screen(bounds.position), (last - first))
+	check(at_min.position.x >= fit_area.position.x - 0.01 and at_min.end.x <= fit_area.end.x + 0.01,
+		"minimum-zoom pan keeps the whole map on screen")
+	for level in [1.0, 2.0, 4.0, 8.0, 16.0]:
+		camera.zoom = level
+		camera.target_zoom = level
+		camera.reset_view() if level == 1.0 else camera._clamp_position()
+		for delta in [Vector2(-100000, 0), Vector2(100000, 0), Vector2(0, -100000), Vector2(0, 100000)]:
+			camera.pan_by(delta)
+			var visible := Rect2(Vector2.ZERO, viewport)
+			var map_rect := Rect2(camera.map_to_screen(bounds.position), bounds.size * camera.get_effective_scale())
+			check(map_rect.intersection(visible).has_area(),
+				"pan limits retain map overlap at %.0fx for %s" % [level, delta])
+	for viewport_size in [Vector2(1280, 720), Vector2(1600, 900), Vector2(1920, 1080)]:
+		for info_panel_width in [0.0, 360.0]:
+			var state := CameraState.new()
+			state.configure(bounds, viewport_size)
+			var usable := Rect2(280, 0, viewport_size.x - 280.0 - info_panel_width, viewport_size.y)
+			check(state.set_fit_rect(usable), "fit rectangle applies at %s with panel width %.0f" % [viewport_size, info_panel_width])
+			state.reset_view()
+			var map_rect := Rect2(state.map_to_screen(bounds.position), bounds.size * state.get_effective_scale())
+			check(map_rect.position.x >= usable.position.x + state.fit_margin - 0.01
+				and map_rect.end.x <= usable.end.x - state.fit_margin + 0.01,
+				"zoom 1 keeps complete map between UI panels at %s / panel %.0f" % [viewport_size, info_panel_width])
+			for level in [1.0, 2.0, 4.0, 8.0, 16.0]:
+				state.zoom = level
+				state.target_zoom = level
+				state.pan_by(Vector2(100000.0, 100000.0))
+				state.pan_by(Vector2(-200000.0, -200000.0))
+				map_rect = Rect2(state.map_to_screen(bounds.position), bounds.size * state.get_effective_scale())
+				check(map_rect.intersection(usable).has_area(),
+					"all map edges remain reachable at %s / panel %.0f / zoom %.0fx" % [viewport_size, info_panel_width, level])
 
 
 func zoom_tests() -> void:

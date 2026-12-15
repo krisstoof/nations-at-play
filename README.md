@@ -60,6 +60,7 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 - Kółko myszy przybliża i oddala mapę względem położenia kursora.
 - Przytrzymaj prawy lub środkowy przycisk myszy i przeciągnij, aby przesunąć mapę.
 - Kliknij region lewym przyciskiem, aby go wyróżnić; kliknięcie pustego miejsca czyści wybór.
+- Panel po lewej przełącza mapę administracyjną i ludnościową. Widok ludności pokazuje bezwzględną liczbę osób według stałych przedziałów, z legendą i datą źródła; nie przedstawia gęstości zaludnienia.
 - Zaznaczenie otwiera panel regionu po prawej. Zobaczysz w nim nazwę, państwo, kod TERYT oraz dostępne dane ludnościowe; brakujących wartości panel nie zastępuje zerem.
 - Dla 16 województw dostępna jest historyczna liczba ludności GUS na 31.12.2024. Panel podaje datę odniesienia i źródło; zobacz [opis danych i importu](docs/data/POPULATION_DATA_FORMAT.md).
 - Przycisk × lub klawisz Escape zamyka panel przez wyczyszczenie zaznaczenia. Home przywraca widok całej Polski i zachowuje otwarty panel.
@@ -69,6 +70,7 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 Szczegóły kamery, konwersji współrzędnych i testów opisuje [architektura kamery mapy](docs/architecture/MAP_CAMERA.md).
 Szczegóły hit testingu i wyróżnienia regionów opisuje [architektura wyboru regionu](docs/architecture/REGION_SELECTION.md).
 Szczegóły panelu i obsługi opcjonalnych pomiarów ludności opisuje [architektura panelu regionu](docs/architecture/REGION_INFO_PANEL.md).
+Szczegóły trybu administracyjnego i choroplety ludności opisuje [architektura trybów mapy](docs/architecture/MAP_MODES.md).
 
 ## Granice administracyjne Polski
 Starsze zestawy bez `map_meshes.json` wymagają ponownego importu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.

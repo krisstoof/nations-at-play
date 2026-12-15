@@ -15,6 +15,7 @@ const MainScene = preload("res://scenes/main.tscn")
 const AtlasOverlay = preload("res://scripts/map/atlas_overlay.gd")
 const Fixture = preload("res://tests/map/region_selection_fixture.gd")
 const VisibilityFixture = preload("res://tests/ui/region_visibility_fixture.gd")
+const MapModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
 
 const NO_BREAK_SPACE := " "
 const REGION_A := "TEST-01"
@@ -419,6 +420,95 @@ func main_scene_visibility_tests() -> void:
 		"close and selection changes cancel stale deferred camera reveals")
 	check(camera.camera_state.position.is_equal_approx(position_after_close),
 		"cancelled deferred reveal does not pan toward an older selection")
+	# A map-mode transition may reveal only a previously visible point covered by
+	# the newly expanded legend. A later manual pan invalidates that deferred work.
+	var mode_point := Vector2(0.5, 0.5)
+	camera.camera_state.zoom = 16.0
+	camera.camera_state.target_zoom = 16.0
+	var safe_target := Vector2(400.0, camera.size.y * 0.5)
+	camera.camera_state.position = safe_target - mode_point * camera.get_effective_scale()
+	camera.camera_state._clamp_position()
+	camera._apply_transform()
+	var mode_screen := camera.map_to_viewport(mode_point)
+	_push_mouse_motion(root, mode_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, true, mode_screen)
+	_push_button(root, MOUSE_BUTTON_LEFT, false, mode_screen)
+	check(selection.get_selected_region_id() == "TEST-01" and selection.has_selected_map_point(),
+		"mode-layout regression starts with a clicked, tracked point")
+	await process_frame
+	await process_frame
+	# A visible point outside the legend stays exactly where it is.
+	camera.camera_state.position = Vector2(900.0, camera.size.y * 0.5) \
+		- mode_point * camera.get_effective_scale()
+	camera.camera_state._clamp_position()
+	camera._apply_transform()
+	var safe_mode_position: Vector2 = camera.camera_state.position
+	main.map_mode_controller.set_mode(MapModeController.Mode.POPULATION)
+	await process_frame
+	await process_frame
+	check(camera.camera_state.position.is_equal_approx(safe_mode_position),
+		"mode change does not move a selected point that remains visible outside the legend")
+	main.map_mode_controller.set_mode(MapModeController.Mode.ADMINISTRATIVE)
+	await process_frame
+	await process_frame
+	# Position the clicked point in the compact selector's former empty vertical area.
+	camera.camera_state.position = Vector2(200.0, camera.size.y * 0.5) \
+		- mode_point * camera.get_effective_scale()
+	camera.camera_state._clamp_position()
+	camera._apply_transform()
+	main.map_mode_controller.set_mode(MapModeController.Mode.ADMINISTRATIVE)
+	await process_frame
+	await process_frame
+	var position_after_safe_mode_change := camera.camera_state.position
+	main.map_mode_controller.set_mode(MapModeController.Mode.POPULATION)
+	await process_frame
+	await process_frame
+	await process_frame
+	check(camera.camera_state.position != position_after_safe_mode_change
+		and camera.map_to_screen(mode_point).x >= 320.0,
+		"new legend minimally reveals a point that was visible before the mode change")
+	camera.user_interaction_started.emit()
+	camera.pan_by(Vector2(-650.0, 0.0))
+	var position_after_manual_pan := camera.camera_state.position
+	check(not Rect2(Vector2.ZERO, camera.size).has_point(camera.map_to_screen(mode_point)),
+		"manual pan can move the selected point beyond the viewport at 16x")
+	main.map_mode_controller.set_mode(MapModeController.Mode.ADMINISTRATIVE)
+	await process_frame
+	await process_frame
+	check(camera.camera_state.position.is_equal_approx(position_after_manual_pan),
+		"mode change does not restore a selected point after manual pan moved it offscreen")
+	main.map_mode_controller.set_mode(MapModeController.Mode.POPULATION)
+	await process_frame
+	await process_frame
+	var before_admin_hide := camera.camera_state.position
+	main.map_mode_controller.set_mode(MapModeController.Mode.ADMINISTRATIVE)
+	await process_frame
+	await process_frame
+	check(camera.camera_state.position.is_equal_approx(before_admin_hide),
+		"hiding the legend never causes an unnecessary camera pan")
+	# A user gesture between scheduling and layout completion cancels the queued reveal.
+	main.map_mode_controller.set_mode(MapModeController.Mode.POPULATION)
+	await process_frame
+	await process_frame
+	main.map_mode_controller.set_mode(MapModeController.Mode.ADMINISTRATIVE)
+	var deferred_pan_start := camera.camera_state.position
+	camera.user_interaction_started.emit()
+	camera.pan_by(Vector2(-180.0, 0.0))
+	var deferred_pan_position := camera.camera_state.position
+	await process_frame
+	await process_frame
+	check(not deferred_pan_position.is_equal_approx(deferred_pan_start)
+		and camera.camera_state.position.is_equal_approx(deferred_pan_position),
+		"manual pan cancels mode-layout correction before its deferred callback")
+	for _iteration in 4:
+		main.map_mode_controller.set_mode(MapModeController.Mode.POPULATION)
+		await process_frame
+		await process_frame
+		main.map_mode_controller.set_mode(MapModeController.Mode.ADMINISTRATIVE)
+		await process_frame
+		await process_frame
+	check(camera.camera_state.position.is_equal_approx(deferred_pan_position),
+		"repeated mode switches preserve a manual camera position")
 	main.queue_free()
 	await process_frame
 	fixture.cleanup()

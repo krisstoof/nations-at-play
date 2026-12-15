@@ -7,6 +7,7 @@ signal view_changed(effective_scale: float)
 signal zoom_target_changed(effective_scale: float)
 signal click_requested(local_position: Vector2)
 signal clear_selection_requested
+signal user_interaction_started
 
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const CLICK_DRAG_THRESHOLD := 5.0
@@ -51,6 +52,14 @@ func set_viewport_size(viewport_size: Vector2) -> bool:
 	return true
 
 
+func set_fit_rect(rect: Rect2) -> bool:
+	if not _configured or not camera_state.set_fit_rect(rect):
+		return false
+	_apply_transform()
+	view_changed.emit(camera_state.get_effective_scale())
+	return true
+
+
 func zoom_at(local_position: Vector2, factor: float) -> void:
 	if not _configured:
 		return
@@ -68,19 +77,21 @@ func pan_by(delta: Vector2) -> void:
 	_apply_transform()
 
 
-func keep_map_point_in_safe_view(map_point: Vector2, margin: float = 40.0) -> bool:
+func keep_map_point_in_safe_view(map_point: Vector2, margin: float = 40.0,
+		excluded_rects: Array[Rect2] = []) -> bool:
 	if not _configured:
 		return false
-	var moved := camera_state.keep_point_in_safe_view(map_point, margin)
+	var moved := camera_state.keep_point_in_safe_view(map_point, margin, excluded_rects)
 	if moved:
 		_apply_transform()
 	return moved
 
 
-func keep_map_rect_visible(bounds: Rect2, margin: float = 40.0) -> bool:
+func keep_map_rect_visible(bounds: Rect2, margin: float = 40.0,
+		excluded_rects: Array[Rect2] = []) -> bool:
 	if not _configured:
 		return false
-	var moved := camera_state.keep_rect_intersecting_view(bounds, margin)
+	var moved := camera_state.keep_rect_intersecting_view(bounds, margin, excluded_rects)
 	if moved:
 		_apply_transform()
 	return moved
@@ -156,6 +167,7 @@ func _gui_input(event: InputEvent) -> void:
 		var button := event as InputEventMouseButton
 		if button.button_index == MOUSE_BUTTON_WHEEL_UP or button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			if button.pressed and _inside_area(button.position):
+				user_interaction_started.emit()
 				var direction := 1.0 if button.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
 				var factor := button.factor if button.factor > 0.0 else 1.0
 				camera_state.zoom_by_steps(button.position, direction * factor)
@@ -236,6 +248,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _begin_drag(pointer: Vector2) -> void:
+	user_interaction_started.emit()
 	var was_animating := camera_state.is_animating()
 	camera_state.stop_zoom_animation()
 	set_process(false)

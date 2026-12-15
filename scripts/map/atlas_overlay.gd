@@ -5,10 +5,12 @@ const LIGHT := Color("e6e9e9")
 const MUTED := Color("a4b7c5")
 const EDGE := Color("354756")
 const PAPER := Color("111b29")
+const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 
 var _effective_scale := 0.0
 var _meters_per_map_unit := 0.0
 var _reserved_right_width := 0.0
+var _map_mode := MapMode.Mode.ADMINISTRATIVE
 
 
 func _ready() -> void:
@@ -29,6 +31,13 @@ func set_reserved_right_width(width: float) -> void:
 	if is_equal_approx(_reserved_right_width, next_width):
 		return
 	_reserved_right_width = next_width
+	queue_redraw()
+
+
+func set_map_mode(mode: int) -> void:
+	if _map_mode == mode:
+		return
+	_map_mode = mode
 	queue_redraw()
 
 
@@ -101,13 +110,11 @@ func _draw() -> void:
 		draw_line(center + Vector2(-15, y), center + Vector2(15, y), GOLD, 1.15, true)
 	_text(Vector2(84, 44), "N A T I O N S   A T   P L A Y", 19, LIGHT, true)
 	if available_width > 580.0:
-		_text(Vector2(available_width - 280, 42), "ATLAS ADMINISTRACYJNY", 16, MUTED)
+		var title := "ATLAS LUDNOŚCI" if _map_mode == MapMode.Mode.POPULATION else "ATLAS ADMINISTRACYJNY"
+		_text(Vector2(available_width - 280, 42), title, 16, MUTED)
 		draw_circle(Vector2(available_width - 304, 36), 3.5, GOLD, true, -1, true)
 	if _effective_scale <= 0.0 or available_width <= 760.0:
 		return
-	draw_line(Vector2(48, 139), Vector2(95, 139), GOLD, 3)
-	_text(Vector2(46, 194), "Polska", 46, LIGHT, true)
-	_text(Vector2(48, 228), "16 województw", 20, GOLD)
 	_compass(get_compass_center())
 	if _meters_per_map_unit <= 0.0:
 		return
