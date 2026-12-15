@@ -6,6 +6,7 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const PopulationDataLoader = preload("res://scripts/data/population_data_loader.gd")
+const Adm2DataLoader = preload("res://scripts/data/adm2_data_loader.gd")
 const PROVENANCE := [
 	"schema_version", "dataset_id", "source_crs", "source_archive_sha256",
 	"administrative_reference_date", "geometry_snapshot_date"
@@ -17,6 +18,8 @@ var _bounds := Rect2()
 var _error := ""
 var _metadata := {}
 var _population_error := ""
+var _adm2_loader: Adm2DataLoader
+var _adm2_warning := ""
 
 
 func get_metadata() -> Dictionary:
@@ -52,6 +55,22 @@ func get_last_error() -> String:
 
 func get_population_error() -> String:
 	return _population_error
+
+
+func get_adm2_warning() -> String:
+	return _adm2_warning
+
+
+func has_adm2() -> bool:
+	return _adm2_loader != null
+
+
+func get_adm2_lod_vertices(lod: int) -> PackedVector2Array:
+	return _adm2_loader.get_vertices(lod) if _adm2_loader != null else PackedVector2Array()
+
+
+func get_adm2_lod_metadata(lod: int) -> Dictionary:
+	return _adm2_loader.get_lod_metadata(lod) if _adm2_loader != null else {}
 
 
 func _read(path: String) -> Dictionary:
@@ -235,6 +254,14 @@ func load_from_directory(path: String, population_metadata_path: String = "") ->
 	if metadata.source_geometry_sha256.is_empty():
 		_error = "Cannot hash map_geometry.json"
 		return ERR_FILE_CANT_READ
+	var optional_adm2 := Adm2DataLoader.new()
+	var adm2_status := optional_adm2.load_into_catalog(path, metadata, catalog, data.map_bounds)
+	if adm2_status != OK:
+		_adm2_warning = optional_adm2.get_last_error()
+		_adm2_loader = null
+	else:
+		_adm2_warning = ""
+		_adm2_loader = optional_adm2
 	_population_error = ""
 	if not population_metadata_path.is_empty():
 		var population_loader := PopulationDataLoader.new()

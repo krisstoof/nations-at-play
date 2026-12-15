@@ -193,7 +193,7 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 				return ERR_INVALID_DATA
 		ids[label_id] = true
 		pending.append(row.duplicate(true))
-	if country_count != 1 or region_count != catalog.get_region_ids(expected_country_id).size() \
+	if country_count != 1 or region_count != catalog.get_region_ids_at_level(expected_country_id, 1).size() \
 			or city_count != data.labels.size() - region_count - country_count:
 		_error = "Label kind counts are inconsistent"
 		return ERR_INVALID_DATA

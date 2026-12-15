@@ -102,6 +102,21 @@ func _register() -> void:
 		PopulationSnapshot.new("PL-ADM1-MISSING", 20, "fixture", "2024-12-31", false),
 	]) == ERR_DOES_NOT_EXIST and atomic.get_population_snapshot("PL-ADM1-01") == null,
 	"invalid population batch is atomic")
+	var hierarchy := WorldCatalog.new()
+	hierarchy.add_country(CountryDefinition.new("PL", "Polska", "PL"))
+	hierarchy.add_region(region("PL-ADM1-14", "PL", 1))
+	var adm2 := RegionDefinition.new("PL-ADM2-1401", "powiat testowy", "PL", "PL-ADM1-14", 2,
+		"1401", GeometryReference.new("fixture", "1401", "EPSG:4258", "2025-01-01"), "land_county")
+	var bad_adm2 := RegionDefinition.new("PL-ADM2-1402", "miasto testowe", "PL", "missing", 2,
+		"1402", GeometryReference.new("fixture", "1402", "EPSG:4258", "2025-01-01"),
+		"city_with_county_rights")
+	check(hierarchy.add_regions([adm2, bad_adm2]) != OK and hierarchy.get_region(adm2.id) == null
+		and hierarchy.get_children("PL-ADM1-14").is_empty(), "invalid ADM2 batch is atomic")
+	check(hierarchy.add_regions([adm2]) == OK and hierarchy.get_parent_id(adm2.id) == "PL-ADM1-14"
+		and hierarchy.get_children("PL-ADM1-14") == [adm2.id]
+		and hierarchy.get_region_ids_at_level("PL", 2) == [adm2.id]
+		and hierarchy.get_region(adm2.id).administrative_unit_type == "land_county",
+		"ADM2 hierarchy and unit type")
 	check(catalog.get_children("PL") == sorted_ids(), "sorted children")
 	catalog.get_children("PL").clear()
 	check(catalog.get_children("PL").size() == 16, "children isolation")

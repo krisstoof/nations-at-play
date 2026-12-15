@@ -4,6 +4,8 @@ const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const RegionView = preload("res://scripts/map/region_map_view.gd")
 const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
+const Adm2BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
+const MapLodState = preload("res://scripts/map/map_lod_state.gd")
 
 # Stable IDs choose swatches independently of the source feature order.
 const PALETTE := [
@@ -16,6 +18,8 @@ var _views := {}
 var _bounds := Rect2()
 var _selection_overlay: SelectionOverlay
 var _selected_id := ""
+var _adm2_border_layer: Adm2BorderLayer
+var _lod_state := MapLodState.new()
 
 
 func get_map_bounds() -> Rect2:
@@ -35,6 +39,20 @@ func get_region_ids() -> Array[String]:
 
 func get_selection_overlay() -> SelectionOverlay:
 	return _selection_overlay
+
+
+func get_active_adm2_lod() -> int:
+	return _adm2_border_layer.get_active_lod() if _adm2_border_layer != null else 0
+
+
+func get_adm2_segment_count(lod: int) -> int:
+	return _adm2_border_layer.get_segment_count(lod) if _adm2_border_layer != null else 0
+
+
+func set_lod_zoom(zoom: float) -> void:
+	var level := _lod_state.update_zoom(zoom)
+	if _adm2_border_layer != null:
+		_adm2_border_layer.set_active_lod(level)
 
 
 func needs_selection_geometry(id: String) -> bool:
@@ -80,6 +98,7 @@ func build(data: MapData, meshes: MeshData) -> Error:
 		return ERR_INVALID_DATA
 	var pending := Node2D.new()
 	var views := {}
+	var pending_adm2: Adm2BorderLayer
 	var vertices := PackedVector2Array()
 	var lines := PackedInt32Array()
 	for id in meshes.get_region_ids():
@@ -95,6 +114,14 @@ func build(data: MapData, meshes: MeshData) -> Error:
 			_append_ring(polygon.exterior, vertices, lines)
 			for hole in polygon.holes:
 				_append_ring(hole, vertices, lines)
+	if data.has_adm2():
+		pending_adm2 = Adm2BorderLayer.new()
+		pending_adm2.name = "ADM2BorderLOD"
+		if pending_adm2.build(data) != OK:
+			pending.free()
+			pending_adm2.free()
+			return ERR_CANT_CREATE
+		pending.add_child(pending_adm2)
 
 	# Opaque, single-pixel GL lines. Coincident edges cannot accumulate opacity.
 	var arrays := []
@@ -119,6 +146,9 @@ func build(data: MapData, meshes: MeshData) -> Error:
 	_views = views
 	_bounds = data.get_map_bounds()
 	add_child(_layer)
+	_adm2_border_layer = pending_adm2
+	_lod_state.reset()
+	set_lod_zoom(1.0)
 	_selection_overlay = SelectionOverlay.new()
 	_selection_overlay.name = "RegionSelectionOverlay"
 	_selection_overlay.z_index = 2

@@ -115,11 +115,39 @@ class ImportTests(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("PRG_ARCHIVE"), "set PRG_ARCHIVE for integration")
     def test_real(self):
-        report = run(arguments(["--archive", os.environ["PRG_ARCHIVE"], "--output-dir", str(self.path / "out")]))
+        first_output = self.path / "out-first"
+        second_output = self.path / "out-second"
+        report = run(arguments(["--archive", os.environ["PRG_ARCHIVE"], "--output-dir", str(first_output)]))
+        second_report = run(arguments(["--archive", os.environ["PRG_ARCHIVE"], "--output-dir", str(second_output)]))
         self.assertEqual(report["geometry_counts"]["game"]["parts"], 18)
         self.assertEqual(report["geometry_counts"]["game"]["holes"], 2)
-        admin = read(self.path / "out/region_catalog.json")
-        geometry = read(self.path / "out/map_geometry.json")
+        self.assertEqual(report["adm2"]["county_count"], 380)
+        for lod_stats in report["adm2"]["lod"].values():
+            self.assertEqual(lod_stats["valid_source_coverages"], 16)
+            self.assertFalse(lod_stats["topology_errors"])
+            self.assertLess(lod_stats["output_boundary_vertices"],
+                            lod_stats["input_boundary_vertices"])
+            self.assertLessEqual(lod_stats["maximum_boundary_deviation_m"],
+                                 lod_stats["tolerance_m"] + 0.001)
+        adm2 = read(first_output / "adm2_region_catalog.json")
+        self.assertEqual(len(adm2["regions"]), 380)
+        self.assertEqual(adm2["unit_type_counts"], {"land_county": 314, "city_with_county_rights": 66})
+        cities = {row["source_code"]: row for row in adm2["regions"]
+                  if row["administrative_unit_type"] == "city_with_county_rights"}
+        self.assertEqual(cities["1465"]["id"], "PL-ADM2-1465")
+        self.assertEqual(cities["1465"]["name"], "Warszawa")
+        self.assertEqual(cities["1465"]["parent_id"], "PL-ADM1-14")
+        self.assertEqual({row["parent_id"] for row in adm2["regions"]},
+                         {"PL-ADM1-" + code for code in
+                          ("02", "04", "06", "08", "10", "12", "14", "16",
+                           "18", "20", "22", "24", "26", "28", "30", "32")})
+        self.assertEqual(report["adm2"]["lod"]["1"]["internal_border_segment_count"],
+                         second_report["adm2"]["lod"]["1"]["internal_border_segment_count"])
+        for name in FILES:
+            self.assertEqual(digest(first_output / name), digest(second_output / name),
+                             f"Non-deterministic generated product {name}")
+        admin = read(first_output / "region_catalog.json")
+        geometry = read(first_output / "map_geometry.json")
         for key in ("schema_version", "dataset_id", "source_crs", "source_archive_sha256",
                     "administrative_reference_date", "geometry_snapshot_date"):
             self.assertEqual(admin[key], geometry[key])

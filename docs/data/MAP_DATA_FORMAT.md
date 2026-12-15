@@ -64,7 +64,15 @@ Kotwice kraju i województw importer wylicza algorytmem polylabel na geometrii w
 
 Sekcja `mesh` obejmuje czasy, rozmiar i skrót, liczniki, błędy numeryczne, status oraz pomiary per_region. Status triangulacji pozostaje odrębny od oceny pokrycia A00.
 
-Raport zapisuje identyfikatory, skróty wejść, wersje środowiska, transformacje, atrybucję, tolerancje, liczności, pomiary pokrycia, ostrzeżenia, czas do przygotowania raportu oraz rozmiary i SHA-256 pięciu produktów. Liczba wierzchołków obejmuje zamknięcia. Porównanie powtarzalności obejmuje pięć produktów dla identycznych wejść, wersji narzędzi, konfiguracji PROJ i środowiska. Raport zawiera zmienny czas wykonania.
+Raport zapisuje identyfikatory, skróty wejść (w tym TERC), wersje środowiska, transformacje, atrybucję, tolerancje, liczności, pomiary pokrycia, ostrzeżenia, czas do przygotowania raportu oraz rozmiary i SHA-256 wszystkich produktów. Sekcja ADM2 zawiera pokrycie dla każdego rodzica, tolerancje LOD, wierzchołki wejściowe/wyjściowe, redukcję, odchylenie Hausdorffa, liczbę segmentów i błędy topologiczne. Liczba wierzchołków obejmuje zamknięcia. Raport zawiera zmienny czas wykonania.
+
+## Produkty ADM2 i kontrakt LOD
+
+Pakiet powiatów jest opcjonalny dla działania ADM1 i składa się z `adm2_region_catalog.json`, `adm2_borders_lod1.json` i `adm2_borders_lod2.json`. Wszystkie trzy pliki wskazują PRG 2025 i TERC 2025-01-01, identyczną geometrię ADM1 przez `source_geometry_sha256` oraz wspólny CRS, origin, skalę i `map_bounds`. Dwa pliki granic wiążą się z dokładnymi bajtami katalogu przez `adm2_catalog_sha256`. Loader odrzuca cały pakiet przed rejestracją jednostek, jeśli brakuje pliku, hash, metadane, hierarchia lub bufory są niepoprawne.
+
+Katalog ma 380 rekordów i zachowuje kod jako czteroznakowy tekst. `administrative_unit_type` wynika z `NAZWA_DOD` w oficjalnym TERC: 314 jednostek `land_county`, 66 `city_with_county_rights`. Wszystkie są dziećmi właściwego `PL-ADM1-XX`; kod 1465 oznacza Warszawę jako samodzielny powiat pod `PL-ADM1-14`. Brak tej warstwy nie blokuje etykiet, ludności ani zaznaczania województw.
+
+Pliki LOD przechowują wyłącznie współdzielone krawędzie wewnętrzne, jako pary lokalnych punktów w `vertices`; nie zawierają wypełnień, pełnych wielokątów ani zewnętrznych obrysów ADM1. LOD1 i LOD2 to offline uproszczone sieci linii z tolerancją odpowiednio 200 m i 35 m. Po walidacji pokrycia importer wyznacza i scala wspólne krawędzie, a następnie upraszcza raz każdą sieć przez `simplify(preserve_topology=True)`. Odchylenie Hausdorffa względem oryginalnej sieci nie może przekroczyć tolerancji. Jeśli pokrycie źródłowe jest niepoprawne albo uproszczenie linii nie przejdzie walidacji, dana grupa ADM1 dostaje oryginalną linię, a raport rejestruje powód. Raport zapisuje liczbę wierzchołków granic przed/po, redukcję, maksymalne odchylenie, liczbę segmentów, błędy topologiczne i rozmiar każdego produktu.
 
 ## Walidacja topologii
 

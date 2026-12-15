@@ -1,0 +1,285 @@
+extends RefCounted
+
+const RegionDefinition = preload("res://scripts/domain/geography/region_definition.gd")
+const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
+const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
+
+const PROVENANCE := MapDataLoader.PROVENANCE
+const CATALOG_FILE := "adm2_region_catalog.json"
+const LOD_FILES := {1: "adm2_borders_lod1.json", 2: "adm2_borders_lod2.json"}
+const POLAND_EXPECTED_TYPE_COUNTS := {"land_county": 314, "city_with_county_rights": 66}
+
+var _error := ""
+var _vertices := {}
+var _lod_metadata := {}
+
+
+func get_last_error() -> String:
+	return _error
+
+
+func get_vertices(lod: int) -> PackedVector2Array:
+	return _vertices.get(lod, PackedVector2Array()).duplicate()
+
+
+func get_lod_metadata(lod: int) -> Dictionary:
+	return _lod_metadata.get(lod, {}).duplicate(true)
+
+
+func _read_json(path: String) -> Variant:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		_error = "Brak lub nie można otworzyć produktu ADM2: " + path.get_file()
+		return null
+	var parser := JSON.new()
+	if parser.parse(file.get_as_text()) != OK:
+		_error = "%s, wiersz %d: %s" % [path.get_file(), parser.get_error_line(), parser.get_error_message()]
+		return null
+	return parser.data
+
+
+func _finite_number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value))
+
+
+func _integer(value: Variant) -> bool:
+	return _finite_number(value) and float(value) == floor(float(value))
+
+
+func _unit_type_counts_match(value: Variant, expected: Dictionary) -> bool:
+	if not value is Dictionary or value.size() != expected.size():
+		return false
+	for unit_type in expected:
+		if not _integer(value.get(unit_type)) or value[unit_type] != expected[unit_type]:
+			return false
+	return true
+
+
+func _hex_digest(value: Variant) -> bool:
+	return value is String and value.length() == 64 and not value.begins_with("+") \
+		and not value.begins_with("-") and value.is_valid_hex_number(false)
+
+
+func _same_metadata(root: Dictionary, metadata: Dictionary) -> bool:
+	for field in PROVENANCE:
+		if not root.has(field) or not metadata.has(field) or typeof(root[field]) != typeof(metadata[field]) \
+				or root[field] != metadata[field]:
+			_error = "Produkt ADM2 ma niezgodne metadane: " + field
+			return false
+	for field in ["projected_crs", "meters_per_map_unit", "origin_easting_m", "origin_northing_m", "map_bounds"]:
+		if not root.has(field) or not metadata.has(field) or typeof(root[field]) != typeof(metadata[field]) \
+				or root[field] != metadata[field]:
+			_error = "Produkt ADM2 ma niezgodny układ mapy: " + field
+			return false
+	if metadata.has("source_geometry_sha256"):
+		if root.get("source_geometry_sha256") != metadata.source_geometry_sha256:
+			_error = "Produkt ADM2 odnosi się do innej geometrii mapy"
+			return false
+	return true
+
+
+func _load_catalog(root: Variant, catalog: Variant) -> Array[RegionDefinition]:
+	if not root is Dictionary or not catalog is Object:
+		_error = "Nieprawidłowy katalog ADM2"
+		return []
+	if not _integer(root.get("schema_version")) or root.schema_version != 1:
+		_error = "Nieprawidłowa wersja katalogu ADM2"
+		return []
+	if not _integer(root.get("admin_level")) or root.admin_level != 2 \
+			or root.get("source_layer") != "A02_Granice_powiatow":
+		_error = "Nieprawidłowy poziom lub warstwa katalogu ADM2"
+		return []
+	if not _hex_digest(root.get("terc_archive_sha256")):
+		_error = "Nieprawidłowy SHA-256 źródła TERC w katalogu ADM2"
+		return []
+	if not root.get("regions") is Array or not _integer(root.get("unit_count")) \
+			or root.unit_count <= 0 or root.regions.size() != root.unit_count \
+			or not _integer(root.get("adm1_parent_count")) or root.adm1_parent_count <= 0 \
+			or not root.get("unit_type_counts") is Dictionary:
+		_error = "Katalog ADM2 ma nieprawidłową liczbę jednostek lub rodziców"
+		return []
+	var adm1_ids: Array[String] = catalog.get_region_ids_at_level("PL", 1)
+	var expected_parent_count: int = root.adm1_parent_count
+	if root.dataset_id == "prg-pl-2025":
+		expected_parent_count = 16
+		if root.unit_count != 380 or not _unit_type_counts_match(root.unit_type_counts, POLAND_EXPECTED_TYPE_COUNTS):
+			_error = "PRG 2025 powinien zawierać 380 powiatów: 314 ziemskich i 66 grodzkich"
+			return []
+	if adm1_ids.size() != expected_parent_count:
+		_error = "Katalog ADM2 wymaga %d istniejących rodziców ADM1" % expected_parent_count
+		return []
+	var seen_ids := {}
+	var seen_codes := {}
+	var type_counts := {"land_county": 0, "city_with_county_rights": 0}
+	var definitions: Array[RegionDefinition] = []
+	for row in root.regions:
+		if not row is Dictionary:
+			_error = "Nieprawidłowy rekord w katalogu ADM2"
+			return []
+		for field in ["id", "name", "country_id", "parent_id", "source_code", "administrative_unit_type"]:
+			if not row.get(field) is String or row[field].strip_edges().is_empty():
+				_error = "Brak lub nieprawidłowy tekst w polu %s rekordu ADM2" % field
+				return []
+		if not _integer(row.get("admin_level")) or row.admin_level != 2:
+			_error = "Nieprawidłowy admin_level w katalogu ADM2"
+			return []
+		var code: String = row.source_code
+		var region_id: String = "PL-ADM2-" + code
+		if code.length() != 4 or not _ascii_digits(code) or row.id != region_id \
+				or row.country_id != "PL" or row.parent_id != "PL-ADM1-" + code.substr(0, 2):
+			_error = "Nieprawidłowy kod TERYT lub hierarchia ADM2: " + row.id
+			return []
+		if seen_ids.has(region_id) or seen_codes.has(code) or catalog.get_region(region_id) != null:
+			_error = "Powtórzony lub kolidujący identyfikator ADM2: " + region_id
+			return []
+		if not adm1_ids.has(row.parent_id):
+			_error = "Nieznany rodzic ADM1 dla " + region_id
+			return []
+		var unit_type: String = row.administrative_unit_type
+		if not type_counts.has(unit_type):
+			_error = "Nieznany rodzaj jednostki ADM2: " + unit_type
+			return []
+		var reference: Variant = row.get("geometry_reference")
+		if not reference is Dictionary or not reference.get("feature_id") is String \
+				or reference.feature_id != code:
+			_error = "Nieprawidłowe geometry_reference dla " + region_id
+			return []
+		for field in ["dataset_id", "source_crs", "administrative_reference_date", "geometry_snapshot_date"]:
+			if not reference.has(field) or not root.has(field) or typeof(reference[field]) != typeof(root[field]) \
+					or reference[field] != root[field]:
+				_error = "Niezgodne geometry_reference %s dla %s" % [field, region_id]
+				return []
+		var snapshot: String = "" if root.geometry_snapshot_date == null else root.geometry_snapshot_date
+		var geo_ref := GeometryReference.new(root.dataset_id, code, root.source_crs,
+			root.administrative_reference_date, snapshot)
+		var definition := RegionDefinition.new(region_id, row.name, "PL", row.parent_id, 2,
+			code, geo_ref, unit_type)
+		if not definition.is_valid():
+			_error = "Nieprawidłowa definicja ADM2: " + region_id
+			return []
+		seen_ids[region_id] = true
+		seen_codes[code] = true
+		type_counts[unit_type] += 1
+		definitions.append(definition)
+	if not _unit_type_counts_match(root.get("unit_type_counts"), type_counts):
+		_error = "Liczności rodzajów jednostek ADM2 nie zgadzają się z nagłówkiem"
+		return []
+	var parent_ids := {}
+	for definition in definitions:
+		parent_ids[definition.parent_id] = true
+	if parent_ids.size() != expected_parent_count or root.adm1_parent_count != parent_ids.size():
+		_error = "ADM2 nie zawiera jednostek dla wszystkich rodziców ADM1"
+		return []
+	return definitions
+
+
+func _ascii_digits(value: String) -> bool:
+	for index in value.length():
+		var codepoint := value.unicode_at(index)
+		if codepoint < 48 or codepoint > 57:
+			return false
+	return not value.is_empty()
+
+
+func _load_lod(root: Variant, lod: int, path: String, metadata: Dictionary,
+		map_bounds: Array, catalog_sha256: String, terc_sha256: String) -> bool:
+	if not root is Dictionary or not _same_metadata(root, metadata):
+		return false
+	if not _integer(root.get("adm2_border_schema_version")) or root.adm2_border_schema_version != 1 \
+			or not _integer(root.get("admin_level")) or root.admin_level != 2 \
+			or not _integer(root.get("lod")) or root.lod != lod \
+			or root.get("projected_crs") != "EPSG:2180" \
+			or root.get("vertex_layout") != "flat_xy_line_pairs" \
+			or root.get("adm2_catalog_sha256") != catalog_sha256 \
+			or root.get("terc_archive_sha256") != terc_sha256 \
+			or not _finite_number(root.get("simplification_tolerance_m")) \
+			or root.simplification_tolerance_m <= 0.0:
+		_error = "Nieprawidłowy nagłówek granic ADM2 LOD%d" % lod
+		return false
+	var vertices: Variant = root.get("vertices")
+	if not vertices is Array or vertices.size() < 4 or vertices.size() % 4 != 0:
+		_error = "Nieprawidłowy bufor segmentów ADM2 LOD%d" % lod
+		return false
+	var packed := PackedVector2Array()
+	var unique_segments := {}
+	var bounds := Rect2(Vector2(map_bounds[0], map_bounds[1]),
+		Vector2(map_bounds[2] - map_bounds[0], map_bounds[3] - map_bounds[1]))
+	for index in range(0, vertices.size(), 4):
+		var values: Array[float] = []
+		for offset in 4:
+			if not _finite_number(vertices[index + offset]):
+				_error = "Nieskończona współrzędna w granicach ADM2 LOD%d" % lod
+				return false
+			values.append(float(vertices[index + offset]))
+		var first := Vector2(values[0], values[1])
+		var second := Vector2(values[2], values[3])
+		if first == second:
+			_error = "Segment ADM2 LOD%d ma zerową długość przy indeksie %d" % [lod, index / 4]
+			return false
+		if not bounds.grow(0.001).has_point(first) or not bounds.grow(0.001).has_point(second):
+			_error = "Segment ADM2 LOD%d poza granicami mapy przy indeksie %d: %s -> %s, bounds=%s" \
+				% [lod, index / 4, first, second, bounds]
+			return false
+		var a := "%.9f,%.9f" % [first.x, first.y]
+		var b := "%.9f,%.9f" % [second.x, second.y]
+		var key := a + "|" + b if a < b else b + "|" + a
+		if unique_segments.has(key):
+			_error = "Powtórzony segment granicy ADM2 LOD%d" % lod
+			return false
+		unique_segments[key] = true
+		packed.append(first)
+		packed.append(second)
+	_vertices[lod] = packed
+	_lod_metadata[lod] = {
+		"tolerance_m": float(root.simplification_tolerance_m),
+		"segment_count": packed.size() / 2,
+		"source_catalog_sha256": catalog_sha256,
+	}
+	return true
+
+
+func load_into_catalog(path: String, metadata: Dictionary, catalog: Variant,
+		map_bounds: Array) -> Error:
+	_error = ""
+	_vertices.clear()
+	_lod_metadata.clear()
+	var catalog_path := path.path_join(CATALOG_FILE)
+	var lod_paths := {1: path.path_join(LOD_FILES[1]), 2: path.path_join(LOD_FILES[2])}
+	var any_file := FileAccess.file_exists(catalog_path)
+	for lod in LOD_FILES:
+		any_file = any_file or FileAccess.file_exists(lod_paths[lod])
+	if not any_file:
+		_error = "Brak opcjonalnych produktów ADM2; uruchom ponownie tools/gis/import_prg.py"
+		return ERR_FILE_CANT_READ
+	if not FileAccess.file_exists(catalog_path):
+		_error = "Niekompletny pakiet ADM2: brak " + CATALOG_FILE
+		return ERR_INVALID_DATA
+	var catalog_root: Variant = _read_json(catalog_path)
+	if not catalog_root is Dictionary or not _same_metadata(catalog_root, metadata):
+		return ERR_INVALID_DATA
+	var catalog_bytes_hash := FileAccess.get_sha256(catalog_path)
+	if not _hex_digest(catalog_bytes_hash):
+		_error = "Nie można sprawdzić SHA-256 katalogu ADM2"
+		return ERR_FILE_CANT_READ
+	var definitions := _load_catalog(catalog_root, catalog)
+	if definitions.size() != catalog_root.get("unit_count", -1):
+		return ERR_INVALID_DATA
+	for lod in LOD_FILES:
+		if not FileAccess.file_exists(lod_paths[lod]):
+			_error = "Niekompletny pakiet ADM2: brak " + LOD_FILES[lod]
+			_vertices.clear()
+			return ERR_INVALID_DATA
+		var root: Variant = _read_json(lod_paths[lod])
+		if not _load_lod(root, lod, lod_paths[lod], metadata, map_bounds, catalog_bytes_hash,
+				catalog_root.terc_archive_sha256):
+			_vertices.clear()
+			_lod_metadata.clear()
+			return ERR_INVALID_DATA
+	var status: Error = catalog.add_regions(definitions)
+	if status != OK:
+		_vertices.clear()
+		_lod_metadata.clear()
+		_error = "Nie można atomowo zarejestrować ADM2: " + error_string(status)
+		return status
+	_error = ""
+	return OK
