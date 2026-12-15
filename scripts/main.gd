@@ -7,6 +7,8 @@ const SelectionController = preload("res://scripts/map/region_selection_controll
 const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
 const RegionInfoControllerScript = preload("res://scripts/ui/region_info_controller.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
+const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
+const MapModeSelectorScript = preload("res://scripts/ui/map_mode_selector.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
@@ -16,8 +18,10 @@ const REGION_SAFE_MARGIN := 40.0
 @onready var camera: CameraController = $MapArea
 @onready var atlas_overlay: Control = $AtlasOverlay
 @onready var region_info_panel: RegionInfoPanelScript = $RegionInfoPanel
+@onready var map_mode_selector: MapModeSelectorScript = $MapModeSelector
 var selection_controller: SelectionController
 var region_info_controller: RegionInfoControllerScript
+var map_mode_controller: MapModeControllerScript
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
 var _reveal_generation := 0
@@ -71,6 +75,14 @@ func setup_from_data(data: MapData, meshes: MeshData) -> Error:
 	region_info_controller.panel_open_changed.connect(_on_panel_open_changed)
 	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel) != OK:
 		return ERR_INVALID_DATA
+	map_mode_controller = MapModeControllerScript.new()
+	if map_mode_controller.configure(data.get_catalog(), renderer) != OK:
+		return ERR_INVALID_DATA
+	map_mode_controller.mode_changed.connect(_on_map_mode_changed)
+	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
+	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
+	map_mode_selector.set_legend(map_mode_controller.get_legend())
+	atlas_overlay.set_map_mode(map_mode_controller.get_current_mode())
 	selection_controller.selection_changed.connect(_on_region_selection_changed)
 	var metadata := data.get_metadata()
 	var meters_per_map_unit := float(metadata.get("meters_per_map_unit", 0.0))
@@ -85,6 +97,19 @@ func setup_from_data(data: MapData, meshes: MeshData) -> Error:
 func _failed(message: String) -> void:
 	push_warning(message)
 	status.text = "Brak poprawnych danych mapy. Przygotuj dane poleceniem:\npython tools/gis/import_prg.py --download"
+
+
+func _on_map_mode_requested(mode: int) -> void:
+	if map_mode_controller == null:
+		return
+	if map_mode_controller.set_mode(mode) != OK:
+		map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
+
+
+func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
+	map_mode_selector.set_active_mode(current_mode)
+	map_mode_selector.set_legend(map_mode_controller.get_legend())
+	atlas_overlay.set_map_mode(current_mode)
 
 
 func _panel_width() -> float:

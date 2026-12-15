@@ -3,7 +3,9 @@ extends Node2D
 var _region_id: String
 var _fills: Array[MeshInstance2D] = []
 var _base_color := Color.WHITE
+var _administrative_color := Color.WHITE
 var _selected := false
+var _selection_tint_strength := 0.22
 
 const SELECTION_TINT := Color("fff1c8")
 
@@ -14,6 +16,19 @@ func get_region_id() -> String:
 
 func set_fill_color(color: Color) -> void:
 	_base_color = color
+	_apply_fill_color()
+
+
+func set_administrative_fill_color(color: Color) -> void:
+	_administrative_color = color
+
+
+func get_administrative_fill_color() -> Color:
+	return _administrative_color
+
+
+func set_selection_tint_strength(value: float) -> void:
+	_selection_tint_strength = clampf(value, 0.0, 0.22)
 	_apply_fill_color()
 
 
@@ -33,7 +48,7 @@ func get_base_fill_color() -> Color:
 
 
 func _apply_fill_color() -> void:
-	var color := _base_color.lerp(SELECTION_TINT, 0.22) if _selected else _base_color
+	var color := _base_color.lerp(SELECTION_TINT, _selection_tint_strength) if _selected else _base_color
 	for fill in _fills:
 		fill.modulate = color
 
@@ -58,5 +73,6 @@ func build(id: String, components: Array, color: Color) -> Error:
 			add_child(instance)
 	if _fills.is_empty():
 		return ERR_INVALID_DATA
+	set_administrative_fill_color(color)
 	set_fill_color(color)
 	return OK
