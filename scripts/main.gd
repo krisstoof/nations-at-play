@@ -68,9 +68,18 @@ func _ready() -> void:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
 		return
 	if not label_warning_reason.is_empty():
-		var message := "Mapa działa bez etykiet. Powód: %s\nWygeneruj dane ponownie poleceniem:\npython tools/gis/import_prg.py --download" % label_warning_reason
+		var message := "Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download" % label_warning_reason
 		push_warning(message)
 		status.text = message
+		status.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		status.offset_left = 320.0
+		status.offset_top = 80.0
+		status.offset_right = -24.0
+		status.offset_bottom = 138.0
+		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		status.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		status.add_theme_font_size_override("font_size", 15)
+		status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		status.show()
 	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
 

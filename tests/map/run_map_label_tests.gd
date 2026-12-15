@@ -239,9 +239,12 @@ func _test_main_scene_label_fallback(invalid_labels: bool) -> void:
 	check(main.selection_controller != null and main.region_info_controller != null
 		and main.map_mode_controller != null,
 		case_name + " keeps selection, information panel, and map modes initialized")
-	check(main.status.visible and main.status.text.contains("Wygeneruj dane ponownie")
+	check(main.status.visible and main.status.text.contains("Aby wygenerować ponownie")
 		and main.status.text.contains("python tools/gis/import_prg.py --download"),
 		case_name + " shows the data regeneration warning")
+	check(main.status.position.x >= 300.0 and main.status.position.y >= 70.0
+		and main.status.size.y <= 80.0,
+		case_name + " keeps the warning in a compact top strip outside the map center")
 	if invalid_labels:
 		check(main.status.text.contains("Unsupported label dataset schema or projected CRS"),
 			"invalid label warning includes the loader's exact validation reason")

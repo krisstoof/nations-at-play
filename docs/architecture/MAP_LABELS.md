@@ -2,7 +2,7 @@
 
 Warstwa etykiet jest niezależna od siatek i obrysów renderera. `MapLabelDataLoader` wczytuje offline wygenerowane definicje, `MapLabelLayer` tworzy stały zestaw ekranowych kontrolek, `MapLabelStyle` określa hierarchię i progi zoomu, a `MapLabelLayout` rozwiązuje kolizje deterministycznie. Współrzędne etykiet regionów pochodzą z importu GIS, a pozycje miast z odrębnego źródła PRNG.
 
-`map_labels.json` jest opcjonalnym produktem. Brak pliku lub jego błędna zawartość pomija wyłącznie warstwę etykiet; mapa, kamera, zaznaczanie, tryby i panel informacji działają dalej, o ile wymagane dane geometrii i siatek są poprawne. Gra wyświetla powód walidacji oraz polecenie ponownego wygenerowania danych: `python tools/gis/import_prg.py --download`. Walidacja geometrii pozostaje obowiązkowa.
+`map_labels.json` jest opcjonalnym produktem. Brak pliku lub jego błędna zawartość pomija wyłącznie warstwę etykiet; mapa, kamera, zaznaczanie, tryby i panel informacji działają dalej, o ile wymagane dane geometrii i siatek są poprawne. Powód i polecenie odtworzenia produktu (`python tools/gis/import_prg.py --download`) pojawiają się w kompaktowym pasku pod górnym nagłówkiem, poza środkiem mapy. Walidacja geometrii pozostaje obowiązkowa.
 
 ## Dane i pozycje
 
