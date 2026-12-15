@@ -29,8 +29,11 @@ func _run() -> void:
 	_test_zoom_hysteresis()
 	_test_layout_determinism_and_exclusions()
 	await _test_main_scene_integration()
-	await _test_main_scene_label_fallback(false)
-	await _test_main_scene_label_fallback(true)
+	await _test_main_scene_label_fallback("legacy_missing")
+	await _test_main_scene_label_fallback("invalid_schema")
+	await _test_main_scene_label_fallback("country_missing_region_id")
+	await _test_main_scene_label_fallback("region_numeric_region_id")
+	await _test_main_scene_label_fallback("priority_dictionary")
 	if "--real" in OS.get_cmdline_user_args() or not _real_data_path().is_empty():
 		_test_real_dataset()
 	print("Map label tests: %d passed, %d failed" % [passed, failed])
@@ -210,7 +213,7 @@ func _test_main_scene_integration() -> void:
 	fixture.cleanup()
 
 
-func _test_main_scene_label_fallback(invalid_labels: bool) -> void:
+func _test_main_scene_label_fallback(scenario: String) -> void:
 	var test_viewport := SubViewport.new()
 	test_viewport.size = Vector2i(1280, 720)
 	test_viewport.handle_input_locally = true
@@ -222,16 +225,52 @@ func _test_main_scene_label_fallback(invalid_labels: bool) -> void:
 		fixture.cleanup()
 		test_viewport.queue_free()
 		return
-	if invalid_labels:
-		fixture._write("map_labels.json", "{}")
-	else:
+	if scenario == "legacy_missing":
 		fixture.remove_map_labels()
+	else:
+		var labels_file := FileAccess.open(fixture.directory.path_join("map_labels.json"), FileAccess.READ)
+		var label_dataset: Dictionary = JSON.parse_string(labels_file.get_as_text())
+		match scenario:
+			"invalid_schema":
+				label_dataset = {}
+			"country_missing_region_id":
+				for row in label_dataset.labels:
+					if row.kind == "country":
+						row.erase("region_id")
+						break
+			"region_numeric_region_id":
+				for row in label_dataset.labels:
+					if row.kind == "region":
+						row.region_id = 123
+						break
+			"priority_dictionary":
+				label_dataset.labels[0].priority = {"rank": 100}
+		fixture._write("map_labels.json", JSON.stringify(label_dataset))
+		var validation_loader := MapLabelDataLoader.new()
+		var validation_error: Error = validation_loader.load_from_directory(fixture.directory,
+			fixture.data.get_metadata(), fixture.data.get_catalog())
+		check(validation_error == ERR_INVALID_DATA,
+			scenario + " returns ERR_INVALID_DATA: " + validation_loader.get_last_error())
 	var main: Control = MainScene.instantiate()
 	main.data_directory = fixture.directory
 	test_viewport.add_child(main)
 	for _frame in 6:
 		await process_frame
-	var case_name := "invalid label data" if invalid_labels else "pre-PR #40 package without map_labels.json"
+	var case_name := scenario
+	var expected_reason := ""
+	match scenario:
+		"legacy_missing":
+			case_name = "pre-PR #40 package without map_labels.json"
+			expected_reason = "Brak pliku map_labels.json"
+		"invalid_schema":
+			case_name = "invalid label schema"
+			expected_reason = "Unsupported label dataset schema or projected CRS"
+		"country_missing_region_id":
+			expected_reason = "Missing region_id in country label"
+		"region_numeric_region_id":
+			expected_reason = "Invalid region_id type in region label"
+		"priority_dictionary":
+			expected_reason = "Invalid label priority"
 	check(main._data_initialized, case_name + " still initializes the map")
 	check(main.map_label_layer == null, case_name + " skips only the optional label layer")
 	check(main.camera.camera_state != null and main.renderer.get_region(Fixture.ID) != null,
@@ -245,12 +284,8 @@ func _test_main_scene_label_fallback(invalid_labels: bool) -> void:
 	check(main.status.position.x >= 300.0 and main.status.position.y >= 70.0
 		and main.status.size.y <= 80.0,
 		case_name + " keeps the warning in a compact top strip outside the map center")
-	if invalid_labels:
-		check(main.status.text.contains("Unsupported label dataset schema or projected CRS"),
-			"invalid label warning includes the loader's exact validation reason")
-	else:
-		check(main.status.text.contains("Brak pliku map_labels.json"),
-			"legacy package warning explains that map_labels.json is missing")
+	check(main.status.text.contains(expected_reason),
+		case_name + " warning includes the loader's exact validation reason")
 	main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
 	check(main.selection_controller.get_selected_region_id() == Fixture.ID,
 		case_name + " still allows region selection")

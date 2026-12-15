@@ -17,6 +17,16 @@ func get_labels() -> Array[Dictionary]:
 
 func load_from_directory(path: String, map_metadata: Dictionary, catalog: Variant) -> Error:
 	_error = ""
+	if catalog == null:
+		_error = "Missing world catalog for map labels"
+		return ERR_INVALID_DATA
+	if not catalog is Object:
+		_error = "Invalid world catalog for map labels"
+		return ERR_INVALID_DATA
+	if not catalog.has_method("get_country") or not catalog.has_method("get_region") \
+			or not catalog.has_method("get_region_ids"):
+		_error = "Invalid world catalog for map labels"
+		return ERR_INVALID_DATA
 	var file := FileAccess.open(path.path_join("map_labels.json"), FileAccess.READ)
 	if file == null:
 		_error = "Cannot open map_labels.json. Run python tools/gis/import_prg.py --download"
@@ -49,50 +59,139 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 	var country_count := 0
 	var expected_country_id := ""
 	var pending: Array[Dictionary] = []
-	for row in data.labels:
-		if not row is Dictionary or not row.get("id") is String or row.id.is_empty() \
-				or ids.has(row.id) or not row.get("kind") is String \
-				or not row.get("map_position") is Array or row.map_position.size() != 2:
+	for raw_row in data.labels:
+		if not raw_row is Dictionary:
 			_error = "Invalid label row"
 			return ERR_INVALID_DATA
-		for component in row.map_position:
-			if not (component is float or component is int) or not is_finite(float(component)):
-				_error = "Non-finite label coordinate in " + row.id
+		var row: Dictionary = raw_row
+		for field in ["id", "kind", "country_id", "map_position", "priority"]:
+			if not row.has(field):
+				_error = "Missing required label field: " + field
 				return ERR_INVALID_DATA
-		if not row.get("country_id") is String or catalog.get_country(row.get("country_id", "")) == null:
-			_error = "Invalid label country in " + row.id
+		var label_id: Variant = row["id"]
+		var kind: Variant = row["kind"]
+		var country_id: Variant = row["country_id"]
+		var map_position: Variant = row["map_position"]
+		var priority: Variant = row["priority"]
+		if not label_id is String:
+			_error = "Invalid label id type"
 			return ERR_INVALID_DATA
-		match row.kind:
+		if label_id.is_empty() or ids.has(label_id):
+			_error = "Empty or duplicate label id: " + label_id
+			return ERR_INVALID_DATA
+		if not kind is String:
+			_error = "Invalid label kind type: " + label_id
+			return ERR_INVALID_DATA
+		if not country_id is String:
+			_error = "Invalid label country id type: " + label_id
+			return ERR_INVALID_DATA
+		if country_id.is_empty():
+			_error = "Empty label country id: " + label_id
+			return ERR_INVALID_DATA
+		if not map_position is Array:
+			_error = "Invalid map position in label: " + label_id
+			return ERR_INVALID_DATA
+		if map_position.size() != 2:
+			_error = "Invalid map position in label: " + label_id
+			return ERR_INVALID_DATA
+		if not (priority is int or priority is float):
+			_error = "Invalid label priority: " + label_id
+			return ERR_INVALID_DATA
+		if not is_finite(float(priority)):
+			_error = "Invalid label priority: " + label_id
+			return ERR_INVALID_DATA
+		for component in map_position:
+			if not component is float and not component is int:
+				_error = "Invalid label coordinate in " + label_id
+				return ERR_INVALID_DATA
+			if not is_finite(float(component)):
+				_error = "Non-finite label coordinate in " + label_id
+				return ERR_INVALID_DATA
+		if catalog.get_country(country_id) == null:
+			_error = "Invalid label country in " + label_id
+			return ERR_INVALID_DATA
+		match kind:
 			"country":
 				country_count += 1
-				if row.id != row.country_id + ":country" or row.region_id != "":
-					_error = "Invalid country label: " + row.id
+				if not row.has("region_id"):
+					_error = "Missing region_id in country label: " + label_id
 					return ERR_INVALID_DATA
-				expected_country_id = row.country_id
+				var region_id: Variant = row["region_id"]
+				if not region_id is String:
+					_error = "Invalid region_id type in country label: " + label_id
+					return ERR_INVALID_DATA
+				if not region_id.is_empty() or label_id != country_id + ":country":
+					_error = "Invalid country label: " + label_id
+					return ERR_INVALID_DATA
+				expected_country_id = country_id
 			"region":
 				region_count += 1
-				var region: Variant = catalog.get_region(row.get("region_id", ""))
-				if not row.get("region_id") is String or region == null \
-						or region.country_id != row.country_id \
-						or row.id != row.region_id:
-					_error = "Invalid region label: " + row.id
+				if not row.has("region_id"):
+					_error = "Missing region_id in region label: " + label_id
+					return ERR_INVALID_DATA
+				var region_id: Variant = row["region_id"]
+				if not region_id is String:
+					_error = "Invalid region_id type in region label: " + label_id
+					return ERR_INVALID_DATA
+				if region_id.is_empty() or label_id != region_id:
+					_error = "Invalid region_id in region label: " + label_id
+					return ERR_INVALID_DATA
+				var region: Variant = catalog.get_region(region_id)
+				if region == null or region.country_id != country_id:
+					_error = "Invalid region label: " + label_id
 					return ERR_INVALID_DATA
 			"city":
 				city_count += 1
-				var region: Variant = catalog.get_region(row.get("region_id", ""))
-				if not row.get("name") is String or row.name.is_empty() \
-						or city_names.has(row.name) or region == null or region.country_id != row.country_id:
-					_error = "Invalid city label: " + row.id
+				if not row.has("region_id"):
+					_error = "Missing region_id in city label: " + label_id
 					return ERR_INVALID_DATA
-				if not row.get("role") is String or not row.get("source") is Dictionary \
-						or not row.source.get("prng_id") is String or row.source.prng_id.is_empty():
-					_error = "Invalid city source metadata: " + row.id
+				var region_id: Variant = row["region_id"]
+				if not region_id is String:
+					_error = "Invalid region_id type in city label: " + label_id
 					return ERR_INVALID_DATA
-				city_names[row.name] = true
+				var city_name: Variant = row.get("name")
+				var role: Variant = row.get("role")
+				var city_source: Variant = row.get("source")
+				if region_id.is_empty():
+					_error = "Empty region_id in city label: " + label_id
+					return ERR_INVALID_DATA
+				if not city_name is String:
+					_error = "Invalid city name: " + label_id
+					return ERR_INVALID_DATA
+				if city_name.is_empty():
+					_error = "Invalid city name: " + label_id
+					return ERR_INVALID_DATA
+				if city_names.has(city_name):
+					_error = "Duplicate city name: " + city_name
+					return ERR_INVALID_DATA
+				if not role is String:
+					_error = "Invalid city role: " + label_id
+					return ERR_INVALID_DATA
+				if role.is_empty():
+					_error = "Invalid city role: " + label_id
+					return ERR_INVALID_DATA
+				if not city_source is Dictionary:
+					_error = "Invalid city source metadata: " + label_id
+					return ERR_INVALID_DATA
+				if not city_source.has("prng_id"):
+					_error = "Missing PRNG id in city source: " + label_id
+					return ERR_INVALID_DATA
+				var prng_id: Variant = city_source["prng_id"]
+				if not prng_id is String:
+					_error = "Invalid city source metadata: " + label_id
+					return ERR_INVALID_DATA
+				if prng_id.is_empty():
+					_error = "Invalid city label fields: " + label_id
+					return ERR_INVALID_DATA
+				var region: Variant = catalog.get_region(region_id)
+				if region == null or region.country_id != country_id:
+					_error = "Invalid city region: " + label_id
+					return ERR_INVALID_DATA
+				city_names[city_name] = true
 			_:
-				_error = "Unknown label kind: " + str(row.kind)
+				_error = "Unknown label kind: " + str(kind)
 				return ERR_INVALID_DATA
-		ids[row.id] = true
+		ids[label_id] = true
 		pending.append(row.duplicate(true))
 	if country_count != 1 or region_count != catalog.get_region_ids(expected_country_id).size() \
 			or city_count != data.labels.size() - region_count - country_count:
