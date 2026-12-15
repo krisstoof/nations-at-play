@@ -55,6 +55,14 @@ Zobacz [docs/ROADMAP.md](docs/ROADMAP.md) oraz [GitHub Issues](../../issues) —
 ## Uruchamianie
 Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę główną. Po wygenerowaniu danych scena pokazuje [mapę 16 województw](docs/architecture/MAP_RENDERING.md) z granicami PRG 2025. Działa offline. Bez danych wyświetla polecenie importu.
 
+### Sterowanie mapą
+
+- Kółko myszy przybliża i oddala mapę względem położenia kursora.
+- Przytrzymaj prawy lub środkowy przycisk myszy i przeciągnij, aby przesunąć mapę.
+- Klawisz Home przywraca widok całej Polski.
+
+Szczegóły kamery, konwersji współrzędnych i testów opisuje [architektura kamery mapy](docs/architecture/MAP_CAMERA.md).
+
 ## Granice administracyjne Polski
 Starsze zestawy bez `map_meshes.json` wymagają ponownego importu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.
 
@@ -65,6 +73,7 @@ godot --headless --path . --script res://tests/data/run_map_data_tests.gd
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd -- --real
 godot --headless --path . --script res://tests/map/run_map_render_tests.gd
 godot --headless --path . --script res://tests/map/run_map_render_tests.gd -- --real
+godot --headless --path . --script res://tests/map/run_map_camera_tests.gd
 ```
 
 W trybie offline użyj `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip`. [Format mapy i API loadera](docs/data/MAP_DATA_FORMAT.md) opisują też wykrytą różnicę pokrycia między granicą kraju a województwami.

@@ -4,13 +4,15 @@ const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const DATA := "res://data/generated/prg-pl-2025"
 
-@onready var area: Control = $MapArea
 @onready var renderer: Node2D = $MapArea/MapRoot
 @onready var status: Label = $StatusOverlay
+@onready var camera: MapCameraController = $MapArea
+@onready var atlas_overlay: Control = $AtlasOverlay
 
 
 func _ready() -> void:
-	area.resized.connect(_fit)
+	$Background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var start := Time.get_ticks_msec()
@@ -26,15 +28,15 @@ func _ready() -> void:
 	if renderer.build(data, meshes) != OK:
 		_failed("Nie można utworzyć siatek mapy.")
 		return
-	_fit()
+	if not camera.configure(renderer, renderer.get_map_bounds()):
+		_failed("Nieprawidłowy rozmiar obszaru mapy.")
+		return
+	var metadata := data.get_metadata()
+	var meters_per_map_unit := float(metadata.get("meters_per_map_unit", 0.0))
+	camera.view_changed.connect(atlas_overlay.set_view_scale.bind(meters_per_map_unit))
+	atlas_overlay.set_view_scale(camera.get_effective_scale(), meters_per_map_unit)
 	status.hide()
 	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
-
-
-func _fit() -> void:
-	renderer.fit(area.size)
-	$Background.map_scale = renderer.scale.x if renderer.visible else 0.0
-	$Background.queue_redraw()
 
 
 func _failed(message: String) -> void:

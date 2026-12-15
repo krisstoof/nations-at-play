@@ -15,6 +15,10 @@ var _views := {}
 var _bounds := Rect2()
 
 
+func get_map_bounds() -> Rect2:
+	return _bounds
+
+
 func get_region(id: String) -> RegionView:
 	return _views.get(id)
 

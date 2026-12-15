@@ -34,7 +34,7 @@ Obrysy to jedna indeksowana powierzchnia PRIMITIVE_LINES z oryginalnych pierści
 - Main zawiera Background z ramką atlasu i atrybucją, MapArea z [MapRoot](../../scenes/map/map_view.tscn) oraz StatusOverlay.
 - [MapRenderer](../../scripts/map/map_renderer.gd) buduje warstwę poza drzewem. Po sukcesie podmienia poprzednią. [RegionMapView](../../scripts/map/region_map_view.gd) wiąże stabilne ID z buforami. Każdy blok ma osobny [ArrayMesh](https://docs.godotengine.org/en/stable/classes/class_arraymesh.html) z PackedVector2Array, PackedInt32Array i flagą ARRAY_FLAG_USE_2D_VERTICES. Kolejność posortowanych ID wyznacza kolory. Zmiana koloru modyfikuje tylko modulate.
 - Dla marginesu M = 24 i wymiarów obszaru W, H jednolita skala wynosi `min((W−2M)/Mw, (H−2M)/Mh)`. Pozycja to środek obszaru minus przeskalowany środek prostokąta mapy. Przy braku miejsca widok jest ukryty. Zmiana rozmiaru nie buduje zasobów od nowa. Ustawienia projektu zachowują proporcje logicznego widoku 1600×900, więc przy innych proporcjach okna mogą wystąpić pasy.
-- Późniejsza kamera może zmieniać transformację MapRoot. Przyszły wybór regionu powinien przeliczać pozycję do układu mapy i badać oryginalne pierścienie z otworami. Oba rozszerzenia pozostają poza tym demonstratorem.
+- Kamera przekształca `MapRoot` według [oddzielnej matematyki stanu](MAP_CAMERA.md); nie używa drugiej transformacji `Camera2D`. Wybór regionu powinien przeliczać pozycję przez API kamery do układu mapy i badać oryginalne pierścienie z otworami. To zadanie pozostaje dla Issue #8.
 
 ## Pomiary 15.12.2026
 
