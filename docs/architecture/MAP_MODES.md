@@ -33,7 +33,7 @@ Tryb administracyjny odtwarza kolor zachowany podczas budowy `RegionMapView`. Ko
 
 ## Legenda i porównywalność
 
-`MapLegendPanel` pobiera zakresy i próbki bezpośrednio z `PopulationColorScale`. Pokazuje jednostkę, liczbę dostępnych województw, a gdy wszystkie województwa ADM1 Polski mają zgodne migawki — sumę, datę i źródło. Nie sumuje ADM1 razem z ADM2 ani danych różnych krajów.
+`MapLegendPanel` pobiera zakresy i próbki bezpośrednio z `PopulationColorScale`. Pokazuje jednostkę, liczbę dostępnych województw, a gdy katalog zawiera komplet zgodnych migawek ADM1 danego kraju — sumę, nazwę kraju, datę i źródło. Zbiór do agregacji pochodzi z `WorldCatalog.get_region_ids_at_level(country_id, 1)` i jest niezależny od renderowanych regionów. Renderer z jednym województwem nadal może prezentować pełną sumę kraju z kompletnego katalogu. Kolory są przygotowywane wyłącznie dla identyfikatorów renderera. Widok samych jednostek ADM2 nie pokazuje sumy ADM1; dodatkowe ADM2 w widoku zawierającym ADM1 nie są do niej doliczane. Danych różnych krajów nigdy nie sumuje się razem, a dla wielopaństwowego widoku ukrywa się sumę krajową.
 
 Przy brakujących rekordach legenda pokazuje pokrycie (np. 15 z 16 województw), a sumy krajowej nie wyświetla. Brak całego zbioru jest opisany jako „Brak danych ludnościowych”. Jeśli źródła, daty lub oznaczenia danych syntetycznych nie są zgodne, legenda sygnalizuje niejednorodność i ukrywa jedną wspólną sumę, datę i źródło. Dane syntetyczne mają oznaczenie „Dane testowe”.
 
@@ -41,7 +41,7 @@ Suma Polski powstaje wyłącznie z kompletnego zbioru województw `PL`, poziomu 
 
 ## UI i integracja
 
-Przełącznik i legenda znajdują się w nieruchomej przestrzeni UI po lewej stronie. Ich kontrolki przechwytują własne kliknięcia i przewijanie, więc gesty nie trafiają do kamery ani hit testera. Legenda pojawia się wyłącznie w trybie ludnościowym; jej pokazanie nie zmienia rozmiaru `MapArea`. Tytuł atlasu jest aktualizowany przez sygnał kontrolera. Pozostałe dekoracje atlasu, panel regionu, kamera, podziałka i atrybucja zachowują własne warstwy.
+Przełącznik i legenda znajdują się w nieruchomej przestrzeni UI po lewej stronie. Ich kontrolki przechwytują własne kliknięcia i przewijanie, więc gesty nie trafiają do kamery ani hit testera. Legenda pojawia się wyłącznie w trybie ludnościowym; wysokość przełącznika dopasowuje się do widocznych elementów, a zmiana nie zmienia rozmiaru `MapArea`. Ukryte elementy legendy nie przechwytują myszy. Podczas odsłaniania zaznaczonego punktu kamera otrzymuje prostokąty UI wyłączone z bezpiecznego obszaru, przeliczone do lokalnych współrzędnych `MapArea`; zachowuje minimalne przesunięcie, zoom i ograniczenia widoku. Tytuł atlasu jest aktualizowany przez sygnał kontrolera. Pozostałe dekoracje atlasu, panel regionu, kamera, podziałka i atrybucja zachowują własne warstwy.
 
 API dla przyszłych trybów może dodać nową wartość enum i osobny moduł przygotowujący mapę `region_id` na kolor oraz opcjonalny model legendy. Zbiór powinien być przygotowany przed modyfikacją widoków. Nowy tryb nie powinien tworzyć kolejnej kopii geometrii ani sterować jej transformacją.
 
@@ -53,4 +53,4 @@ Uruchom testy trybów bez pobierania danych PRG:
 godot --headless --path . --script res://tests/map/run_map_mode_tests.gd
 ```
 
-Testy sprawdzają granice klasyfikacji, produkcyjny zestaw GUS, brakujące i niejednorodne pomiary, przełączanie trybów, zachowanie kolorów bazowych oraz integrację rzeczywistej sceny `main.tscn` z syntetyczną geometrią.
+Testy sprawdzają granice klasyfikacji, produkcyjny zestaw GUS, brakujące i niejednorodne pomiary, pełną sumę katalogową przy częściowo renderowanych ADM1, widok ADM2 i wielu państw, dynamiczną wysokość selektora oraz integrację rzeczywistej sceny `main.tscn` z syntetyczną geometrią i bezpiecznym obszarem kamery.

@@ -110,6 +110,36 @@ func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
 	map_mode_selector.set_active_mode(current_mode)
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
 	atlas_overlay.set_map_mode(current_mode)
+	if region_info_controller != null and region_info_controller.is_open():
+		_schedule_selected_region_reveal()
+
+
+## Returns current overlay-control bounds in MapArea-local logical pixels.
+## These can be passed directly to the camera's safe-view API.
+func get_map_exclusion_rects() -> Array[Rect2]:
+	var result: Array[Rect2] = []
+	if camera == null or map_mode_selector == null or not map_mode_selector.is_visible_in_tree():
+		return result
+	var global_rect := map_mode_selector.get_global_rect()
+	if not global_rect.has_area():
+		return result
+	var to_map_area: Transform2D = camera.get_global_transform_with_canvas().affine_inverse()
+	var corners := [
+		global_rect.position,
+		Vector2(global_rect.end.x, global_rect.position.y),
+		global_rect.end,
+		Vector2(global_rect.position.x, global_rect.end.y),
+	]
+	var minimum := Vector2(INF, INF)
+	var maximum := Vector2(-INF, -INF)
+	for corner in corners:
+		var local_point: Vector2 = to_map_area * corner
+		minimum.x = minf(minimum.x, local_point.x)
+		minimum.y = minf(minimum.y, local_point.y)
+		maximum.x = maxf(maximum.x, local_point.x)
+		maximum.y = maxf(maximum.y, local_point.y)
+	result.append(Rect2(minimum, maximum - minimum))
+	return result
 
 
 func _panel_width() -> float:
@@ -175,6 +205,6 @@ func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 	if camera.size.x <= 0.0 or camera.size.y <= 0.0:
 		return
 	if use_click_point and selection_controller.has_selected_map_point():
-		camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN)
+		camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN, get_map_exclusion_rects())
 	else:
 		camera.keep_map_rect_visible(bounds, REGION_SAFE_MARGIN)

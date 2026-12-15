@@ -9,6 +9,7 @@ const PopulationLoader = preload("res://scripts/data/population_data_loader.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 const ModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
+const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const RegionView = preload("res://scripts/map/region_map_view.gd")
 const MainScene = preload("res://scenes/main.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
@@ -51,6 +52,7 @@ func _initialize() -> void:
 	var catalog := _production_catalog()
 	var renderer := _renderer_for_catalog(catalog)
 	production_data_tests(catalog, renderer)
+	catalog_coverage_tests(catalog)
 	mode_transition_tests(catalog, renderer)
 	legend_data_tests()
 	await main_scene_integration_test()
@@ -137,6 +139,87 @@ func production_data_tests(catalog: WorldCatalog, renderer: FakeRenderer) -> voi
 		"population legend carries the snapshot date and source")
 	check(prepared.legend.unit == "osoby" and prepared.legend.is_complete and prepared.legend.available_count == 16,
 		"legend reports complete person-valued data")
+	check(prepared.legend.country_id == "PL" and prepared.legend.country_name == "Polska",
+		"legend model resolves country identity from WorldCatalog")
+
+
+func catalog_coverage_tests(source: WorldCatalog) -> void:
+	var mode := PopulationMode.new()
+	for visible_count in [1, 8, 16]:
+		var renderer := FakeRenderer.new()
+		var all_ids := source.get_region_ids_at_level("PL", 1)
+		for index in visible_count:
+			renderer.add_region(all_ids[index], Color.WHITE)
+		var prepared: Dictionary = mode.prepare(source, renderer)
+		check(prepared.legend.is_complete and prepared.legend.total_population == 37489087
+			and prepared.colors.size() == visible_count,
+			"national sum uses catalog ADM1 set with %d/%d rendered regions" % [visible_count, all_ids.size()])
+		renderer.free()
+	var missing_catalog := _copy_population_catalog(source, "PL-ADM1-08")
+	var one_region := FakeRenderer.new()
+	one_region.add_region("PL-ADM1-14", Color.WHITE)
+	var missing_hidden: Dictionary = mode.prepare(missing_catalog, one_region)
+	check(not missing_hidden.legend.is_complete and missing_hidden.legend.total_population == null
+		and missing_hidden.legend.available_count == 15 and missing_hidden.legend.expected_count == 16,
+		"missing snapshot outside the renderer prevents a false national total")
+	var multiple := _copy_population_catalog(source)
+	multiple.add_country(Country.new("ZZ", "Państwo dodatkowe", "ZZ"))
+	var foreign_ref := GeometryReference.new("fixture", "01", "EPSG:4258", "2025-01-01")
+	multiple.add_region(Region.new("ZZ-ADM1-01", "Region dodatkowy", "ZZ", "ZZ", 1, "01", foreign_ref))
+	multiple.add_population_snapshot(PopulationSnapshot.new("ZZ-ADM1-01", 12345, "ZZ-source", "2024-12-31", false))
+	var mixed_renderer := FakeRenderer.new()
+	mixed_renderer.add_region("PL-ADM1-14", Color.WHITE)
+	mixed_renderer.add_region("ZZ-ADM1-01", Color.WHITE)
+	var mixed: Dictionary = mode.prepare(multiple, mixed_renderer).legend
+	check(mixed.is_aggregate_ambiguous and mixed.total_population == null
+		and mixed.country_id.is_empty() and mixed.country_name.is_empty(),
+		"multi-country render does not label a national total as Poland")
+	var adm2_catalog := _copy_population_catalog(source)
+	var adm2_ref := GeometryReference.new("fixture", "1401", "EPSG:4258", "2025-01-01")
+	adm2_catalog.add_region(Region.new("PL-ADM2-1401", "Powiat", "PL", "PL-ADM1-14", 2, "1401", adm2_ref))
+	adm2_catalog.add_population_snapshot(PopulationSnapshot.new("PL-ADM2-1401", 500, "GUS", "2024-12-31", false))
+	var adm2_renderer := FakeRenderer.new()
+	adm2_renderer.add_region("PL-ADM2-1401", Color.WHITE)
+	var adm2_legend: Dictionary = mode.prepare(adm2_catalog, adm2_renderer).legend
+	check(adm2_legend.total_population == null and adm2_legend.country_name.is_empty()
+		and adm2_legend.expected_count == 1,
+		"ADM2-only view does not display an ADM1 country total")
+	var synthetic_country := _catalog_with_snapshots([100, 200], ["2024-12-31", "2024-12-31"],
+		["test", "test"], [true, true], "TX", "Territorium Próbne")
+	var synthetic_renderer := FakeRenderer.new()
+	for id in synthetic_country.get_region_ids("TX"):
+		synthetic_renderer.add_region(id, Color.WHITE)
+	var synthetic_legend: Dictionary = mode.prepare(synthetic_country, synthetic_renderer).legend
+	check(synthetic_legend.is_complete and synthetic_legend.country_id == "TX"
+		and synthetic_legend.country_name == "Territorium Próbne",
+		"synthetic non-Polish country identity comes from WorldCatalog")
+	var selector := preload("res://scripts/ui/map_mode_selector.gd").new()
+	root.add_child(selector)
+	await process_frame
+	selector.set_legend(synthetic_legend)
+	check(selector.get_legend_panel().get_country_caption_text() == "Territorium Próbne",
+		"actual legend UI displays the catalog country name")
+	selector.queue_free()
+	await process_frame
+	for node in [one_region, mixed_renderer, synthetic_renderer, adm2_renderer]:
+		node.free()
+
+
+func _copy_population_catalog(source: WorldCatalog, missing_snapshot_id := "") -> WorldCatalog:
+	var catalog := WorldCatalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	for region_id in source.get_region_ids_at_level("PL", 1):
+		var definition: Region = source.get_region(region_id)
+		var old_ref := definition.geometry_reference
+		var reference := GeometryReference.new(old_ref.dataset_id, old_ref.feature_id, old_ref.source_crs,
+			old_ref.administrative_reference_date, old_ref.geometry_snapshot_date)
+		catalog.add_region(Region.new(definition.id, definition.name, definition.country_id, definition.parent_id,
+			definition.admin_level, definition.source_code, reference))
+		var snapshot: PopulationSnapshot = source.get_population_snapshot(region_id)
+		if snapshot != null and region_id != missing_snapshot_id:
+			catalog.add_population_snapshot(PopulationSnapshot.new(snapshot.region_id, snapshot.total_population,
+				snapshot.source_id, snapshot.reference_date, snapshot.is_synthetic, snapshot.source_name))
+	return catalog
 
 
 func mode_transition_tests(catalog: WorldCatalog, renderer: FakeRenderer) -> void:
@@ -216,47 +299,60 @@ func legend_data_tests() -> void:
 	hierarchical_renderer.free()
 
 
-func _catalog_with_snapshots(values: Array, dates: Array, sources: Array, synthetic_flags: Array) -> WorldCatalog:
+func _catalog_with_snapshots(values: Array, dates: Array, sources: Array, synthetic_flags: Array,
+		country_id := "PL", country_name := "Polska") -> WorldCatalog:
 	var catalog := WorldCatalog.new()
-	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	catalog.add_country(Country.new(country_id, country_name, country_id))
 	for index in 2:
 		var code := "0%d" % (index + 2)
-		var id := "PL-ADM1-" + code
+		var id := country_id + "-ADM1-" + code
 		var ref := GeometryReference.new("fixture", code, "EPSG:4258", "2025-01-01")
-		catalog.add_region(Region.new(id, id, "PL", "PL", 1, code, ref))
+		catalog.add_region(Region.new(id, id, country_id, country_id, 1, code, ref))
 		if index < values.size():
 			catalog.add_population_snapshot(PopulationSnapshot.new(id, values[index], sources[index], dates[index], synthetic_flags[index], sources[index]))
 	return catalog
 
 
 func main_scene_integration_test() -> void:
+	var test_viewport := SubViewport.new()
+	test_viewport.size = Vector2i(1600, 900)
+	test_viewport.handle_input_locally = true
+	root.add_child(test_viewport)
+	var input_viewport: Viewport = test_viewport
 	var fixture := Fixture.new()
 	check(fixture.setup() == OK and fixture.load_mesh(fixture.source) == OK,
 		"synthetic geometry and meshes load for main scene integration")
 	var main: Control = MainScene.instantiate()
 	main.data_directory = fixture.directory
-	root.add_child(main)
+	test_viewport.add_child(main)
 	for _frame in 6:
 		await process_frame
 	check(main.map_mode_controller != null and main.renderer.get_region_ids() == [Fixture.ID],
 		"real main.tscn loads a synthetic map and wires the map mode controller")
 	if main.map_mode_controller != null:
+		var selector = main.map_mode_selector
+		var administrative_height: float = selector.get_global_rect().size.y
+		check(administrative_height < 200.0, "administrative selector fits its visible controls")
 		main.selection_controller.selection_changed.connect(_on_scene_selection_changed)
 		main.selection_controller.get_selection_state().select(Fixture.ID)
 		await process_frame
 		check(main.region_info_controller.is_open() and main.renderer.get_region(Fixture.ID).is_selected(),
 			"synthetic scene selection opens its information panel")
-		var selector = main.map_mode_selector
 		var population_button: Button = selector.get_mode_button(ModeController.Mode.POPULATION)
 		var zoom_before: float = main.camera.camera_state.zoom
 		var selection_events_before := scene_selection_event_count
 		var cached_outline_count: int = main.renderer.get_selection_overlay().get_cached_region_count()
-		_push_click(root, population_button)
+		_push_click(input_viewport, population_button)
 		await process_frame
 		check(main.map_mode_controller.get_current_mode() == ModeController.Mode.POPULATION
 			and population_button.button_pressed, "actual selector click changes mode and visually selects its button")
 		check(main.renderer.get_region(Fixture.ID).get_base_fill_color() == PopulationScale.NO_DATA_COLOR,
 			"scene-level missing snapshot receives no-data color")
+		for _frame in 3:
+			await process_frame
+		var population_rect: Rect2 = selector.get_global_rect()
+		check(population_rect.size.y > administrative_height + 250.0 and selector.get_legend_panel().visible,
+			"population selector expands to its visible legend")
 		check(main.selection_controller.get_selected_region_id() == Fixture.ID
 			and is_equal_approx(main.camera.camera_state.zoom, zoom_before),
 			"mode UI click preserves region selection and camera zoom")
@@ -269,7 +365,7 @@ func main_scene_integration_test() -> void:
 		wheel.pressed = true
 		wheel.position = center
 		wheel.global_position = center
-		root.push_input(wheel, true)
+		input_viewport.push_input(wheel, true)
 		await process_frame
 		check(is_equal_approx(main.camera.camera_state.zoom, zoom_before), "wheel over UI does not zoom map")
 		var right_press := InputEventMouseButton.new()
@@ -277,12 +373,127 @@ func main_scene_integration_test() -> void:
 		right_press.pressed = true
 		right_press.position = center
 		right_press.global_position = center
-		root.push_input(right_press, true)
+		input_viewport.push_input(right_press, true)
 		await process_frame
 		check(not main.camera.is_dragging(), "right click on mode panel does not start map dragging")
+		right_press.pressed = false
+		input_viewport.push_input(right_press, true)
+		await process_frame
+		var unscaled_exclusion: Rect2 = main.get_map_exclusion_rects()[0]
+		main.scale = Vector2(1.2, 1.2)
+		await process_frame
+		var scaled_exclusion: Rect2 = main.get_map_exclusion_rects()[0]
+		check(scaled_exclusion.position.distance_to(unscaled_exclusion.position) < 0.02
+			and scaled_exclusion.size.distance_to(unscaled_exclusion.size) < 0.02,
+			"actual selector get_global_rect converts correctly through a scaled parent and offset MapArea")
+		main.scale = Vector2.ONE
+		await process_frame
+
+		# Exercise the live main-scene camera against the actual selector bounds.
+		main.selection_controller.get_selection_state().clear()
+		await await_process_frames(3)
+		var point := Vector2(0.5, 0.5)
+		var camera_state: CameraState = main.camera.camera_state
+		main.selection_controller.get_selection_state().select(Fixture.ID)
+		await await_process_frames(3)
+		check(main.region_info_controller.is_open(), "programmatic selection opens the real scene information panel")
+		var local_exclusion: Rect2 = main.get_map_exclusion_rects()[0]
+		var target := Vector2(local_exclusion.position.x - 5.0, local_exclusion.position.y + local_exclusion.size.y * 0.5)
+		_place_map_point(main.camera, point, target, 16.0)
+		main.camera.keep_map_point_in_safe_view(point, 40.0, main.get_map_exclusion_rects())
+		var clicked_screen: Vector2 = main.camera.map_to_screen(point)
+		var blocked_rect: Rect2 = main.get_map_exclusion_rects()[0].grow(40.0)
+		check(not blocked_rect.has_point(clicked_screen),
+			"safe selected point clears the actual selector rectangle and its safety margin")
+		check(is_equal_approx(camera_state.zoom, 16.0), "panel and left UI reveal preserve 16x zoom")
+		var selected_view = main.renderer.get_region(Fixture.ID)
+		var selected_mesh: ArrayMesh = selected_view.get_child(0).mesh
+		var outline_count: int = main.renderer.get_selection_overlay().get_cached_region_count()
+		check(selected_view.get_child_count() == 2 and selected_view.get_child(1).modulate == selected_view.get_child(0).modulate,
+			"both synthetic MultiPolygon components receive the same no-data class")
+
+		# Exercise all requested zoom levels against the live UI exclusion.
+		for level in [1.0, 4.0, 8.0, 16.0]:
+			var exclusion: Rect2 = main.get_map_exclusion_rects()[0]
+			var level_point := Vector2(4.0, 2.0) if level == 1.0 else point
+			var intended: Vector2 = Vector2(exclusion.end.x - 1.0, main.camera.size.y * 0.5) \
+				if level > 1.0 else main.camera.map_to_screen(level_point)
+			_place_map_point(main.camera, level_point, intended, level)
+			var position_before_reveal: Vector2 = camera_state.position
+			main.camera.keep_map_point_in_safe_view(level_point, 40.0, main.get_map_exclusion_rects())
+			var final_screen: Vector2 = main.camera.map_to_screen(level_point)
+			check(is_equal_approx(camera_state.zoom, level), "safe-view API preserves zoom %.0fx" % level)
+			if level == 1.0:
+				check(camera_state.position.is_equal_approx(position_before_reveal),
+					"safe selected point at fit scale does not move the camera")
+			else:
+				check(not main.get_map_exclusion_rects()[0].grow(40.0).has_point(final_screen),
+					"selected point clears UI bounds at %.0fx when camera limits permit" % level)
+
+		# Toggling the legend back on while the panel remains open re-runs the
+		# deferred reveal, then hiding it returns the selector to its compact size.
+		main.map_mode_controller.set_mode(ModeController.Mode.ADMINISTRATIVE)
+		await await_process_frames(3)
+		var hidden_legend_height: float = selector.get_global_rect().size.y
+		main.map_mode_controller.set_mode(ModeController.Mode.POPULATION)
+		await await_process_frames(6)
+		check(selector.get_global_rect().size.y > hidden_legend_height + 250.0
+			and not main.get_map_exclusion_rects()[0].grow(40.0).has_point(main.camera.map_to_screen(point)),
+			"opening legend over an active selection expands UI and reveals the point after layout")
+		var population_global_rect: Rect2 = selector.get_global_rect()
+		main.map_mode_controller.set_mode(ModeController.Mode.ADMINISTRATIVE)
+		await await_process_frames(3)
+		var compact_rect: Rect2 = selector.get_global_rect()
+		check(compact_rect.size.y < population_global_rect.size.y - 250.0
+			and not selector.get_legend_panel().visible,
+			"hiding legend shrinks control and removes it from mouse-hit area")
+		# The old legend area is outside the compact control and remains over MapArea.
+		var freed_viewport_point: Vector2 = Vector2(compact_rect.position.x + 45.0,
+			population_global_rect.end.y - 24.0)
+		var motion := InputEventMouseMotion.new()
+		motion.position = freed_viewport_point
+		motion.global_position = freed_viewport_point
+		input_viewport.push_input(motion, true)
+		check(input_viewport.gui_get_hovered_control() == main.camera,
+			"space released by the hidden legend is hit-tested by MapArea")
+		check(selected_view.get_child(0).mesh == selected_mesh
+			and main.renderer.get_selection_overlay().get_cached_region_count() == outline_count,
+			"camera safety and mode changes preserve fill meshes and outline cache")
 	main.queue_free()
-	await process_frame
+	await await_process_frames(1)
+	test_viewport.queue_free()
+	await await_process_frames(1)
 	fixture.cleanup()
+
+
+func _place_map_point(camera, map_point: Vector2, screen_point: Vector2, level: float) -> void:
+	var state = camera.camera_state
+	state.zoom = level
+	state.target_zoom = level
+	state.position = screen_point - map_point * state.get_effective_scale()
+	state._has_zoom_anchor = false
+	state._clamp_position()
+	camera._apply_transform()
+
+
+func _push_viewport_click(viewport: Viewport, point: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	viewport.push_input(motion, true)
+	for pressed in [true, false]:
+		var button := InputEventMouseButton.new()
+		button.button_index = MOUSE_BUTTON_LEFT
+		button.pressed = pressed
+		button.position = point
+		button.global_position = point
+		button.factor = 1.0
+		viewport.push_input(button, true)
+
+
+func await_process_frames(count: int) -> void:
+	for _frame in count:
+		await process_frame
 
 
 func _push_click(viewport: Viewport, control: Control) -> void:

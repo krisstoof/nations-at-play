@@ -60,7 +60,7 @@ z_index = 2
 offset_left = 24.0
 offset_top = 92.0
 offset_right = 280.0
-offset_bottom = 420.0
+offset_bottom = 92.0
 script = ExtResource("7")
 
 [node name="RegionInfoPanel" parent="." instance=ExtResource("6")]

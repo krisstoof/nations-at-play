@@ -15,6 +15,7 @@ const LegendPanel = preload("res://scripts/ui/map_legend_panel.gd")
 var _buttons: Dictionary = {}
 var _button_group := ButtonGroup.new()
 var _legend: LegendPanel
+var _divider: HSeparator
 
 
 func _ready() -> void:
@@ -40,13 +41,14 @@ func _ready() -> void:
 	content.add_child(heading)
 	_add_button(content, MapMode.Mode.ADMINISTRATIVE, "Administracyjna")
 	_add_button(content, MapMode.Mode.POPULATION, "Ludność")
-	var divider := HSeparator.new()
-	divider.add_theme_color_override("separator", EDGE_COLOR)
-	content.add_child(divider)
+	_divider = HSeparator.new()
+	_divider.add_theme_color_override("separator", EDGE_COLOR)
+	content.add_child(_divider)
 	_legend = LegendPanel.new()
 	_legend.name = "PopulationLegend"
 	content.add_child(_legend)
 	set_active_mode(MapMode.Mode.ADMINISTRATIVE)
+	call_deferred("_fit_to_visible_content")
 
 
 func set_active_mode(mode: int) -> void:
@@ -55,6 +57,15 @@ func set_active_mode(mode: int) -> void:
 		button.set_pressed_no_signal(int(candidate) == mode)
 	if _legend != null:
 		_legend.visible = mode == MapMode.Mode.POPULATION
+		_divider.visible = _legend.visible
+		call_deferred("_fit_to_visible_content")
+
+
+func _fit_to_visible_content() -> void:
+	if not is_inside_tree():
+		return
+	var minimum := get_combined_minimum_size()
+	size = Vector2(maxf(size.x, minimum.x), minimum.y)
 
 
 func set_legend(value: Dictionary) -> void:
@@ -64,6 +75,10 @@ func set_legend(value: Dictionary) -> void:
 
 func get_mode_button(mode: int) -> Button:
 	return _buttons.get(mode)
+
+
+func get_legend_panel() -> LegendPanel:
+	return _legend
 
 
 func _add_button(parent: VBoxContainer, mode: int, text: String) -> void:

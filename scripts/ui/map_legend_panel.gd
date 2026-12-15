@@ -31,7 +31,7 @@ func _ready() -> void:
 		_add_row(definition.label, definition.color)
 	_add_row(PopulationScale.NO_DATA_LABEL, PopulationScale.NO_DATA_COLOR)
 	_coverage_label = _label("", 12, MUTED_COLOR)
-	_total_caption = _label("Polska", 13, MUTED_COLOR, true)
+	_total_caption = _label("", 13, MUTED_COLOR, true)
 	_total_label = _label("", 18, TEXT_COLOR, true)
 	_date_label = _label("", 12, MUTED_COLOR)
 	_source_label = _label("", 12, MUTED_COLOR)
@@ -50,18 +50,25 @@ func set_legend(value: Dictionary) -> void:
 	var expected := int(value.get("expected_count", 0))
 	var available := int(value.get("available_count", 0))
 	_coverage_label.text = "Dane dla %d z %d województw" % [available, expected] if has_data and not complete else ""
-	_total_caption.visible = complete
+	_total_caption.text = str(value.get("country_name", ""))
+	_total_caption.visible = complete and not _total_caption.text.is_empty()
 	_total_label.text = RegionInfoViewModel.format_population(int(value.total_population)) if complete else ""
 	_date_label.text = "Stan na %s" % RegionInfoViewModel.format_date(str(value.reference_date)) \
 		if complete and not str(value.get("reference_date", "")).is_empty() else ""
 	_source_label.text = "Źródło: %s" % str(value.source) if complete and not str(value.source).is_empty() else ""
 	_status_label.text = "Brak danych ludnościowych" if not has_data else ""
-	if value.get("is_heterogeneous", false):
+	if value.get("is_aggregate_ambiguous", false):
+		_status_label.text = "Suma niedostępna dla widoku wielu państw"
+	elif value.get("is_heterogeneous", false):
 		_status_label.text = "Dane niejednorodne: różne daty lub źródła"
 	elif has_data and not complete:
 		_status_label.text = "Suma kraju niedostępna dla niepełnych danych"
 	elif complete and value.get("is_synthetic", false):
 		_status_label.text = "Dane testowe"
+
+
+func get_country_caption_text() -> String:
+	return _total_caption.text if _total_caption != null else ""
 
 
 func _add_row(text: String, color: Color) -> void:

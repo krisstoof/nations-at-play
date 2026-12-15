@@ -145,27 +145,80 @@ func pan_by(delta: Vector2) -> void:
 
 ## Moves the camera the shortest distance needed to put a map point within a
 ## safe screen-space inset. Pan constraints still take precedence.
-func keep_point_in_safe_view(map_point: Vector2, margin: float = 40.0) -> bool:
+func keep_point_in_safe_view(map_point: Vector2, margin: float = 40.0,
+		excluded_rects: Array[Rect2] = []) -> bool:
 	if not _ready_for_view() or not map_point.is_finite():
 		return false
 	var inset := _safe_view_margin(margin)
+	var safe_rect := Rect2(Vector2.ONE * inset, viewport_size - Vector2.ONE * inset * 2.0)
+	var blocked_rects: Array[Rect2] = []
+	for rect in excluded_rects:
+		if rect.has_area() and rect.position.is_finite() and rect.size.is_finite():
+			blocked_rects.append(rect.grow(inset))
 	var screen_point := map_to_screen(map_point)
-	var safe_min := Vector2.ONE * inset
-	var safe_max := viewport_size - Vector2.ONE * inset
-	var delta := Vector2.ZERO
-	if screen_point.x < safe_min.x:
-		delta.x = safe_min.x - screen_point.x
-	elif screen_point.x > safe_max.x:
-		delta.x = safe_max.x - screen_point.x
-	if screen_point.y < safe_min.y:
-		delta.y = safe_min.y - screen_point.y
-	elif screen_point.y > safe_max.y:
-		delta.y = safe_max.y - screen_point.y
+	if _point_is_safe(screen_point, safe_rect, blocked_rects):
+		return false
+	var safe_point: Variant = _closest_safe_point(screen_point, safe_rect, blocked_rects)
+	if safe_point == null:
+		return false
+	var delta: Vector2 = safe_point - screen_point
 	if delta.is_zero_approx():
 		return false
 	var previous_position := position
 	pan_by(delta)
 	return not position.is_equal_approx(previous_position)
+
+
+func _point_is_safe(point: Vector2, safe_rect: Rect2, blocked_rects: Array[Rect2]) -> bool:
+	if point.x < safe_rect.position.x or point.y < safe_rect.position.y \
+			or point.x > safe_rect.end.x or point.y > safe_rect.end.y:
+		return false
+	for rect in blocked_rects:
+		if rect.has_point(point):
+			return false
+	return true
+
+
+func _closest_safe_point(point: Vector2, safe_rect: Rect2, blocked_rects: Array[Rect2]) -> Variant:
+	if safe_rect.size.x <= 0.0 or safe_rect.size.y <= 0.0:
+		return null
+	var queue: Array[Vector2] = [point.clamp(safe_rect.position, safe_rect.end)]
+	var visited := {}
+	var best: Variant = null
+	var best_distance := INF
+	var cursor := 0
+	while cursor < queue.size() and cursor < 512:
+		var candidate := queue[cursor]
+		cursor += 1
+		var key := "%.3f,%.3f" % [candidate.x, candidate.y]
+		if visited.has(key):
+			continue
+		visited[key] = true
+		if candidate.x < safe_rect.position.x or candidate.y < safe_rect.position.y \
+				or candidate.x > safe_rect.end.x or candidate.y > safe_rect.end.y:
+			continue
+		var blocking: Rect2
+		var is_blocked := false
+		for rect in blocked_rects:
+			if rect.has_point(candidate):
+				blocking = rect
+				is_blocked = true
+				break
+		if not is_blocked:
+			var distance := candidate.distance_squared_to(point)
+			if distance < best_distance:
+				best = candidate
+				best_distance = distance
+			continue
+		const EDGE_EPSILON := 0.01
+		for alternative in [
+			Vector2(blocking.position.x - EDGE_EPSILON, candidate.y),
+			Vector2(blocking.end.x + EDGE_EPSILON, candidate.y),
+			Vector2(candidate.x, blocking.position.y - EDGE_EPSILON),
+			Vector2(candidate.x, blocking.end.y + EDGE_EPSILON),
+		]:
+			queue.append(alternative.clamp(safe_rect.position, safe_rect.end))
+	return best
 
 
 ## Fallback for programmatic selections without a click point. Keeps a positive
