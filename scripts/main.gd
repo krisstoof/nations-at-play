@@ -5,7 +5,7 @@ const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
 const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
-const RegionInfoController = preload("res://scripts/ui/region_info_controller.gd")
+const RegionInfoControllerScript = preload("res://scripts/ui/region_info_controller.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const REGION_SAFE_MARGIN := 40.0
@@ -16,7 +16,7 @@ const REGION_SAFE_MARGIN := 40.0
 @onready var atlas_overlay: Control = $AtlasOverlay
 @onready var region_info_panel: RegionInfoPanelScript = $RegionInfoPanel
 var selection_controller: SelectionController
-var region_info_controller: RegionInfoController
+var region_info_controller: RegionInfoControllerScript
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
 var _reveal_generation := 0
@@ -61,7 +61,7 @@ func setup_from_data(data: MapData, meshes: MeshData) -> Error:
 	add_child(selection_controller)
 	if selection_controller.configure(data, camera, renderer) != OK:
 		return ERR_INVALID_DATA
-	region_info_controller = RegionInfoController.new()
+	region_info_controller = RegionInfoControllerScript.new()
 	region_info_controller.name = "RegionInfoController"
 	add_child(region_info_controller)
 	region_info_controller.panel_open_changed.connect(_on_panel_open_changed)

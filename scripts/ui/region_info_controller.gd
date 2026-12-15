@@ -5,7 +5,7 @@ signal panel_open_changed(is_open: bool)
 
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
-const RegionSelection = preload("res://scripts/map/region_selection.gd")
+const RegionSelectionScript = preload("res://scripts/map/region_selection.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const RegionInfoViewModelScript = preload("res://scripts/ui/region_info_view_model.gd")
 
@@ -55,7 +55,7 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 func _on_close_requested() -> void:
 	if _selection_controller == null:
 		return
-	var selection: RegionSelection = _selection_controller.get_selection_state()
+	var selection: RegionSelectionScript = _selection_controller.get_selection_state()
 	if selection != null:
 		selection.clear()
 
