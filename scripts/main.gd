@@ -2,7 +2,9 @@ extends Control
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
+const MapLabelData = preload("res://scripts/data/map_label_data_loader.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+const MapLabelLayerScript = preload("res://scripts/map/map_label_layer.gd")
 const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
 const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
 const RegionInfoControllerScript = preload("res://scripts/ui/region_info_controller.gd")
@@ -23,6 +25,7 @@ const CAMERA_LAYOUT_MARGIN := 24.0
 var selection_controller: SelectionController
 var region_info_controller: RegionInfoControllerScript
 var map_mode_controller: MapModeControllerScript
+var map_label_layer: MapLabelLayerScript
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
 var _reveal_generation := 0
@@ -49,17 +52,41 @@ func _ready() -> void:
 	if meshes.load_from_directory(data_directory, data) != OK:
 		_failed(meshes.get_last_error())
 		return
+	var label_data := MapLabelData.new()
+	var label_definitions: Array[Dictionary] = []
+	var label_warning_reason := ""
+	if FileAccess.file_exists(data_directory.path_join("map_labels.json")):
+		if label_data.load_from_directory(data_directory, data.get_metadata(), data.get_catalog()) != OK:
+			label_warning_reason = label_data.get_last_error()
+		else:
+			label_definitions = label_data.get_labels()
+	else:
+		label_warning_reason = "Brak pliku map_labels.json."
 	var loaded := Time.get_ticks_msec()
-	var setup_error := setup_from_data(data, meshes)
+	var setup_error := setup_from_data(data, meshes, label_definitions)
 	if setup_error != OK:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
 		return
+	if not label_warning_reason.is_empty():
+		var message := "Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download" % label_warning_reason
+		push_warning(message)
+		status.text = message
+		status.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		status.offset_left = 320.0
+		status.offset_top = 80.0
+		status.offset_right = -24.0
+		status.offset_bottom = 138.0
+		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		status.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		status.add_theme_font_size_override("font_size", 15)
+		status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		status.show()
 	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
 
 
 ## Initializes the existing main scene from already validated data. Keeping the
 ## injection point explicit allows scene-level tests to use synthetic datasets.
-func setup_from_data(data: MapData, meshes: MeshData) -> Error:
+func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[Dictionary] = []) -> Error:
 	if _data_initialized or data == null or meshes == null:
 		return ERR_INVALID_PARAMETER
 	if renderer.build(data, meshes) != OK:
@@ -68,6 +95,15 @@ func setup_from_data(data: MapData, meshes: MeshData) -> Error:
 		return ERR_INVALID_DATA
 	camera.set_fit_rect(get_camera_fit_rect())
 	camera.user_interaction_started.connect(_on_camera_user_interaction)
+	if not label_definitions.is_empty():
+		map_label_layer = MapLabelLayerScript.new()
+		map_label_layer.name = "MapLabelLayer"
+		map_label_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		map_label_layer.z_index = 5
+		camera.add_child(map_label_layer)
+		if map_label_layer.configure(label_definitions, data.get_catalog(), camera,
+				Callable(self, "get_map_exclusion_rects")) != OK:
+			return ERR_INVALID_DATA
 	selection_controller = SelectionController.new()
 	selection_controller.name = "RegionSelectionController"
 	add_child(selection_controller)
@@ -126,34 +162,39 @@ func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
 	if should_reveal:
 		call_deferred("_reveal_selected_after_mode_layout", selected_id, selected_point,
 			_mode_reveal_generation, _reveal_generation)
+	_refresh_labels_after_layout()
 
 
 ## Returns current overlay-control bounds in MapArea-local logical pixels.
 ## These can be passed directly to the camera's safe-view API.
 func get_map_exclusion_rects() -> Array[Rect2]:
 	var result: Array[Rect2] = []
-	if camera == null or map_mode_selector == null or not map_mode_selector.is_visible_in_tree():
-		return result
-	var global_rect := map_mode_selector.get_global_rect()
-	if not global_rect.has_area():
+	if camera == null:
 		return result
 	var to_map_area: Transform2D = camera.get_global_transform_with_canvas().affine_inverse()
-	var corners := [
-		global_rect.position,
-		Vector2(global_rect.end.x, global_rect.position.y),
-		global_rect.end,
-		Vector2(global_rect.position.x, global_rect.end.y),
-	]
+	if map_mode_selector != null and map_mode_selector.is_visible_in_tree():
+		var selector_rect := map_mode_selector.get_global_rect()
+		if selector_rect.has_area():
+			result.append(_global_rect_to_map_area(selector_rect, to_map_area))
+	if atlas_overlay != null and atlas_overlay.is_visible_in_tree() and camera.get_effective_scale() > 0.0:
+		var overlay_to_map: Transform2D = to_map_area * atlas_overlay.get_global_transform_with_canvas()
+		var compass_center: Vector2 = overlay_to_map * atlas_overlay.get_compass_center()
+		result.append(Rect2(compass_center - Vector2(48.0, 54.0), Vector2(96.0, 108.0)))
+	return result
+
+
+func _global_rect_to_map_area(global_rect: Rect2, to_map_area: Transform2D) -> Rect2:
+	var corners := [global_rect.position, Vector2(global_rect.end.x, global_rect.position.y),
+		global_rect.end, Vector2(global_rect.position.x, global_rect.end.y)]
 	var minimum := Vector2(INF, INF)
 	var maximum := Vector2(-INF, -INF)
 	for corner in corners:
-		var local_point: Vector2 = to_map_area * corner
-		minimum.x = minf(minimum.x, local_point.x)
-		minimum.y = minf(minimum.y, local_point.y)
-		maximum.x = maxf(maximum.x, local_point.x)
-		maximum.y = maxf(maximum.y, local_point.y)
-	result.append(Rect2(minimum, maximum - minimum))
-	return result
+		var point: Vector2 = to_map_area * corner
+		minimum.x = minf(minimum.x, point.x)
+		minimum.y = minf(minimum.y, point.y)
+		maximum.x = maxf(maximum.x, point.x)
+		maximum.y = maxf(maximum.y, point.y)
+	return Rect2(minimum, maximum - minimum)
 
 
 func get_camera_fit_rect() -> Rect2:
@@ -209,6 +250,7 @@ func _on_main_resized() -> void:
 
 func _on_panel_open_changed(is_open: bool) -> void:
 	_apply_panel_layout(is_open, is_open)
+	_refresh_labels_after_layout()
 
 
 func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
@@ -219,15 +261,18 @@ func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
 	atlas_overlay.set_reserved_right_width(width if is_open else 0.0)
 	if is_open and reveal_on_open:
 		_schedule_selected_region_reveal()
+	_refresh_labels_after_layout()
 
 
 func _on_map_area_resized() -> void:
 	if camera != null and camera.camera_state != null:
 		camera.set_fit_rect(get_camera_fit_rect())
+	_refresh_labels_after_layout()
 
 
 func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
 	_reveal_generation += 1
+	_refresh_labels_after_layout()
 	if current_region_id.is_empty() or region_info_controller == null or not region_info_controller.is_open():
 		return
 	_schedule_selected_region_reveal()
@@ -266,3 +311,9 @@ func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 		camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN, get_map_exclusion_rects())
 	else:
 		camera.keep_map_rect_visible(bounds, REGION_SAFE_MARGIN, get_map_exclusion_rects())
+	_refresh_labels_after_layout()
+
+
+func _refresh_labels_after_layout() -> void:
+	if map_label_layer != null:
+		map_label_layer.call_deferred("set_exclusions_changed")

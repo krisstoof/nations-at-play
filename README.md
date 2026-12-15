@@ -73,7 +73,7 @@ Szczegóły panelu i obsługi opcjonalnych pomiarów ludności opisuje [architek
 Szczegóły trybu administracyjnego i choroplety ludności opisuje [architektura trybów mapy](docs/architecture/MAP_MODES.md).
 
 ## Granice administracyjne Polski
-Starsze zestawy bez `map_meshes.json` wymagają ponownego importu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.
+Starsze zestawy bez `map_meshes.json` wymagają ponownego importu, bo siatki są wymagane do renderowania. Bez opcjonalnego `map_labels.json` mapa uruchomi się bez etykiet i pokaże polecenie odtworzenia produktu. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu.
 
 ```sh
 python tools/gis/import_prg.py --download
@@ -85,9 +85,14 @@ godot --headless --path . --script res://tests/data/run_map_data_tests.gd -- --r
 godot --headless --path . --script res://tests/map/run_map_render_tests.gd
 godot --headless --path . --script res://tests/map/run_map_render_tests.gd -- --real
 godot --headless --path . --script res://tests/map/run_map_camera_tests.gd
+godot --headless --path . --script res://tests/map/run_map_label_tests.gd
 ```
 
 W trybie offline użyj `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip`. [Format mapy i API loadera](docs/data/MAP_DATA_FORMAT.md) opisują też wykrytą różnicę pokrycia między granicą kraju a województwami.
+
+## Etykiety mapy
+
+Mapa pokazuje nazwy Polski i województw zależnie od zoomu oraz 18 stolic wojewódzkich. Rozmieszczenie regionów powstaje przy imporcie GIS, a pozycje miast pochodzą z PRNG. Szczegóły progów widoczności i kolizji: [architektura etykiet](docs/architecture/MAP_LABELS.md).
 
 ## Nazwa
 „Nations at Play” jest roboczą nazwą projektu.

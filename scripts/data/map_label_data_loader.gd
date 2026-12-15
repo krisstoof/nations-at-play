@@ -1,0 +1,221 @@
+extends RefCounted
+
+const PROVENANCE := ["schema_version", "dataset_id", "source_crs", "source_archive_sha256",
+	"administrative_reference_date", "geometry_snapshot_date"]
+
+var _labels: Array[Dictionary] = []
+var _error := ""
+
+
+func get_last_error() -> String:
+	return _error
+
+
+func get_labels() -> Array[Dictionary]:
+	return _labels.duplicate(true)
+
+
+func load_from_directory(path: String, map_metadata: Dictionary, catalog: Variant) -> Error:
+	_error = ""
+	if catalog == null:
+		_error = "Missing world catalog for map labels"
+		return ERR_INVALID_DATA
+	if not catalog is Object:
+		_error = "Invalid world catalog for map labels"
+		return ERR_INVALID_DATA
+	if not catalog.has_method("get_country") or not catalog.has_method("get_region") \
+			or not catalog.has_method("get_region_ids"):
+		_error = "Invalid world catalog for map labels"
+		return ERR_INVALID_DATA
+	var file := FileAccess.open(path.path_join("map_labels.json"), FileAccess.READ)
+	if file == null:
+		_error = "Cannot open map_labels.json. Run python tools/gis/import_prg.py --download"
+		return ERR_FILE_CANT_READ
+	var json := JSON.new()
+	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
+		_error = "Invalid map_labels.json: %s" % json.get_error_message()
+		return ERR_PARSE_ERROR
+	var data: Dictionary = json.data
+	if not (data.get("label_schema_version") is int or data.get("label_schema_version") is float) \
+			or data.label_schema_version != 1.0 \
+			or data.get("projected_crs") != "EPSG:2180":
+		_error = "Unsupported label dataset schema or projected CRS"
+		return ERR_INVALID_DATA
+	for key in PROVENANCE:
+		if not data.has(key) or not map_metadata.has(key) or not is_same(data[key], map_metadata[key]):
+			_error = "Label and map data disagree on " + key
+			return ERR_INVALID_DATA
+	for key in ["projected_crs", "meters_per_map_unit", "origin_easting_m", "origin_northing_m"]:
+		if not data.has(key) or not map_metadata.has(key) or not is_same(data[key], map_metadata[key]):
+			_error = "Label and map data disagree on " + key
+			return ERR_INVALID_DATA
+	if not data.get("labels") is Array or data.labels.is_empty():
+		_error = "Expected a non-empty label set"
+		return ERR_INVALID_DATA
+	var ids := {}
+	var city_names := {}
+	var region_count := 0
+	var city_count := 0
+	var country_count := 0
+	var expected_country_id := ""
+	var pending: Array[Dictionary] = []
+	for raw_row in data.labels:
+		if not raw_row is Dictionary:
+			_error = "Invalid label row"
+			return ERR_INVALID_DATA
+		var row: Dictionary = raw_row
+		for field in ["id", "kind", "country_id", "map_position", "priority"]:
+			if not row.has(field):
+				_error = "Missing required label field: " + field
+				return ERR_INVALID_DATA
+		var label_id: Variant = row["id"]
+		var kind: Variant = row["kind"]
+		var country_id: Variant = row["country_id"]
+		var map_position: Variant = row["map_position"]
+		var priority: Variant = row["priority"]
+		if not label_id is String:
+			_error = "Invalid label id type"
+			return ERR_INVALID_DATA
+		if label_id.is_empty() or ids.has(label_id):
+			_error = "Empty or duplicate label id: " + label_id
+			return ERR_INVALID_DATA
+		if not kind is String:
+			_error = "Invalid label kind type: " + label_id
+			return ERR_INVALID_DATA
+		if not country_id is String:
+			_error = "Invalid label country id type: " + label_id
+			return ERR_INVALID_DATA
+		if country_id.is_empty():
+			_error = "Empty label country id: " + label_id
+			return ERR_INVALID_DATA
+		if not map_position is Array:
+			_error = "Invalid map position in label: " + label_id
+			return ERR_INVALID_DATA
+		if map_position.size() != 2:
+			_error = "Invalid map position in label: " + label_id
+			return ERR_INVALID_DATA
+		if not (priority is int or priority is float):
+			_error = "Invalid label priority: " + label_id
+			return ERR_INVALID_DATA
+		if not is_finite(float(priority)):
+			_error = "Invalid label priority: " + label_id
+			return ERR_INVALID_DATA
+		for component in map_position:
+			if not component is float and not component is int:
+				_error = "Invalid label coordinate in " + label_id
+				return ERR_INVALID_DATA
+			if not is_finite(float(component)):
+				_error = "Non-finite label coordinate in " + label_id
+				return ERR_INVALID_DATA
+		if catalog.get_country(country_id) == null:
+			_error = "Invalid label country in " + label_id
+			return ERR_INVALID_DATA
+		match kind:
+			"country":
+				country_count += 1
+				if not row.has("region_id"):
+					_error = "Missing region_id in country label: " + label_id
+					return ERR_INVALID_DATA
+				var region_id: Variant = row["region_id"]
+				if not region_id is String:
+					_error = "Invalid region_id type in country label: " + label_id
+					return ERR_INVALID_DATA
+				if not region_id.is_empty() or label_id != country_id + ":country":
+					_error = "Invalid country label: " + label_id
+					return ERR_INVALID_DATA
+				expected_country_id = country_id
+			"region":
+				region_count += 1
+				if not row.has("region_id"):
+					_error = "Missing region_id in region label: " + label_id
+					return ERR_INVALID_DATA
+				var region_id: Variant = row["region_id"]
+				if not region_id is String:
+					_error = "Invalid region_id type in region label: " + label_id
+					return ERR_INVALID_DATA
+				if region_id.is_empty() or label_id != region_id:
+					_error = "Invalid region_id in region label: " + label_id
+					return ERR_INVALID_DATA
+				var region: Variant = catalog.get_region(region_id)
+				if region == null or region.country_id != country_id:
+					_error = "Invalid region label: " + label_id
+					return ERR_INVALID_DATA
+			"city":
+				city_count += 1
+				if not row.has("region_id"):
+					_error = "Missing region_id in city label: " + label_id
+					return ERR_INVALID_DATA
+				var region_id: Variant = row["region_id"]
+				if not region_id is String:
+					_error = "Invalid region_id type in city label: " + label_id
+					return ERR_INVALID_DATA
+				var city_name: Variant = row.get("name")
+				var role: Variant = row.get("role")
+				var city_source: Variant = row.get("source")
+				if region_id.is_empty():
+					_error = "Empty region_id in city label: " + label_id
+					return ERR_INVALID_DATA
+				if not city_name is String:
+					_error = "Invalid city name: " + label_id
+					return ERR_INVALID_DATA
+				if city_name.is_empty():
+					_error = "Invalid city name: " + label_id
+					return ERR_INVALID_DATA
+				if city_names.has(city_name):
+					_error = "Duplicate city name: " + city_name
+					return ERR_INVALID_DATA
+				if not role is String:
+					_error = "Invalid city role: " + label_id
+					return ERR_INVALID_DATA
+				if role.is_empty():
+					_error = "Invalid city role: " + label_id
+					return ERR_INVALID_DATA
+				if not city_source is Dictionary:
+					_error = "Invalid city source metadata: " + label_id
+					return ERR_INVALID_DATA
+				if not city_source.has("prng_id"):
+					_error = "Missing PRNG id in city source: " + label_id
+					return ERR_INVALID_DATA
+				var prng_id: Variant = city_source["prng_id"]
+				if not prng_id is String:
+					_error = "Invalid city source metadata: " + label_id
+					return ERR_INVALID_DATA
+				if prng_id.is_empty():
+					_error = "Invalid city label fields: " + label_id
+					return ERR_INVALID_DATA
+				var region: Variant = catalog.get_region(region_id)
+				if region == null or region.country_id != country_id:
+					_error = "Invalid city region: " + label_id
+					return ERR_INVALID_DATA
+				city_names[city_name] = true
+			_:
+				_error = "Unknown label kind: " + str(kind)
+				return ERR_INVALID_DATA
+		ids[label_id] = true
+		pending.append(row.duplicate(true))
+	if country_count != 1 or region_count != catalog.get_region_ids(expected_country_id).size() \
+			or city_count != data.labels.size() - region_count - country_count:
+		_error = "Label kind counts are inconsistent"
+		return ERR_INVALID_DATA
+	if city_count > 0:
+		var source: Variant = data.get("city_data_source")
+		if not source is Dictionary:
+			_error = "Missing PRNG source metadata"
+			return ERR_INVALID_DATA
+		for field in ["provider", "dataset", "source_url", "feature_type", "retrieved_at",
+				"source_response_sha256", "licence", "coordinate_reference_system", "response_crs"]:
+			if not source.get(field) is String or source[field].strip_edges().is_empty():
+				_error = "Missing PRNG source metadata field " + field
+				return ERR_INVALID_DATA
+		var source_digest: String = source.source_response_sha256
+		if source_digest.length() != 64 or not source_digest.is_valid_hex_number(false) \
+				or source_digest[0] in ["+", "-"] or source.coordinate_reference_system != "EPSG:2180":
+			_error = "Invalid PRNG source metadata"
+			return ERR_INVALID_DATA
+		if source.get("response_axis_order") != ["Northing", "Easting"] \
+				or source.get("normalized_coordinate_order") != ["easting", "northing"]:
+			_error = "PRNG coordinates are not normalized to [easting, northing]"
+			return ERR_INVALID_DATA
+	_labels = pending
+	_error = ""
+	return OK

@@ -9,6 +9,13 @@ var passed := 0
 var failed := 0
 
 
+func _real_data_path() -> String:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--real-data="):
+			return argument.trim_prefix("--real-data=")
+	return DATA
+
+
 func check(condition: bool, label: String) -> void:
 	if condition:
 		passed += 1
@@ -96,7 +103,8 @@ func synthetic(f: Fixture, renderer: Renderer) -> bool:
 
 
 func integration(f: Fixture, renderer: Renderer) -> bool:
-	if f.data.load_from_directory(DATA) != OK or f.meshes.load_from_directory(DATA, f.data) != OK:
+	if f.data.load_from_directory(_real_data_path()) != OK \
+			or f.meshes.load_from_directory(_real_data_path(), f.data) != OK:
 		printerr(f.data.get_last_error(), f.meshes.get_last_error())
 		return false
 	if renderer.build(f.data, f.meshes) != OK:

@@ -8,6 +8,7 @@ signal zoom_target_changed(effective_scale: float)
 signal click_requested(local_position: Vector2)
 signal clear_selection_requested
 signal user_interaction_started
+signal transform_changed(effective_scale: float)
 
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const CLICK_DRAG_THRESHOLD := 5.0
@@ -154,10 +155,12 @@ func _apply_transform() -> void:
 		return
 	if camera_state.get_effective_scale() <= 0.0:
 		_map_root.hide()
+		transform_changed.emit(camera_state.get_effective_scale())
 		return
 	_map_root.position = camera_state.position
 	_map_root.scale = Vector2.ONE * camera_state.get_effective_scale()
 	_map_root.show()
+	transform_changed.emit(camera_state.get_effective_scale())
 
 
 func _gui_input(event: InputEvent) -> void:

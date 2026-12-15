@@ -1,0 +1,300 @@
+extends SceneTree
+
+const Layout = preload("res://scripts/map/map_label_layout.gd")
+const Style = preload("res://scripts/map/map_label_style.gd")
+const Fixture = preload("res://tests/map/map_fixture.gd")
+const MainScene = preload("res://scenes/main.tscn")
+const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
+const MapLabelDataLoader = preload("res://scripts/data/map_label_data_loader.gd")
+const MapModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
+
+var passed := 0
+var failed := 0
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func check(condition: bool, label: String) -> void:
+	if condition:
+		passed += 1
+	else:
+		failed += 1
+		printerr("FAIL: ", label)
+
+
+func _run() -> void:
+	_test_city_source()
+	_test_zoom_hysteresis()
+	_test_layout_determinism_and_exclusions()
+	await _test_main_scene_integration()
+	await _test_main_scene_label_fallback("legacy_missing")
+	await _test_main_scene_label_fallback("invalid_schema")
+	await _test_main_scene_label_fallback("country_missing_region_id")
+	await _test_main_scene_label_fallback("region_numeric_region_id")
+	await _test_main_scene_label_fallback("priority_dictionary")
+	if "--real" in OS.get_cmdline_user_args() or not _real_data_path().is_empty():
+		_test_real_dataset()
+	print("Map label tests: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed > 0 else 0)
+
+
+func _real_data_path() -> String:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--real-data="):
+			return argument.trim_prefix("--real-data=")
+	return "res://data/generated/prg-pl-2025" if "--real" in OS.get_cmdline_user_args() else ""
+
+
+func _test_real_dataset() -> void:
+	var directory := _real_data_path()
+	var map_data := MapDataLoader.new()
+	var map_status: Error = map_data.load_from_directory(directory)
+	check(map_status == OK, "real PRG products load for label validation: " + map_data.get_last_error())
+	if map_status != OK:
+		return
+	var loader := MapLabelDataLoader.new()
+	var label_status: Error = loader.load_from_directory(directory, map_data.get_metadata(), map_data.get_catalog())
+	check(label_status == OK, "real PRG map-label product passes its loader contract: " + loader.get_last_error())
+	if label_status != OK:
+		return
+	var labels := loader.get_labels()
+	var kinds := {"country": 0, "region": 0, "city": 0}
+	for row in labels:
+		kinds[row.kind] = int(kinds.get(row.kind, 0)) + 1
+	check(kinds.country == 1 and kinds.region == 16 and kinds.city == 18,
+		"real PRG label dataset contains country, 16 regions, and 18 cities")
+
+
+func _test_city_source() -> void:
+	var file := FileAccess.open("res://docs/data/PRNG_CAPITALS.json", FileAccess.READ)
+	check(file != null, "curated official PRNG capitals file opens")
+	if file == null:
+		return
+	var data: Dictionary = JSON.parse_string(file.get_as_text())
+	var cities: Array = data.get("cities", [])
+	var ids := {}
+	var regions := {}
+	var warsaw_count := 0
+	var bad_coordinates := false
+	for city in cities:
+		ids[city.id] = true
+		regions[city.name] = city.region_id
+		if city.name == "Warszawa":
+			warsaw_count += 1
+		if city.projected_crs != "EPSG:2180" or city.projected_xy_m.size() != 2:
+			bad_coordinates = true
+	check(cities.size() == 18 and ids.size() == 18, "PRNG data contains 18 unique stable city records")
+	check(warsaw_count == 1, "Warsaw is represented by one city marker record")
+	check(not bad_coordinates, "city coordinates retain EPSG:2180 source CRS")
+	check(regions.get("Bydgoszcz") == "PL-ADM1-04" and regions.get("Toruń") == "PL-ADM1-04"
+		and regions.get("Gorzów Wielkopolski") == "PL-ADM1-08"
+		and regions.get("Zielona Góra") == "PL-ADM1-08",
+		"both capitals in Kujawsko-Pomorskie and Lubuskie map to their ADM1 IDs")
+
+
+func _test_zoom_hysteresis() -> void:
+	check(Style.is_visible("country", 1.0, false), "country label appears at fit zoom")
+	check(not Style.is_visible("country", 1.5, false) and Style.is_visible("country", 1.5, true),
+		"country visibility has a stable hysteresis band")
+	check(not Style.is_visible("region", 1.4, false) and Style.is_visible("region", 1.6, false),
+		"region labels begin above fit zoom")
+	check(Style.is_visible("city", 1.6, false, "country_and_voivodeship_capital")
+		and not Style.is_visible("city", 1.4, false, "country_and_voivodeship_capital"),
+		"Warsaw appears at the national-capital zoom threshold")
+	check(not Style.is_visible("city", 2.5, false) and Style.is_visible("city", 2.7, false),
+		"city labels use a higher threshold with hysteresis")
+	check(Style.label_text({"kind": "region"}, "województwo mazowieckie") == "mazowieckie",
+		"region label removes the administrative prefix")
+	check(Style.label_text({"kind": "country"}) == "P O L S K A", "country name is letter-spaced uppercase")
+
+
+func _test_layout_determinism_and_exclusions() -> void:
+	var items: Array[Dictionary] = [
+		{"id": "low", "kind": "region", "anchor": Vector2(100, 100), "size": Vector2(90, 24), "priority": 10},
+		{"id": "high", "kind": "region", "anchor": Vector2(100, 100), "size": Vector2(90, 24), "priority": 90},
+		{"id": "city", "kind": "city", "anchor": Vector2(250, 100), "size": Vector2(64, 18), "priority": 40},
+	]
+	var excluded: Array[Rect2] = [Rect2(230, 70, 80, 60)]
+	var first := Layout.solve(items, Vector2(400, 220), excluded)
+	var second := Layout.solve(items, Vector2(400, 220), excluded)
+	check(first == second, "collision solver produces identical output for repeated layout")
+	var visible := {}
+	for row in first:
+		visible[row.id] = row.visible
+	check(visible.get("high", false) and not visible.get("low", true),
+		"higher priority label wins a deterministic collision")
+	check(not visible.get("city", true), "UI exclusions suppress colliding labels")
+	var suppressed_city: Dictionary = first.filter(func(row: Dictionary) -> bool:
+		return row.id == "city")[0]
+	check(not suppressed_city.marker_visible and not suppressed_city.visible,
+		"city label is hidden whenever its marker intersects a UI exclusion")
+	var alternatives := Layout.solve([{"id": "city", "kind": "city", "anchor": Vector2(150, 100),
+		"size": Vector2(64, 18), "priority": 10}], Vector2(300, 200), [])
+	check(alternatives[0].marker_visible and alternatives[0].visible
+		and alternatives[0].rect.position != Vector2(150, 91),
+		"city labels use a free alternate while marker anchor remains unchanged")
+	var outside_marker := Layout.solve([{"id": "city", "kind": "city", "anchor": Vector2(-4, 100),
+		"size": Vector2(64, 18), "priority": 10}], Vector2(300, 200), [])
+	check(not outside_marker[0].marker_visible and not outside_marker[0].visible,
+		"city label is hidden when its marker falls outside MapArea")
+	for viewport in [Vector2(1280, 594), Vector2(1600, 774), Vector2(1920, 954)]:
+		var safe: Array[Rect2] = [Rect2(24, 20, 244, 140), Rect2(viewport.x - 150, 120, 96, 108)]
+		for zoom in [1.0, 1.5, 2.0, 2.5, 4.0, 8.0, 16.0]:
+			var candidates: Array[Dictionary] = []
+			if Style.is_visible("country", zoom, false):
+				candidates.append({"id": "PL", "kind": "country", "anchor": viewport * 0.5,
+					"size": Vector2(110, 30), "priority": 100})
+			if Style.is_visible("region", zoom, false):
+				candidates.append({"id": "region", "kind": "region", "anchor": viewport * 0.55,
+					"size": Vector2(130, 22), "priority": 70})
+			if Style.is_visible("city", zoom, false):
+				candidates.append({"id": "city", "kind": "city", "anchor": viewport * 0.63,
+					"size": Vector2(76, 20), "priority": 60})
+			for result in Layout.solve(candidates, viewport, safe):
+				if result.visible:
+					check(result.rect.position.x >= 8.0 and result.rect.position.y >= 8.0
+						and result.rect.end.x <= viewport.x - 8.0 and result.rect.end.y <= viewport.y - 8.0,
+						"layout remains inside %dx%d at %.1fx" % [int(viewport.x), int(viewport.y), zoom])
+
+
+func _test_main_scene_integration() -> void:
+	var test_viewport := SubViewport.new()
+	test_viewport.size = Vector2i(1280, 720)
+	test_viewport.handle_input_locally = true
+	root.add_child(test_viewport)
+	var fixture := Fixture.new()
+	check(fixture.setup() == OK and fixture.load_mesh(fixture.source) == OK,
+		"synthetic data and meshes load for label scene test")
+	var main: Control = MainScene.instantiate()
+	main.data_directory = fixture.directory
+	test_viewport.add_child(main)
+	for _frame in 6:
+		await process_frame
+	check(main.map_label_layer != null, "actual main.tscn creates the independent label layer")
+	if main.map_label_layer != null:
+		check(main.map_label_layer.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"label layer does not intercept selection, zoom, or pan input")
+		main.camera.zoom_at(main.camera.size * 0.5, 4.0)
+		for _frame in 24:
+			await process_frame
+		var camera_position: Vector2 = main.camera.camera_state.position
+		main.camera.pan_by(Vector2(-20, 0))
+		check(main.camera.camera_state.position != camera_position,
+			"label-enabled main scene still supports camera pan")
+		check(main.map_label_layer.get_visible_label_ids().size() > 0,
+			"camera transform signal refreshes labels on live scene")
+		var camera_transform: Transform2D = main.renderer.transform
+		var city_screen: Vector2 = main.camera.map_to_screen(Vector2(4.0, 2.0))
+		main.map_label_layer._exclusion_provider = func() -> Array[Rect2]:
+			return [Rect2(city_screen - Vector2.ONE * 10.0, Vector2.ONE * 20.0)]
+		main.map_label_layer.set_exclusions_changed()
+		check(main.renderer.transform == camera_transform,
+			"refreshing changed UI exclusions does not require or alter camera movement")
+		check(not main.map_label_layer.is_city_marker_visible("TEST-CITY")
+			and not main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
+			"stationary camera refresh hides marker and city name after UI exclusion changes")
+		main.map_label_layer._exclusion_provider = Callable()
+		main.map_label_layer.set_exclusions_changed()
+		check(main.map_label_layer.is_city_marker_visible("TEST-CITY")
+			and main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
+			"marker and label return after stationary UI exclusion is removed")
+		for resolution in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]:
+			test_viewport.size = resolution
+			await process_frame
+			check(main.camera.size.x > 0 and main.camera.size.y > 0
+				and main.map_label_layer.get_visible_label_ids().size() > 0,
+				"real main.tscn keeps labels configured at %dx%d" % [resolution.x, resolution.y])
+	main.queue_free()
+	await process_frame
+	test_viewport.queue_free()
+	await process_frame
+	fixture.cleanup()
+
+
+func _test_main_scene_label_fallback(scenario: String) -> void:
+	var test_viewport := SubViewport.new()
+	test_viewport.size = Vector2i(1280, 720)
+	test_viewport.handle_input_locally = true
+	root.add_child(test_viewport)
+	var fixture := Fixture.new()
+	var fixture_ready := fixture.setup() == OK and fixture.load_mesh(fixture.source) == OK
+	check(fixture_ready, "legacy-compatible synthetic map products load")
+	if not fixture_ready:
+		fixture.cleanup()
+		test_viewport.queue_free()
+		return
+	if scenario == "legacy_missing":
+		fixture.remove_map_labels()
+	else:
+		var labels_file := FileAccess.open(fixture.directory.path_join("map_labels.json"), FileAccess.READ)
+		var label_dataset: Dictionary = JSON.parse_string(labels_file.get_as_text())
+		match scenario:
+			"invalid_schema":
+				label_dataset = {}
+			"country_missing_region_id":
+				for row in label_dataset.labels:
+					if row.kind == "country":
+						row.erase("region_id")
+						break
+			"region_numeric_region_id":
+				for row in label_dataset.labels:
+					if row.kind == "region":
+						row.region_id = 123
+						break
+			"priority_dictionary":
+				label_dataset.labels[0].priority = {"rank": 100}
+		fixture._write("map_labels.json", JSON.stringify(label_dataset))
+		var validation_loader := MapLabelDataLoader.new()
+		var validation_error: Error = validation_loader.load_from_directory(fixture.directory,
+			fixture.data.get_metadata(), fixture.data.get_catalog())
+		check(validation_error == ERR_INVALID_DATA,
+			scenario + " returns ERR_INVALID_DATA: " + validation_loader.get_last_error())
+	var main: Control = MainScene.instantiate()
+	main.data_directory = fixture.directory
+	test_viewport.add_child(main)
+	for _frame in 6:
+		await process_frame
+	var case_name := scenario
+	var expected_reason := ""
+	match scenario:
+		"legacy_missing":
+			case_name = "pre-PR #40 package without map_labels.json"
+			expected_reason = "Brak pliku map_labels.json"
+		"invalid_schema":
+			case_name = "invalid label schema"
+			expected_reason = "Unsupported label dataset schema or projected CRS"
+		"country_missing_region_id":
+			expected_reason = "Missing region_id in country label"
+		"region_numeric_region_id":
+			expected_reason = "Invalid region_id type in region label"
+		"priority_dictionary":
+			expected_reason = "Invalid label priority"
+	check(main._data_initialized, case_name + " still initializes the map")
+	check(main.map_label_layer == null, case_name + " skips only the optional label layer")
+	check(main.camera.camera_state != null and main.renderer.get_region(Fixture.ID) != null,
+		case_name + " keeps camera and map geometry active")
+	check(main.selection_controller != null and main.region_info_controller != null
+		and main.map_mode_controller != null,
+		case_name + " keeps selection, information panel, and map modes initialized")
+	check(main.status.visible and main.status.text.contains("Aby wygenerować ponownie")
+		and main.status.text.contains("python tools/gis/import_prg.py --download"),
+		case_name + " shows the data regeneration warning")
+	check(main.status.position.x >= 300.0 and main.status.position.y >= 70.0
+		and main.status.size.y <= 80.0,
+		case_name + " keeps the warning in a compact top strip outside the map center")
+	check(main.status.text.contains(expected_reason),
+		case_name + " warning includes the loader's exact validation reason")
+	main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
+	check(main.selection_controller.get_selected_region_id() == Fixture.ID,
+		case_name + " still allows region selection")
+	check(main.region_info_controller.is_open(), case_name + " still opens the region information panel")
+	check(main.map_mode_controller.get_current_mode() == MapModeController.Mode.ADMINISTRATIVE
+		and main.map_mode_controller.get_available_modes().has(MapModeController.Mode.POPULATION),
+		case_name + " retains administrative and population map modes")
+	main.queue_free()
+	await process_frame
+	test_viewport.queue_free()
+	await process_frame
+	fixture.cleanup()

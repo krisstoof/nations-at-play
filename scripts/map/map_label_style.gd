@@ -1,0 +1,48 @@
+extends RefCounted
+
+const COUNTRY_ENTER_ZOOM := 1.45
+const COUNTRY_EXIT_ZOOM := 1.65
+const REGION_ENTER_ZOOM := 1.55
+const REGION_EXIT_ZOOM := 1.35
+const CITY_ENTER_ZOOM := 2.65
+const CITY_EXIT_ZOOM := 2.35
+const COUNTRY_CAPITAL_ENTER_ZOOM := 1.55
+const COUNTRY_CAPITAL_EXIT_ZOOM := 1.35
+
+const COUNTRY_FONT_SIZE := 22
+const REGION_FONT_SIZE := 16
+const CITY_FONT_SIZE := 14
+const COUNTRY_COLOR := Color("e6e9e9")
+const REGION_COLOR := Color("e6e9e9")
+const CITY_COLOR := Color("e6e9e9")
+const WARSAW_COLOR := Color("d1b477")
+const HALO_COLOR := Color("0d1622")
+
+
+static func is_visible(kind: String, zoom: float, was_visible: bool, role: String = "") -> bool:
+	match kind:
+		"country":
+			return zoom <= (COUNTRY_EXIT_ZOOM if was_visible else COUNTRY_ENTER_ZOOM)
+		"region":
+			return zoom >= (REGION_EXIT_ZOOM if was_visible else REGION_ENTER_ZOOM)
+		"city":
+			if role == "country_and_voivodeship_capital":
+				return zoom >= (COUNTRY_CAPITAL_EXIT_ZOOM if was_visible else COUNTRY_CAPITAL_ENTER_ZOOM)
+			return zoom >= (CITY_EXIT_ZOOM if was_visible else CITY_ENTER_ZOOM)
+	return false
+
+
+static func font_size(kind: String) -> int:
+	match kind:
+		"country": return COUNTRY_FONT_SIZE
+		"region": return REGION_FONT_SIZE
+		"city": return CITY_FONT_SIZE
+	return CITY_FONT_SIZE
+
+
+static func label_text(definition: Dictionary, region_name: String = "") -> String:
+	match definition.get("kind", ""):
+		"country": return "P O L S K A"
+		"region": return region_name.trim_prefix("województwo ").trim_prefix("Województwo ")
+		"city": return str(definition.get("name", ""))
+	return ""

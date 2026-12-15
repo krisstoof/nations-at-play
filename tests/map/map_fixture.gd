@@ -3,7 +3,7 @@ extends RefCounted
 const ID := "TEST-01"
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
-const FILES := ["region_catalog.json", "map_geometry.json", "map_meshes.json"]
+const FILES := ["region_catalog.json", "map_geometry.json", "map_meshes.json", "map_labels.json"]
 
 var directory := "res://.godot/mesh-test-" + str(Time.get_ticks_usec())
 var data := MapData.new()
@@ -20,6 +20,12 @@ func _write(name: String, contents: String) -> void:
 func load_mesh(contents: Variant) -> Error:
 	_write(FILES[2], contents if contents is String else JSON.stringify(contents))
 	return meshes.load_from_directory(directory, data)
+
+
+func remove_map_labels() -> void:
+	var path := directory.path_join("map_labels.json")
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
 
 
 func setup() -> Error:
@@ -46,6 +52,24 @@ func setup() -> Error:
 	_write(FILES[1], JSON.stringify(geometry))
 	if data.load_from_directory(directory) != OK:
 		return ERR_INVALID_DATA
+	var labels := geometry.duplicate()
+	labels.label_schema_version = 1
+	labels.projected_crs = "EPSG:2180"
+	labels.city_data_source = {"provider": "Synthetic", "dataset": "Fixture", "source_url": "test://fixture",
+		"feature_type": "synthetic", "retrieved_at": "2026-01-01T00:00:00Z",
+		"source_response_sha256": "a".repeat(64), "licence": "synthetic", "coordinate_reference_system": "EPSG:2180",
+		"response_crs": "urn:ogc:def:crs:EPSG::2180", "response_axis_order": ["Northing", "Easting"],
+		"normalized_coordinate_order": ["easting", "northing"]}
+	labels.labels = [
+		{"id": "T:country", "kind": "country", "country_id": "T", "region_id": "",
+			"map_position": [4.0, 2.0], "priority": 100},
+		{"id": ID, "kind": "region", "country_id": "T", "region_id": ID,
+			"map_position": [4.0, 2.0], "priority": 70},
+		{"id": "TEST-CITY", "kind": "city", "name": "Fixture City", "country_id": "T",
+			"region_id": ID, "role": "synthetic", "source": {"prng_id": "fixture"},
+			"map_position": [4.0, 2.0], "priority": 60},
+	]
+	_write(FILES[3], JSON.stringify(labels))
 	source.geometry_schema_version = source.schema_version
 	source.erase("schema_version")
 	source.mesh_schema_version = 1
