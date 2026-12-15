@@ -155,7 +155,25 @@ func integration() -> bool:
 		printerr(loader.get_last_error())
 		return false
 	var catalog := loader.get_catalog()
-	check(catalog.get_country("PL") != null and catalog.get_region_ids("PL").size() == 16, "one PL root")
+	check(catalog.get_country("PL") != null and catalog.get_region_ids_at_level("PL", 1).size() == 16,
+		"one PL root and 16 ADM1 regions")
+	check(loader.has_adm2() and catalog.get_region_ids_at_level("PL", 2).size() == 380
+		and catalog.get_region_ids("PL").size() == 396,
+		"all 380 optional ADM2 definitions: " + loader.get_adm2_warning())
+	var county_types := {"land_county": 0, "city_with_county_rights": 0}
+	var orphan_counties := 0
+	for county_id in catalog.get_region_ids_at_level("PL", 2):
+		var county = catalog.get_region(county_id)
+		if not catalog.get_region_ids_at_level("PL", 1).has(county.parent_id):
+			orphan_counties += 1
+		if county_types.has(county.administrative_unit_type):
+			county_types[county.administrative_unit_type] += 1
+	check(orphan_counties == 0 and county_types == {"land_county": 314, "city_with_county_rights": 66},
+		"TERC unit types and parent links")
+	var warsaw = catalog.get_region("PL-ADM2-1465")
+	check(warsaw != null and warsaw.parent_id == "PL-ADM1-14"
+		and warsaw.administrative_unit_type == "city_with_county_rights",
+		"Warsaw is an independent county under Mazowieckie")
 	check(catalog.add_country(Country.new("X", "Test", "X")) == ERR_LOCKED, "sealed")
 	var registry := FileAccess.open("res://docs/data/PL_ADM1_REGISTRY.csv", FileAccess.READ)
 	registry.get_csv_line()

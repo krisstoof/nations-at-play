@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from tools.gis.import_prg import FILES, arguments, publish, read, run, save
+from tools.gis.import_prg import ADM1_FILES, ADM2_FILES, FILES, arguments, publish, read, run, save
 from tools.gis.prg_source import acquire, digest, match, registry, verify
 
 
@@ -113,13 +113,69 @@ class ImportTests(unittest.TestCase):
                 run(arguments(["--download", "--output-dir", str(output)]))
         self.assertEqual((output / FILES[0]).read_bytes(), b"previous")
 
+    def test_adm1_only_does_not_require_terc_or_publish_adm2_products(self):
+        output = self.path / "adm1-only"
+        report_stub = {"validation_status": "passed", "warnings": [], "adm2": {"enabled": False}}
+        def build_adm1_products(stage, _archive, _manifest, _rows, _city_source, _terc, include_adm2):
+            self.assertFalse(include_adm2)
+            for name in ADM1_FILES:
+                (stage / name).write_text("synthetic product", encoding="utf-8")
+            return report_stub
+        with patch("tools.gis.import_prg.acquire"), \
+                patch("tools.gis.import_prg.build", side_effect=build_adm1_products) as build:
+            result = run(arguments(["--archive", str(self.file), "--adm1-only",
+                                    "--output-dir", str(output)]))
+        self.assertEqual(result["adm2"], {"enabled": False})
+        self.assertTrue(build.called)
+        self.assertEqual(set(result["files"]), set(ADM1_FILES))
+        self.assertTrue(all((output / name).is_file() for name in ADM1_FILES))
+        self.assertTrue(all((output / name).exists() is False for name in ADM2_FILES))
+
+    def test_full_import_requires_terc_archive(self):
+        with patch("tools.gis.import_prg.acquire") as acquire_source:
+            with self.assertRaisesRegex(ValueError, "--adm1-only or --terc-archive"):
+                run(arguments(["--archive", str(self.file), "--terc-archive",
+                               str(self.path / "missing-terc.zip"), "--output-dir",
+                               str(self.path / "out")]))
+        acquire_source.assert_not_called()
+
     @unittest.skipUnless(os.getenv("PRG_ARCHIVE"), "set PRG_ARCHIVE for integration")
     def test_real(self):
-        report = run(arguments(["--archive", os.environ["PRG_ARCHIVE"], "--output-dir", str(self.path / "out")]))
+        first_output = self.path / "out-first"
+        second_output = self.path / "out-second"
+        report = run(arguments(["--archive", os.environ["PRG_ARCHIVE"], "--output-dir", str(first_output)]))
+        second_report = run(arguments(["--archive", os.environ["PRG_ARCHIVE"], "--output-dir", str(second_output)]))
         self.assertEqual(report["geometry_counts"]["game"]["parts"], 18)
         self.assertEqual(report["geometry_counts"]["game"]["holes"], 2)
-        admin = read(self.path / "out/region_catalog.json")
-        geometry = read(self.path / "out/map_geometry.json")
+        self.assertEqual(report["adm2"]["county_count"], 380)
+        for lod_stats in report["adm2"]["lod"].values():
+            self.assertEqual(lod_stats["valid_source_coverages"], 16)
+            self.assertFalse(lod_stats["topology_errors"])
+            self.assertLess(lod_stats["output_boundary_vertices"],
+                            lod_stats["input_boundary_vertices"])
+            self.assertLessEqual(lod_stats["maximum_boundary_deviation_m"],
+                                 lod_stats["tolerance_m"] + 0.001)
+            self.assertLessEqual(lod_stats["outside_parent_boundary_length_m"], 1e-6)
+            self.assertLessEqual(lod_stats["outside_adm2_coverage_length_m"], 1e-6)
+        adm2 = read(first_output / "adm2_region_catalog.json")
+        self.assertEqual(len(adm2["regions"]), 380)
+        self.assertEqual(adm2["unit_type_counts"], {"land_county": 314, "city_with_county_rights": 66})
+        cities = {row["source_code"]: row for row in adm2["regions"]
+                  if row["administrative_unit_type"] == "city_with_county_rights"}
+        self.assertEqual(cities["1465"]["id"], "PL-ADM2-1465")
+        self.assertEqual(cities["1465"]["name"], "Warszawa")
+        self.assertEqual(cities["1465"]["parent_id"], "PL-ADM1-14")
+        self.assertEqual({row["parent_id"] for row in adm2["regions"]},
+                         {"PL-ADM1-" + code for code in
+                          ("02", "04", "06", "08", "10", "12", "14", "16",
+                           "18", "20", "22", "24", "26", "28", "30", "32")})
+        self.assertEqual(report["adm2"]["lod"]["1"]["internal_border_segment_count"],
+                         second_report["adm2"]["lod"]["1"]["internal_border_segment_count"])
+        for name in FILES:
+            self.assertEqual(digest(first_output / name), digest(second_output / name),
+                             f"Non-deterministic generated product {name}")
+        admin = read(first_output / "region_catalog.json")
+        geometry = read(first_output / "map_geometry.json")
         for key in ("schema_version", "dataset_id", "source_crs", "source_archive_sha256",
                     "administrative_reference_date", "geometry_snapshot_date"):
             self.assertEqual(admin[key], geometry[key])

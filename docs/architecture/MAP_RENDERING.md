@@ -1,6 +1,6 @@
 # Mapa województw Polski
 
-Scena [main.tscn](../../scenes/main.tscn) przedstawia podział administracyjny Polski. Wyświetla wyłącznie A01, zachowując ostrzeżenie `source_review_required` o różnicy A00/A01. Kolory rozróżniają jednostki i nie oznaczają wartości statystycznych ani politycznych. Stopka podaje źródła i datę podziału, nieznana data geometrii pozostaje null. Zobacz [atrybucje](../../ATTRIBUTIONS.md) i [format danych](../data/MAP_DATA_FORMAT.md).
+Scena [main.tscn](../../scenes/main.tscn) pokazuje wypełnienia 16 województw, a przy większym zoomie dodatkową warstwę wewnętrznych granic powiatów. Zachowuje ostrzeżenie `source_review_required` o różnicy A00/A01. Kolory rozróżniają województwa i nie oznaczają wartości statystycznych ani politycznych. Stopka podaje źródła i datę podziału, nieznana data geometrii pozostaje null. Zobacz [atrybucje](../../ATTRIBUTIONS.md) i [format danych](../data/MAP_DATA_FORMAT.md).
 
 ## Budowanie siatek offline
 
@@ -36,7 +36,17 @@ Obrysy to jedna indeksowana powierzchnia PRIMITIVE_LINES z oryginalnych pierści
 - Dla marginesu M = 24 i wymiarów obszaru W, H jednolita skala wynosi `min((W−2M)/Mw, (H−2M)/Mh)`. Pozycja to środek obszaru minus przeskalowany środek prostokąta mapy. Przy braku miejsca widok jest ukryty. Zmiana rozmiaru nie buduje zasobów od nowa. Ustawienia projektu zachowują proporcje logicznego widoku 1600×900, więc przy innych proporcjach okna mogą wystąpić pasy.
 - Kamera przekształca `MapRoot` według [oddzielnej matematyki stanu](MAP_CAMERA.md); nie używa drugiej transformacji `Camera2D`. Wybór regionu używa lokalnej pozycji MapArea i oryginalnych pierścieni z otworami; szczegóły opisuje [architektura selekcji](REGION_SELECTION.md).
 
-## Pomiary 15.12.2026
+## Granice ADM2 i przełączanie LOD
+
+`Adm2DataLoader` weryfikuje trzy opcjonalne produkty ADM2 jako całość, a dopiero po ich poprawnej walidacji atomowo dodaje 380 definicji do niezapieczętowanego `WorldCatalog`. Brak lub błąd produktu zachowuje działanie istniejącej mapy ADM1; ostrzeżenie o wyłączonej warstwie powiatów jest łączone z komunikatem o etykietach w tym samym pasku statusu. Geometria ADM2 nie trafia do hit-testów ani do zestawu wypełnień regionów.
+
+`Adm2BorderLayer` buduje dwa indeksowane `ArrayMesh` raz podczas inicjalizacji mapy. Pojedyncza instancja warstwy trzyma oba bufory, lecz pokazuje najwyżej jeden wariant. Przełączanie aktualizuje `visible`; nie importuje JSON, nie tworzy segmentowych węzłów i nie przebudowuje siatek ADM1. Linie z produktów zawierają wyłącznie granice wspólne powiatów tego samego ADM1, więc nie dublują zewnętrznych obrysów województw. Warstwa jest dodana pod liniami ADM1, zachowując ich mocniejszą hierarchię.
+
+`MapLodState` czyta mnożnik `MapCameraState.zoom`, niezależnie od rozdzielczości lub efektywnej skali w pikselach. LOD1 włącza się przy 4× i wyłącza poniżej 3,5×; LOD2 włącza się przy 8× i wraca do LOD1 poniżej 7×. Wielokrotne przewinięcie bezpośrednio aktualizuje ten sam stan, a histereza stabilizuje wartości na progach. Zmiana LOD nie modyfikuje kamery, selekcji, trybu mapy, panelu ani kotwic etykiet.
+
+Importer zapisuje w `import_report.json` liczbę wierzchołków źródłowych i uproszczonych, procent redukcji, tolerancję, maksymalne odchylenie, błędy pokrycia, liczbę segmentów i rozmiar. Pełne czasy ładowania i zużycie pamięci wymagają przebiegu na kompletnym pakiecie oraz pomiaru graficznego; testy headless nie stanowią pomiaru GPU.
+
+## Pomiary 15.12.2026 — wariant ADM1
 
 Windows 10.0.26300, AMD Ryzen 9 8940HX, NVIDIA GeForce RTX 5060 Laptop GPU, sterownik 621.40. Python 3.12.14, pyshp 3.2.0, pyproj 3.8.0, PROJ 9.8.1, Shapely 2.2.0, GEOS 3.14.1 i NumPy 2.5.5. Godot 4.8.stable.steam.6b1d9928d, GL Compatibility, OpenGL 3.3.
 

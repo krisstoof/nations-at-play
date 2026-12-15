@@ -49,6 +49,9 @@ func _ready() -> void:
 		return
 	if not data.get_population_error().is_empty():
 		push_warning("Dane ludnościowe są niedostępne: " + data.get_population_error())
+	var optional_layer_warnings: Array[String] = []
+	if not data.get_adm2_warning().is_empty():
+		optional_layer_warnings.append("Granice powiatów są wyłączone: %s." % data.get_adm2_warning())
 	if meshes.load_from_directory(data_directory, data) != OK:
 		_failed(meshes.get_last_error())
 		return
@@ -68,17 +71,19 @@ func _ready() -> void:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
 		return
 	if not label_warning_reason.is_empty():
-		var message := "Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download" % label_warning_reason
+		optional_layer_warnings.append("Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download" % label_warning_reason)
+	if not optional_layer_warnings.is_empty():
+		var message := "Warstwy opcjonalne wymagają ponownego importu:\n" + "\n".join(optional_layer_warnings)
 		push_warning(message)
 		status.text = message
 		status.set_anchors_preset(Control.PRESET_TOP_WIDE)
 		status.offset_left = 320.0
 		status.offset_top = 80.0
 		status.offset_right = -24.0
-		status.offset_bottom = 138.0
+		status.offset_bottom = 158.0
 		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		status.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-		status.add_theme_font_size_override("font_size", 15)
+		status.add_theme_font_size_override("font_size", 12)
 		status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		status.show()
 	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
@@ -93,6 +98,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	if not camera.configure(renderer, renderer.get_map_bounds()):
 		return ERR_INVALID_DATA
+	camera.view_changed.connect(_on_camera_view_changed)
 	camera.set_fit_rect(get_camera_fit_rect())
 	camera.user_interaction_started.connect(_on_camera_user_interaction)
 	if not label_definitions.is_empty():
@@ -132,6 +138,11 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	status.hide()
 	_data_initialized = true
 	return OK
+
+
+func _on_camera_view_changed(_effective_scale: float) -> void:
+	if renderer != null and camera != null and camera.camera_state != null:
+		renderer.set_lod_zoom(camera.camera_state.zoom)
 
 
 func _failed(message: String) -> void:

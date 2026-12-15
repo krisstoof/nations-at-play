@@ -30,6 +30,10 @@ var _geometry_reference: GeometryReference
 var geometry_reference: GeometryReference:
 	get: return _geometry_reference
 	set(_value): push_error("RegionDefinition.geometry_reference is read-only")
+var _administrative_unit_type: String
+var administrative_unit_type: String:
+	get: return _administrative_unit_type
+	set(_value): push_error("RegionDefinition.administrative_unit_type is read-only")
 
 
 func _init(
@@ -39,7 +43,8 @@ func _init(
 		p_parent_id: String,
 		p_admin_level: int,
 		p_source_code: String,
-		p_geometry_reference: GeometryReference
+		p_geometry_reference: GeometryReference,
+		p_administrative_unit_type: String = ""
 ) -> void:
 	_id = p_id
 	_name = p_name
@@ -48,6 +53,8 @@ func _init(
 	_admin_level = p_admin_level
 	_source_code = p_source_code
 	_geometry_reference = p_geometry_reference
+	_administrative_unit_type = p_administrative_unit_type if not p_administrative_unit_type.is_empty() \
+		else ("administrative_unit" if p_admin_level == 2 else "")
 
 
 func is_valid() -> bool:
@@ -59,6 +66,7 @@ func is_valid() -> bool:
 		and not source_code.strip_edges().is_empty()
 		and id != parent_id
 		and admin_level > 0
+		and (admin_level != 2 or not administrative_unit_type.strip_edges().is_empty())
 		and geometry_reference != null
 		and geometry_reference.is_valid()
 	)

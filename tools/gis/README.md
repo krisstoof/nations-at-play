@@ -29,7 +29,7 @@ python tools/gis/import_prg.py --help
 python tools/gis/import_prg.py --download
 ```
 
-Importer pobiera ZIP z [manifestu](../../data/manifests/prg-pl-2025.json) do `data/raw/prg-pl-2025.zip`. Istniejący plik przechodzi ponowną weryfikację bez połączenia. Błędna lokalna kopia zatrzymuje import. Zachowaj ją do diagnostyki pod inną nazwą przed ponownym pobraniem.
+Importer korzysta z ZIP PRG wskazanego w [manifeście](../../data/manifests/prg-pl-2025.json), zwykle `data/raw/prg-pl-2025.zip`. Istniejące, poprawne archiwum jest weryfikowane i ponownie używane bez połączenia. Błędna lokalna kopia zatrzymuje import. Zachowaj ją do diagnostyki pod inną nazwą przed ponownym pobraniem.
 
 Alternatywnie pobierz [oficjalny ZIP](https://opendata.geoportal.gov.pl/prg/granice_archiwalne/PRG_jednostki_administracyjne_2025.zip) osobno. Po przygotowaniu bibliotek i pliku import działa offline.
 
@@ -37,15 +37,49 @@ Alternatywnie pobierz [oficjalny ZIP](https://opendata.geoportal.gov.pl/prg/gran
 python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip
 ```
 
+## TERC 2025 i import ADM1 bez powiatów
+
+Pełny import z powiatami wymaga oficjalnego archiwum TERC dla stanu na `2025-01-01`. GUS udostępnia historyczne pliki użytkownikom indywidualnym bez rejestracji na stronie [eTERYT — Pobieranie](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pobieranie.aspx). Wybierz rejestr TERC, pełny zakres danych i stan historyczny 01.01.2025, a następnie pobierz plik ZIP. Portal wymaga ręcznego wyboru wersji; obecnie nie ma stabilnego bezpośredniego URL do konkretnego archiwum, dlatego importer nie pobiera go sam.
+
+Zapisz pobrany ZIP jako `data/raw/terc` (lub podaj inną ścieżkę przez `--terc-archive`). Przed importem sprawdź SHA-256 PowerShellem:
+
+```powershell
+Get-FileHash data/raw/terc -Algorithm SHA256
+```
+
+Oczekiwany skrót dla TERC 2025-01-01 to `a09fe2ffcf31824e9d3831d7dcdfd2d214302e39602ed5583a329cd67a2fc182`; importer ponownie weryfikuje skrót, nazwę pliku wewnątrz ZIP i CRC. Pełny import:
+
+```sh
+python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive data/raw/terc
+```
+
+Brak TERC nie blokuje mapy województw. Aby wygenerować komplet bazowych danych ADM1 bez produktów ADM2, użyj:
+
+```sh
+python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --adm1-only
+```
+
+Można też połączyć `--adm1-only` z `--download`, aby pobrać lub zweryfikować PRG według manifestu bez źródła TERC.
+
 Domyślne ścieżki wynikają z położenia skryptu. Jawne ścieżki względne odnoszą się do katalogu roboczego. Przykład drugiego przebiegu w oddzielnym katalogu wynikowym
 
 ```sh
 python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --manifest data/manifests/prg-pl-2025.json --registry docs/data/PL_ADM1_REGISTRY.csv --output-dir data/generated/check
 ```
 
-Importer buduje teraz także `map_meshes.json` przez triangulację z ograniczeniami (Shapely 2.2.0 i GEOS 3.14.1 w środowisku testowym). Starszy zestaw bez `map_labels.json` może działać bez etykiet; wygeneruj go ponownie tym samym poleceniem, aby je włączyć. Przy braku wymaganych operacji import zatrzyma się przed publikacją. Nie zastępuj triangulacji wersją bez ograniczeń.
+Domyślnie importer generuje też opcjonalne produkty ADM2: katalog powiatów oraz dwa buforowane produkty wewnętrznych granic, LOD1 i LOD2. Nie przelicza ponownie położenia ADM1; wszystkie granice korzystają z tego samego origin, skali i orientacji Y. Powiaty oraz miasta na prawach powiatu są dopasowane po czteroznakowym kodzie do wiersza TERC na 2025-01-01, a typ pochodzi z oficjalnego `NAZWA_DOD`. Starszy zestaw lub import `--adm1-only` bez produktów ADM2 pozostaje zgodny: gra pokazuje województwa, a brak opcjonalnej warstwy zgłasza w pasku ostrzeżenia.
 
-Dla pięciu produktów porównaj sekcje `files` w obu raportach. Źródło 18 stolic można odświeżyć przez `python tools/gis/extract_prng_capitals.py docs/data/PRNG_CAPITALS.json --download`; zwykły import używa wersji zatwierdzonej i nie pobiera PRNG. Nie uruchamiaj dwóch publikacji do tego samego katalogu jednocześnie. Używaj katalogu przeznaczonego wyłącznie na wyniki. [Opis formatu i odtwarzania po awarii](../../docs/data/MAP_DATA_FORMAT.md) wyjaśnia ostrzeżenie o pokryciu A00.
+Importer waliduje pokrycie ADM2, wyznacza każdą wspólną krawędź raz i upraszcza scaloną sieć linii. Każdy kandydat LOD jest sprawdzany względem geometrii rodzica ADM1 i rzeczywistej sumy pokrycia ADM2, także w otworach i enklawach. Jeśli linia wychodzi poza którąkolwiek geometrię, importer stopniowo zmniejsza tolerancję, a gdy nie znajdzie bezpiecznego wyniku, używa oryginalnych granic. Raport każdego LOD podaje długość odcinków poza rodzicem i pokryciem ADM2. Tolerancje maksymalne LOD1/LOD2 to 200 m i 35 m. Import nie zmienia źródłowych wielokątów i nie usuwa jednostek. Raport zapisuje pokrycie per ADM1, liczbę wierzchołków sieci granic przed i po, redukcję, odchylenie Hausdorffa, efektywną tolerancję, błędy topologiczne i rozmiary produktów.
+
+Importer buduje także `map_meshes.json` przez triangulację z ograniczeniami (Shapely 2.2.0 i GEOS 3.14.1 w środowisku testowym). Starszy zestaw bez `map_labels.json` może działać bez etykiet; wygeneruj go ponownie tym samym poleceniem, aby je włączyć. Przy braku wymaganych operacji import zatrzyma się przed publikacją. Nie zastępuj triangulacji wersją bez ograniczeń.
+
+Dla produktów porównaj sekcje `files` w obu raportach; zawierają skróty również trzech produktów ADM2. Powtórzenie importu do odrębnego katalogu (wymaga dodatkowego miejsca na osiem produktów) nie nadpisuje danych gry:
+
+```sh
+python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive data/raw/terc --output-dir .godot/issue13-run-2
+```
+
+Źródło 18 stolic można odświeżyć przez `python tools/gis/extract_prng_capitals.py docs/data/PRNG_CAPITALS.json --download`; zwykły import używa wersji zatwierdzonej i nie pobiera PRNG. Nie uruchamiaj dwóch publikacji do tego samego katalogu jednocześnie. Używaj katalogu przeznaczonego wyłącznie na wyniki. [Opis formatu i odtwarzania po awarii](../../docs/data/MAP_DATA_FORMAT.md) wyjaśnia ostrzeżenie o pokryciu A00 oraz kontrakt produktów ADM2.
 
 ## Testy
 
@@ -58,6 +92,9 @@ godot --headless --path . --script res://tests/data/run_map_data_tests.gd
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd -- --real
 godot --headless --path . --script res://tests/map/run_map_render_tests.gd
 godot --headless --path . --script res://tests/map/run_map_render_tests.gd -- --real
+godot --headless --path . --script res://tests/map/run_map_lod_tests.gd
+godot --headless --path . --script res://tests/data/run_adm2_data_tests.gd
+godot --headless --path . --script res://tests/data/run_adm2_main_scene_tests.gd
 godot --headless --path . --quit-after 120
 ```
 

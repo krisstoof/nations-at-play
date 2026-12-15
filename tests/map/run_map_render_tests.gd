@@ -109,6 +109,9 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 		return false
 	if renderer.build(f.data, f.meshes) != OK:
 		return false
+	check(f.data.has_adm2(), "real ADM2 package loads: " + f.data.get_adm2_warning())
+	check(renderer.get_adm2_segment_count(1) > 0 and renderer.get_adm2_segment_count(2) > 0,
+		"real internal border buffers exist for both LODs")
 	var parts := 0
 	var surfaces := 0
 	var indices := 0
@@ -122,5 +125,13 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 			indices += fill.mesh.surface_get_array_index_len(0)
 	check(f.meshes.get_region_ids().size() == 16 and parts == 18, "complete map")
 	check(indices == 1243629 and surfaces < 1000, "all indices, bounded nodes")
+	var preserved_view := renderer.get_region("PL-ADM1-02")
+	var preserved_mesh: Mesh = preserved_view.get_child(0).mesh
+	renderer.set_lod_zoom(16.0)
+	check(renderer.get_active_adm2_lod() == 2 and renderer.get_region("PL-ADM1-02") == preserved_view
+		and preserved_view.get_child(0).mesh == preserved_mesh,
+		"real LOD transition reuses ADM1 view and ArrayMesh")
+	renderer.set_lod_zoom(1.0)
+	check(renderer.get_active_adm2_lod() == 0, "real direct return to LOD0")
 	print("Fill surfaces: ", surfaces, " triangles: ", indices / 3)
 	return true

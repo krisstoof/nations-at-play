@@ -1,7 +1,7 @@
 """Verified ZIP acquisition, registry checks and selective in-memory reading."""
 import csv
 import hashlib
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path, PureWindowsPath
 import re
 import tempfile
@@ -85,6 +85,79 @@ def match(records, rows, dataset):
         result[key] = (properties, g)
     require(len(result) == len(rows), f"Missing units: {set(rows) - {p['source_code'] for p, _ in result.values()}}")
     return dict(sorted(result.items()))
+
+
+def match_adm2(records, terc_rows, adm1_codes, dataset):
+    """Match A02 records to official TERC county rows, preserving text codes."""
+    result = {}
+    for attrs, geometry in records:
+        code = attrs.get("JPT_KOD_JE", "")
+        require(re.fullmatch(r"[0-9]{4}", code) is not None, f"Invalid A02 TERYT code: {code!r}")
+        require(attrs.get("JPT_SJR_KO") == "POW", f"Unexpected A02 unit type for {code}")
+        require(code in terc_rows, f"A02 code {code} is absent from official TERC")
+        woj = code[:2]
+        require(woj in adm1_codes, f"A02 {code} has unknown ADM1 parent {woj}")
+        terc = terc_rows[code]
+        source_name = attrs.get("JPT_NAZWA_", "").strip()
+        comparison_name = source_name
+        if normalized(comparison_name).startswith("powiat "):
+            comparison_name = comparison_name[len("powiat "):].strip()
+        require(normalized(comparison_name) == normalized(terc["name"]),
+                f"A02/TERC name mismatch for {code}: {source_name!r} != {terc['name']!r}")
+        region_id = "PL-ADM2-" + code
+        require(region_id not in result, f"Duplicate A02 code {code}")
+        props = dict(region_id=region_id, source_code=code, name=terc["name"],
+                     source_name=source_name, country_id="PL", parent_id="PL-ADM1-" + woj,
+                     admin_level=2, administrative_unit_type=terc["unit_type"],
+                     dataset_id=dataset, source_attributes=attrs)
+        result[region_id] = (props, geometry)
+    require(len(result) == 380, f"Expected 380 A02 units, found {len(result)}")
+    require(len(terc_rows) == 380, f"Expected 380 TERC county rows, found {len(terc_rows)}")
+    require(set(result) == {"PL-ADM2-" + code for code in terc_rows},
+            "A02 code set does not match official TERC")
+    types = [props["administrative_unit_type"] for props, _ in result.values()]
+    require(types.count("land_county") == 314 and types.count("city_with_county_rights") == 66,
+            "Expected 314 land counties and 66 cities with county rights")
+    return dict(sorted(result.items()))
+
+
+def read_terc_archive(path, manifest):
+    """Read and verify the dated official TERC archive without downloading it."""
+    from zipfile import ZipFile
+    require(path.is_file() and digest(path) == manifest["terc"]["archive_sha256"],
+            "Missing or invalid cached official TERC archive")
+    with ZipFile(path) as archive:
+        require(archive.testzip() is None, "TERC archive CRC error")
+        candidates = [name for name in archive.namelist()
+                      if PureWindowsPath(name).name == manifest["terc"]["file"]]
+        require(len(candidates) == 1, "Missing or ambiguous dated TERC CSV")
+        text = archive.read(candidates[0]).decode("utf-8-sig")
+    reader = csv.DictReader(StringIO(text), delimiter=";")
+    require(reader.fieldnames is not None and
+            {"WOJ", "POW", "GMI", "RODZ", "NAZWA", "NAZWA_DOD", "STAN_NA"}.issubset(reader.fieldnames),
+            "Unexpected TERC CSV schema")
+    result = {}
+    for row in reader:
+        require(row["STAN_NA"] == manifest["reference_date"], "TERC reference date mismatch")
+        if not row["WOJ"] or not row["POW"] or row["GMI"]:
+            continue
+        code = row["WOJ"] + row["POW"]
+        description = normalized(row["NAZWA_DOD"])
+        if description == "powiat":
+            unit_type = "land_county"
+        elif "na prawach powiatu" in description:
+            unit_type = "city_with_county_rights"
+        else:
+            raise ValueError(f"Unsupported TERC county classification for {code}: {row['NAZWA_DOD']!r}")
+        require(re.fullmatch(r"[0-9]{4}", code) is not None and code not in result,
+                f"Invalid or duplicate TERC county code {code}")
+        result[code] = {"name": row["NAZWA"].strip(), "unit_type": unit_type,
+                        "voivodeship_code": row["WOJ"], "description": row["NAZWA_DOD"]}
+    require(len(result) == 380, f"Expected 380 dated TERC counties, found {len(result)}")
+    require(sum(row["unit_type"] == "land_county" for row in result.values()) == 314
+            and sum(row["unit_type"] == "city_with_county_rights" for row in result.values()) == 66,
+            "TERC county type counts mismatch")
+    return result
 
 
 def read_layer(archive, layer, crs):
