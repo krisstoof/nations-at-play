@@ -1,0 +1,21 @@
+# Nations at Play — źródła danych mapy Polski
+
+## Granice administracyjne
+
+Źródło danych: **Główny Urząd Geodezji i Kartografii (GUGiK)**, [Państwowy Rejestr Granic (PRG)](https://www.geoportal.gov.pl/pl/dane/panstwowy-rejestr-granic-prg/), [edycja 2025](https://opendata.geoportal.gov.pl/prg/granice_archiwalne/PRG_jednostki_administracyjne_2025.zip). Stan podziału administracyjnego na **01.01.2025**. Dane pozyskano 14.12.2026. Pliki województw w archiwum mają datę 09.12.2025. Dokładna data odwzorowania geometrii jest nieznana.
+
+Na potrzeby Nations at Play wybraliśmy województwa (A01), porównaliśmy ich zasięg z granicą kraju (A00) i dopasowaliśmy kody TERYT. Przekształciliśmy współrzędne z ETRS89 (EPSG:4258) do WGS84 w GeoJSON, uporządkowaliśmy kierunki pierścieni i wykonaliśmy projekcję do EPSG:2180. Lokalna mapa ma początek w lewym górnym rogu zasięgu, oś Y skierowaną w dół i skalę 1000 metrów w odwzorowaniu na jednostkę. Zachowaliśmy wszystkie części i otwory bez upraszczania granic.
+
+Zasięg województw różni się od zasięgu kraju już w źródle. Pełne pokrycie kraju nie zostało potwierdzone. Przyczyna rozbieżności pozostaje niewyjaśniona.
+
+[Warunki GUGiK](https://www.gov.pl/web/gugik/ponowne-wykorzystanie-informacji-sektora-publicznego) wymagają wskazania urzędu, czasu wytworzenia i pozyskania oraz informacji o przetworzeniu. Przy publikowaniu opracowań należy podać źródło zgodnie z [art. 40c ust. 3 Prawa geodezyjnego i kartograficznego](https://eli.gov.pl/api/acts/DU/2026/1389/text.pdf). Gdy ma to zastosowanie, należy również wskazać znanego twórcę.
+
+## Kody i nazwy województw
+
+Źródło danych: **Główny Urząd Statystyczny (GUS)**, [Krajowy Rejestr Urzędowy Podziału Terytorialnego Kraju TERYT](https://eteryt.stat.gov.pl/), system TERC, [pełny plik urzędowy](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pliki_pelne.aspx) `TERC_Urzedowy_2025-01-01.csv`. Stan na **01.01.2025**, data pliku w archiwum 15.10.2025, pozyskano 14.12.2026.
+
+Wybraliśmy 16 województw, zachowaliśmy dwucyfrowe kody i zapisaliśmy nazwy małymi literami. Dodaliśmy identyfikatory gry, kod kraju i poziom administracyjny. Porównaliśmy wpisy z PRG. Za to opracowanie odpowiada projekt Nations at Play. [Zasady GUS](https://bip.stat.gov.pl/kontakt/ponowne-wykorzystywanie-informacji-sektora-publicznego/) wymagają podania źródła, czasu wytworzenia i pozyskania oraz wskazania przetworzenia.
+
+Daty plików pochodzą z metadanych ZIP. Dostępne materiały nie potwierdzają osobno dokładnego dnia wytworzenia informacji. Przy dalszym wykorzystaniu należy zachować informacje o pochodzeniu i opisać własne zmiany.
+
+Przed publicznym wydaniem należy także umieścić wymagane oznaczenia w grze, w tym bezpośrednio na mapie, jeśli wymagają tego warunki dostawcy.
