@@ -26,9 +26,11 @@ func aggregate_population(id: String) -> Dictionary:
 	return _world.aggregate_population(id)
 
 
-func get_step_index() -> int:
-	return _engine.get_ref().get_step_index()
+func get_step_index():
+	var engine = _engine.get_ref()
+	return engine.get_step_index() if engine != null else null
 
 
-func get_current_date() -> String:
-	return _engine.get_ref().get_current_date()
+func get_current_date():
+	var engine = _engine.get_ref()
+	return engine.get_current_date() if engine != null else null

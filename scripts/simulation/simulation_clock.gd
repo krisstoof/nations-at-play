@@ -6,6 +6,9 @@ signal speed_changed(speed: int)
 const BASE_REAL_SECONDS_PER_DAY := 2.0
 const MAX_STEPS_PER_FRAME := 8
 const MAX_ACCUMULATOR := 9000000000000000
+# Floating-point conversion can land a few ulps below an integer microsecond.
+# Carry any correction as a signed remainder, so it cannot accumulate as drift.
+const CONVERSION_EPSILON_USEC := 0.0000001
 
 var _engine
 var _paused := true
@@ -74,11 +77,11 @@ func advance(delta: float) -> Dictionary:
 	var added := delta * 1000000.0 * _speed + _fraction
 	if not is_finite(added) or added >= float(MAX_ACCUMULATOR - _accumulated):
 		return {"success": false, "error": ERR_INVALID_DATA, "steps": 0}
-	var whole := int(added)
+	var whole := maxi(0, int(floor(added + CONVERSION_EPSILON_USEC)))
 	_fraction = added - whole
 	_accumulated += whole
 	var steps := 0
-	while _accumulated >= _day_usec and steps < _max_steps:
+	while not _paused and _accumulated >= _day_usec and steps < _max_steps:
 		var result: Dictionary = _engine.step()
 		if not result.success:
 			set_paused(true)
