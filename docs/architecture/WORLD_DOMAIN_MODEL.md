@@ -1,5 +1,7 @@
 # Model domenowy świata
 
+Cykl życia sesji, inicjalizację scenariusza, kroki i interfejs odczytu opisuje [rdzeń symulacji](SIMULATION_CORE.md).
+
 Model [MVP](../MVP.md) działa bez drzewa scen, renderera i autoloadów. Skrypty w `scripts/domain/` dziedziczą po `RefCounted`. Kod wywołujący ładuje je przez `preload`, również przed pierwszym importem edytora.
 
 ```mermaid

@@ -1,0 +1,111 @@
+extends SceneTree
+
+const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
+const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const Region = preload("res://scripts/domain/geography/region_definition.gd")
+const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
+const Snapshot = preload("res://scripts/domain/population/population_snapshot.gd")
+const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+
+var passed := 0
+var failed := 0
+
+
+func check(value: bool, message: String) -> void:
+	if value:
+		passed += 1
+	else:
+		failed += 1
+		printerr("FAIL: ", message)
+
+
+func make_catalog(count: int, missing := -1, reversed := false) -> RefCounted:
+	var catalog := Catalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	for index in count:
+		var number := count - index - 1 if reversed else index
+		var id := "R%04d" % number
+		var geometry := Geometry.new("fixture", id, "EPSG:2180", "2025-01-01")
+		catalog.add_region(Region.new(id, id, "PL", "PL", 1, id, geometry))
+		if number != missing:
+			catalog.add_population_snapshot(Snapshot.new(id, number, "fixture", "2024-12-31", true))
+	return catalog
+
+
+func config(count: int) -> Dictionary:
+	return {"scenario_id": "test", "country_id": "PL", "start_date": "2025-01-01",
+		"admin_level": 1, "infrastructure_index": 25, "expected_region_count": count}
+
+
+func _initialize() -> void:
+	var uninitialized := SimulationEngine.new()
+	check(not uninitialized.step().success, "step before initialization rejected")
+	check(uninitialized.initialize(null, config(1)) != OK, "null catalog rejected")
+	for count in [1, 3, 16, 380, 1000]:
+		var catalog := make_catalog(count)
+		var other_catalog := make_catalog(count, -1, true)
+		var engine := SimulationEngine.new()
+		var other := SimulationEngine.new()
+		var started := Time.get_ticks_usec()
+		check(engine.initialize(catalog, config(count)) == OK, "initialize %d regions" % count)
+		var elapsed_init := Time.get_ticks_usec() - started
+		check(other.initialize(other_catalog, config(count)) == OK, "initialize reverse order")
+		var reader = engine.get_reader()
+		check(reader.get_active_region_ids() == other.get_reader().get_active_region_ids(), "sorted stable IDs")
+		var ids: Array[String] = reader.get_active_region_ids()
+		ids.clear()
+		check(reader.get_active_region_ids().size() == count, "reader returns copied IDs")
+		check(reader.get_region_state("R0000").infrastructure_index == 25, "scenario infrastructure")
+		check(reader.get_region_state("R0000").territorial_control.owner_country_id == "PL", "initial owner")
+		check(reader.get_region_population("R0000") == 0, "known zero remains known")
+		check(reader.get_region_population("missing") == null, "unknown region")
+		check(not engine.execute_command({"type": "invalid"}).success and engine.get_step_index() == 0, "invalid command is atomic")
+		started = Time.get_ticks_usec()
+		for step in 1000:
+			engine.step()
+			if step in [0, 99, 999]:
+				check(reader.get_step_index() == step + 1, "step index")
+		var elapsed_steps := Time.get_ticks_usec() - started
+		for step in 1000:
+			other.step()
+		check(reader.get_step_index() == other.get_reader().get_step_index(), "deterministic step index")
+		check(reader.aggregate_population("PL") == other.get_reader().aggregate_population("PL"), "deterministic state")
+		started = Time.get_ticks_usec()
+		var aggregation: Dictionary = reader.aggregate_population("PL")
+		var elapsed_aggregate := Time.get_ticks_usec() - started
+		check(aggregation.complete and aggregation.total_population == count * (count - 1) / 2, "complete population")
+		check(engine.initialize(catalog, config(count)) == ERR_ALREADY_IN_USE, "repeat initialization rejected")
+		check(reader.get_region_state("R0001").population != catalog.get_population_snapshot("R0001") if count > 1 else true, "separate population state")
+		print("BENCH %d regions: init %d us; 1000 steps %d us; aggregate %d us" % [count, elapsed_init, elapsed_steps, elapsed_aggregate])
+	var incomplete := SimulationEngine.new()
+	var missing_catalog := make_catalog(3, 1)
+	check(incomplete.initialize(missing_catalog, config(3)) == OK, "missing snapshot initialization")
+	check(not incomplete.get_reader().aggregate_population("PL").complete, "missing snapshot makes aggregate incomplete")
+	check(incomplete.get_reader().get_region_population("R0001") == null, "missing population remains null")
+	var hierarchy := make_catalog(3)
+	var child_geometry := Geometry.new("fixture", "child", "EPSG:2180", "2025-01-01")
+	check(hierarchy.add_region(Region.new("child", "County", "PL", "R0000", 2, "01", child_geometry)) == OK,
+		"register optional ADM2")
+	var hierarchy_engine := SimulationEngine.new()
+	check(hierarchy_engine.initialize(hierarchy, config(3)) == OK, "initialize with optional ADM2")
+	check(hierarchy_engine.get_active_region_ids().size() == 3 and hierarchy_engine.get_reader().get_region_state("child") == null,
+		"only ADM1 is active")
+	check(hierarchy_engine.get_reader().aggregate_population("PL").total_population == 3, "ADM2 is not double counted")
+	var no_data := Catalog.new()
+	no_data.add_country(Country.new("PL", "Polska", "PL"))
+	no_data.add_region(Region.new("empty", "Empty", "PL", "PL", 1, "empty",
+		Geometry.new("fixture", "empty", "EPSG:2180", "2025-01-01")))
+	var empty_engine := SimulationEngine.new()
+	check(empty_engine.initialize(no_data, config(1)) == OK, "initialize without snapshots")
+	check(not empty_engine.get_reader().aggregate_population("PL").complete, "all populations missing")
+	var invalid := SimulationEngine.new()
+	var bad := config(3)
+	bad.infrastructure_index = 101
+	check(invalid.initialize(make_catalog(3), bad) != OK, "invalid infrastructure rejected")
+	bad = config(4)
+	check(invalid.initialize(make_catalog(3), bad) != OK, "wrong expected region count")
+	bad = config(3)
+	bad.country_id = "UNKNOWN"
+	check(invalid.initialize(make_catalog(3), bad) != OK, "unknown country rejected")
+	print("Simulation tests: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)

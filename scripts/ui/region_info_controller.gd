@@ -14,18 +14,19 @@ const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 
 var _map_data: MapData
-var _country_summaries := {}
 var _catalog: WorldCatalog
 var _selection_controller: SelectionController
 var _panel: RegionInfoPanelScript
 var _configured := false
+var _reader
 
 
 func configure(catalog: WorldCatalog, selection_controller: SelectionController, panel: RegionInfoPanelScript,
-		map_data: MapData = null) -> Error:
+		map_data: MapData = null, reader = null) -> Error:
 	if _configured or catalog == null or selection_controller == null or panel == null:
 		return ERR_INVALID_PARAMETER
 	_catalog = catalog
+	_reader = reader
 	_map_data = map_data
 	_selection_controller = selection_controller
 	_panel = panel
@@ -51,18 +52,21 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 		_panel.set_view_model(null)
 		_set_open(false)
 		return
-	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, current_region_id)
+	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, current_region_id, _reader)
 	if not view_model.is_available:
 		_panel.set_view_model(null)
 		_set_open(false)
 		return
 	var region := _catalog.get_region(current_region_id)
-	if not _country_summaries.has(region.country_id):
-		_country_summaries[region.country_id] = PopulationMode.country_summary(_catalog, region.country_id)
+	var country_summary := PopulationMode.country_summary(_catalog, region.country_id, _reader)
 	var area := _map_data.get_projected_area_m2(current_region_id) if _map_data != null else 0.0
-	view_model.set_derived_statistics(_catalog, area, _country_summaries[region.country_id])
+	view_model.set_derived_statistics(_catalog, area, country_summary)
 	_panel.set_view_model(view_model)
 	_set_open(true)
+
+
+func refresh_state(_changed_ids: Array[String]) -> void:
+	_on_selection_changed("", _selection_controller.get_selected_region_id())
 
 
 func _on_close_requested() -> void:

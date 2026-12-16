@@ -16,12 +16,14 @@ var _configured := false
 var _administrative := AdministrativeMode.new()
 var _population := PopulationMode.new()
 var _legend: Dictionary = {}
+var _reader
 
 
-func configure(catalog: WorldCatalog, renderer: Node) -> Error:
+func configure(catalog: WorldCatalog, renderer: Node, reader = null) -> Error:
 	if _configured or catalog == null or renderer == null:
 		return ERR_INVALID_PARAMETER
 	_catalog = catalog
+	_reader = reader
 	_renderer = renderer
 	_configured = true
 	return set_mode(Mode.ADMINISTRATIVE)
@@ -48,7 +50,7 @@ func set_mode(mode: int) -> Error:
 	if mode == Mode.ADMINISTRATIVE:
 		pending = _administrative.prepare(_renderer)
 	else:
-		pending = _population.prepare(_catalog, _renderer)
+		pending = _population.prepare(_catalog, _renderer, _reader)
 	if not pending.get("ok", false):
 		return ERR_INVALID_DATA
 	var colors: Dictionary = pending.colors
@@ -77,7 +79,7 @@ func refresh() -> Error:
 	if _current_mode == Mode.ADMINISTRATIVE:
 		pending = _administrative.prepare(_renderer)
 	else:
-		pending = _population.prepare(_catalog, _renderer)
+		pending = _population.prepare(_catalog, _renderer, _reader)
 	if not pending.get("ok", false):
 		return ERR_INVALID_DATA
 	var colors: Dictionary = pending.colors

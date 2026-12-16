@@ -6,7 +6,7 @@ const PopulationSnapshot = preload("res://scripts/domain/population/population_s
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 
 
-func prepare(catalog: WorldCatalog, renderer: Node) -> Dictionary:
+func prepare(catalog: WorldCatalog, renderer: Node, reader = null) -> Dictionary:
 	var colors := {}
 	var rendered_ids: Array[String] = renderer.get_region_ids()
 	var rendered_countries := {}
@@ -19,15 +19,15 @@ func prepare(catalog: WorldCatalog, renderer: Node) -> Dictionary:
 		rendered_countries[region.country_id] = true
 		rendered_levels[region.admin_level] = true
 		var snapshot: PopulationSnapshot = catalog.get_population_snapshot(region_id)
-		var value: Variant = snapshot.total_population if snapshot != null else null
+		var value: Variant = reader.get_region_population(region_id) if reader != null else (snapshot.total_population if snapshot != null else null)
 		colors[region_id] = PopulationScale.color_for(value)
-		if snapshot != null and PopulationScale.classify(value) >= 0:
+		if value != null and PopulationScale.classify(value) >= 0:
 			rendered_available += 1
 
 	var ambiguous_country := rendered_countries.size() > 1
 	var has_rendered_adm1 := rendered_levels.has(1)
 	var country_id := str(rendered_countries.keys()[0]) if rendered_countries.size() == 1 and has_rendered_adm1 else ""
-	var legend := country_summary(catalog, country_id)
+	var legend := country_summary(catalog, country_id, reader)
 	legend.merge({
 		"classes": PopulationScale.get_classes(),
 		"missing_color": PopulationScale.NO_DATA_COLOR,
@@ -42,7 +42,7 @@ func prepare(catalog: WorldCatalog, renderer: Node) -> Dictionary:
 	return {"ok": true, "colors": colors, "legend": legend}
 
 
-static func country_summary(catalog: WorldCatalog, country_id: String) -> Dictionary:
+static func country_summary(catalog: WorldCatalog, country_id: String, reader = null) -> Dictionary:
 	var country := catalog.get_country(country_id)
 	var country_name := country.name if country != null else ""
 	var expected_ids := catalog.get_region_ids_at_level(country_id, 1)
@@ -52,23 +52,34 @@ static func country_summary(catalog: WorldCatalog, country_id: String) -> Dictio
 	var source_names := {}
 	var reference_dates := {}
 	var synthetic_flags := {}
+	var changed := false
 	for region_id in expected_ids:
 		var snapshot: PopulationSnapshot = catalog.get_population_snapshot(region_id)
-		if snapshot == null:
+		var value: Variant = reader.get_region_population(region_id) if reader != null else (snapshot.total_population if snapshot != null else null)
+		if value == null:
 			continue
-		if PopulationScale.classify(snapshot.total_population) < 0:
+		if PopulationScale.classify(value) < 0:
 			continue
 		available += 1
-		total += snapshot.total_population
+		total += value
+		if snapshot == null:
+			changed = true
+			continue
+		changed = changed or value != snapshot.total_population
 		source_ids[snapshot.source_id] = true
 		source_names[snapshot.source_name if not snapshot.source_name.is_empty() else snapshot.source_id] = true
 		reference_dates[snapshot.reference_date] = true
 		synthetic_flags[snapshot.is_synthetic] = true
 
 	var complete := not expected_ids.is_empty() and available == expected_ids.size()
+	if reader != null:
+		var aggregate: Dictionary = reader.aggregate_population(country_id)
+		complete = aggregate.complete
+		if complete:
+			total = aggregate.total_population
 	var homogeneous := source_ids.size() <= 1 and source_names.size() <= 1 \
 		and reference_dates.size() <= 1 and synthetic_flags.size() <= 1
-	var aggregate_is_valid := complete and homogeneous and not country_id.is_empty() and not country_name.is_empty()
+	var aggregate_is_valid := complete and (homogeneous or changed) and not country_id.is_empty() and not country_name.is_empty()
 	return {
 		"available_count": available,
 		"expected_count": expected_ids.size(),
@@ -77,8 +88,8 @@ static func country_summary(catalog: WorldCatalog, country_id: String) -> Dictio
 		"total_population": total if aggregate_is_valid else null,
 		"country_id": country_id,
 		"country_name": country_name,
-		"reference_date": reference_dates.keys()[0] if aggregate_is_valid and reference_dates.size() == 1 else "",
-		"source": source_names.keys()[0] if aggregate_is_valid and source_names.size() == 1 else "",
+		"reference_date": reference_dates.keys()[0] if aggregate_is_valid and not changed and reference_dates.size() == 1 else "",
+		"source": "Stan symulacji" if changed else (source_names.keys()[0] if aggregate_is_valid and source_names.size() == 1 else ""),
 		"is_synthetic": synthetic_flags.keys()[0] if homogeneous and synthetic_flags.size() == 1 else false,
 		"is_heterogeneous": not homogeneous and available > 0,
 	}

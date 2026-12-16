@@ -1,0 +1,29 @@
+# Rdzeń symulacji świata
+
+`SimulationEngine` jest klasą `RefCounted`, bez zależności od drzewa scen, zegara, renderera i kamery. `ScenarioInitializer` przyjmuje zweryfikowany `WorldCatalog` oraz konfigurację scenariusza. Pobiera posortowane identyfikatory jednostek wskazanego poziomu, tworzy niezależne `PopulationState` z dostępnych `PopulationSnapshot` i inicjalizuje istniejący `WorldState`. Brak pomiaru pozostaje wartością null. Katalog zostaje zamknięty przez `WorldState.initialize`.
+
+Konfiguracja polskiego scenariusza w `main.gd` ma ID `poland-2025`, datę 2025-01-01, poziom ADM1 i oczekiwaną liczbę 16 regionów. Indeks infrastruktury 25 jest tymczasowym parametrem gry. Definicje ADM2 mogą istnieć w katalogu, lecz nie są aktywnymi stanami scenariusza. Testy mogą skonfigurować mniejszy katalog i inny kraj. Data scenariusza jest niezależna od daty pomiaru GUS 31.12.2024.
+
+Silnik udostępnia `execute_command({"type": "step"})` i `step()`. Pojedynczy prawidłowy krok zwiększa licznik o jeden i zwraca wynik oraz pustą listę zmienionych regionów. Błędne polecenie i ponowna inicjalizacja są odrzucane bez zmiany poprzedniego stanu. Krok jest neutralny i nie zależy od czasu rzeczywistego. Przyszły zegar #16 może wywoływać to API, zachowując obsługę pauzy i prędkości we własnym komponencie.
+
+`WorldStateReader` dostarcza odczyt wartości domenowych, kopię listy identyfikatorów oraz wyniki agregacji. Istniejące obiekty domenowe mają publiczne właściwości tylko do odczytu. Agregacja korzysta z hierarchii `WorldState`, zatrzymuje się na aktywnych jednostkach i pokazuje niekompletność danych, gdy brakuje populacji albo pokrycia. UI otrzymuje czytnik, a `main.gd` składa zależności. Wynik zmiany regionów może być przekazany przez sygnał `regions_changed`; pusta lista nie odświeża mapy ani panelu.
+
+Panel, legenda i choroplety czytają bieżącą populację z tego samego czytnika. Dane historyczne opisujące pochodzenie pozostają w katalogu. Gdy wartość odbiega od bazowego pomiaru, panel oznacza ją jako stan symulacji, a legenda nie przypisuje jej daty GUS. Wartości pochodne udziału i gęstości korzystają z bieżącej populacji. Przy braku pełnego agregatu udział kraju nie jest wyświetlany.
+
+Stan przygotowany dla przyszłego zapisu obejmuje ID scenariusza, liczbę kroków i `RegionState` pod stabilnymi ID. Geometria, siatki, zaznaczenie, kamera i LOD należą do warstw poza symulacją. Zapis na dysk będzie przedmiotem #20.
+
+Uruchom test niezależny od mapy:
+
+```sh
+godot --headless --path . --script res://tests/simulation/run_simulation_tests.gd
+```
+
+Przykładowy pomiar headless Godot 4.8 na lokalnym komputerze, w mikrosekundach:
+
+| Aktywne regiony | Inicjalizacja | 1000 kroków | Agregacja |
+| --- | ---: | ---: | ---: |
+| 16 | 177 | 980 | 16 |
+| 380 | 3704 | 964 | 353 |
+| 1000 | 10066 | 1345 | 1445 |
+
+Są to pojedyncze pomiary syntetyczne. Neutralny krok nie reprezentuje kosztu przyszłych systemów gospodarczych ani demograficznych.
