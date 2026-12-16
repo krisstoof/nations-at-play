@@ -6,7 +6,7 @@
 
 `MapCameraController` (`scripts/map/map_camera_controller.gd`) jest skryptem kontrolki `MapArea`. Odbiera gesty wyłącznie w tym obszarze, aktualizuje stan i ustawia pozycję oraz jednolitą skalę istniejącego `MapRoot`. Nie tworzy `Camera2D`. `MapRenderer` nadal jednorazowo buduje węzły i siatki regionów; interakcja zmienia wyłącznie transformację korzenia. Podczas zoomu i przesuwania nie są odczytywane pliki ani przebudowywane siatki.
 
-Dekoracje atlasu i podziałka są w przezroczystej kontrolce UI nad `MapArea`. Sama mapa jest przycięta do tego obszaru. Tło i dekoracje mają `mouse_filter = IGNORE`, więc gesty mapy nie są przez nie blokowane. Kontroler używa LPM wyłącznie do zgłoszenia krótkiego kliknięcia; stan i hit testing regionu obsługuje [moduł selekcji](REGION_SELECTION.md).
+Kompas jest w przezroczystej kontrolce nad MapArea, a podziałka należy do dolnego paska HUD. Sama mapa jest przycięta do tego obszaru. Tło i dekoracje mają `mouse_filter = IGNORE`, więc gesty mapy nie są przez nie blokowane. Kontroler używa LPM wyłącznie do zgłoszenia krótkiego kliknięcia; stan i hit testing regionu obsługuje [moduł selekcji](REGION_SELECTION.md).
 
 ## Układy współrzędnych i API
 
@@ -47,7 +47,7 @@ Przy poprawnym resize stan zapamiętuje punkt mapy w centrum widoku, przelicza b
 
 ## Podziałka i testy
 
-UI pobiera `meters_per_map_unit` z metadanych loadera. Dla bieżącej skali wybiera odległość typu `1`, `2` lub `5 × 10^n`, rysuje jej rzeczywistą długość i formatuje etykietę w metrach lub kilometrach. Podziałka odświeża się po zmianie zoomu i rozmiaru, a nie podczas samego przesuwania. Jest ukrywana, gdy nie ma metadanych skali lub nie mieści się obok atrybucji.
+UI pobiera `meters_per_map_unit` z metadanych loadera. Dla bieżącej skali wybiera odległość typu `1`, `2` lub `5 × 10^n`, rysuje jej rzeczywistą długość i formatuje etykietę w metrach lub kilometrach. Podziałka odświeża się po zmianie zoomu i rozmiaru, a nie podczas samego przesuwania. Jest ukrywana, gdy nie ma metadanych skali.
 
 Testy syntetyczne bez danych PRG:
 

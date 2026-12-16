@@ -2,7 +2,7 @@
 
 Warstwa etykiet jest niezależna od siatek i obrysów renderera. `MapLabelDataLoader` wczytuje offline wygenerowane definicje, `MapLabelLayer` tworzy stały zestaw ekranowych kontrolek, `MapLabelStyle` określa hierarchię i progi zoomu, a `MapLabelLayout` rozwiązuje kolizje deterministycznie. Współrzędne etykiet regionów pochodzą z importu GIS, a pozycje miast z odrębnego źródła PRNG.
 
-`map_labels.json` jest opcjonalnym produktem. Brak pliku lub jego błędna zawartość pomija wyłącznie warstwę etykiet; mapa, kamera, zaznaczanie, tryby i panel informacji działają dalej, o ile wymagane dane geometrii i siatek są poprawne. Powód i polecenie odtworzenia produktu (`python tools/gis/import_prg.py --download`) pojawiają się w kompaktowym pasku pod górnym nagłówkiem, poza środkiem mapy. Walidacja geometrii pozostaje obowiązkowa.
+`map_labels.json` jest opcjonalnym produktem. Brak pliku lub jego błędna zawartość pomija wyłącznie warstwę etykiet; mapa, kamera, zaznaczanie, tryby i panel informacji działają dalej, o ile wymagane dane geometrii i siatek są poprawne. Powód i polecenie odtworzenia produktu (`python tools/gis/import_prg.py --download`) są dostępne w dymku kompaktowego ostrzeżenia pod górnym paskiem oraz w logu. Walidacja geometrii pozostaje obowiązkowa.
 
 ## Dane i pozycje
 
@@ -19,7 +19,7 @@ W grze kotwice mapy są zamieniane na lokalne współrzędne `MapArea` przez `Ma
 
 Zoom jest ilorazem efektywnej skali kamery i bazowej skali dopasowania. Domyślne progi z histerezą znajdują się w `map_label_style.gd`: kraj do ok. 1.45x, województwa od 1.55x, stolice od 2.65x. Histereza zapobiega migotaniu przy granicy progów. Etykiety kraju i regionów korzystają z nazw katalogu domenowego. Polska jest zapisana wielkimi literami z odstępem literowym, a prefiks „województwo” jest usuwany z nazwy regionu.
 
-Priorytet kraju wynosi 100, Warszawy 90, województw 70, pozostałych stolic 60. Układ mierzy tekst aktywną czcionką Godota, rezerwuje prostokąty markerów i przyjmuje pierwszy wolny kandydat miasta w kolejności: prawa, lewa, góra, dół, następnie cztery pozycje ukośne. Nie przesuwa punktu ani markera miasta. Etykieta o niższym priorytecie znika, jeżeli koliduje z wcześniejszą etykietą, markerem lub interfejsem. Prostokąty selektora i legendy oraz kompasu są pobierane z aktualnego układu UI; nagłówek, stopka i panel informacji pozostają poza przycinanym `MapArea`.
+Priorytet kraju wynosi 100, Warszawy 90, województw 70, pozostałych stolic 60. Układ mierzy tekst aktywną czcionką Godota, rezerwuje prostokąty markerów i przyjmuje pierwszy wolny kandydat miasta w kolejności: prawa, lewa, góra, dół, następnie cztery pozycje ukośne. Nie przesuwa punktu ani markera miasta. Etykieta o niższym priorytecie znika, jeżeli koliduje z wcześniejszą etykietą, markerem lub interfejsem. Prostokąty selektora z legendą, kompasu i ostrzeżenia są pobierane z aktualnego układu UI; nagłówek, stopka i panel informacji pozostają poza przycinanym `MapArea`.
 
 `MapCameraController.transform_changed` emituje sygnał po zmianie transformacji, również podczas przesuwania. Warstwa aktualizuje pozycje po zmianie kamery, rozmiaru, układu panelu i legendy. Pomiary czcionki są buforowane, a węzły etykiet są tworzone tylko podczas konfiguracji warstwy. Mysz jest ignorowana przez warstwę.
 

@@ -1,7 +1,7 @@
 extends SceneTree
 
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
-const AtlasOverlay = preload("res://scripts/map/atlas_overlay.gd")
+const ScaleRuler = preload("res://scripts/ui/scale_ruler.gd")
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const Renderer = preload("res://scripts/map/map_renderer.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
@@ -248,7 +248,7 @@ func resize_tests() -> void:
 
 
 func scale_tests() -> void:
-	var overlay := AtlasOverlay.new()
+	var overlay := ScaleRuler.new()
 	check(is_equal_approx(overlay._nice_distance(234500), 200000), "scale selects 1/2/5 distance")
 	check(is_equal_approx(overlay._nice_distance(1500), 1000), "scale selects meter distance")
 	check(overlay._format_distance(500) == "500 m", "formats meters")

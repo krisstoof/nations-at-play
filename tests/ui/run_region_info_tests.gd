@@ -452,7 +452,7 @@ func main_scene_visibility_tests() -> void:
 	await process_frame
 	await process_frame
 	# Position the clicked point in the compact selector's former empty vertical area.
-	camera.camera_state.position = Vector2(200.0, camera.size.y * 0.5) \
+	camera.camera_state.position = Vector2(200.0, main.get_map_exclusion_rects()[0].end.y + 24.0) \
 		- mode_point * camera.get_effective_scale()
 	camera.camera_state._clamp_position()
 	camera._apply_transform()
@@ -465,7 +465,7 @@ func main_scene_visibility_tests() -> void:
 	await process_frame
 	await process_frame
 	check(camera.camera_state.position != position_after_safe_mode_change
-		and camera.map_to_screen(mode_point).x >= 320.0,
+		and camera.map_to_screen(mode_point).x >= main.get_map_exclusion_rects()[0].end.x,
 		"new legend minimally reveals a point that was visible before the mode change")
 	camera.user_interaction_started.emit()
 	camera.pan_by(Vector2(-650.0, 0.0))

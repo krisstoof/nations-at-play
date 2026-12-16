@@ -17,7 +17,7 @@ const REGION_SAFE_MARGIN := 40.0
 const CAMERA_LAYOUT_MARGIN := 24.0
 
 @onready var renderer: MapRendererScript = $MapArea/MapRoot
-@onready var status: Label = $StatusOverlay
+@onready var status: PanelContainer = $StatusOverlay
 @onready var camera: CameraController = $MapArea
 @onready var atlas_overlay: Control = $AtlasOverlay
 @onready var region_info_panel: RegionInfoPanelScript = $RegionInfoPanel
@@ -30,11 +30,16 @@ var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
 var _reveal_generation := 0
 var _mode_reveal_generation := 0
+var _meters_per_map_unit := 0.0
 
 
 func _ready() -> void:
 	$Background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$TopBar.resized.connect(_layout_hud)
+	$BottomBar.resized.connect(_layout_hud)
+	map_mode_selector.resized.connect(_on_map_area_resized)
+	status.exclusions_changed.connect(_refresh_labels_after_layout)
+	_layout_hud()
 	resized.connect(_on_main_resized)
 	camera.resized.connect(_on_map_area_resized)
 	region_info_panel.set_panel_width(_panel_width())
@@ -47,10 +52,13 @@ func _ready() -> void:
 	if data.load_from_directory(data_directory, population_path) != OK:
 		_failed(data.get_last_error())
 		return
-	if not data.get_population_error().is_empty():
-		push_warning("Dane ludnościowe są niedostępne: " + data.get_population_error())
 	var optional_layer_warnings: Array[String] = []
+	var unavailable_layers: PackedStringArray = []
+	if not data.get_population_error().is_empty():
+		unavailable_layers.append("ludność")
+		optional_layer_warnings.append("Dane ludnościowe są niedostępne: " + data.get_population_error())
 	if not data.get_adm2_warning().is_empty():
+		unavailable_layers.append("powiaty")
 		optional_layer_warnings.append("Granice powiatów są wyłączone: %s." % data.get_adm2_warning())
 	if meshes.load_from_directory(data_directory, data) != OK:
 		_failed(meshes.get_last_error())
@@ -71,21 +79,13 @@ func _ready() -> void:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
 		return
 	if not label_warning_reason.is_empty():
+		unavailable_layers.append("etykiety")
 		optional_layer_warnings.append("Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download" % label_warning_reason)
 	if not optional_layer_warnings.is_empty():
 		var message := "Warstwy opcjonalne wymagają ponownego importu:\n" + "\n".join(optional_layer_warnings)
 		push_warning(message)
-		status.text = message
-		status.set_anchors_preset(Control.PRESET_TOP_WIDE)
-		status.offset_left = 320.0
-		status.offset_top = 80.0
-		status.offset_right = -24.0
-		status.offset_bottom = 158.0
-		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		status.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-		status.add_theme_font_size_override("font_size", 12)
-		status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		status.show()
+		status.show_warning("Niedostępne: " + ", ".join(unavailable_layers), message)
+		_layout_hud()
 	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
 
 
@@ -119,7 +119,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	region_info_controller.name = "RegionInfoController"
 	add_child(region_info_controller)
 	region_info_controller.panel_open_changed.connect(_on_panel_open_changed)
-	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel) != OK:
+	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel, data) != OK:
 		return ERR_INVALID_DATA
 	map_mode_controller = MapModeControllerScript.new()
 	if map_mode_controller.configure(data.get_catalog(), renderer) != OK:
@@ -128,26 +128,31 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
 	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
-	atlas_overlay.set_map_mode(map_mode_controller.get_current_mode())
+	var country := data.get_catalog().get_country("PL")
+	if country != null:
+		$TopBar.set_country(country.name)
 	selection_controller.selection_changed.connect(_on_region_selection_changed)
 	var metadata := data.get_metadata()
-	var meters_per_map_unit := float(metadata.get("meters_per_map_unit", 0.0))
-	camera.view_changed.connect(atlas_overlay.set_view_scale.bind(meters_per_map_unit))
-	atlas_overlay.set_view_scale(camera.get_effective_scale(), meters_per_map_unit)
+	_meters_per_map_unit = float(metadata.get("meters_per_map_unit", 0.0))
+	_on_camera_view_changed(camera.get_effective_scale())
 	_apply_panel_layout(false)
 	status.hide()
 	_data_initialized = true
 	return OK
 
 
-func _on_camera_view_changed(_effective_scale: float) -> void:
+func _on_camera_view_changed(effective_scale: float) -> void:
 	if renderer != null and camera != null and camera.camera_state != null:
-		renderer.set_lod_zoom(camera.camera_state.zoom)
+		var zoom := camera.camera_state.zoom
+		renderer.set_lod_zoom(zoom)
+		atlas_overlay.set_view_scale(effective_scale)
+		$BottomBar.set_view_scale(effective_scale, _meters_per_map_unit, zoom)
 
 
 func _failed(message: String) -> void:
 	push_warning(message)
-	status.text = "Brak poprawnych danych mapy. Przygotuj dane poleceniem:\npython tools/gis/import_prg.py --download"
+	status.show_error("Brak poprawnych danych mapy. Przygotuj dane poleceniem:\npython tools/gis/import_prg.py --download")
+	_layout_hud()
 
 
 func _on_map_mode_requested(mode: int) -> void:
@@ -168,7 +173,6 @@ func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
 		should_reveal = _is_map_point_visible(selected_point, get_map_exclusion_rects())
 	map_mode_selector.set_active_mode(current_mode)
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
-	atlas_overlay.set_map_mode(current_mode)
 	_mode_reveal_generation += 1
 	if should_reveal:
 		call_deferred("_reveal_selected_after_mode_layout", selected_id, selected_point,
@@ -182,30 +186,18 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 	var result: Array[Rect2] = []
 	if camera == null:
 		return result
-	var to_map_area: Transform2D = camera.get_global_transform_with_canvas().affine_inverse()
+	var to_map_area: Transform2D = camera.get_global_transform().affine_inverse()
 	if map_mode_selector != null and map_mode_selector.is_visible_in_tree():
-		var selector_rect := map_mode_selector.get_global_rect()
+		var selector_rect := to_map_area * map_mode_selector.get_global_transform() * Rect2(Vector2.ZERO, map_mode_selector.size)
 		if selector_rect.has_area():
-			result.append(_global_rect_to_map_area(selector_rect, to_map_area))
+			result.append(selector_rect)
 	if atlas_overlay != null and atlas_overlay.is_visible_in_tree() and camera.get_effective_scale() > 0.0:
-		var overlay_to_map: Transform2D = to_map_area * atlas_overlay.get_global_transform_with_canvas()
+		var overlay_to_map: Transform2D = to_map_area * atlas_overlay.get_global_transform()
 		var compass_center: Vector2 = overlay_to_map * atlas_overlay.get_compass_center()
 		result.append(Rect2(compass_center - Vector2(48.0, 54.0), Vector2(96.0, 108.0)))
+	if status.is_warning():
+		result.append(to_map_area * status.get_global_transform() * Rect2(Vector2.ZERO, status.size))
 	return result
-
-
-func _global_rect_to_map_area(global_rect: Rect2, to_map_area: Transform2D) -> Rect2:
-	var corners := [global_rect.position, Vector2(global_rect.end.x, global_rect.position.y),
-		global_rect.end, Vector2(global_rect.position.x, global_rect.end.y)]
-	var minimum := Vector2(INF, INF)
-	var maximum := Vector2(-INF, -INF)
-	for corner in corners:
-		var point: Vector2 = to_map_area * corner
-		minimum.x = minf(minimum.x, point.x)
-		minimum.y = minf(minimum.y, point.y)
-		maximum.x = maxf(maximum.x, point.x)
-		maximum.y = maxf(maximum.y, point.y)
-	return Rect2(minimum, maximum - minimum)
 
 
 func get_camera_fit_rect() -> Rect2:
@@ -254,9 +246,27 @@ func _panel_width() -> float:
 func _on_main_resized() -> void:
 	if region_info_panel == null:
 		return
+	_layout_hud()
 	region_info_panel.set_panel_width(_panel_width())
 	if region_info_controller != null:
 		_apply_panel_layout(region_info_controller.is_open(), false)
+
+
+func _layout_hud() -> void:
+	var top: float = $TopBar.size.y
+	var bottom: float = $BottomBar.size.y
+	camera.offset_top = top
+	camera.offset_bottom = -bottom
+	region_info_panel.offset_top = top
+	region_info_panel.offset_bottom = -bottom
+	map_mode_selector.position.y = top + CAMERA_LAYOUT_MARGIN
+	map_mode_selector.set_available_height(size.y - top - bottom - CAMERA_LAYOUT_MARGIN * 2.0)
+	if status.is_warning():
+		status.position = Vector2((size.x - status.MESSAGE_WIDTH) * 0.5, top + 8.0)
+	else:
+		status.size = Vector2(320.0, 0.0)
+		status.position = (size - status.size) * 0.5
+	_on_map_area_resized()
 
 
 func _on_panel_open_changed(is_open: bool) -> void:

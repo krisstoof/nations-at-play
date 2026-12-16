@@ -38,6 +38,10 @@ func get_region_geometry(id: String) -> Dictionary:
 	return _geometry.get(id, {}).duplicate(true)
 
 
+func get_projected_area_m2(id: String) -> float:
+	return float(_geometry.get(id, {}).get("projected_area_m2", 0.0))
+
+
 func get_region_ids() -> Array[String]:
 	var ids: Array[String] = []
 	ids.assign(_geometry.keys())

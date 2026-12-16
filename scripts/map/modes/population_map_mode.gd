@@ -24,23 +24,28 @@ func prepare(catalog: WorldCatalog, renderer: Node) -> Dictionary:
 		if snapshot != null and PopulationScale.classify(value) >= 0:
 			rendered_available += 1
 
-	# A single rendered country's ADM1 snapshots define its national total. The
-	# complete aggregation set comes from WorldCatalog, never from renderer IDs.
-	var country_id := ""
-	var country_name := ""
-	var expected_ids: Array[String] = []
 	var ambiguous_country := rendered_countries.size() > 1
 	var has_rendered_adm1 := rendered_levels.has(1)
-	if rendered_countries.size() == 1 and has_rendered_adm1:
-		country_id = str(rendered_countries.keys()[0])
-		expected_ids = catalog.get_region_ids_at_level(country_id, 1)
-		var country := catalog.get_country(country_id)
-		if country != null:
-			country_name = country.name
-	else:
-		country_id = ""
-		country_name = ""
+	var country_id := str(rendered_countries.keys()[0]) if rendered_countries.size() == 1 and has_rendered_adm1 else ""
+	var legend := country_summary(catalog, country_id)
+	legend.merge({
+		"classes": PopulationScale.get_classes(),
+		"missing_color": PopulationScale.NO_DATA_COLOR,
+		"missing_label": PopulationScale.NO_DATA_LABEL,
+		"is_aggregate_ambiguous": ambiguous_country,
+		"unit": "osoby",
+	}, true)
+	if not has_rendered_adm1 or ambiguous_country:
+		legend.expected_count = rendered_ids.size()
+		legend.available_count = rendered_available
+	legend.has_data = legend.has_data or rendered_available > 0
+	return {"ok": true, "colors": colors, "legend": legend}
 
+
+static func country_summary(catalog: WorldCatalog, country_id: String) -> Dictionary:
+	var country := catalog.get_country(country_id)
+	var country_name := country.name if country != null else ""
+	var expected_ids := catalog.get_region_ids_at_level(country_id, 1)
 	var available := 0
 	var total := 0
 	var source_ids := {}
@@ -64,22 +69,16 @@ func prepare(catalog: WorldCatalog, renderer: Node) -> Dictionary:
 	var homogeneous := source_ids.size() <= 1 and source_names.size() <= 1 \
 		and reference_dates.size() <= 1 and synthetic_flags.size() <= 1
 	var aggregate_is_valid := complete and homogeneous and not country_id.is_empty() and not country_name.is_empty()
-	var legend := {
-		"classes": PopulationScale.get_classes(),
-		"missing_color": PopulationScale.NO_DATA_COLOR,
-		"missing_label": PopulationScale.NO_DATA_LABEL,
-		"available_count": available if not ambiguous_country else rendered_available,
-		"expected_count": expected_ids.size() if has_rendered_adm1 and not ambiguous_country else rendered_ids.size(),
-		"has_data": rendered_available > 0 or available > 0,
+	return {
+		"available_count": available,
+		"expected_count": expected_ids.size(),
+		"has_data": available > 0,
 		"is_complete": aggregate_is_valid,
 		"total_population": total if aggregate_is_valid else null,
-		"country_id": country_id if not ambiguous_country else "",
-		"country_name": country_name if not ambiguous_country else "",
+		"country_id": country_id,
+		"country_name": country_name,
 		"reference_date": reference_dates.keys()[0] if aggregate_is_valid and reference_dates.size() == 1 else "",
 		"source": source_names.keys()[0] if aggregate_is_valid and source_names.size() == 1 else "",
 		"is_synthetic": synthetic_flags.keys()[0] if homogeneous and synthetic_flags.size() == 1 else false,
 		"is_heterogeneous": not homogeneous and available > 0,
-		"is_aggregate_ambiguous": ambiguous_country,
-		"unit": "osoby",
 	}
-	return {"ok": true, "colors": colors, "legend": legend}

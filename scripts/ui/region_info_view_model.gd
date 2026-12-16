@@ -23,6 +23,10 @@ var population_reference_date_text := ""
 var population_source := ""
 var population_is_synthetic := false
 var population_status := ""
+var county_count := ""
+var population_share := ""
+var area_text := NO_DATA
+var density_text := NO_DATA
 
 
 func _init(catalog: WorldCatalog, selected_region_id: String) -> void:
@@ -53,6 +57,27 @@ func _init(catalog: WorldCatalog, selected_region_id: String) -> void:
 	population_is_synthetic = snapshot.is_synthetic
 	if population_is_synthetic:
 		population_status = "Dane testowe"
+
+
+func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summary: Dictionary) -> void:
+	var children := catalog.get_children(region_id)
+	if not children.is_empty():
+		county_count = format_population(children.size())
+	var snapshot := catalog.get_population_snapshot(region_id)
+	var area_km2 := area_m2 / 1_000_000.0
+	if area_km2 > 0.0 and is_finite(area_km2):
+		area_text = "%s km²" % format_decimal(area_km2, 1)
+		if snapshot != null:
+			density_text = "%s os./km²" % format_decimal(snapshot.total_population / area_km2, 1)
+	if snapshot != null and catalog.get_region(region_id).admin_level == 1 and country_summary.get("is_complete", false):
+		var total: int = country_summary.total_population
+		if total > 0 and not snapshot.reference_date.is_empty():
+			population_share = "%s%%" % format_decimal(100.0 * snapshot.total_population / total, 2)
+
+
+static func format_decimal(value: float, decimals: int) -> String:
+	var parts := ("%.*f" % [decimals, value]).split(".")
+	return format_population(int(parts[0])) + "," + parts[1]
 
 
 static func format_population(value: int) -> String:

@@ -9,16 +9,24 @@ const RegionSelectionScript = preload("res://scripts/map/region_selection.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const RegionInfoViewModelScript = preload("res://scripts/ui/region_info_view_model.gd")
 
+const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
+
+const MapData = preload("res://scripts/data/map_data_loader.gd")
+
+var _map_data: MapData
+var _country_summaries := {}
 var _catalog: WorldCatalog
 var _selection_controller: SelectionController
 var _panel: RegionInfoPanelScript
 var _configured := false
 
 
-func configure(catalog: WorldCatalog, selection_controller: SelectionController, panel: RegionInfoPanelScript) -> Error:
+func configure(catalog: WorldCatalog, selection_controller: SelectionController, panel: RegionInfoPanelScript,
+		map_data: MapData = null) -> Error:
 	if _configured or catalog == null or selection_controller == null or panel == null:
 		return ERR_INVALID_PARAMETER
 	_catalog = catalog
+	_map_data = map_data
 	_selection_controller = selection_controller
 	_panel = panel
 	_selection_controller.selection_changed.connect(_on_selection_changed)
@@ -48,6 +56,11 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 		_panel.set_view_model(null)
 		_set_open(false)
 		return
+	var region := _catalog.get_region(current_region_id)
+	if not _country_summaries.has(region.country_id):
+		_country_summaries[region.country_id] = PopulationMode.country_summary(_catalog, region.country_id)
+	var area := _map_data.get_projected_area_m2(current_region_id) if _map_data != null else 0.0
+	view_model.set_derived_statistics(_catalog, area, _country_summaries[region.country_id])
 	_panel.set_view_model(view_model)
 	_set_open(true)
 
