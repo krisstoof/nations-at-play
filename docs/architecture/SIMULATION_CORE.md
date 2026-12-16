@@ -6,6 +6,8 @@ Konfiguracja polskiego scenariusza w `main.gd` ma ID `poland-2025`, datę 2025-0
 
 Silnik udostępnia `execute_command({"type": "step"})` i `step()`. Pojedynczy prawidłowy krok zwiększa licznik o jeden i zwraca wynik oraz pustą listę zmienionych regionów. Błędne polecenie i ponowna inicjalizacja są odrzucane bez zmiany poprzedniego stanu. Krok jest neutralny i nie zależy od czasu rzeczywistego. Przyszły zegar #16 może wywoływać to API, zachowując obsługę pauzy i prędkości we własnym komponencie.
 
+Każdy wynik polecenia zawiera `success`, `error`, `step_index` i `changed_region_ids` typu `Array[String]`, także przy odrzuceniu. Przed inicjalizacją polecenia zwracają `ERR_UNCONFIGURED`; niepoprawne polecenie po inicjalizacji zwraca `ERR_INVALID_PARAMETER`. Niepoprawny typ katalogu również skutkuje `ERR_INVALID_PARAMETER` i nie blokuje kolejnej próby inicjalizacji.
+
 `WorldStateReader` dostarcza odczyt wartości domenowych, kopię listy identyfikatorów oraz wyniki agregacji. Istniejące obiekty domenowe mają publiczne właściwości tylko do odczytu. Agregacja korzysta z hierarchii `WorldState`, zatrzymuje się na aktywnych jednostkach i pokazuje niekompletność danych, gdy brakuje populacji albo pokrycia. UI otrzymuje czytnik, a `main.gd` składa zależności. Wynik zmiany regionów może być przekazany przez sygnał `regions_changed`; pusta lista nie odświeża mapy ani panelu.
 
 Panel, legenda i choroplety czytają bieżącą populację z tego samego czytnika. Dane historyczne opisujące pochodzenie pozostają w katalogu. Gdy wartość odbiega od bazowego pomiaru, panel oznacza ją jako stan symulacji, a legenda nie przypisuje jej daty GUS. Wartości pochodne udziału i gęstości korzystają z bieżącej populacji. Przy braku pełnego agregatu udział kraju nie jest wyświetlany.

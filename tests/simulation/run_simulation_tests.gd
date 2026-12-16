@@ -6,6 +6,7 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const Snapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const Initializer = preload("res://scripts/simulation/scenario_initializer.gd")
 
 var passed := 0
 var failed := 0
@@ -37,7 +38,60 @@ func config(count: int) -> Dictionary:
 		"admin_level": 1, "infrastructure_index": 25, "expected_region_count": count}
 
 
+func accepts_string_ids(ids: Array[String]) -> bool:
+	return ids.is_empty()
+
+
+func test_validation() -> void:
+	var engine := SimulationEngine.new()
+	check(not engine.is_initialized(), "initially uninitialized")
+	check(engine.get_reader() == null, "reader before initialization")
+	check(engine.get_step_index() == 0, "step index before initialization")
+	check(engine.get_scenario_id().is_empty() and engine.get_start_date().is_empty(), "metadata before initialization")
+	check(accepts_string_ids(engine.get_active_region_ids()), "typed empty active IDs before initialization")
+	for result in [engine.step(), engine.execute_command({"type": "step"})]:
+		check(not result.success and result.error == ERR_UNCONFIGURED and result.step_index == 0,
+			"command before initialization rejected")
+		check(accepts_string_ids(result.changed_region_ids), "typed IDs in unconfigured result")
+	check(Initializer.create({}, config(3)).error == ERR_INVALID_PARAMETER, "initializer rejects dictionary catalog")
+	check(engine.initialize({}, config(3)) == ERR_INVALID_PARAMETER, "engine rejects dictionary catalog")
+	check(engine.initialize(null, config(3)) == ERR_INVALID_PARAMETER, "engine rejects null catalog")
+	check(not engine.is_initialized() and engine.get_reader() == null, "failed initialization leaves engine uninitialized")
+	check(engine.initialize(make_catalog(3), config(3)) == OK, "valid initialization after failures")
+	var reader = engine.get_reader()
+	var before_ids: Array[String] = reader.get_active_region_ids()
+	var before_aggregate: Dictionary = reader.aggregate_population("PL")
+	var before_states: Array = []
+	for id in before_ids:
+		var state = reader.get_region_state(id)
+		before_states.append([state.region_id, state.infrastructure_index, state.population.total_population,
+			state.territorial_control.owner_country_id, state.territorial_control.controller_country_id,
+			state.active_order_ids.duplicate()])
+	var invalid_commands: Array[Dictionary] = [
+		{"type": null}, {"type": 1}, {"type": 1.5}, {"type": true},
+		{"type": []}, {"type": {}}, {}, {"type": "unknown"}, {"type": "step", "extra": 1}
+	]
+	for command in invalid_commands:
+		var result: Dictionary = engine.execute_command(command)
+		check(not result.success and result.error == ERR_INVALID_PARAMETER and result.step_index == 0,
+			"invalid command rejected: %s" % [command])
+		check(accepts_string_ids(result.changed_region_ids), "typed IDs in rejected result")
+		check(engine.get_step_index() == 0 and reader.get_step_index() == 0, "rejection preserves step")
+		check(reader.get_active_region_ids() == before_ids and reader.aggregate_population("PL") == before_aggregate,
+			"rejection preserves world aggregate")
+		for i in before_ids.size():
+			var state = reader.get_region_state(before_ids[i])
+			check([state.region_id, state.infrastructure_index, state.population.total_population,
+				state.territorial_control.owner_country_id, state.territorial_control.controller_country_id,
+				state.active_order_ids] == before_states[i], "rejection preserves region state")
+	var valid: Dictionary = engine.step()
+	check(valid.success and valid.error == OK and valid.step_index == 1 and reader.get_step_index() == 1,
+		"valid step after rejected commands")
+	check(accepts_string_ids(valid.changed_region_ids), "typed IDs in successful result")
+
+
 func _initialize() -> void:
+	test_validation()
 	var uninitialized := SimulationEngine.new()
 	check(not uninitialized.step().success, "step before initialization rejected")
 	check(uninitialized.initialize(null, config(1)) != OK, "null catalog rejected")

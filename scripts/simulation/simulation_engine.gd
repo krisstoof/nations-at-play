@@ -38,7 +38,10 @@ func get_step_index() -> int:
 
 
 func get_active_region_ids() -> Array[String]:
-	return _world.get_active_region_ids() if _world != null else []
+	if _world != null:
+		return _world.get_active_region_ids()
+	var ids: Array[String] = []
+	return ids
 
 
 func get_scenario_id() -> String:
@@ -50,13 +53,15 @@ func get_start_date() -> String:
 
 
 func execute_command(command: Dictionary) -> Dictionary:
+	var changed_region_ids: Array[String] = []
 	if _world == null:
-		return {"success": false, "error": ERR_UNCONFIGURED, "step_index": _step_index}
-	if command.size() != 1 or command.get("type") != "step":
-		return {"success": false, "error": ERR_INVALID_PARAMETER, "step_index": _step_index}
+		return {"success": false, "error": ERR_UNCONFIGURED, "step_index": _step_index, "changed_region_ids": changed_region_ids}
+	var command_type: Variant = command.get("type")
+	if command.size() != 1 or not command_type is String or command_type != "step":
+		return {"success": false, "error": ERR_INVALID_PARAMETER, "step_index": _step_index, "changed_region_ids": changed_region_ids}
 	_step_index += 1
 	_reader._step_index = _step_index
-	return {"success": true, "error": OK, "step_index": _step_index, "changed_region_ids": []}
+	return {"success": true, "error": OK, "step_index": _step_index, "changed_region_ids": changed_region_ids}
 
 
 func step() -> Dictionary:
