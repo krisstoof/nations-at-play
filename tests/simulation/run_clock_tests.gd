@@ -74,6 +74,24 @@ func _initialize() -> void:
 	for i in 144 * 1000:
 		long_clock.advance(1.0 / 144.0)
 	check(long_engine.get_step_index() == 500, "1000 seconds at 144 FPS without drift")
+	for fps in [24, 60, 165, 240]:
+		var duration_engine = make_engine("2025-12-30")
+		var duration_clock := Clock.new()
+		duration_clock.configure(duration_engine)
+		duration_clock.set_speed(4)
+		duration_clock.set_paused(false)
+		var periods: Array[String] = []
+		duration_engine.month_closed.connect(func(summary): periods.append("%04d-%02d" % [summary.year, summary.month]))
+		duration_engine.year_closed.connect(func(year): periods.append(str(year)))
+		for i in fps * 600:
+			duration_clock.advance(1.0 / fps)
+		check(duration_engine.get_step_index() in [1199, 1200], "600 seconds at %d FPS and 4x" % fps)
+		# Floating-point frame durations can sum just below the exact boundary.
+		# A microsecond of real time must resolve that error without a full-frame drift.
+		duration_clock.advance(0.000001)
+		check(duration_engine.get_step_index() == 1200, "bounded long-run drift at %d FPS" % fps)
+		check(duration_engine.get_current_date() == "2029-04-13", "accelerated date at %d FPS" % fps)
+		check(periods.size() == 44 and periods[0] == "2025-12" and periods[1] == "2025", "accelerated month and year events at %d FPS" % fps)
 	var early_engine = make_engine()
 	var early_clock := Clock.new()
 	early_clock.configure(early_engine)
