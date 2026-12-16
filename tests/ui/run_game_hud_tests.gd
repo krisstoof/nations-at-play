@@ -65,7 +65,26 @@ func _run() -> void:
 	var other_id := "PL-ADM1-04"
 	_check(top.get_theme_stylebox("panel") == bottom.get_theme_stylebox("panel"), "bars share the theme")
 	_check(selector.get_theme_stylebox("panel") == territory.get_theme_stylebox("panel"), "panels share the theme")
-	_check(top._date.text == "01.01.2025" and top._pause.disabled and top._speeds[4].disabled, "scenario date and disabled clock")
+	_check(top._date.text == "01.01.2025" and not top._pause.disabled and not top._speeds[4].disabled, "scenario date and enabled clock")
+	top._step.pressed.emit()
+	_check(top._date.text == "02.01.2025" and main.simulation_engine.get_step_index() == 1, "manual day updates date")
+	for speed in [1, 2, 4]:
+		top._speeds[speed].pressed.emit()
+		_check(main.simulation_runner.clock.get_speed() == speed and not main.simulation_runner.clock.is_paused(), "speed starts clock")
+	top._pause.pressed.emit()
+	_check(main.simulation_runner.clock.is_paused() and not top._step.disabled, "pause enables manual step")
+	top._speeds[2].pressed.emit()
+	main.simulation_runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(main.simulation_runner.clock.is_paused(), "focus loss pauses clock")
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_SPACE
+	key.pressed = true
+	main.simulation_runner._input(key)
+	_check(not main.simulation_runner.clock.is_paused(), "space resumes clock once")
+	key.echo = true
+	main.simulation_runner._input(key)
+	_check(not main.simulation_runner.clock.is_paused(), "key repeat ignored")
+	main.simulation_runner.clock.set_paused(true)
 	_check(selector.get_mode_button(Modes.Mode.ADMINISTRATIVE).button_pressed, "administrative mode starts active")
 	_check(main.atlas_overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE, "compass ignores mouse")
 	_check(ViewModel.format_decimal(35558.5, 1) == "35 558,5", "Polish decimal formatting")

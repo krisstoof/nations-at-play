@@ -13,6 +13,15 @@ static func is_valid(value: String) -> bool:
 	var day := parts[2].to_int()
 	if year < 1 or month < 1 or month > 12:
 		return false
-	var leap := year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+	var leap := is_leap_year(year)
 	var days := [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 	return day >= 1 and day <= days[month - 1]
+
+
+static func is_leap_year(year: int) -> bool:
+	return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+
+static func days_in_month(year: int, month: int) -> int:
+	var days := [31, 29 if is_leap_year(year) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+	return days[month - 1]

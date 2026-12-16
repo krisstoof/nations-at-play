@@ -1,11 +1,12 @@
 extends RefCounted
 
 var _world
-var _step_index := 0
+var _engine: WeakRef
 
 
-func _init(world) -> void:
+func _init(world, engine) -> void:
 	_world = world
+	_engine = weakref(engine)
 
 
 func get_region_state(id: String):
@@ -25,5 +26,11 @@ func aggregate_population(id: String) -> Dictionary:
 	return _world.aggregate_population(id)
 
 
-func get_step_index() -> int:
-	return _step_index
+func get_step_index():
+	var engine = _engine.get_ref()
+	return engine.get_step_index() if engine != null else null
+
+
+func get_current_date():
+	var engine = _engine.get_ref()
+	return engine.get_current_date() if engine != null else null
