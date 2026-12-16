@@ -13,3 +13,7 @@ Przejście do kolejnego miesiąca zwraca podsumowanie kończonego miesiąca: rok
 `SimulationRunner` przekazuje delta i intencje HUD do zegara. Space przełącza pauzę, 1/2/3 wybierają 1×/2×/4× i wznawiają grę, N wykonuje dzień na pauzie. Utrata fokusu włącza pauzę, a powrót nie wznawia gry. Dane zegara obejmują prędkość, pauzę, akumulator i jego resztę; zapis na dysk pozostaje poza zakresem.
 
 Wyniki zależą od kolejności wykonanych kroków, nie od prędkości ani klatek renderowania. Pomiary testu `run_clock_tests.gd` dotyczą wyłącznie neutralnych kroków na syntetycznym katalogu 16 regionów, nie przewidują kosztu gospodarki.
+
+Test HUD przekazuje zdarzenia klawiszy przez `SubViewport.push_input`, sprawdza fokus przycisku i pól tekstowych oraz zegar przy otwartym panelu i mapie ludności. Sprawdza zachowanie zaznaczenia, przesunięcia i przybliżenia kamery. Wariant `--real` używa lokalnych danych PRG. Powiadomienie o utracie fokusu jest w teście symulowane, a nie wywoływane przez przełączenie okien systemu.
+
+Test zegara obejmuje 600 sekund przy 24, 60, 165 i 240 FPS oraz 4×, w tym granice miesięcy i lat. Reprezentacja ułamkowego czasu klatki może umieścić wynik nieznacznie przed granicą dnia; test wymaga osiągnięcia oczekiwanego kroku po dodatkowej mikrosekundzie czasu rzeczywistego.

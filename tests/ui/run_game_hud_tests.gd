@@ -85,6 +85,7 @@ func _run() -> void:
 	main.simulation_runner._input(key)
 	_check(not main.simulation_runner.clock.is_paused(), "key repeat ignored")
 	main.simulation_runner.clock.set_paused(true)
+	await _test_clock_input(viewport, main, top, selection, region_id)
 	_check(selector.get_mode_button(Modes.Mode.ADMINISTRATIVE).button_pressed, "administrative mode starts active")
 	_check(main.atlas_overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE, "compass ignores mouse")
 	_check(ViewModel.format_decimal(35558.5, 1) == "35 558,5", "Polish decimal formatting")
@@ -242,6 +243,66 @@ func _capture(viewport: SubViewport, main: Control, region_id: String) -> void:
 			await RenderingServer.frame_post_draw
 			var path := "res://.godot/hud-%d-%s.png" % [resolution.x, state]
 			_check(viewport.get_texture().get_image().save_png(path) == OK, "saved " + path)
+
+
+func _send_key(viewport: SubViewport, code: Key) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = true
+	viewport.push_input(event)
+	event = InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = false
+	viewport.push_input(event)
+
+
+func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: String) -> void:
+	var runner = main.simulation_runner
+	runner.set_process(false)
+	selection.select(region_id)
+	main.map_mode_selector.get_mode_button(Modes.Mode.POPULATION).pressed.emit()
+	await _settle()
+	main.camera.zoom_at(main.camera.size / 2.0, 4.0)
+	main.camera._process(2.0)
+	main.camera.pan_by(Vector2(35.0, 20.0))
+	var position: Vector2 = main.camera.camera_state.position
+	var zoom: float = main.camera.camera_state.zoom
+	var before: int = main.simulation_engine.get_step_index()
+	_send_key(viewport, KEY_N)
+	_check(main.simulation_engine.get_step_index() == before + 1 and top._date.text == "03.01.2025", "keyboard N updates HUD")
+	for pair in [[KEY_1, 1], [KEY_2, 2], [KEY_3, 4]]:
+		_send_key(viewport, pair[0])
+		_check(runner.clock.get_speed() == pair[1] and not runner.clock.is_paused(), "keyboard speed %d" % pair[1])
+	_send_key(viewport, KEY_N)
+	_check(main.simulation_engine.get_step_index() == before + 1, "keyboard N does not step while running")
+	_send_key(viewport, KEY_SPACE)
+	_check(runner.clock.is_paused(), "keyboard space pauses")
+	top._pause.grab_focus()
+	_send_key(viewport, KEY_SPACE)
+	_check(not runner.clock.is_paused(), "space with button focus toggles once")
+	var edit := LineEdit.new()
+	main.add_child(edit)
+	edit.grab_focus()
+	_send_key(viewport, KEY_SPACE)
+	_send_key(viewport, KEY_N)
+	_check(not runner.clock.is_paused() and main.simulation_engine.get_step_index() == before + 1, "text focus suppresses shortcuts")
+	edit.queue_free()
+	var multiline := TextEdit.new()
+	main.add_child(multiline)
+	multiline.grab_focus()
+	_send_key(viewport, KEY_1)
+	_check(runner.clock.get_speed() == 4, "multiline text focus suppresses shortcuts")
+	multiline.queue_free()
+	runner.clock.advance(2.0)
+	_check(main.simulation_engine.get_step_index() == before + 5 and top._date.text == "07.01.2025", "running clock updates HUD in population mode")
+	runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(runner.clock.is_paused(), "window focus loss pauses")
+	_check(selection.get_selected_region_id() == region_id and main.region_info_panel.visible, "selection survives clock input")
+	_check(main.camera.camera_state.position.is_equal_approx(position) and is_equal_approx(main.camera.camera_state.zoom, zoom), "camera survives clock input")
+	selection.clear()
+	main.map_mode_selector.get_mode_button(Modes.Mode.ADMINISTRATIVE).pressed.emit()
+	main.camera.reset_view()
+	runner.set_process(true)
 
 
 func _verify_window_resize() -> void:
