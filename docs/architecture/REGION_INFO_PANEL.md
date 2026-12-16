@@ -17,6 +17,8 @@ Brak `PopulationSnapshot` daje „Brak danych” oraz puste datę i źródło. N
 
 Loader `PopulationDataLoader` weryfikuje zestaw GUS 2024 i rejestruje snapshoty atomowo w `WorldCatalog` przed `seal()`. Brak lub błąd w opcjonalnym zestawie ludności nie blokuje poprawnej mapy. Szczegóły plików, hashy, źródła i testów opisuje [format danych ludności](../data/POPULATION_DATA_FORMAT.md).
 
+Liczba podległych powiatów pojawia się dla dostępnego ADM2. Udział kraju korzysta z tego samego kompletnego, jednorodnego zbioru ADM1 co legenda. Powierzchnia geometryczna to zaimportowane `projected_area_m2` w EPSG:2180 podzielone przez milion. Gęstość obliczona dzieli liczbę mieszkańców przez tę powierzchnię. Obie wartości są zaokrąglane do jednego miejsca, udział do dwóch.
+
 ## Panel, wejście i kamera
 
 Panel jest osobną warstwą UI nad atlasem, poza `MapRoot`. Ma stałą kontrolkę zamknięcia i przewijaną zawartość. `PanelContainer` oraz `ScrollContainer` przechwytują wejście myszy; etykiety przekazują przewijanie do kontenera. Zamykanie przez × wywołuje `clear()` istniejącego stanu selekcji. Escape korzysta z mechanizmu kamery: najpierw anuluje aktywny gest, a kolejne użycie bez aktywnego gestu czyści selekcję. Home resetuje kamerę, ale selekcja i panel pozostają otwarte.
@@ -27,7 +29,7 @@ Przy kliknięciu `RegionSelectionController` zapisuje wynik `camera.screen_to_ma
 
 Odroczone przesunięcie ma token layoutu i ID selekcji. Zamknięcie panelu, kolejny resize lub wybór innego regionu unieważnia poprzednie wywołanie, więc nie przesunie ono kamery do nieaktualnego punktu. Widoczność nie jest wymuszana po panowaniu przez gracza; kamera reaguje tylko na zmianę selekcji lub layoutu.
 
-`AtlasOverlay` otrzymuje szerokość zarezerwowaną przez panel. Przesuwa kompas i podziałkę do obszaru mapy, zachowując stałe położenie nagłówka, stopki i atrybucji. Wymiary i szerokość panelu są wyrażone w logicznych pikselach Godota i respektują `window/stretch/mode = "canvas_items"`.
+`AtlasOverlay` otrzymuje szerokość zarezerwowaną przez panel. Przesuwa kompas do obszaru mapy. Podziałka i atrybucje należą do dolnego paska opisanego w [architekturze HUD](GAME_HUD.md). Wymiary i szerokość panelu są wyrażone w logicznych pikselach Godota i respektują `window/stretch/mode = "canvas_items"`.
 
 ## Testowanie
 

@@ -3,9 +3,6 @@ class_name MapLegendPanel
 
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
-const TEXT_COLOR := Color("e6e9e9")
-const MUTED_COLOR := Color("a4b7c5")
-const GOLD_COLOR := Color("d1b477")
 
 var _rows: Array[Dictionary] = []
 var _unit_label: Label
@@ -19,23 +16,21 @@ var _status_label: Label
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_theme_constant_override("separation", 7)
-	var heading := _label("LUDNOŚĆ", 15, GOLD_COLOR, true)
+	var heading := _label("LUDNOŚĆ", &"Heading")
 	add_child(heading)
-	_unit_label = _label("Liczba mieszkańców · osoby", 13, MUTED_COLOR)
+	_unit_label = _label("Liczba mieszkańców · osoby", &"Secondary")
 	add_child(_unit_label)
 	var divider := HSeparator.new()
-	divider.add_theme_color_override("separator", Color("354756"))
 	add_child(divider)
 	for definition in PopulationScale.get_classes():
 		_add_row(definition.label, definition.color)
 	_add_row(PopulationScale.NO_DATA_LABEL, PopulationScale.NO_DATA_COLOR)
-	_coverage_label = _label("", 12, MUTED_COLOR)
-	_total_caption = _label("", 13, MUTED_COLOR, true)
-	_total_label = _label("", 18, TEXT_COLOR, true)
-	_date_label = _label("", 12, MUTED_COLOR)
-	_source_label = _label("", 12, MUTED_COLOR)
-	_status_label = _label("", 12, GOLD_COLOR)
+	_coverage_label = _label("", &"Secondary")
+	_total_caption = _label("", &"Secondary")
+	_total_label = _label("", &"Metric")
+	_date_label = _label("", &"Secondary")
+	_source_label = _label("", &"Secondary")
+	_status_label = _label("", &"Heading")
 	for label in [_coverage_label, _total_caption, _total_label, _date_label, _source_label, _status_label]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		add_child(label)
@@ -65,6 +60,8 @@ func set_legend(value: Dictionary) -> void:
 		_status_label.text = "Suma kraju niedostępna dla niepełnych danych"
 	elif complete and value.get("is_synthetic", false):
 		_status_label.text = "Dane testowe"
+	for label in [_coverage_label, _total_caption, _total_label, _date_label, _source_label, _status_label]:
+		label.visible = not label.text.is_empty()
 
 
 func get_country_caption_text() -> String:
@@ -80,20 +77,17 @@ func _add_row(text: String, color: Color) -> void:
 	swatch.color = color
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(swatch)
-	var label := _label(text, 13, TEXT_COLOR)
+	var label := _label(text, &"Secondary")
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(label)
 	_rows.append({"color": color, "swatch": swatch, "label": label})
 	add_child(row)
 
 
-func _label(text: String, size: int, color: Color, bold := false) -> Label:
+func _label(text: String, variation: StringName) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", color)
+	label.theme_type_variation = variation
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if bold:
-		label.add_theme_color_override("font_outline_color", Color("0d1622"))
-		label.add_theme_constant_override("outline_size", 1)
 	return label

@@ -1,0 +1,220 @@
+extends SceneTree
+
+const MainScene = preload("res://scenes/main.tscn")
+const Fixture = preload("res://tests/map/map_fixture.gd")
+const Modes = preload("res://scripts/map/modes/map_mode_controller.gd")
+const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
+const DETAILS := "Padding/Content/Scroll/Details/"
+const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
+
+var _checks := 0
+var _errors := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(condition: bool, message: String) -> void:
+	_checks += 1
+	if not condition:
+		_errors += 1
+		printerr("FAIL: ", message)
+
+
+func _settle() -> void:
+	for frame in 5:
+		await process_frame
+
+
+func _run() -> void:
+	var real := "--real" in OS.get_cmdline_user_args()
+	var fixture := Fixture.new()
+	var viewport := SubViewport.new()
+	viewport.size = SIZES[0]
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
+	var main := MainScene.instantiate()
+	if main.get_script() == null:
+		printerr("Main scene script failed to load")
+		main.free()
+		quit(1)
+		return
+	if not real:
+		if fixture.setup() != OK or fixture.load_mesh(fixture.source) != OK:
+			printerr("Cannot prepare HUD fixture")
+			quit(1)
+			return
+		fixture.remove_map_labels()
+		main.data_directory = fixture.directory
+	viewport.add_child(main)
+	await _settle()
+	if not main._data_initialized:
+		printerr("HUD fixture did not initialize")
+		quit(1)
+		return
+
+	var top: PanelContainer = main.get_node("TopBar")
+	var bottom: PanelContainer = main.get_node("BottomBar")
+	var selector: MapModeSelector = main.map_mode_selector
+	var territory: RegionInfoPanel = main.region_info_panel
+	var selection = main.selection_controller.get_selection_state()
+	var region_id := "PL-ADM1-28" if real else Fixture.ID
+	var other_id := "PL-ADM1-04"
+	_check(top.get_theme_stylebox("panel") == bottom.get_theme_stylebox("panel"), "bars share the theme")
+	_check(selector.get_theme_stylebox("panel") == territory.get_theme_stylebox("panel"), "panels share the theme")
+	_check(top._date.text == "01.01.2025" and top._pause.disabled and top._speeds[4].disabled, "scenario date and disabled clock")
+	_check(selector.get_mode_button(Modes.Mode.ADMINISTRATIVE).button_pressed, "administrative mode starts active")
+	_check(main.atlas_overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE, "compass ignores mouse")
+	_check(ViewModel.format_decimal(35558.5, 1) == "35 558,5", "Polish decimal formatting")
+	_check(ViewModel.format_population(5508322) == "5 508 322", "Polish grouping")
+	_check((main.map_label_layer != null) == real, "optional labels")
+	if not real:
+		_check(main.status.is_warning(), "missing optional layers show warning")
+		main.status._toggle.pressed.emit()
+		_check(not main.status._message.visible, "warnings can be dismissed")
+		main.status._toggle.pressed.emit()
+		_check(main.status._message.visible, "warnings can be reopened")
+
+	for resolution: Vector2i in SIZES:
+		viewport.size = resolution
+		for mode in [Modes.Mode.ADMINISTRATIVE, Modes.Mode.POPULATION]:
+			selector.get_mode_button(mode).pressed.emit()
+			_check(selector.get_mode_button(mode).button_pressed, "requested mode becomes active")
+			for collapsed in [false, true]:
+				selector.set_collapsed(collapsed)
+				for opened in [false, true]:
+					if opened:
+						selection.select(region_id)
+					else:
+						territory.close_requested.emit()
+					await _settle()
+					_check(territory.visible == opened, "territory follows selection")
+					_check(selector.get_legend_panel().is_visible_in_tree() == (not collapsed and mode == Modes.Mode.POPULATION), "legend visibility")
+					_check(selector.size.x < 80.0 if collapsed else selector.size.x >= 240.0, "selector width")
+					_check(not selector.get_global_rect().intersects(top.get_global_rect()) and not selector.get_global_rect().intersects(bottom.get_global_rect()), "selector fits between bars")
+					if opened:
+						_check(not selector.get_global_rect().intersects(territory.get_global_rect()), "side panels do not collide")
+					for zoom in [1.0, 2.0, 4.0, 8.0, 16.0]:
+						main.camera.reset_view()
+						if zoom > 1.0:
+							main.camera.zoom_at(main.camera.size / 2.0, zoom)
+							main.camera._process(2.0)
+						var fit: Rect2 = main.get_camera_fit_rect()
+						_check(fit.is_equal_approx(main.camera.camera_state.fit_rect), "camera uses current HUD geometry")
+						_check(is_equal_approx(main.camera.camera_state.zoom, zoom), "logical zoom")
+						var expected_lod := 0
+						if real and zoom >= 4.0:
+							expected_lod = 2 if zoom >= 8.0 else 1
+						_check(main.renderer.get_active_adm2_lod() == expected_lod, "LOD follows logical zoom")
+						if main.map_label_layer != null:
+							_check_label_exclusions(main)
+						if zoom == 1.0:
+							var bounds: Rect2 = main.renderer.get_map_bounds()
+							var projected := Rect2(main.camera.map_to_screen(bounds.position), bounds.size * main.camera.get_effective_scale())
+							_check(fit.encloses(projected), "Home fits the whole map between the panels")
+						else:
+							selector.set_collapsed(not collapsed)
+							await _settle()
+							_check(is_equal_approx(main.camera.camera_state.zoom, zoom), "collapse preserves logical zoom")
+							selector.set_collapsed(collapsed)
+							await _settle()
+
+	await _verify_legend_scroll(viewport, main)
+	selection.select(region_id)
+	await _settle()
+	var count: Label = territory.get_node(DETAILS + "CountyCount")
+	var population: Label = territory.get_node(DETAILS + "PopulationValue")
+	_check(count.visible == real, "county count shown only when ADM2 exists")
+	_check((population.text != ViewModel.NO_DATA) == real, "optional population is not converted to zero")
+	if real:
+		_check(territory.get_node(DETAILS + "Area").text.ends_with("km²"), "projected area from PRG")
+		_check(territory.get_node(DETAILS + "Density").text.ends_with("os./km²"), "derived population density")
+		_check(territory.get_node(DETAILS + "PopulationShare").visible, "complete population share")
+		var region_name: Label = territory.get_node(DETAILS + "Name")
+		var previous := region_name.text
+		selection.select(other_id)
+		_check(region_name.text != previous and territory.visible, "same panel updates on selection")
+		if "--capture" in OS.get_cmdline_user_args():
+			await _capture(viewport, main, region_id)
+			await _verify_window_resize()
+	viewport.queue_free()
+	await process_frame
+	if not real:
+		fixture.cleanup()
+	print("HUD tests: %d passed, %d failed" % [_checks - _errors, _errors])
+	quit(0 if _errors == 0 else 1)
+
+
+func _verify_legend_scroll(viewport: SubViewport, main: Control) -> void:
+	var previous_size := viewport.size
+	viewport.size = Vector2i(1280, 400)
+	main.map_mode_controller.set_mode(Modes.Mode.POPULATION)
+	main.map_mode_selector.set_collapsed(false)
+	main.camera.reset_view()
+	await _settle()
+	var scroll: ScrollContainer = main.map_mode_selector.get_legend_panel().get_parent()
+	_check(scroll.get_v_scroll_bar().visible, "short viewport makes legend scrollable")
+	var point := scroll.get_global_rect().get_center()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.position = point
+	wheel.global_position = point
+	viewport.push_input(wheel, true)
+	await _settle()
+	_check(scroll.scroll_vertical > 0, "wheel scrolls the legend")
+	_check(is_equal_approx(main.camera.camera_state.target_zoom, 1.0), "legend wheel does not zoom map")
+	viewport.size = previous_size
+	await _settle()
+
+
+func _check_label_exclusions(main: Control) -> void:
+	for label_id in main.map_label_layer.get_visible_label_ids():
+		var rect: Rect2 = main.map_label_layer.get_label_rect(label_id)
+		for exclusion in main.get_map_exclusion_rects():
+			_check(not exclusion.intersects(rect), "map label avoids HUD")
+
+
+func _capture(viewport: SubViewport, main: Control, region_id: String) -> void:
+	var selection = main.selection_controller.get_selection_state()
+	for resolution: Vector2i in [SIZES[1], SIZES[2]]:
+		viewport.size = resolution
+		for state in ["administracyjna", "ludnosc", "terytorium", "oba-panele", "zwiniety", "powiaty"]:
+			var population_mode: bool = state in ["ludnosc", "oba-panele", "zwiniety"]
+			main.map_mode_controller.set_mode(Modes.Mode.POPULATION if population_mode else Modes.Mode.ADMINISTRATIVE)
+			main.map_mode_selector.set_collapsed(state == "zwiniety")
+			if state in ["terytorium", "oba-panele", "zwiniety"]:
+				selection.select(region_id)
+			else:
+				selection.clear()
+			await _settle()
+			main.camera.reset_view()
+			if state == "powiaty":
+				main.camera.zoom_at(main.camera.size / 2.0, 8.0)
+				main.camera._process(2.0)
+			await RenderingServer.frame_post_draw
+			var path := "res://.godot/hud-%d-%s.png" % [resolution.x, state]
+			_check(viewport.get_texture().get_image().save_png(path) == OK, "saved " + path)
+
+
+func _verify_window_resize() -> void:
+	root.mode = Window.MODE_WINDOWED
+	root.size = SIZES[1]
+	var main := MainScene.instantiate()
+	root.add_child(main)
+	await _settle()
+	if not main._data_initialized:
+		_check(false, "HUD opens in native window")
+		main.queue_free()
+		return
+	main.camera.zoom_at(main.camera.size / 2.0, 4.0)
+	main.camera._process(2.0)
+	var before: Vector2i = root.size
+	var zoom: float = main.camera.camera_state.zoom
+	root.size = SIZES[2]
+	await _settle()
+	_check(before != root.size, "running Godot window changes size")
+	_check(main.camera.camera_state.fit_rect.is_equal_approx(main.get_camera_fit_rect()), "camera refits after native resize: %s vs %s" % [main.camera.camera_state.fit_rect, main.get_camera_fit_rect()])
+	_check(is_equal_approx(main.camera.camera_state.zoom, zoom), "native resize preserves logical zoom")
+	main.queue_free()
