@@ -12,6 +12,7 @@ const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
 const MapModeSelectorScript = preload("res://scripts/ui/map_mode_selector.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const SimulationRunner = preload("res://scripts/simulation_runner.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
@@ -28,6 +29,7 @@ var region_info_controller: RegionInfoControllerScript
 var map_mode_controller: MapModeControllerScript
 var map_label_layer: MapLabelLayerScript
 var simulation_engine: SimulationEngine
+var simulation_runner: SimulationRunner
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
 var _reveal_generation := 0
@@ -155,6 +157,10 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_meters_per_map_unit = float(metadata.get("meters_per_map_unit", 0.0))
 	_on_camera_view_changed(camera.get_effective_scale())
 	_apply_panel_layout(false)
+	simulation_runner = SimulationRunner.new()
+	add_child(simulation_runner)
+	if simulation_runner.configure(simulation_engine, $TopBar) != OK:
+		return ERR_INVALID_DATA
 	status.hide()
 	_data_initialized = true
 	return OK

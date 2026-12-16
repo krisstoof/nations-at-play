@@ -1,0 +1,11 @@
+# Zegar symulacji
+
+`SimulationEngine` przechowuje datę rozpoczęcia, bieżącą datę i liczbę wykonanych dni. `SimulationCalendar` oblicza kolejny dzień kalendarza gregoriańskiego bez czasu systemowego; po 9999-12-31 krok zwraca błąd bez zmiany stanu. `WorldStateReader` odczytuje datę i indeks z silnika. Historyczna data pomiaru GUS nie ulega zmianie.
+
+`SimulationClock` jest niezależny od drzewa scen. Domyślnie jeden dzień trwa dwie sekundy przy 1×; prędkości 2× i 4× zwielokrotniają tempo, nie wielkość kroku. Zegar startuje na pauzie. Akumulator przechowuje całkowite mikrosekundy czasu symulacji i ułamkową resztę konwersji delta. Zmiana prędkości, pauza i ręczny krok zachowują dotychczasowy postęp. Pauza nie dodaje czasu ani nie przetwarza zaległości. Maksymalnie osiem kroków przypada na klatkę; reszta pozostaje w akumulatorze. Błąd kroku zatrzymuje zegar.
+
+Przejście do kolejnego miesiąca zwraca podsumowanie kończonego miesiąca: rok, miesiąc, datę końcową, faktyczną liczbę dni i indeks kroku. Przy przejściu roku kolejność sygnałów to zmiana daty, zamknięcie miesiąca, zamknięcie roku. Przechowywane jest tylko ostatnie podsumowanie. Neutralne kroki nie zmieniają regionów. Przyszłe inwestycje i gospodarka mogą wykorzystywać dzienne kroki i zdarzenia okresowe; nie są tu implementowane.
+
+`SimulationRunner` przekazuje delta i intencje HUD do zegara. Space przełącza pauzę, 1/2/3 wybierają 1×/2×/4× i wznawiają grę, N wykonuje dzień na pauzie. Utrata fokusu włącza pauzę, a powrót nie wznawia gry. Dane zegara obejmują prędkość, pauzę, akumulator i jego resztę; zapis na dysk pozostaje poza zakresem.
+
+Wyniki zależą od kolejności wykonanych kroków, nie od prędkości ani klatek renderowania. Pomiary testu `run_clock_tests.gd` dotyczą wyłącznie neutralnych kroków na syntetycznym katalogu 16 regionów, nie przewidują kosztu gospodarki.
