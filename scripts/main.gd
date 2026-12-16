@@ -38,6 +38,7 @@ func _ready() -> void:
 	$TopBar.resized.connect(_layout_hud)
 	$BottomBar.resized.connect(_layout_hud)
 	map_mode_selector.resized.connect(_on_map_area_resized)
+	map_mode_selector.collapse_changing.connect(_schedule_layout_reveal)
 	status.exclusions_changed.connect(_refresh_labels_after_layout)
 	_layout_hud()
 	resized.connect(_on_main_resized)
@@ -163,6 +164,13 @@ func _on_map_mode_requested(mode: int) -> void:
 
 
 func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
+	_schedule_layout_reveal()
+	map_mode_selector.set_active_mode(current_mode)
+	map_mode_selector.set_legend(map_mode_controller.get_legend())
+	_refresh_labels_after_layout()
+
+
+func _schedule_layout_reveal() -> void:
 	var selected_id := ""
 	var selected_point := Vector2.ZERO
 	var should_reveal := false
@@ -171,13 +179,10 @@ func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
 		selected_id = selection_controller.get_selected_region_id()
 		selected_point = selection_controller.get_selected_map_point()
 		should_reveal = _is_map_point_visible(selected_point, get_map_exclusion_rects())
-	map_mode_selector.set_active_mode(current_mode)
-	map_mode_selector.set_legend(map_mode_controller.get_legend())
 	_mode_reveal_generation += 1
 	if should_reveal:
 		call_deferred("_reveal_selected_after_mode_layout", selected_id, selected_point,
 			_mode_reveal_generation, _reveal_generation)
-	_refresh_labels_after_layout()
 
 
 ## Returns current overlay-control bounds in MapArea-local logical pixels.

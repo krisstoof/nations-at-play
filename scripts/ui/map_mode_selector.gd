@@ -2,6 +2,7 @@ extends PanelContainer
 class_name MapModeSelector
 
 signal mode_requested(mode: int)
+signal collapse_changing
 
 const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 const LegendPanel = preload("res://scripts/ui/map_legend_panel.gd")
@@ -15,7 +16,7 @@ var _heading := Label.new()
 var _collapse := Button.new()
 var _divider := HSeparator.new()
 var _active_mode := MapMode.Mode.ADMINISTRATIVE
-var _collapsed := false
+var _collapsed := true
 var _available_height := 620.0
 
 
@@ -54,6 +55,9 @@ func set_active_mode(mode: int) -> void:
 
 
 func set_collapsed(collapsed: bool) -> void:
+	if collapsed == _collapsed:
+		return
+	collapse_changing.emit()
 	_collapsed = collapsed
 	_heading.visible = not collapsed
 	_collapse.icon = preload("res://assets/ui/expand.svg") if collapsed else preload("res://assets/ui/collapse.svg")

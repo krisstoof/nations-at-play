@@ -509,6 +509,65 @@ func main_scene_visibility_tests() -> void:
 		await process_frame
 	check(camera.camera_state.position.is_equal_approx(deferred_pan_position),
 		"repeated mode switches preserve a manual camera position")
+	main.map_mode_controller.set_mode(MapModeController.Mode.POPULATION)
+	for level in [4.0, 8.0, 16.0]:
+		main.map_mode_selector.set_collapsed(true)
+		await process_frame
+		await process_frame
+		selection.get_selection_state().clear()
+		camera.camera_state.zoom = level
+		camera.camera_state.target_zoom = level
+		camera.camera_state.position = Vector2(180.0, 300.0) - mode_point * camera.get_effective_scale()
+		camera.camera_state._clamp_position()
+		camera._apply_transform()
+		var point := camera.map_to_viewport(mode_point)
+		_push_mouse_motion(root, point)
+		_push_button(root, MOUSE_BUTTON_LEFT, true, point)
+		_push_button(root, MOUSE_BUTTON_LEFT, false, point)
+		await process_frame
+		await process_frame
+		await process_frame
+		camera.camera_state.position = Vector2(180.0, 300.0) - mode_point * camera.get_effective_scale()
+		camera.camera_state._clamp_position()
+		camera._apply_transform()
+		check(main._is_map_point_visible(mode_point, main.get_map_exclusion_rects()),
+			"clicked point is visible before expansion at %sx" % level)
+		var expand_point: Vector2 = main.map_mode_selector._collapse.get_global_rect().get_center()
+		_push_mouse_motion(root, expand_point)
+		_push_button(root, MOUSE_BUTTON_LEFT, true, expand_point)
+		_push_button(root, MOUSE_BUTTON_LEFT, false, expand_point)
+		for frame in 5:
+			await process_frame
+		check(main._is_map_point_visible(mode_point, main.get_map_exclusion_rects()),
+			"expansion reveals clicked point at %sx" % level)
+		check(is_equal_approx(camera.camera_state.zoom, level),
+			"expansion preserves zoom at %sx" % level)
+		check(main.renderer.get_active_adm2_lod() == 0, "expansion preserves unavailable ADM2 LOD")
+		main.map_mode_selector.set_collapsed(true)
+		await process_frame
+		await process_frame
+		camera.camera_state.position = Vector2(-100.0, 300.0) - mode_point * camera.get_effective_scale()
+		camera.camera_state._clamp_position()
+		camera._apply_transform()
+		var offscreen_position := camera.camera_state.position
+		main.map_mode_selector.set_collapsed(false)
+		for frame in 5:
+			await process_frame
+		check(camera.camera_state.position.is_equal_approx(offscreen_position),
+			"expansion does not restore offscreen selection at %sx" % level)
+		main.map_mode_selector.set_collapsed(true)
+		await process_frame
+		await process_frame
+		camera.camera_state.position = Vector2(180.0, 300.0) - mode_point * camera.get_effective_scale()
+		camera.camera_state._clamp_position()
+		camera._apply_transform()
+		main.map_mode_selector.set_collapsed(false)
+		camera.user_interaction_started.emit()
+		var cancelled_position := camera.camera_state.position
+		for frame in 5:
+			await process_frame
+		check(camera.camera_state.position.is_equal_approx(cancelled_position),
+			"user interaction cancels pending expansion reveal at %sx" % level)
 	main.queue_free()
 	await process_frame
 	fixture.cleanup()
