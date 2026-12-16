@@ -67,11 +67,19 @@ func get_active_region_ids() -> Array[String]:
 
 
 func replace_region_state(state: RegionState) -> Error:
-	if state == null or not _states.has(state.region_id):
-		return ERR_INVALID_PARAMETER
-	if not _valid_state(_catalog, state):
-		return ERR_INVALID_PARAMETER
-	_states[state.region_id] = state
+	return replace_region_states([state])
+
+
+## Validate the complete batch before changing any region.
+func replace_region_states(states: Array) -> Error:
+	var pending := {}
+	for state in states:
+		if not state is RegionState or not _states.has(state.region_id) or pending.has(state.region_id):
+			return ERR_INVALID_PARAMETER
+		if not _valid_state(_catalog, state):
+			return ERR_INVALID_PARAMETER
+		pending[state.region_id] = state
+	_states.merge(pending, true)
 	return OK
 
 

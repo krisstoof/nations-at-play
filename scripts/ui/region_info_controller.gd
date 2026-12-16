@@ -77,8 +77,10 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 	_set_open(true)
 
 
-func refresh_state(_changed_ids: Array[String]) -> void:
-	_on_selection_changed("", _selection_controller.get_selected_region_id())
+func refresh_state(changed_ids: Array[String]) -> void:
+	var selected := _selection_controller.get_selected_region_id()
+	if selected in changed_ids:
+		_on_selection_changed("", selected)
 
 
 func _on_close_requested() -> void:

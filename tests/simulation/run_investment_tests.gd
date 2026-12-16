@@ -65,6 +65,48 @@ func _initialize() -> void:
 		check(not engine.execute_command(invalid).success and reader.get_investment_budget("PL") == before and engine.get_step_index() == step, "invalid command is atomic")
 	var near_limit = fixture.make_engine("9999-12-10")
 	check(near_limit.quote_infrastructure_investment(command).reason == "date_out_of_range", "end date limit")
+	var atomic = fixture.make_engine("2024-12-02")
+	check(atomic.execute_command(command).success and atomic.execute_command(other).success, "atomic fixture orders")
+	for i in 29:
+		atomic.step()
+	var second = atomic._world.get_region_state("R01")
+	check(atomic._world.replace_region_state(RegionState.new("R01", second.territorial_control, 99, second.population, second.active_order_ids)) == OK, "atomic fixture modifies second region")
+	var before_atomic := [atomic.get_current_date(), atomic.get_step_index(), atomic.get_investment_budget("PL"),
+		atomic.get_last_month_summary(), atomic._days_in_period, atomic.get_active_investments("PL"),
+		atomic.get_reader().get_region_state("R00"), atomic.get_reader().get_region_state("R01")]
+	var emitted: Array[String] = []
+	atomic.investment_progressed.connect(func(_value): emitted.append("progress"))
+	atomic.investment_completed.connect(func(_value): emitted.append("complete"))
+	atomic.regions_changed.connect(func(_value): emitted.append("region"))
+	atomic.date_changed.connect(func(_value): emitted.append("date"))
+	atomic.month_closed.connect(func(_value): emitted.append("month"))
+	atomic.year_closed.connect(func(_value): emitted.append("year"))
+	var failed_step: Dictionary = atomic.step()
+	check(not failed_step.success and failed_step.error == ERR_INVALID_DATA and failed_step.changed_region_ids.is_empty(), "invalid completion rejects step")
+	check(before_atomic == [atomic.get_current_date(), atomic.get_step_index(), atomic.get_investment_budget("PL"),
+		atomic.get_last_month_summary(), atomic._days_in_period, atomic.get_active_investments("PL"),
+		atomic.get_reader().get_region_state("R00"), atomic.get_reader().get_region_state("R01")], "failed completion preserves entire world and summary")
+	check(atomic.get_active_investment("R00").completed_days == 29 and atomic.get_active_investment("R01").completed_days == 29 and emitted.is_empty(), "failure preserves progress and emits no success events")
+	var released = fixture.make_engine()
+	check(released.execute_command(command).success, "reader lifetime order")
+	var surviving_reader = released.get_reader()
+	var weak: WeakRef = weakref(released)
+	released = null
+	check(weak.get_ref() == null, "investment engine can be released")
+	check(surviving_reader.get_investment_budget("PL") == null and surviving_reader.get_active_investment("R00").is_empty() and surviving_reader.get_active_investments("PL").is_empty(), "reader handles released investment engine")
+	check(surviving_reader.get_infrastructure_index("R00") == 25, "reader retains region after engine release")
+	var year_end = fixture.make_engine("2024-12-02")
+	check(year_end.execute_command(command).success, "year-end order")
+	var closing_events: Array[String] = []
+	year_end.investment_completed.connect(func(_value): closing_events.append("completed"))
+	year_end.date_changed.connect(func(_value): closing_events.append("date"))
+	year_end.month_closed.connect(func(_value): closing_events.append("month"))
+	year_end.year_closed.connect(func(_value): closing_events.append("year"))
+	for i in 29:
+		year_end.step()
+	closing_events.clear()
+	check(year_end.step().success and year_end.get_current_date() == "2025-01-01", "investment completes at year boundary")
+	check(closing_events == ["completed", "date", "month", "year"] and year_end.get_last_month_summary().days == 30, "effects precede period events")
 	var expensive = fixture.make_engine()
 	for i in 10:
 		var large := {"type": "start_infrastructure_investment", "region_id": "R%02d" % i, "scale": "LARGE"}

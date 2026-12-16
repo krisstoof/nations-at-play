@@ -199,24 +199,34 @@ func execute_command(command: Dictionary) -> Dictionary:
 	var previous := _current_date
 	var progressed: Array = []
 	var completed: Array = []
+	var replacements: Array = []
+	var next_orders := _orders.duplicate(true)
 	var order_region_ids := _orders.keys()
 	order_region_ids.sort()
 	for id in order_region_ids:
-		var order: Dictionary = _orders[id]
+		var order: Dictionary = next_orders[id]
 		order.completed_days += 1
 		if order.completed_days == order.duration_days:
 			var state = _world.get_region_state(id)
+			if state == null or not state.active_order_ids.has(order.order_id):
+				result.error = ERR_INVALID_DATA
+				return result
 			var order_ids: Array[String] = state.active_order_ids
 			order_ids.erase(order.order_id)
 			var replacement = RegionState.new(id, state.territorial_control,
 				state.infrastructure_index + order.infrastructure_gain, state.population, order_ids)
-			_world.replace_region_state(replacement)
+			replacements.append(replacement)
 			order.status = "COMPLETED"
 			completed.append(order.duplicate(true))
-			_orders.erase(id)
-			changed_region_ids.append(id)
+			next_orders.erase(id)
 		else:
 			progressed.append(order.duplicate(true))
+	if _world.replace_region_states(replacements) != OK:
+		result.error = ERR_INVALID_DATA
+		return result
+	for replacement in replacements:
+		changed_region_ids.append(replacement.region_id)
+	_orders = next_orders
 	_current_date = next
 	_step_index += 1
 	_days_in_period += 1

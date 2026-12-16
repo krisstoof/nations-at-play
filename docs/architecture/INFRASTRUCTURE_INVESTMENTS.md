@@ -6,6 +6,10 @@ Silnik wykonuje wycenę bez zmiany stanu, a przy zatwierdzeniu ponownie stosuje 
 
 Każdy udany dzienny krok silnika zwiększa postęp, niezależnie od prędkości zegara. Zlecenia są przetwarzane w kolejności ID regionu; po ostatnim dniu usuwane są z aktywnych, zwiększają indeks raz i generują zdarzenie. Efekty dnia wyprzedzają podsumowania okresów. Pauza i ręczny krok korzystają z istniejącego zegara. UI obserwuje postęp bez przebudowy mapy ludności.
 
+Krok przygotowuje kopie zleceń i wszystkie nowe stany regionów, a `WorldState` waliduje całą paczkę przed jej zatwierdzeniem. Nieprawidłowy stan choćby jednego regionu powoduje odrzucenie kroku bez zmiany daty, postępu, budżetu i podsumowań oraz bez zdarzeń sukcesu. Otwarty formularz odświeża wycenę po zmianie daty i budżetu, zachowując skalę i przewijanie; zdarzenia postępu innych regionów nie odświeżają panelu. Osobne, czasowe powiadomienia pozwalają jednocześnie pokazać ukończenie kilku inwestycji.
+
 Zlecenia nie są obecnie serializowane; #20 może zapisać datę, licznik ID, budżet i aktywne zlecenia. #18 może rozszerzyć państwowy budżet o dochody i wydatki. Podatki, zadłużenie i anulowanie rozpoczętych inwestycji pozostają poza zakresem.
 
 Testy: `godot --headless --path . --script res://tests/simulation/run_investment_tests.gd` oraz `godot --headless --path . --script res://tests/ui/run_game_hud_tests.gd`. Test inwestycji mierzy 20 dni w trakcie realizacji dla 0, 16 i 380 aktywnych zleceń; 380 używa odrębnego syntetycznego katalogu i budżetu.
+
+Wariant graficzny `godot --path . --script res://tests/ui/run_game_hud_tests.gd -- --real --capture` zapisuje zrzuty formularza do `.godot/investment-form-*.png` dla 1280×720, 1366×768, 1600×900 i 1920×1080. Test osadza w rzeczywistym panelu niezależny syntetyczny scenariusz, aby zachować stałą datę regresji; widoczna data i budżet głównego HUD należą do głównej sceny.

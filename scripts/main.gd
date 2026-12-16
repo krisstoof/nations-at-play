@@ -36,7 +36,7 @@ var _reveal_generation := 0
 var _mode_reveal_generation := 0
 var _meters_per_map_unit := 0.0
 var _population_cache := {}
-var _investment_notice: Label
+var _investment_notice: VBoxContainer
 
 
 func _ready() -> void:
@@ -146,19 +146,19 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	region_info_controller.configure_investments(simulation_engine)
 	simulation_engine.investment_budget_changed.connect($TopBar.set_investment_budget)
 	$TopBar.set_investment_budget(country_id, simulation_engine.get_investment_budget(country_id))
-	_investment_notice = Label.new()
+	_investment_notice = VBoxContainer.new()
 	_investment_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_investment_notice.position = Vector2(260, 70)
-	_investment_notice.hide()
 	add_child(_investment_notice)
 	simulation_engine.investment_completed.connect(func(order):
 		var definition = data.get_catalog().get_region(order.region_id)
-		_investment_notice.text = "%s: infrastruktura +%d" % [definition.name, order.infrastructure_gain]
-		_investment_notice.show()
-		var message := _investment_notice.text
+		var notice := Label.new()
+		notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		notice.text = "%s: infrastruktura +%d" % [definition.name, order.infrastructure_gain]
+		_investment_notice.add_child(notice)
 		get_tree().create_timer(4.0).timeout.connect(func():
-			if is_instance_valid(_investment_notice) and _investment_notice.text == message:
-				_investment_notice.hide())
+			if is_instance_valid(notice):
+				notice.queue_free())
 	)
 	for active_id in simulation_engine.get_active_region_ids():
 		_population_cache[active_id] = simulation_engine.get_reader().get_region_population(active_id)

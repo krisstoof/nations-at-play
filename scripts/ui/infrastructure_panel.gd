@@ -49,10 +49,20 @@ func _ready() -> void:
 
 func configure(engine) -> void:
 	_engine = engine
-	_engine.investment_progressed.connect(func(_order): refresh())
-	_engine.investment_started.connect(func(_order): refresh())
-	_engine.investment_completed.connect(func(_order): refresh())
-	_engine.investment_budget_changed.connect(func(_country, _budget): refresh())
+	_engine.investment_progressed.connect(_on_investment_changed)
+	_engine.investment_started.connect(_on_investment_changed)
+	_engine.investment_completed.connect(_on_investment_changed)
+	_engine.investment_budget_changed.connect(func(_country, _budget):
+		if _form_open and is_visible_in_tree():
+			refresh())
+	_engine.date_changed.connect(func(_date):
+		if _form_open and is_visible_in_tree():
+			refresh())
+
+
+func _on_investment_changed(order: Dictionary) -> void:
+	if order.region_id == _region_id and is_visible_in_tree():
+		refresh()
 
 
 func set_region(id: String, region_name: String) -> void:
