@@ -27,9 +27,10 @@ var county_count := ""
 var population_share := ""
 var area_text := NO_DATA
 var density_text := NO_DATA
+var current_population: Variant = null
 
 
-func _init(catalog: WorldCatalog, selected_region_id: String) -> void:
+func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> void:
 	if catalog == null or selected_region_id.is_empty():
 		return
 	var region: RegionDefinition = catalog.get_region(selected_region_id)
@@ -47,16 +48,27 @@ func _init(catalog: WorldCatalog, selected_region_id: String) -> void:
 	if region.country_id == "PL":
 		source_code_label = "Kod TERYT"
 	var snapshot: PopulationSnapshot = catalog.get_population_snapshot(region.id)
+	if reader != null:
+		current_population = reader.get_region_population(region.id)
+	else:
+		current_population = snapshot.total_population if snapshot != null else null
+	if current_population != null:
+		has_population = true
+		population_text = format_population(current_population)
 	if snapshot == null:
+		if current_population != null:
+			population_status = "Stan symulacji"
 		return
-	has_population = true
-	population_text = format_population(snapshot.total_population)
 	population_reference_date = snapshot.reference_date
 	population_reference_date_text = format_date(snapshot.reference_date)
 	population_source = snapshot.source_name if not snapshot.source_name.is_empty() else snapshot.source_id
 	population_is_synthetic = snapshot.is_synthetic
 	if population_is_synthetic:
 		population_status = "Dane testowe"
+	if reader != null and current_population != snapshot.total_population:
+		population_status = "Stan symulacji"
+		population_reference_date_text = ""
+		population_source = ""
 
 
 func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summary: Dictionary) -> void:
@@ -67,12 +79,12 @@ func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summa
 	var area_km2 := area_m2 / 1_000_000.0
 	if area_km2 > 0.0 and is_finite(area_km2):
 		area_text = "%s km²" % format_decimal(area_km2, 1)
-		if snapshot != null:
-			density_text = "%s os./km²" % format_decimal(snapshot.total_population / area_km2, 1)
-	if snapshot != null and catalog.get_region(region_id).admin_level == 1 and country_summary.get("is_complete", false):
+		if current_population != null:
+			density_text = "%s os./km²" % format_decimal(current_population / area_km2, 1)
+	if current_population != null and catalog.get_region(region_id).admin_level == 1 and country_summary.get("is_complete", false):
 		var total: int = country_summary.total_population
-		if total > 0 and not snapshot.reference_date.is_empty():
-			population_share = "%s%%" % format_decimal(100.0 * snapshot.total_population / total, 2)
+		if total > 0:
+			population_share = "%s%%" % format_decimal(100.0 * current_population / total, 2)
 
 
 static func format_decimal(value: float, decimals: int) -> String:

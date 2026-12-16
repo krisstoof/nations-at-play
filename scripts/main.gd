@@ -11,6 +11,7 @@ const RegionInfoControllerScript = preload("res://scripts/ui/region_info_control
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
 const MapModeSelectorScript = preload("res://scripts/ui/map_mode_selector.gd")
+const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
@@ -26,6 +27,7 @@ var selection_controller: SelectionController
 var region_info_controller: RegionInfoControllerScript
 var map_mode_controller: MapModeControllerScript
 var map_label_layer: MapLabelLayerScript
+var simulation_engine: SimulationEngine
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
 var _reveal_generation := 0
@@ -95,6 +97,21 @@ func _ready() -> void:
 func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[Dictionary] = []) -> Error:
 	if _data_initialized or data == null or meshes == null:
 		return ERR_INVALID_PARAMETER
+	var ids := data.get_region_ids()
+	if ids.is_empty():
+		return ERR_INVALID_DATA
+	var country_id: String = data.get_catalog().get_region(ids[0]).country_id
+	var config := {
+		"scenario_id": "poland-2025" if country_id == "PL" else "test-" + country_id,
+		"country_id": country_id,
+		"start_date": "2025-01-01",
+		"admin_level": 1,
+		"infrastructure_index": 25,
+		"expected_region_count": 16 if data_directory == DEFAULT_DATA_DIRECTORY else 0,
+	}
+	simulation_engine = SimulationEngine.new()
+	if simulation_engine.initialize(data.get_catalog(), config) != OK:
+		return ERR_INVALID_DATA
 	if renderer.build(data, meshes) != OK:
 		return ERR_INVALID_DATA
 	if not camera.configure(renderer, renderer.get_map_bounds()):
@@ -120,11 +137,12 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	region_info_controller.name = "RegionInfoController"
 	add_child(region_info_controller)
 	region_info_controller.panel_open_changed.connect(_on_panel_open_changed)
-	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel, data) != OK:
+	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel, data, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	map_mode_controller = MapModeControllerScript.new()
-	if map_mode_controller.configure(data.get_catalog(), renderer) != OK:
+	if map_mode_controller.configure(data.get_catalog(), renderer, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
+	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
 	map_mode_controller.mode_changed.connect(_on_map_mode_changed)
 	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
 	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
@@ -140,6 +158,15 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	status.hide()
 	_data_initialized = true
 	return OK
+
+
+func _on_simulation_regions_changed(region_ids: Array[String]) -> void:
+	if region_ids.is_empty():
+		return
+	region_info_controller.refresh_state(region_ids)
+	if map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION:
+		if map_mode_controller.refresh() == OK:
+			map_mode_selector.set_legend(map_mode_controller.get_legend())
 
 
 func _on_camera_view_changed(effective_scale: float) -> void:

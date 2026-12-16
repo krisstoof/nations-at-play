@@ -4,6 +4,8 @@ const MainScene = preload("res://scenes/main.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const Modes = preload("res://scripts/map/modes/map_mode_controller.gd")
 const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
+const PopulationState = preload("res://scripts/domain/population/population_state.gd")
+const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const DETAILS := "Padding/Content/Scroll/Details/"
 const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
 
@@ -128,6 +130,31 @@ func _run() -> void:
 	_check(count.visible == real, "county count shown only when ADM2 exists")
 	_check((population.text != ViewModel.NO_DATA) == real, "optional population is not converted to zero")
 	if real:
+		var reader = main.simulation_engine.get_reader()
+		_check(reader.aggregate_population("PL").total_population == 37489087, "production population aggregate")
+		_check(reader.get_active_region_ids().size() == 16, "only ADM1 is active")
+		var old_population: int = reader.get_region_population(region_id)
+		var old_total: int = reader.aggregate_population("PL").total_population
+		var changed_ids: Array[String] = [region_id]
+		main.map_mode_controller.set_mode(Modes.Mode.POPULATION)
+		_check(main.simulation_engine._world.update_population(region_id, PopulationState.new(5000000)) == OK,
+			"test fixture changes one simulation state")
+		main.simulation_engine.regions_changed.emit(changed_ids)
+		_check(population.text == ViewModel.format_population(5000000), "selected panel refreshes")
+		_check(territory.get_node(DETAILS + "PopulationStatus").text == "Stan symulacji", "changed value is labeled")
+		_check(reader.aggregate_population("PL").total_population == old_total - old_population + 5000000,
+			"country aggregate refreshes")
+		_check(main.map_mode_controller.get_legend().total_population == old_total - old_population + 5000000,
+			"legend uses current population")
+		_check(main.renderer.get_region(region_id).get_base_fill_color() == PopulationScale.color_for(5000000),
+			"map color uses current population")
+		_check(territory.get_node(DETAILS + "Density").text.contains(ViewModel.format_decimal(
+			5000000.0 / (main.region_info_controller._map_data.get_projected_area_m2(region_id) / 1000000.0), 1)),
+			"density uses current population")
+		_check(selection.get_selected_region_id() == region_id, "refresh keeps selection")
+		_check(main.simulation_engine._world.update_population(region_id, PopulationState.new(old_population)) == OK,
+			"restore test population")
+		main.simulation_engine.regions_changed.emit(changed_ids)
 		_check(territory.get_node(DETAILS + "Area").text.ends_with("km²"), "projected area from PRG")
 		_check(territory.get_node(DETAILS + "Density").text.ends_with("os./km²"), "derived population density")
 		_check(territory.get_node(DETAILS + "PopulationShare").visible, "complete population share")
