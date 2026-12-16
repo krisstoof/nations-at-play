@@ -35,6 +35,8 @@ var _data_initialized := false
 var _reveal_generation := 0
 var _mode_reveal_generation := 0
 var _meters_per_map_unit := 0.0
+var _population_cache := {}
+var _investment_notice: Label
 
 
 func _ready() -> void:
@@ -141,6 +143,25 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	region_info_controller.panel_open_changed.connect(_on_panel_open_changed)
 	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel, data, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
+	region_info_controller.configure_investments(simulation_engine)
+	simulation_engine.investment_budget_changed.connect($TopBar.set_investment_budget)
+	$TopBar.set_investment_budget(country_id, simulation_engine.get_investment_budget(country_id))
+	_investment_notice = Label.new()
+	_investment_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_investment_notice.position = Vector2(260, 70)
+	_investment_notice.hide()
+	add_child(_investment_notice)
+	simulation_engine.investment_completed.connect(func(order):
+		var definition = data.get_catalog().get_region(order.region_id)
+		_investment_notice.text = "%s: infrastruktura +%d" % [definition.name, order.infrastructure_gain]
+		_investment_notice.show()
+		var message := _investment_notice.text
+		get_tree().create_timer(4.0).timeout.connect(func():
+			if is_instance_valid(_investment_notice) and _investment_notice.text == message:
+				_investment_notice.hide())
+	)
+	for active_id in simulation_engine.get_active_region_ids():
+		_population_cache[active_id] = simulation_engine.get_reader().get_region_population(active_id)
 	map_mode_controller = MapModeControllerScript.new()
 	if map_mode_controller.configure(data.get_catalog(), renderer, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
@@ -170,7 +191,13 @@ func _on_simulation_regions_changed(region_ids: Array[String]) -> void:
 	if region_ids.is_empty():
 		return
 	region_info_controller.refresh_state(region_ids)
-	if map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION:
+	var population_changed := false
+	for id in region_ids:
+		var population = simulation_engine.get_reader().get_region_population(id)
+		if not _population_cache.has(id) or _population_cache[id] != population:
+			population_changed = true
+			_population_cache[id] = population
+	if population_changed and map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION:
 		if map_mode_controller.refresh() == OK:
 			map_mode_selector.set_legend(map_mode_controller.get_legend())
 

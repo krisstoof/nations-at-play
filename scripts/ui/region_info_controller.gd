@@ -12,6 +12,7 @@ const RegionInfoViewModelScript = preload("res://scripts/ui/region_info_view_mod
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
+const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
 
 var _map_data: MapData
 var _catalog: WorldCatalog
@@ -19,6 +20,13 @@ var _selection_controller: SelectionController
 var _panel: RegionInfoPanelScript
 var _configured := false
 var _reader
+var _infrastructure_panel
+
+
+func configure_investments(engine) -> void:
+	_infrastructure_panel = InfrastructurePanel.new()
+	_panel.get_node("Padding/Content/Scroll/Details").add_child(_infrastructure_panel)
+	_infrastructure_panel.configure(engine)
 
 
 func configure(catalog: WorldCatalog, selection_controller: SelectionController, panel: RegionInfoPanelScript,
@@ -49,6 +57,8 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 	if not _configured:
 		return
 	if current_region_id.is_empty():
+		if _infrastructure_panel != null:
+			_infrastructure_panel.set_region("", "")
 		_panel.set_view_model(null)
 		_set_open(false)
 		return
@@ -58,6 +68,8 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 		_set_open(false)
 		return
 	var region := _catalog.get_region(current_region_id)
+	if _infrastructure_panel != null:
+		_infrastructure_panel.set_region(current_region_id, region.name)
 	var country_summary := PopulationMode.country_summary(_catalog, region.country_id, _reader)
 	var area := _map_data.get_projected_area_m2(current_region_id) if _map_data != null else 0.0
 	view_model.set_derived_statistics(_catalog, area, country_summary)

@@ -7,7 +7,7 @@ const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const DETAILS := "Padding/Content/Scroll/Details/"
-const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
+const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(1366, 768)]
 
 var _checks := 0
 var _errors := 0
@@ -185,6 +185,35 @@ func _run() -> void:
 		if "--capture" in OS.get_cmdline_user_args():
 			await _capture(viewport, main, region_id)
 			await _verify_window_resize()
+	selection.select(region_id)
+	await _settle()
+	var investment = main.region_info_controller._infrastructure_panel
+	_check(investment.visible and investment._index.text == "25 / 100", "investment section shows infrastructure")
+	investment._open.pressed.emit()
+	_check(investment._form.visible and not investment._confirm.disabled, "investment quote available")
+	if real:
+		selection.select(other_id)
+		_check(not investment._form.visible and investment._open.visible, "selection change closes old investment form")
+		_check(main.simulation_engine.get_reader().get_active_investment(region_id).is_empty() and main.simulation_engine.get_reader().get_active_investment(other_id).is_empty(), "selection change starts no investment")
+		selection.select(region_id)
+		investment._open.pressed.emit()
+	investment._form.get_child(3).pressed.emit()
+	_check(investment._open.visible and main.simulation_engine.get_reader().get_active_investment(region_id).is_empty(), "cancelling investment does not mutate world")
+	investment._open.pressed.emit()
+	territory.close_requested.emit()
+	selection.select(region_id)
+	_check(not investment._form.visible and investment._open.visible, "closing and reopening discards form")
+	investment._open.pressed.emit()
+	investment._confirm.pressed.emit()
+	_check(main.simulation_engine.get_reader().get_investment_budget("PL" if real else "T") == 4_950_000_000, "investment budget reflected in engine")
+	_check(investment._progress.visible and top._budget.text.contains("4 950 000 000"), "investment progress and HUD budget")
+	territory.close_requested.emit()
+	selection.select(region_id)
+	_check(investment._progress.visible, "active investment survives panel reopening")
+	for i in 30:
+		main.simulation_engine.step()
+	_check(investment._index.text == "27 / 100" and investment._open.visible, "investment completion updates panel")
+	_check(main._investment_notice.visible, "completion notification")
 	viewport.queue_free()
 	await process_frame
 	if not real:

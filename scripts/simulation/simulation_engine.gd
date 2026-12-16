@@ -4,10 +4,17 @@ signal regions_changed(region_ids: Array[String])
 signal date_changed(date: String)
 signal month_closed(summary: Dictionary)
 signal year_closed(year: int)
+signal investment_started(order: Dictionary)
+signal investment_progressed(order: Dictionary)
+signal investment_completed(order: Dictionary)
+signal investment_budget_changed(country_id: String, budget: int)
 
 const Initializer = preload("res://scripts/simulation/scenario_initializer.gd")
 const Reader = preload("res://scripts/simulation/world_state_reader.gd")
 const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+const RegionState = preload("res://scripts/domain/world/region_state.gd")
+const InvestmentOrder = preload("res://scripts/domain/world/infrastructure_investment_order.gd")
 
 var _world
 var _reader
@@ -17,15 +24,25 @@ var _start_date := ""
 var _current_date := ""
 var _days_in_period := 0
 var _last_month_summary := {}
+var _catalog
+var _country_id := ""
+var _budget: int = 0
+var _orders := {}
+var _next_order_id := 1
 
 
 func initialize(catalog, config: Dictionary) -> Error:
 	if _world != null:
 		return ERR_ALREADY_IN_USE
+	if not InvestmentConfig.is_valid():
+		return ERR_INVALID_DATA
 	var result := Initializer.create(catalog, config)
 	if result.error != OK:
 		return result.error
 	_world = result.world
+	_catalog = catalog
+	_country_id = config.country_id
+	_budget = InvestmentConfig.INITIAL_BUDGET_PLN
 	_scenario_id = config.scenario_id
 	_start_date = config.start_date
 	_current_date = _start_date
@@ -68,6 +85,75 @@ func get_last_month_summary() -> Dictionary:
 	return _last_month_summary.duplicate(true)
 
 
+func get_investment_budget(country_id: String):
+	return _budget if _world != null and country_id == _country_id else null
+
+
+func get_active_investment(region_id: String) -> Dictionary:
+	return _orders.get(region_id, {}).duplicate(true)
+
+
+func get_active_investments(country_id: String) -> Array:
+	var result: Array = []
+	if country_id != _country_id or _world == null:
+		return result
+	var ids := _orders.keys()
+	ids.sort()
+	for id in ids:
+		result.append(_orders[id].duplicate(true))
+	return result
+
+
+func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
+	var quote := {"available": false, "reason": "invalid_parameters"}
+	if _world == null:
+		quote.reason = "uninitialized"
+		return quote
+	if command.size() != 3 or not command.get("type") is String \
+			or not command.get("region_id") is String or not command.get("scale") is String:
+		return quote
+	if command.type != "start_infrastructure_investment":
+		return quote
+	var id: String = command.region_id
+	var definition = _catalog.get_region(id)
+	if definition == null:
+		quote.reason = "unknown_region"
+		return quote
+	var state = _world.get_region_state(id)
+	if state == null or definition.admin_level != 1:
+		quote.reason = "inactive_region"
+		return quote
+	if state.territorial_control.controller_country_id != _country_id:
+		quote.reason = "not_controlled"
+		return quote
+	var scale := InvestmentConfig.get_scale(command.scale)
+	if scale.is_empty():
+		quote.reason = "unknown_scale"
+		return quote
+	var end_date := _current_date
+	for day in scale.duration_days:
+		end_date = Calendar.next_day(end_date)
+		if end_date.is_empty():
+			quote.reason = "date_out_of_range"
+			return quote
+	quote.merge(scale)
+	quote.merge({"budget_pln": _budget, "balance_after_pln": _budget - scale.cost_pln,
+		"end_date": end_date, "current_index": state.infrastructure_index,
+		"predicted_index": state.infrastructure_index + scale.infrastructure_gain})
+	if _orders.has(id):
+		quote.reason = "investment_in_progress"
+	elif state.infrastructure_index >= 100:
+		quote.reason = "infrastructure_maximum"
+	elif quote.predicted_index > 100:
+		quote.reason = "effect_exceeds_maximum"
+	elif _budget < scale.cost_pln:
+		quote.reason = "insufficient_funds"
+	else:
+		quote.available = true
+		quote.reason = ""
+	return quote
+
+
 func execute_command(command: Dictionary) -> Dictionary:
 	var changed_region_ids: Array[String] = []
 	var result := {"success": false, "error": OK, "step_index": _step_index,
@@ -77,6 +163,32 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result.error = ERR_UNCONFIGURED
 		return result
 	var command_type: Variant = command.get("type")
+	if command_type is String and command_type == "start_infrastructure_investment":
+		var quote := quote_infrastructure_investment(command)
+		if not quote.available:
+			result.error = ERR_INVALID_PARAMETER
+			result["reason"] = quote.reason
+			return result
+		var id: String = command.region_id
+		var state = _world.get_region_state(id)
+		var order_id := "investment-%08d" % _next_order_id
+		var order := InvestmentOrder.create(order_id, id, _country_id, command.scale, quote, _current_date, _step_index)
+		var order_ids: Array[String] = state.active_order_ids
+		order_ids.append(order_id)
+		var replacement = RegionState.new(id, state.territorial_control, state.infrastructure_index, state.population, order_ids)
+		if _world.replace_region_state(replacement) != OK:
+			result.error = ERR_INVALID_DATA
+			return result
+		_budget -= quote.cost_pln
+		_orders[id] = order
+		_next_order_id += 1
+		result.success = true
+		result.changed_region_ids.append(id)
+		result["order"] = order.duplicate(true)
+		investment_budget_changed.emit(_country_id, _budget)
+		investment_started.emit(order.duplicate(true))
+		regions_changed.emit(result.changed_region_ids.duplicate())
+		return result
 	if command.size() != 1 or not command_type is String or command_type != "step":
 		result.error = ERR_INVALID_PARAMETER
 		return result
@@ -85,6 +197,26 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result.error = ERR_INVALID_DATA
 		return result
 	var previous := _current_date
+	var progressed: Array = []
+	var completed: Array = []
+	var order_region_ids := _orders.keys()
+	order_region_ids.sort()
+	for id in order_region_ids:
+		var order: Dictionary = _orders[id]
+		order.completed_days += 1
+		if order.completed_days == order.duration_days:
+			var state = _world.get_region_state(id)
+			var order_ids: Array[String] = state.active_order_ids
+			order_ids.erase(order.order_id)
+			var replacement = RegionState.new(id, state.territorial_control,
+				state.infrastructure_index + order.infrastructure_gain, state.population, order_ids)
+			_world.replace_region_state(replacement)
+			order.status = "COMPLETED"
+			completed.append(order.duplicate(true))
+			_orders.erase(id)
+			changed_region_ids.append(id)
+		else:
+			progressed.append(order.duplicate(true))
 	_current_date = next
 	_step_index += 1
 	_days_in_period += 1
@@ -98,6 +230,12 @@ func execute_command(command: Dictionary) -> Dictionary:
 			"end_date": previous, "days": _days_in_period, "step_index": _step_index}
 		_days_in_period = 0
 		result.month_summary = _last_month_summary.duplicate(true)
+	for order in progressed:
+		investment_progressed.emit(order)
+	for order in completed:
+		investment_completed.emit(order)
+	if not changed_region_ids.is_empty():
+		regions_changed.emit(changed_region_ids.duplicate())
 	date_changed.emit(next)
 	if result.month_closed:
 		month_closed.emit(_last_month_summary.duplicate(true))

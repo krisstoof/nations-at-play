@@ -35,6 +35,8 @@ Pełna [specyfikacja MVP 0.1](docs/MVP.md) opisuje scenariusz, pętlę rozgrywki
 ## Zasady architektury
 [Model domenowy świata](docs/architecture/WORLD_DOMAIN_MODEL.md) opisuje hierarchię, ludność, kontrolę terytorium, API i testy.
 
+[Inwestycje infrastrukturalne](docs/architecture/INFRASTRUCTURE_INVESTMENTS.md) opisują pierwsze zlecenia regionalne, budżet i parametry balansu scenariusza.
+
 - **Geografia ≠ administracja ≠ stan gry.** Historyczne/aktualne granice administracyjne są danymi początkowymi; w grze własność i kontrola terytorium mogą się zmieniać.
 - Symulacja oddzielona od prezentacji; nie tworzymy obiektu dla każdego mieszkańca.
 - Działania gracza odbywają się na poziomie regionu / grupy, a nie jednostek fizycznych.

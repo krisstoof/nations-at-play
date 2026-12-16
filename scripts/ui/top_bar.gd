@@ -8,6 +8,7 @@ const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 
 var _country := Label.new()
 var _date := Label.new()
+var _budget := Label.new()
 var _pause := Button.new()
 var _speeds: Dictionary = {}
 var _step := Button.new()
@@ -33,6 +34,7 @@ func _ready() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
+	row.add_child(_budget)
 	_date.tooltip_text = "Data scenariusza"
 	_date.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.add_child(_date)
@@ -59,6 +61,11 @@ func _ready() -> void:
 
 func set_country(country_name: String) -> void:
 	_country.text = country_name
+
+
+func set_investment_budget(_country_id: String, amount: int) -> void:
+	_budget.text = "Inwestycje: %s zł" % DateFormat.format_population(amount)
+	_budget.tooltip_text = "Budżet inwestycyjny: %s zł" % DateFormat.format_population(amount)
 
 
 func set_game_date(iso_date: String) -> void:
