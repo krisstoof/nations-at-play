@@ -5,10 +5,11 @@ const RegionState = preload("res://scripts/domain/world/region_state.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const TerritorialControl = preload("res://scripts/domain/politics/territorial_control.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 
 
 static func create(catalog, config: Dictionary) -> Dictionary:
-	if catalog == null:
+	if not catalog is WorldCatalog:
 		return {"error": ERR_INVALID_PARAMETER}
 	var scenario_id: Variant = config.get("scenario_id")
 	var country_id: Variant = config.get("country_id")
