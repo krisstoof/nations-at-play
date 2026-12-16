@@ -6,8 +6,14 @@ const Modes = preload("res://scripts/map/modes/map_mode_controller.gd")
 const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
+const ClockTests = preload("res://tests/simulation/run_clock_tests.gd")
+const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
+const MapModeSpy = preload("res://tests/ui/map_mode_refresh_spy.gd")
+const InvestmentEngineSpy = preload("res://tests/ui/investment_engine_spy.gd")
+const InvestmentPanelSpy = preload("res://tests/ui/infrastructure_panel_spy.gd")
+const SimulationTests = preload("res://tests/simulation/run_simulation_tests.gd")
 const DETAILS := "Padding/Content/Scroll/Details/"
-const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
+const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(1366, 768)]
 
 var _checks := 0
 var _errors := 0
@@ -185,12 +191,130 @@ func _run() -> void:
 		if "--capture" in OS.get_cmdline_user_args():
 			await _capture(viewport, main, region_id)
 			await _verify_window_resize()
+	selection.select(region_id)
+	await _settle()
+	var investment = main.region_info_controller._infrastructure_panel
+	_check(investment.visible and investment._index.text == "25 / 100", "investment section shows infrastructure")
+	investment._open.pressed.emit()
+	_check(investment._form.visible and not investment._confirm.disabled, "investment quote available")
+	if real:
+		selection.select(other_id)
+		_check(not investment._form.visible and investment._open.visible, "selection change closes old investment form")
+		_check(main.simulation_engine.get_reader().get_active_investment(region_id).is_empty() and main.simulation_engine.get_reader().get_active_investment(other_id).is_empty(), "selection change starts no investment")
+		selection.select(region_id)
+		investment._open.pressed.emit()
+	investment._form.get_child(3).pressed.emit()
+	_check(investment._open.visible and main.simulation_engine.get_reader().get_active_investment(region_id).is_empty(), "cancelling investment does not mutate world")
+	investment._open.pressed.emit()
+	territory.close_requested.emit()
+	selection.select(region_id)
+	_check(not investment._form.visible and investment._open.visible, "closing and reopening discards form")
+	investment._open.pressed.emit()
+	investment._confirm.pressed.emit()
+	_check(main.simulation_engine.get_reader().get_investment_budget("PL" if real else "T") == 4_950_000_000, "investment budget reflected in engine")
+	_check(investment._progress.visible and top._budget.text.contains("4 950 000 000"), "investment progress and HUD budget")
+	territory.close_requested.emit()
+	selection.select(region_id)
+	_check(investment._progress.visible, "active investment survives panel reopening")
+	for i in 30:
+		main.simulation_engine.step()
+	_check(investment._index.text == "27 / 100" and investment._open.visible, "investment completion updates panel")
+	_check(main._investment_notice.visible, "completion notification")
+	await _test_investment_quote_layout(viewport, main, territory, selection, region_id)
+	if real:
+		await _test_parallel_investment_refresh(main, selection, region_id, other_id)
 	viewport.queue_free()
 	await process_frame
 	if not real:
 		fixture.cleanup()
 	print("HUD tests: %d passed, %d failed" % [_checks - _errors, _errors])
 	quit(0 if _errors == 0 else 1)
+
+
+func _test_investment_quote_layout(viewport: SubViewport, main, territory, selection, region_id: String) -> void:
+	var fixture = ClockTests.new()
+	var scroll: ScrollContainer = territory.get_node("Padding/Content/Scroll")
+	var existing = main.region_info_controller._infrastructure_panel
+	selection.select(region_id)
+	await _settle()
+	existing.hide()
+	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		var engine = fixture.make_engine()
+		var panel = InfrastructurePanel.new()
+		scroll.get_node("Details").add_child(panel)
+		panel.configure(engine)
+		panel.set_region("R00", "Region testowy")
+		panel._open.pressed.emit()
+		await _settle()
+		_check(panel._quote.text.contains("31.01.2025"), "%s initial quote" % resolution)
+		panel._scale.select(1)
+		panel._scale.item_selected.emit(1)
+		engine.step()
+		_check(panel._scale.selected == 1 and panel._quote.text.contains("02.04.2025"), "%s selected scale survives date change" % resolution)
+		panel._scale.select(0)
+		panel._scale.item_selected.emit(0)
+		scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
+		await _settle()
+		var position := scroll.scroll_vertical
+		for i in 4:
+			engine.step()
+		await _settle()
+		_check(panel._quote.text.contains("05.02.2025") and panel._scale.selected == 0 and not panel._confirm.disabled, "%s quote follows date" % resolution)
+		_check(scroll.scroll_vertical == position, "%s quote preserves scroll" % resolution)
+		_check(scroll.get_global_rect().encloses(panel._confirm.get_global_rect()), "%s confirmation reachable by scrolling" % resolution)
+		if "--capture" in OS.get_cmdline_user_args():
+			await RenderingServer.frame_post_draw
+			var path := "res://.godot/investment-form-%dx%d.png" % [resolution.x, resolution.y]
+			_check(viewport.get_texture().get_image().save_png(path) == OK, "%s form screenshot" % resolution)
+		panel._confirm.pressed.emit()
+		_check(engine.get_active_investment("R00").get("end_date") == "2025-02-05", "%s confirmed quote date" % resolution)
+		panel.queue_free()
+		await _settle()
+	existing.show()
+	fixture.free()
+	var synthetic = SimulationTests.new()
+	var engine := InvestmentEngineSpy.new()
+	var config: Dictionary = synthetic.config(2)
+	config.start_date = "9999-12-01"
+	_check(engine.initialize(synthetic.make_catalog(2), config) == OK, "near-limit form fixture")
+	var spy := InvestmentPanelSpy.new()
+	scroll.get_node("Details").add_child(spy)
+	spy.configure(engine)
+	spy.set_region("R0000", "Region")
+	spy._open.pressed.emit()
+	_check(not spy._confirm.disabled, "near-limit investment initially available")
+	engine.step()
+	_check(spy._confirm.disabled and spy._quote.text.contains("data poza zakresem"), "date refresh updates availability")
+	spy._form.get_child(3).pressed.emit()
+	var quotes_before: int = engine.quote_calls
+	var refresh_before: int = spy.refresh_calls
+	engine.step()
+	engine.investment_progressed.emit({"region_id": "R0001"})
+	_check(engine.quote_calls == quotes_before and spy.refresh_calls == refresh_before, "closed form and unrelated progress do not refresh")
+	spy.queue_free()
+	synthetic.free()
+
+
+func _test_parallel_investment_refresh(main, selection, first: String, second: String) -> void:
+	var engine = main.simulation_engine
+	var previous = main.map_mode_controller
+	var spy := MapModeSpy.new()
+	_check(spy.configure(previous._catalog, main.renderer, engine.get_reader()) == OK, "map spy configured")
+	_check(spy.set_mode(Modes.Mode.POPULATION) == OK, "map spy population mode")
+	main.map_mode_controller = spy
+	selection.select(first)
+	var panel = main.region_info_controller._infrastructure_panel
+	var first_command := {"type": "start_infrastructure_investment", "region_id": first, "scale": "SMALL"}
+	var second_command := {"type": "start_infrastructure_investment", "region_id": second, "scale": "SMALL"}
+	_check(engine.execute_command(first_command).success and engine.execute_command(second_command).success, "parallel UI orders")
+	var notices_before: int = main._investment_notice.get_child_count()
+	for i in 30:
+		engine.step()
+	_check(spy.refresh_calls == 0, "investment events do not refresh population map")
+	_check(main._investment_notice.get_child_count() == notices_before + 2, "simultaneous completion displays both notices")
+	_check(panel._index.text == "29 / 100", "selected region completion reflected")
+	main.map_mode_controller = previous
 
 
 func _verify_legend_scroll(viewport: SubViewport, main: Control) -> void:

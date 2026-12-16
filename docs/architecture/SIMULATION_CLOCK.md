@@ -8,7 +8,7 @@ Konwersja kompensuje błąd reprezentacji w granicy 0,0000001 mikrosekundy (0,1 
 
 Czytnik zachowuje świat przez silną referencję, a silnik przez słabą. Po zwolnieniu silnika `get_current_date()` i `get_step_index()` zwracają `null`; odczyty regionów nadal działają na zachowanym świecie. Nie powstaje cykl silnych referencji.
 
-Przejście do kolejnego miesiąca zwraca podsumowanie kończonego miesiąca: rok, miesiąc, datę końcową, faktyczną liczbę dni i indeks kroku. Przy przejściu roku kolejność sygnałów to zmiana daty, zamknięcie miesiąca, zamknięcie roku. Przechowywane jest tylko ostatnie podsumowanie. Neutralne kroki nie zmieniają regionów. Przyszłe inwestycje i gospodarka mogą wykorzystywać dzienne kroki i zdarzenia okresowe; nie są tu implementowane.
+Przejście do kolejnego miesiąca zwraca podsumowanie kończonego miesiąca: rok, miesiąc, datę końcową, faktyczną liczbę dni i indeks kroku. Przy przejściu roku kolejność sygnałów kalendarza to zmiana daty, zamknięcie miesiąca, zamknięcie roku. Przechowywane jest tylko ostatnie podsumowanie. Dzienne kroki realizują [inwestycje infrastrukturalne](INFRASTRUCTURE_INVESTMENTS.md) przed podsumowaniem okresu.
 
 `SimulationRunner` przekazuje delta i intencje HUD do zegara. Space przełącza pauzę, 1/2/3 wybierają 1×/2×/4× i wznawiają grę, N wykonuje dzień na pauzie. Utrata fokusu włącza pauzę, a powrót nie wznawia gry. Dane zegara obejmują prędkość, pauzę, akumulator i jego resztę; zapis na dysk pozostaje poza zakresem.
 

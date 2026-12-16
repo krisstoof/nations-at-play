@@ -18,6 +18,26 @@ func get_region_population(id: String):
 	return state.population.total_population if state != null and state.population != null else null
 
 
+func get_infrastructure_index(id: String):
+	var state = _world.get_region_state(id)
+	return state.infrastructure_index if state != null else null
+
+
+func get_investment_budget(country_id: String):
+	var engine = _engine.get_ref()
+	return engine.get_investment_budget(country_id) if engine != null else null
+
+
+func get_active_investment(region_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_active_investment(region_id) if engine != null else {}
+
+
+func get_active_investments(country_id: String) -> Array:
+	var engine = _engine.get_ref()
+	return engine.get_active_investments(country_id) if engine != null else []
+
+
 func get_active_region_ids() -> Array[String]:
 	return _world.get_active_region_ids()
 

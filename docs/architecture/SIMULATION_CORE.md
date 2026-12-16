@@ -4,7 +4,7 @@
 
 Konfiguracja polskiego scenariusza w `main.gd` ma ID `poland-2025`, datę 2025-01-01, poziom ADM1 i oczekiwaną liczbę 16 regionów. Indeks infrastruktury 25 jest tymczasowym parametrem gry. Definicje ADM2 mogą istnieć w katalogu, lecz nie są aktywnymi stanami scenariusza. Testy mogą skonfigurować mniejszy katalog i inny kraj. Data scenariusza jest niezależna od daty pomiaru GUS 31.12.2024.
 
-Silnik udostępnia `execute_command({"type": "step"})` i `step()`. Pojedynczy prawidłowy krok przesuwa datę o dzień, zwiększa licznik o jeden i zwraca pustą listę zmienionych regionów. Błędne polecenie i ponowna inicjalizacja są odrzucane bez zmiany poprzedniego stanu. Krok jest neutralny i nie zależy od czasu rzeczywistego. [Zegar symulacji](SIMULATION_CLOCK.md) zarządza pauzą i prędkością.
+Silnik udostępnia `execute_command({"type": "step"})` i `step()`. Pojedynczy prawidłowy krok przesuwa datę o dzień, zwiększa licznik o jeden i przetwarza aktywne [inwestycje infrastrukturalne](INFRASTRUCTURE_INVESTMENTS.md). Lista zmienionych regionów obejmuje zakończone inwestycje; sam postęp nie przebudowuje mapy. Błędne polecenie i ponowna inicjalizacja są odrzucane bez zmiany poprzedniego stanu. Krok nie zależy od czasu rzeczywistego. [Zegar symulacji](SIMULATION_CLOCK.md) zarządza pauzą i prędkością.
 
 Każdy wynik polecenia zawiera `success`, `error`, `step_index` i `changed_region_ids` typu `Array[String]`, także przy odrzuceniu. Przed inicjalizacją polecenia zwracają `ERR_UNCONFIGURED`; niepoprawne polecenie po inicjalizacji zwraca `ERR_INVALID_PARAMETER`. Niepoprawny typ katalogu również skutkuje `ERR_INVALID_PARAMETER` i nie blokuje kolejnej próby inicjalizacji.
 
