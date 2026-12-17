@@ -83,6 +83,14 @@ func refresh_state(changed_ids: Array[String]) -> void:
 		_on_selection_changed("", selected)
 
 
+func refresh_selected_state() -> void:
+	if _selection_controller == null:
+		return
+	var selected := _selection_controller.get_selected_region_id()
+	if not selected.is_empty():
+		_on_selection_changed("", selected)
+
+
 func _on_close_requested() -> void:
 	if _selection_controller == null:
 		return
