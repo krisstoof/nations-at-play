@@ -1,0 +1,24 @@
+name: Synchronizuj milestones
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Utwórz etapy i przypisz zadania zgodnie z planem 52
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  issues: write
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && github.repository == 'krisstoof/nations-at-play'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: release-milestones
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python tools/release/milestones.py ${{ inputs.apply && '--apply' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
