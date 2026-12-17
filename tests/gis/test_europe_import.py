@@ -20,6 +20,9 @@ class EuropeImportTests(unittest.TestCase):
         self.assertIn("PL", ids)
         self.assertIn("DE", ids)
         self.assertTrue(all(shape(row["geometry"]).is_valid for row in data["countries"]))
+        self.assertTrue(all(row["mesh_indices"] and len(row["mesh_indices"]) % 3 == 0
+                            and all(0 <= index < len(row["mesh_vertices"]) for index in row["mesh_indices"])
+                            for row in data["countries"]))
 
     def test_bad_digest_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as directory:

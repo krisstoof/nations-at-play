@@ -17,13 +17,23 @@ func _ready() -> void:
 	if file == null:
 		_error = "Brak europejskiego podglądu ADM0"
 	else:
-		var parsed := JSON.parse_string(file.get_as_text())
+		var parsed: Variant = JSON.parse_string(file.get_as_text())
 		if not parsed is Dictionary or parsed.get("schema_version") != 1 or parsed.get("crs") != "EPSG:3035" or not parsed.get("countries") is Array:
 			_error = "Nieprawidłowy plik europejskiego podglądu"
 		else:
 			_countries = parsed.countries
 			if _countries.size() != 51:
 				_error = "Niepełny zestaw państw europejskich"
+			for country in _countries:
+				var vertices: Variant = country.get("mesh_vertices")
+				var indices: Variant = country.get("mesh_indices")
+				if not vertices is Array or not indices is Array or indices.is_empty() or indices.size() % 3 != 0:
+					_error = "Brak siatki kraju " + str(country.get("id", "?"))
+					break
+				for index in indices:
+					if not (index is int or index is float and index == floor(index)) or index < 0 or index >= vertices.size():
+						_error = "Nieprawidłowa siatka kraju " + str(country.get("id", "?"))
+						break
 	if not _error.is_empty():
 		push_warning(_error)
 		return
@@ -68,11 +78,12 @@ func _compute_bounds() -> void:
 	for country in _countries:
 		var geometry: Dictionary = country.get("geometry", {})
 		for polygon in _polygons(geometry):
-			for point in polygon:
-				left = minf(left, float(point[0]))
-				top = minf(top, float(point[1]))
-			right = maxf(right, float(point[0]))
-				bottom = maxf(bottom, float(point[1]))
+			for ring in polygon:
+				for point in ring:
+					left = minf(left, point[0])
+					top = minf(top, point[1])
+					right = maxf(right, point[0])
+					bottom = maxf(bottom, point[1])
 	_bounds = Rect2(left, top, right - left, bottom - top)
 
 
@@ -101,6 +112,19 @@ func _draw_map() -> void:
 	for index in _countries.size():
 		var country: Dictionary = _countries[index]
 		var color := Color(COLORS[index % COLORS.size()])
+		var raw_vertices: Array = country.get("mesh_vertices", [])
+		var raw_indices: Array = country.get("mesh_indices", [])
+		var vertices := PackedVector2Array()
+		for point in raw_vertices:
+			vertices.append(_point(point, area, scale, margin))
+		for triangle_start in range(0, raw_indices.size(), 3):
+			var triangle := PackedVector2Array([
+				vertices[int(raw_indices[triangle_start])],
+				vertices[int(raw_indices[triangle_start + 1])],
+				vertices[int(raw_indices[triangle_start + 2])],
+			])
+			if absf((triangle[1] - triangle[0]).cross(triangle[2] - triangle[0])) > 0.01:
+				_canvas.draw_colored_polygon(triangle, color)
 		for polygon in _polygons(country.get("geometry", {})):
 			if polygon.is_empty():
 				continue
@@ -109,12 +133,6 @@ func _draw_map() -> void:
 				outer.append(_point(point, area, scale, margin))
 			if outer.size() >= 4:
 				outer.remove_at(outer.size() - 1)
-				var triangles := Geometry2D.triangulate_polygon(outer)
-				if not triangles.is_empty():
-					var fill := PackedVector2Array()
-					for triangle_index in triangles:
-						fill.append(outer[triangle_index])
-					_canvas.draw_colored_polygon(fill, color)
 				var outline := outer.duplicate()
 				outline.append(outer[0])
 				_canvas.draw_polyline(outline, Color("243943"), 0.75, true)

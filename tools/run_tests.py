@@ -19,6 +19,7 @@ REAL_GODOT_TESTS = (
     "tests/data/run_map_data_tests.gd",
     "tests/map/run_map_label_tests.gd",
     "tests/map/run_map_render_tests.gd",
+    "tests/map/run_europe_overview_tests.gd",
     "tests/map/run_region_selection_tests.gd",
     "tests/ui/run_game_hud_tests.gd",
 )
