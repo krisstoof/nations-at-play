@@ -88,15 +88,28 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
     ne_poland = validate("Natural Earth PL", shape(ne_poland_feature["geometry"]))
     seam_patches = sh.get_parts(ne_poland.intersection(viewport_3035).difference(poland))
     reassigned_seam_area = 0.0
+    coastline_discrepancy_area = 0.0
+    tripoint_discrepancy_area = 0.0
+    original_foreign = {
+        feature["id"]: validate(feature["id"], shape(feature["geometry"]))
+        for feature in features if feature["id"] != "PL"
+    }
     for patch in seam_patches:
         if patch.is_empty or patch.area == 0:
             continue
-        candidates = []
-        for country_id, geometry in country_geometries.items():
-            shared = patch.boundary.intersection(geometry.boundary).length
-            candidates.append((shared, -patch.distance(geometry), country_id))
-        require(bool(candidates), "Cannot reconcile PRG/Europe border without neighboring countries")
-        _shared_length, _negative_distance, owner = max(candidates)
+        # Adjacency comes only from immutable source boundaries. A coastal
+        # discrepancy has no shared terrestrial edge and remains unassigned.
+        candidates = sorted(country_id for country_id, source in original_foreign.items()
+                            if patch.boundary.intersection(source.boundary).length > 1e-6)
+        if not candidates:
+            coastline_discrepancy_area += patch.area
+            continue
+        if len(candidates) > 1:
+            # At a tripoint there is no principled single owner for this whole
+            # component. Keep the discrepancy explicit in the audit.
+            tripoint_discrepancy_area += patch.area
+            continue
+        owner = candidates[0]
         country_geometries[owner] = validate(owner, sh.union_all([country_geometries[owner], patch]))
         reassigned_seam_area += patch.area
 
@@ -276,11 +289,13 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
             "natural_earth_source_crs": europe_meta["source_crs"],
             "extent_bounds_epsg3035": [west, south, east, north],
             "viewport_extent_lon_lat": EUROPE_VIEWPORT_LON_LAT,
-            "poland_source": "PRG ADM1 union", "foreign_geometry_policy": "Natural Earth LOD1 reconciled to PRG Poland; NE PL seam land assigned to the adjacent NE country",
+            "poland_source": "PRG ADM1 union", "foreign_geometry_policy": "Only NE PL discrepancies sharing a terrestrial boundary with exactly one immutable NE neighbor are assigned; coastline and tripoint discrepancies remain unassigned",
             "source_geometries": "PRG source boundary archive retained in boundaries.geojson; Natural Earth source EPSG:4326 retained in source/natural-earth/geometry",
             "gap_or_overlap_audit_m2": {
                 "foreign_overlap_with_poland": sum(g.intersection(poland).area for g in country_geometries.values()),
                 "reassigned_ne_pl_seam_m2": reassigned_seam_area,
+                "coastline_discrepancy_excluded_m2": coastline_discrepancy_area,
+                "tripoint_discrepancy_unassigned_m2": tripoint_discrepancy_area,
                 "rendered_coverage_gap_m2": coverage_gap_area,
                 "rendered_coverage_excess_m2": coverage_excess_area,
                 "rendered_pairwise_overlap_m2": pairwise_overlap_area,

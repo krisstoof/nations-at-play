@@ -102,7 +102,7 @@ func _ready() -> void:
 		return
 	if not label_warning_reason.is_empty():
 		unavailable_layers.append("etykiety")
-		optional_layer_warnings.append("Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download" % label_warning_reason)
+		optional_layer_warnings.append("Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download --adm1-only; python tools/gis/import_europe.py --download; python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1" % label_warning_reason)
 	if not optional_layer_warnings.is_empty():
 		var message := "Warstwy opcjonalne wymagają ponownego importu:\n" + "\n".join(optional_layer_warnings)
 		push_warning(message)

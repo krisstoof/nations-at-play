@@ -76,6 +76,15 @@ class CompositeEuropeMapTests(unittest.TestCase):
         point = germany.representative_point()
         self.assertEqual(next(key for key, geometry in foreign.items() if geometry.covers(point)), "ADM0-DE")
 
+    def test_baltic_coast_discrepancies_never_become_german_territory(self):
+        by_id = {row["region_id"]: polygonal(row) for row in self.geometry["regions"]}
+        germany = by_id["ADM0-DE"]
+        for x, y in ((3082.948, 2390.3894), (2907.8267, 2462.8887), (3009.8354, 2394.6769)):
+            self.assertFalse(germany.covers(sh.Point(x, y)), (x, y))
+        audit = json.loads((self.directory / "composite_map_metadata.json").read_text(encoding="utf-8"))["gap_or_overlap_audit_m2"]
+        self.assertGreater(audit["coastline_discrepancy_excluded_m2"], 0)
+        self.assertGreaterEqual(audit["tripoint_discrepancy_unassigned_m2"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
