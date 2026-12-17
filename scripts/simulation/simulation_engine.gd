@@ -7,6 +7,7 @@ signal year_closed(year: int)
 signal investment_started(order: Dictionary)
 signal investment_progressed(order: Dictionary)
 signal investment_completed(order: Dictionary)
+signal investment_report_created(report: Dictionary)
 signal investment_budget_changed(country_id: String, budget: int)
 signal economy_changed(country_id: String)
 signal migration_changed(summary: Dictionary)
@@ -26,6 +27,7 @@ const DemographyState = preload("res://scripts/domain/demography/regional_demogr
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const Attractiveness = preload("res://scripts/simulation/regional_attractiveness_calculator.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const InvestmentReport = preload("res://scripts/domain/world/investment_completion_report.gd")
 
 var _world
 var _reader
@@ -39,6 +41,7 @@ var _catalog
 var _country_id := ""
 var _budget: int = 0
 var _orders := {}
+var _investment_completion_reports: Array[InvestmentReport] = []
 var _next_order_id := 1
 var _month_finances := {}
 var _last_month_finances := {}
@@ -141,6 +144,13 @@ func get_last_month_summary() -> Dictionary:
 	return _last_month_summary.duplicate(true)
 
 
+func get_investment_completion_reports() -> Array[Dictionary]:
+	var reports: Array[Dictionary] = []
+	for report in _investment_completion_reports:
+		reports.append(report.to_dictionary())
+	return reports
+
+
 ## Returns a detached, data-only representation of the mutable campaign state.
 ## Save code must use this API instead of reaching into private engine fields.
 func export_save_state() -> Dictionary:
@@ -183,7 +193,8 @@ func export_save_state() -> Dictionary:
 		"last_month_finances": _last_month_finances.duplicate(true),
 		"economy_config": _economy_config.duplicate(true),
 		"migration_config": _migration_config.duplicate(true),
-		"regions": regions}
+		"regions": regions,
+		"investment_completion_reports": get_investment_completion_reports()}
 
 
 ## Applies a previously validated state as one batch. No simulation work is run
@@ -415,6 +426,18 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			or last_summary.get("month") != last_finances.month \
 			or last_summary.get("days") != last_finances.days):
 		return ERR_INVALID_DATA
+	var report_rows: Variant = snapshot.get("investment_completion_reports", [])
+	if not report_rows is Array:
+		return ERR_INVALID_DATA
+	var candidate_reports: Array[InvestmentReport] = []
+	var report_ids := {}
+	for report in report_rows:
+		if not InvestmentReport.is_valid(report) or report_ids.has(report.get("report_id", "")) \
+				or not ids.has(report.region_id) or report.country_id != _country_id \
+				or report.completion_date > current_date:
+			return ERR_INVALID_DATA
+		report_ids[report.get("report_id", "")] = true
+		candidate_reports.append(InvestmentReport.from_dictionary(report))
 	if _world.replace_region_states(replacements) != OK:
 		return ERR_INVALID_DATA
 	_step_index = step
@@ -424,6 +447,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_last_month_summary = last_summary.duplicate(true)
 	_budget = budget
 	_orders = candidate_orders
+	_investment_completion_reports = candidate_reports
 	_next_order_id = next_id
 	_month_finances = finances.duplicate(true)
 	_last_month_finances = last_finances.duplicate(true)
@@ -1011,6 +1035,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 		return result
 	var progressed: Array = []
 	var completed: Array = []
+	var completed_reports: Array[InvestmentReport] = []
+	var candidate_report_history: Array[InvestmentReport] = _investment_completion_reports.duplicate()
 	var candidate_states := {}
 	for active_id in _world.get_active_region_ids():
 		candidate_states[active_id] = _world.get_region_state(active_id)
@@ -1026,12 +1052,26 @@ func execute_command(command: Dictionary) -> Dictionary:
 				result.error = ERR_INVALID_DATA
 				return result
 			var order_ids: Array[String] = state.active_order_ids
+			var population_value: Variant = state.population.total_population if state.population != null else null
+			var economy_before: Dictionary = Economy.calculate(population_value,
+				state.infrastructure_index, _economy_config)
+			var next_infrastructure: int = state.infrastructure_index + order.infrastructure_gain
+			if not economy_before.get("success", false):
+				result.error = ERR_INVALID_DATA
+				return result
+			var economy_after: Dictionary = Economy.calculate(population_value,
+				next_infrastructure, _economy_config)
+			if not economy_after.get("success", false):
+				result.error = ERR_INVALID_DATA
+				return result
 			order_ids.erase(order.order_id)
 			var replacement = RegionState.new(id, state.territorial_control,
-				state.infrastructure_index + order.infrastructure_gain, state.population, order_ids)
+				next_infrastructure, state.population, order_ids)
 			candidate_states[id] = replacement
 			order.status = "COMPLETED"
 			completed.append(order.duplicate(true))
+			completed_reports.append(InvestmentReport.create(order, next, population_value,
+				state.infrastructure_index, next_infrastructure, economy_before, economy_after))
 			next_orders.erase(id)
 		else:
 			progressed.append(order.duplicate(true))
@@ -1059,6 +1099,11 @@ func execute_command(command: Dictionary) -> Dictionary:
 		candidate_states = migration.candidate_states
 		migration_plan = migration.plan
 	var replacements: Array[RegionState] = []
+	for report in completed_reports:
+		if not InvestmentReport.is_valid(report.to_dictionary()):
+			result.error = ERR_INVALID_DATA
+			return result
+		candidate_report_history.append(report)
 	for id in candidate_states:
 		var replacement: RegionState = candidate_states[id]
 		var original: RegionState = _world.get_region_state(id)
@@ -1070,6 +1115,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 	for replacement in replacements:
 		changed_region_ids.append(replacement.region_id)
 	_orders = next_orders
+	_investment_completion_reports = candidate_report_history
 	_current_date = next
 	_month_finances = candidate_period
 	_budget = candidate_budget.value
@@ -1100,6 +1146,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 		investment_progressed.emit(order)
 	for order in completed:
 		investment_completed.emit(order)
+	for report in completed_reports:
+		investment_report_created.emit(report.to_dictionary())
 	if not changed_region_ids.is_empty():
 		regions_changed.emit(changed_region_ids.duplicate())
 	date_changed.emit(next)

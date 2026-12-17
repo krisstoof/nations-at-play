@@ -15,6 +15,7 @@ const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd"
 const SimulationRunner = preload("res://scripts/simulation_runner.gd")
 const SaveGameService = preload("res://scripts/save/save_game_service.gd")
 const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
+const InvestmentReportPanel = preload("res://scripts/ui/investment_completion_report_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
@@ -42,6 +43,8 @@ var _mode_reveal_generation := 0
 var _meters_per_map_unit := 0.0
 var _population_cache := {}
 var _investment_notice: VBoxContainer
+var _investment_reports_button: Button
+var _investment_report_panel: InvestmentReportPanel
 var _save_service: SaveGameService
 var _save_panel: SaveGamePanel
 var _save_compatibility := {}
@@ -183,16 +186,40 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_investment_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_investment_notice.position = Vector2(260, 70)
 	add_child(_investment_notice)
+	_investment_reports_button = Button.new()
+	_investment_reports_button.text = "Wyniki inwestycji"
+	_investment_reports_button.position = Vector2(260, 42)
+	_investment_reports_button.pressed.connect(_open_investment_reports)
+	add_child(_investment_reports_button)
+	_investment_report_panel = InvestmentReportPanel.new()
+	_investment_report_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_investment_report_panel.position = Vector2(-280, -230)
+	_investment_report_panel.z_index = 30
+	add_child(_investment_report_panel)
+	_investment_report_panel.configure(data.get_catalog(), simulation_engine.get_investment_completion_reports())
+	_investment_report_panel.show_region_requested.connect(_show_investment_report_region)
 	simulation_engine.investment_completed.connect(func(order):
 		var definition = data.get_catalog().get_region(order.region_id)
 		var notice := Label.new()
 		notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		notice.text = "%s: infrastruktura +%d" % [definition.name, order.infrastructure_gain]
+		notice.mouse_filter = Control.MOUSE_FILTER_STOP
+		notice.text = "%s: inwestycja ukończona · otwórz raport" % definition.name
+		notice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var report_id: String = order.order_id
+		notice.gui_input.connect(func(event):
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				_open_investment_report(report_id)
+		)
 		_investment_notice.add_child(notice)
 		get_tree().create_timer(4.0).timeout.connect(func():
 			if is_instance_valid(notice):
 				notice.queue_free())
 	)
+	simulation_engine.investment_report_created.connect(func(report):
+		_investment_report_panel.add_report(report)
+		_investment_reports_button.visible = true
+	)
+	_investment_reports_button.visible = not simulation_engine.get_investment_completion_reports().is_empty()
 	for active_id in simulation_engine.get_active_region_ids():
 		_population_cache[active_id] = simulation_engine.get_reader().get_region_population(active_id)
 	map_mode_controller = MapModeControllerScript.new()
@@ -408,6 +435,29 @@ func _on_region_selection_changed(_previous_region_id: String, current_region_id
 	if current_region_id.is_empty() or region_info_controller == null or not region_info_controller.is_open():
 		return
 	_schedule_selected_region_reveal()
+
+
+func _open_investment_reports() -> void:
+	if _investment_report_panel != null and not _investment_report_panel.get_reports().is_empty():
+		_investment_report_panel.show()
+		_investment_report_panel.move_to_front()
+
+
+func _open_investment_report(report_id: String) -> void:
+	if _investment_report_panel == null:
+		return
+	_investment_report_panel.select_report(report_id)
+	_investment_report_panel.show()
+	_investment_report_panel.move_to_front()
+
+
+func _show_investment_report_region(region_id: String) -> void:
+	if selection_controller == null:
+		return
+	_investment_report_panel.hide()
+	selection_controller.get_selection_state().select(region_id)
+	if region_info_controller != null:
+		region_info_controller.refresh_selected_state()
 
 
 func _on_camera_user_interaction() -> void:

@@ -2,6 +2,7 @@ extends SceneTree
 
 const ClockTests = preload("res://tests/simulation/run_clock_tests.gd")
 const SimulationTests = preload("res://tests/simulation/run_simulation_tests.gd")
+const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
 const RegionState = preload("res://scripts/domain/world/region_state.gd")
 const Clock = preload("res://scripts/simulation/simulation_clock.gd")
@@ -9,6 +10,9 @@ const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const TerritorialControl = preload("res://scripts/domain/politics/territorial_control.gd")
+const EconomyConfig = preload("res://scripts/simulation/economy_config.gd")
+const PopulationState = preload("res://scripts/domain/population/population_state.gd")
+const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 var failures := 0
 
 
@@ -49,6 +53,40 @@ func _initialize() -> void:
 	check(reader.get_infrastructure_index("R00") == 25 and reader.get_active_investment("R00").completed_days == 29, "no early effect")
 	engine.step()
 	check(reader.get_infrastructure_index("R00") == 27 and reader.get_infrastructure_index("R01") == 27, "simultaneous completion")
+	var reports: Array[Dictionary] = engine.get_investment_completion_reports()
+	check(reports.size() == 2 and reports[0].region_id == "R00" and reports[1].region_id == "R01", "one immutable report for each same-day completion")
+	check(reports[0].cost_pln == 50_000_000 and reports[0].start_date == "2025-01-01"
+		and reports[0].completion_date == "2025-01-31", "report carries charged cost and actual dates")
+	check(reports[0].infrastructure_before == 25 and reports[0].infrastructure_after == 27
+		and reports[0].population_people == null and reports[0].economy_before.is_empty(), "unknown population is preserved as unknown")
+	var detached_report: Array[Dictionary] = engine.get_investment_completion_reports()
+	detached_report[0].infrastructure_before = 999
+	check(engine.get_investment_completion_reports()[0].infrastructure_before == 25, "report history returns immutable copies")
+	var report_save: Dictionary = engine.export_save_state()
+	var report_restore = fixture.make_engine()
+	check(report_restore.restore_save_state(report_save) == OK and report_restore.get_investment_completion_reports() == reports, "completed reports survive save and load")
+	var legacy_save: Dictionary = report_save.duplicate(true)
+	legacy_save.erase("investment_completion_reports")
+	var legacy_restore = fixture.make_engine()
+	check(legacy_restore.restore_save_state(legacy_save) == OK and legacy_restore.get_investment_completion_reports().is_empty(), "legacy save without report history remains compatible")
+	var invalid_report_save: Dictionary = report_save.duplicate(true)
+	invalid_report_save.investment_completion_reports[0].cost_pln = -1
+	check(engine.validate_save_state(invalid_report_save) != OK, "invalid historical report rejected")
+	var mid_build = fixture.make_engine()
+	check(mid_build.execute_command(command).success, "mid-build save fixture starts")
+	for i in 12:
+		mid_build.step()
+	var mid_build_save: Dictionary = mid_build.export_save_state()
+	var mid_build_restore = fixture.make_engine()
+	check(mid_build_restore.restore_save_state(mid_build_save) == OK
+		and mid_build_restore.get_active_investment("R00").completed_days == 12, "mid-build save restores exact progress")
+	var mid_build_budget: int = mid_build_restore.get_investment_budget("PL")
+	for i in 18:
+		mid_build_restore.step()
+	check(mid_build_restore.get_investment_completion_reports().size() == 1
+		and mid_build_restore.get_investment_budget("PL") == mid_build_budget
+		and mid_build_restore.get_reader().get_infrastructure_index("R00") == 27,
+		"mid-build restore completes once without charging again")
 	check(events == ["R00", "R01"], "deterministic completion event ordering")
 	check(reader.get_region_state("R00").territorial_control == original_control and reader.get_region_state("R00").population == original_population, "completion preserves control and population")
 	check(reader.get_active_investment("R00").is_empty() and reader.get_region_state("R00").active_order_ids.is_empty(), "active IDs cleared")
@@ -107,6 +145,76 @@ func _initialize() -> void:
 	closing_events.clear()
 	check(year_end.step().success and year_end.get_current_date() == "2025-01-01", "investment completes at year boundary")
 	check(closing_events == ["completed", "date", "month", "year"] and year_end.get_last_month_summary().days == 30, "effects precede period events")
+	var report_fixture := SimulationTests.new()
+	var reference_catalog = report_fixture.make_catalog(16)
+	var reference_config: Dictionary = report_fixture.config(16)
+	reference_config.economy = EconomyConfig.defaults()
+	var reference := SimulationEngine.new()
+	check(reference.initialize(reference_catalog, reference_config) == OK, "reference economy fixture")
+	var reference_state: RegionState = reference._world.get_region_state("R0000")
+	var known_population := PopulationState.new(100_000, 45_000, 0, true)
+	reference._world.replace_region_state(RegionState.new("R0000", reference_state.territorial_control, 25,
+		known_population, reference_state.active_order_ids))
+	check(reference.execute_command({"type": "start_infrastructure_investment", "region_id": "R0000", "scale": "SMALL"}).success, "reference investment start")
+	for i in 29:
+		reference.step()
+	var completion_budget: int = reference.get_investment_budget("PL")
+	var expected_completion_day_income: int = reference.get_country_economy("PL").daily_investment_contribution_pln
+	reference.step()
+	var reference_report: Dictionary = reference.get_investment_completion_reports()[0]
+	check(reference_report.economy_before.daily_production_pln == 9_000_000
+		and reference_report.economy_after.daily_production_pln == 9_090_000
+		and reference_report.economy_after.daily_tax_revenue_pln - reference_report.economy_before.daily_tax_revenue_pln == 9_000
+		and reference_report.economy_after.daily_investment_contribution_pln - reference_report.economy_before.daily_investment_contribution_pln == 90,
+		"reference report matches model production, taxes and investment contribution")
+	check(reference.get_investment_budget("PL") - completion_budget == expected_completion_day_income,
+		"report creation adds no investment-budget accrual to the normal daily settlement")
+	var changed_population_engine := SimulationEngine.new()
+	var changed_population_catalog = report_fixture.make_catalog(16)
+	check(changed_population_engine.initialize(changed_population_catalog, reference_config) == OK, "changed-population fixture")
+	check(changed_population_engine.execute_command({"type": "start_infrastructure_investment", "region_id": "R0000", "scale": "SMALL"}).success, "changed-population order")
+	for i in 5:
+		changed_population_engine.step()
+	var changed_state: RegionState = changed_population_engine._world.get_region_state("R0000")
+	var changed_pop := PopulationState.new(110_000, 49_500, 0, true)
+	changed_population_engine._world.replace_region_state(RegionState.new("R0000", changed_state.territorial_control,
+		changed_state.infrastructure_index, changed_pop, changed_state.active_order_ids))
+	for i in 25:
+		changed_population_engine.step()
+	var changed_report: Dictionary = changed_population_engine.get_investment_completion_reports()[0]
+	check(changed_report.population_people == 110_000
+		and changed_report.economy_before.population_people == changed_report.economy_after.population_people,
+		"completion report uses current population and holds it fixed across the comparison")
+	var migration_catalog := Catalog.new()
+	migration_catalog.add_country(Country.new("PL", "Polska", "PL"))
+	for i in 16:
+		var id := "R%02d" % i
+		migration_catalog.add_region(Region.new(id, id, "PL", "PL", 1, id,
+			Geometry.new("fixture", id, "EPSG:2180", "2025-01-01")))
+		if i == 0:
+			migration_catalog.add_population_snapshot(PopulationSnapshot.new(id, 1_000_000, "fixture", "2024-12-31", true))
+		elif i == 1:
+			migration_catalog.add_population_snapshot(PopulationSnapshot.new(id, 500_000, "fixture", "2024-12-31", true))
+	var migration_engine := SimulationEngine.new()
+	var migration_config: Dictionary = report_fixture.config(16)
+	migration_config.start_date = "2025-01-02"
+	migration_config.migration = {"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,
+		"minimum_attractiveness_difference": 1, "migration_bps_per_attractiveness_point": 1}
+	migration_config.infrastructure_overrides = {"R01": 30}
+	check(migration_engine.initialize(migration_catalog, migration_config) == OK, "month-boundary report fixture")
+	check(migration_engine.execute_command({"type": "start_infrastructure_investment", "region_id": "R00", "scale": "SMALL"}).success,
+		"month-boundary project starts")
+	for i in 30:
+		migration_engine.step()
+	var migration_report: Dictionary = migration_engine.get_investment_completion_reports()[0]
+	check(migration_engine.get_current_date() == "2025-02-01"
+		and migration_engine.get_reader().get_region_population("R00") == 999_800
+		and migration_report.population_people == 1_000_000
+		and migration_report.economy_before.population_people == migration_report.economy_after.population_people,
+		"completion-day migration is excluded from the fixed-population project comparison")
+	reference.step()
+	check(reference.get_investment_completion_reports()[0] == reference_report,
+		"historical report stays fixed on following days")
 	var expensive = fixture.make_engine()
 	for i in 10:
 		var large := {"type": "start_infrastructure_investment", "region_id": "R%02d" % i, "scale": "LARGE"}
@@ -160,6 +268,20 @@ func _initialize() -> void:
 		for i in 20:
 			benchmark.step()
 		print("BENCH %d active investments, 20 in-progress days: %d us" % [count, Time.get_ticks_usec() - started])
+	controlled = null
+	catalog = null
+	engine = null
+	report_restore = null
+	legacy_restore = null
+	mid_build = null
+	mid_build_restore = null
+	reference = null
+	reference_catalog = null
+	changed_population_engine = null
+	changed_population_catalog = null
+	migration_engine = null
+	migration_catalog = null
+	report_fixture.free()
 	synthetic.free()
 	fixture.free()
 	print("Investment tests: %d failures" % failures)

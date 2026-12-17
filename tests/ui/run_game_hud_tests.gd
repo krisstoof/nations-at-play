@@ -8,6 +8,7 @@ const PopulationState = preload("res://scripts/domain/population/population_stat
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const ClockTests = preload("res://tests/simulation/run_clock_tests.gd")
 const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
+const InvestmentReportPanel = preload("res://scripts/ui/investment_completion_report_panel.gd")
 const MapModeSpy = preload("res://tests/ui/map_mode_refresh_spy.gd")
 const InvestmentEngineSpy = preload("res://tests/ui/investment_engine_spy.gd")
 const InvestmentPanelSpy = preload("res://tests/ui/infrastructure_panel_spy.gd")
@@ -228,6 +229,12 @@ func _run() -> void:
 	territory.close_requested.emit()
 	selection.select(region_id)
 	_check(investment._progress.visible, "active investment survives panel reopening")
+	if "--capture" in OS.get_cmdline_user_args():
+		viewport.size = Vector2i(1600, 900)
+		await _settle()
+		await RenderingServer.frame_post_draw
+		_check(viewport.get_texture().get_image().save_png("res://.godot/investment-before-1600x900.png") == OK,
+			"pre-completion gameplay screenshot")
 	for i in 30:
 		main.simulation_engine.step()
 	_check(investment._index.text == "27 / 100" and investment._open.visible, "investment completion updates panel")
@@ -243,6 +250,42 @@ func _run() -> void:
 		"last month finance summary includes taxes, net change and completeness")
 	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
+	_check(main._investment_reports_button.visible and main._investment_report_panel.get_reports().size() == 1,
+		"completed investment has persistent report access after notification")
+	var parallel_report_panel := InvestmentReportPanel.new()
+	main.add_child(parallel_report_panel)
+	parallel_report_panel.configure(main.simulation_engine._catalog, [])
+	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
+	parallel_report_panel.add_report(first_report)
+	var second_report: Dictionary = first_report.duplicate(true)
+	second_report.report_id = "investment-parallel-ui-test"
+	second_report.order_id = second_report.report_id
+	parallel_report_panel.add_report(second_report)
+	_check(parallel_report_panel.get_reports().size() == 2,
+		"completion report list retains multiple same-day projects")
+	parallel_report_panel.free()
+	main._investment_reports_button.pressed.emit()
+	await _settle()
+	_check(main._investment_report_panel.visible and main._investment_report_panel._title.text.contains("Ukończono inwestycję"),
+		"persistent button reopens report after notification")
+	main._investment_report_panel._show_region_button.pressed.emit()
+	_check(main.selection_controller.get_selected_region_id() == region_id,
+		"report can navigate to the correct selected region")
+	_check(main.region_info_controller.is_open(), "report opens the selected region panel")
+	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		main._investment_reports_button.pressed.emit()
+		await _settle()
+		_check(viewport.get_visible_rect().encloses(main._investment_report_panel.get_global_rect()),
+			"investment report fits %s" % resolution)
+		_check(main._investment_report_panel._format_row("Test", 9_000_000, 9_000_001, "PLN/day").contains("+1 PLN/day"),
+			"small non-zero report deltas retain their sign and value")
+		if "--capture" in OS.get_cmdline_user_args():
+			await RenderingServer.frame_post_draw
+			var path := "res://.godot/investment-report-%dx%d.png" % [resolution.x, resolution.y]
+			_check(viewport.get_texture().get_image().save_png(path) == OK, "%s report screenshot" % resolution)
+		main._investment_report_panel.hide()
+	main._investment_report_panel.hide()
 	await _test_investment_quote_layout(viewport, main, territory, selection, region_id)
 	if real:
 		await _test_parallel_investment_refresh(main, selection, region_id, other_id)
