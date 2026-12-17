@@ -59,14 +59,16 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 		population_text = format_population(current_population)
 	if reader != null:
 		var economy: Dictionary = reader.get_region_economy(region.id)
-		if economy.get("complete", false):
+		if economy.get("success", false) and economy.get("complete", false):
 			economy_status = "Wartości modelowe"
-		economy_text = "GOSPODARKA\nPracujący: %s\nProduktywność: %s%%\nProdukcja dzienna: %s zł\nPodatki dzienne: %s zł\nNa inwestycje: %s zł" % [
-			format_population(economy.get("employed_people", 0)),
-			format_decimal(float(economy.get("productivity_multiplier_bps", 0)) / 100.0, 1),
-			format_population(economy.get("daily_production_pln", 0)),
-			format_population(economy.get("daily_tax_revenue_pln", 0)),
-			format_population(economy.get("daily_investment_contribution_pln", 0))]
+			economy_text = "GOSPODARKA · WARTOŚCI MODELOWE\nPracujący: %s\nUdział pracujących: 45,0%%\nProduktywność: %s%%\nProdukcja dzienna: %s zł\nPodatki dzienne: %s zł\nNa inwestycje: %s zł" % [
+				format_population(economy.employed_people),
+				format_decimal(float(economy.productivity_multiplier_bps) / 100.0, 1),
+				format_population(economy.daily_production_pln),
+				format_population(economy.daily_tax_revenue_pln),
+				format_population(economy.daily_investment_contribution_pln)]
+		else:
+			economy_text = "GOSPODARKA\nBrak danych"
 	if snapshot == null:
 		if current_population != null:
 			population_status = "Stan symulacji"

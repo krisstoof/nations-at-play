@@ -9,3 +9,21 @@ Krok silnika wycenia dzień ze stanów na początku dnia, następnie przygotowuj
 Reader udostępnia prognozę dzienną osobno od ksiąg okresu oraz zwraca kopie słowników. Agregacja państwa przechodzi wyłącznie po aktywnych regionach, których ID WorldState już nie dopuszcza do równoczesnej aktywacji rodzica i potomka. Niekompletne regiony nie generują fikcyjnego dochodu.
 
 Okres finansowy obejmuje dni rozliczone przez kroki symulacji. Saldo zamknięcia odzwierciedla saldo początkowe plus wpływy minus wydatki. Przechowywane jest tylko bieżące i ostatnie zamknięte podsumowanie.
+
+## Konfiguracja, źródła i ograniczenia
+
+Wartości `employment_rate_bps=4500`, `daily_output_per_worker_pln=200`, `effective_tax_rate_bps=1000`, `investment_allocation_bps=100`, infrastruktura bazowa `25` oraz bonus `50 bps/punkt` są stałymi balansu gry w `scripts/simulation/economy_config.gd`. Nie pochodzą z GUS. Populacja pochodzi z istniejącego katalogu scenariusza i jego `PopulationSnapshot`, a potem z mutowalnego `PopulationState`; bieżące obliczenia nie zastępują danych historycznych. Brak populacji nie jest zamieniany na zero. Dostępne regiony są agregowane bez podwójnego liczenia ADM1/ADM2, a wynik państwa wskazuje niekompletne pokrycie.
+
+Pieniądze są całkowitymi PLN, a stawki punktami bazowymi. Kalkulator dzieli wartości przed mnożeniem, kontroluje granicę iloczynu i zwraca jawny błąd zamiast ograniczać wynik. Agregacja państwa i sumy okresowe sprawdzają dodawanie przed zatwierdzeniem dnia. Zlecenie infrastruktury pobiera koszt przy akceptacji. Wydatek wpływa na miesiąc akceptacji, nawet gdy gra jest zapauzowana; przyspieszenie zegara nie zmienia kwot za jeden dzień symulacji. Wartości miesięczne dotyczą rozliczonych dni, także jeśli pierwszy miesiąc zaczyna się w jego trakcie.
+
+Prognoza w wycenie inwestycji korzysta z tego samego kalkulatora co księgowanie. Zmienia wyłącznie infrastrukturę i zakłada niezmienioną populację oraz pozostałe warunki. Przy braku populacji inwestycja nadal może być zatwierdzona, ale prognoza jest pomijana.
+
+## Walidacja i benchmark
+
+Dedykowane testy uruchamia się poleceniem:
+
+```sh
+godot --headless --path . --script res://tests/simulation/run_economy_tests.gd
+```
+
+Test obejmuje wartości referencyjne, poziomy infrastruktury, zero i brak populacji, overflow, dzienne księgowanie oraz równanie salda. Testy inwestycji i zegara pozostają osobnymi zestawami. Pełny benchmark można wykonać przez runner symulacji (`run_simulation_tests.gd` mierzy inicjalizację, 1000 dni i agregację dla 16, 380 i 1000 regionów), a runner inwestycji mierzy 20 dni pracy z aktywnymi zleceniami dla 16 i 380 aktywnych regionów. Te pomiary są syntetyczne; nie aktywują ADM2 w polskim scenariuszu. Nie są jeszcze pomiarem 365/3650 dni osobno dla kalkulatora, zamknięcia miesiąca i pełnego kroku.
