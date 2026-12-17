@@ -5,9 +5,9 @@ import subprocess
 
 REPO = "krisstoof/nations-at-play"
 PLAN = [
-    ("M2", "v0.1.0", "Polska", [15,16,17,18,19,20,21,53], "2026-12-23"),
-    ("M3", "v0.2.0", "Europa", [22,23,24,25,26,27,28,54], "2027-02-26"),
-    ("M4", "v0.3.0", "Gospodarka i przemysł", list(range(55,61)), None),
+    ("M2", "v0.1.0", "Polska", [15,16,17,18,19,20,21,53], "2026-12-17"),
+    ("M3", "v0.2.0", "Europa", [22,23,24,25,26,27,28,54], "2026-12-23"),
+    ("M4", "v0.3.0", "Gospodarka i przemysł", list(range(55,61)), "2027-01-08"),
     ("M5", "v0.4.0", "Ludność i miasta", [61], None),
     ("M6", "v0.5.0", "Polityka", [62], None),
     ("M7", "v0.6.0", "Handel i dyplomacja", [63], None),
@@ -17,6 +17,9 @@ PLAN = [
     ("M11", "v0.10.0-beta.1", "Glob", [67], None),
     ("M12", "v1.0.0", "RC i premiera", [68], None),
 ]
+
+
+PREVIOUS_DATES = {"M2": "2026-12-23", "M3": "2027-02-26", "M4": None}
 
 
 def api(path, method="GET", **fields):
@@ -40,6 +43,17 @@ def sync(apply=False):
             conflicts.append(title)
             continue
         target = matches[0] if matches else None
+        if target and date and phase in PREVIOUS_DATES:
+            current_date = (target.get("due_on") or "")[:10] or None
+            if target["title"] == title and current_date == PREVIOUS_DATES[phase]:
+                print(f"Review date {title}: {current_date} -> {date}")
+                if apply:
+                    result = api(f"milestones/{target['number']}", "PATCH",
+                                 title=title, due_on=date + "T12:00:00Z")
+                    if (result.get("due_on") or "")[:10] != date:
+                        raise RuntimeError(f"Date update failed for {title}")
+            elif current_date != date:
+                print(f"Preserving custom date for {title}: {current_date}")
         if not target:
             print("Create", title)
             if apply:
