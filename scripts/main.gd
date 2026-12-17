@@ -186,11 +186,18 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_investment_notice_scroll = ScrollContainer.new()
 	_investment_notice_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_investment_notice_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_investment_notice_scroll.hide()
 	add_child(_investment_notice_scroll)
 	_investment_notice = VBoxContainer.new()
+	_investment_notice.name = "InvestmentNotices"
 	_investment_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_investment_notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_investment_notice_scroll.add_child(_investment_notice)
+	_investment_notice.child_order_changed.connect(_queue_investment_notice_layout)
+	_investment_notice.minimum_size_changed.connect(_queue_investment_notice_layout)
+	_investment_notice.child_exiting_tree.connect(func(_child):
+		if _investment_notice.get_child_count() <= 1:
+			_investment_notice_scroll.hide())
 	$TopBar.investment_reports_requested.connect(_open_investment_reports)
 	_investment_report_panel = InvestmentReportPanel.new()
 	_investment_report_panel.set_anchors_preset(Control.PRESET_CENTER)
@@ -437,11 +444,15 @@ func _on_map_area_resized() -> void:
 
 func _queue_investment_notice_layout() -> void:
 	if _investment_notice_scroll != null:
+		_investment_notice_scroll.visible = _investment_notice.get_child_count() > 0
 		call_deferred("_layout_investment_notices")
 
 
 func _layout_investment_notices() -> void:
 	if _investment_notice_scroll == null or not is_inside_tree():
+		return
+	_investment_notice_scroll.visible = _investment_notice.get_child_count() > 0
+	if not _investment_notice_scroll.visible:
 		return
 	var margin := 12.0
 	var left := map_mode_selector.position.x + map_mode_selector.size.x + margin

@@ -251,6 +251,7 @@ func _run() -> void:
 		"last month finance summary includes taxes, net change and completeness")
 	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
+	await _verify_investment_notice_mouse(viewport, main)
 	_check(top._investment_reports_button.visible and main._investment_report_panel.get_reports().size() == 1,
 		"completed investment has persistent report access after notification")
 	var parallel_report_panel := InvestmentReportPanel.new()
@@ -473,6 +474,53 @@ func _verify_legend_scroll(viewport: SubViewport, main: Control) -> void:
 	_check(is_equal_approx(main.camera.camera_state.target_zoom, 1.0), "legend wheel does not zoom map")
 	viewport.size = previous_size
 	await _settle()
+
+
+func _verify_investment_notice_mouse(viewport: SubViewport, main) -> void:
+	var clicks: Array[Vector2] = []
+	main.camera.click_requested.connect(func(point): clicks.append(point))
+	for child in main._investment_notice.get_children():
+		child.free()
+	await _settle()
+	main._investment_notice_scroll.hide()
+	var point: Vector2 = main.camera.get_global_rect().get_center()
+	_push_click(viewport, point)
+	_check(not clicks.is_empty(), "map receives click while notice list is empty")
+	var notification := Label.new()
+	notification.text = "Aktywne powiadomienie"
+	main._investment_notice.add_child(notification)
+	await _settle()
+	_check(main._investment_notice_scroll.visible, "notice scroll becomes visible with a notice")
+	var count := clicks.size()
+	var notice_point := notification.get_global_rect().get_center()
+	_push_click(viewport, notice_point)
+	_check(clicks.size() == count, "active notice intercepts click")
+	notification.free()
+	await _settle()
+	_check(main._investment_notice.get_child_count() == 0 and not main._investment_notice_scroll.visible,
+		"expired notice hides empty scroll")
+	count = clicks.size()
+	_push_click(viewport, point)
+	_check(clicks.size() == count + 1, "map receives click after notice expires")
+	main._investment_notice.add_child(Label.new())
+	await _settle()
+	main._sync_investment_reports()
+	await _settle()
+	_check(main._investment_notice.get_child_count() == 0 and not main._investment_notice_scroll.visible,
+		"campaign restore clears notices and hides empty scroll")
+	clicks.clear()
+	_push_click(viewport, point)
+	_check(not clicks.is_empty(), "map receives click after campaign restore clears notices")
+
+
+func _push_click(viewport: Viewport, point: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = point
+		event.global_position = point
+		viewport.push_input(event, true)
 
 
 func _check_label_exclusions(main: Control) -> void:
