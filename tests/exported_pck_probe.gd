@@ -35,6 +35,10 @@ func _verify() -> void:
 	if renderer.get_region_ids().size() != 66 or engine.get_active_region_ids().size() != 16:
 		_fail("expected 66 rendered regions and 16 simulated regions")
 		return
+	var labels = main.get("map_label_layer")
+	if labels == null or not labels.is_city_marker_visible("DE:capital"):
+		_fail("Berlin capital marker is missing from the package")
+		return
 	var camera: CameraController = main.get("camera")
 	var state = camera.camera_state
 	camera.restore_view(state.fit_rect.get_center() - state.map_bounds.get_center() * state.base_scale, 1.0)
@@ -43,7 +47,7 @@ func _verify() -> void:
 	if selection.get_selected_region_id() != "ADM0-DE":
 		_fail("Germany could not be selected")
 		return
-	print("PCK VERIFY: PASS EPSG:3035 | 66 rendered | 16 simulated | Germany selectable")
+	print("PCK VERIFY: PASS EPSG:3035 | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible")
 	main.queue_free()
 	quit(0)
 

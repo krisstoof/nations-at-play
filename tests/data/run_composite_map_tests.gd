@@ -1,6 +1,7 @@
 extends SceneTree
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
+const Labels = preload("res://scripts/data/map_label_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const HitTester = preload("res://scripts/map/region_hit_tester.gd")
 const Selection = preload("res://scripts/map/region_selection.gd")
@@ -46,6 +47,7 @@ func _run() -> void:
 	var hit_tester := HitTester.new()
 	status = hit_tester.configure(data)
 	_check(status == OK, "country geometry is hit-testable")
+	_test_capitals(directory, data, hit_tester)
 	var germany_id := hit_tester.find_region(Vector2(2532.8478, 2829.4004))
 	_check(germany_id == "ADM0-DE", "country without ADM1 can be selected by geometry")
 	var selection := Selection.new()
@@ -67,6 +69,25 @@ func _run() -> void:
 		_check(data.has_adm2(), "reprojected Polish county LOD products load: %s" % data.get_adm2_warning())
 	await _test_main_game_scene(directory)
 	_finish()
+
+
+func _test_capitals(directory: String, data: MapData, hit_tester: HitTester) -> void:
+	var loader := Labels.new()
+	_check(loader.load_from_directory(directory, data.get_metadata(), data.get_catalog()) == OK,
+		"composite label layer loads")
+	var capitals := {}
+	for label in loader.get_labels():
+		if label.get("role") not in ["country_capital", "country_and_voivodeship_capital"]:
+			continue
+		var code: String = label.country_id
+		var point := Vector2(label.map_position[0], label.map_position[1])
+		var region = data.get_catalog().get_region(hit_tester.find_region(point))
+		_check(not capitals.has(code) and region != null and region.country_id == code,
+			"unique capital inside the displayed country: " + code)
+		capitals[code] = label.name
+	_check(capitals.size() == 45 and capitals.get("PL") == "Warszawa"
+		and capitals.get("DE") == "Berlin" and capitals.get("UA") == "Kijów"
+		and capitals.get("NL") == "Amsterdam", "national capitals use Polish names and retain Warsaw")
 
 
 func _test_main_game_scene(directory: String) -> void:
@@ -98,6 +119,10 @@ func _test_main_game_scene(directory: String) -> void:
 	_check(poland_screen.distance_to(camera.camera_state.fit_rect.get_center()) < 2.0,
 		"Polish campaign opens with the camera centered on Poland")
 	_check(is_equal_approx(camera.camera_state.zoom, 3.0), "Polish start zoom reveals neighboring countries before county detail")
+	var labels = main.get("map_label_layer")
+	_check(labels != null and labels.is_city_marker_visible("DE:capital")
+		and labels.is_city_marker_visible("PL-PRNG-144333"),
+		"Berlin and Warsaw are visible on the main map at campaign start")
 	main.call("_restore_view_state", {"camera_x": 400.0, "camera_y": 300.0, "zoom": 2.0,
 		"map_mode": 0, "selected_region_id": "", "legend_expanded": false})
 	var restored_poland_screen := camera.map_to_screen(poland_bounds.get_center())

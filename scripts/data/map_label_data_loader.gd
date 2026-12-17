@@ -216,6 +216,70 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 				or source.get("normalized_coordinate_order") != ["easting", "northing"]:
 			_error = "PRNG coordinates are not normalized to [easting, northing]"
 			return ERR_INVALID_DATA
+	# Keep PRNG validation and the Polish-only dataset independent of foreign points.
+	if map_metadata.get("country_source_dataset_id") == "natural-earth-europe-5.1.1":
+		_append_capitals(pending, map_metadata, catalog, ids, city_names)
 	_labels = pending
 	_error = ""
 	return OK
+
+
+func _append_capitals(pending: Array[Dictionary], metadata: Dictionary, catalog: Variant,
+		ids: Dictionary, city_names: Dictionary) -> void:
+	var file := FileAccess.open("res://data/europe/national_capitals.json", FileAccess.READ)
+	if file == null:
+		push_warning("Missing optional Europe capitals layer.")
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if not parsed is Dictionary or parsed.get("schema_version") != 1 \
+			or parsed.get("projected_crs") != metadata.projected_crs or metadata.projected_crs != "EPSG:3035" \
+			or parsed.get("source") != "Natural Earth Populated Places 5.1.2" \
+			or parsed.get("source_crs") != "EPSG:4326" \
+			or parsed.get("source_url") != "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip" \
+			or parsed.get("sha256") != "cd149186f03d2603e0410da399b980a4357d0ac32d3a2305a49ed3dffcc41d7b" \
+			or not parsed.get("capitals") is Dictionary or parsed.capitals.size() != 44:
+		push_warning("Invalid optional Europe capitals layer.")
+		return
+	var scale := float(metadata.meters_per_map_unit)
+	if not is_finite(scale) or scale <= 0.0:
+		push_warning("Invalid map scale for Europe capitals.")
+		return
+	var added: Array[Dictionary] = []
+	var added_ids := {}
+	var added_names := {}
+	for code: String in parsed.capitals:
+		var city: Variant = parsed.capitals[code]
+		var label_id := code + ":capital"
+		if code in ["PL", "AX", "FO", "GG", "GI", "IM", "JE"] or ids.has(label_id) \
+				or catalog.get_country(code) == null or not city is Dictionary \
+				or not city.get("name") is String or city.name.strip_edges().is_empty() \
+				or city_names.has(city.name) or added_names.has(city.name) \
+				or not city.get("ne_id") is String or city.ne_id.is_empty() \
+				or typeof(city.get("easting_m")) not in [TYPE_FLOAT, TYPE_INT] \
+				or typeof(city.get("northing_m")) not in [TYPE_FLOAT, TYPE_INT]:
+			push_warning("Invalid or ambiguous ADM0 capital: " + code)
+			return
+		var region_id := "ADM0-" + code
+		var region = catalog.get_region(region_id)
+		if region == null or region.admin_level != 0 or region.country_id != code:
+			push_warning("Missing ADM0 geometry for capital: " + code)
+			return
+		var easting := float(city.easting_m)
+		var northing := float(city.northing_m)
+		var x := (easting - float(metadata.origin_easting_m)) / scale
+		var y := (float(metadata.origin_northing_m) - northing) / scale
+		if not is_finite(easting) or not is_finite(northing) or not is_finite(x) or not is_finite(y) \
+				or x < 0.0 or y < 0.0 or x > metadata.map_bounds[2] or y > metadata.map_bounds[3]:
+			push_warning("Europe capital is outside the displayed map extent: " + code)
+			return
+		added.append({"id": label_id, "kind": "city", "role": "country_capital",
+			"country_id": code, "region_id": region_id, "name": city.name, "priority": 85,
+			"map_position": [x, y], "source": {"dataset": parsed.source, "ne_id": city.ne_id}})
+		added_ids[label_id] = true
+		added_names[city.name] = true
+	if added.size() != 44:
+		push_warning("Incomplete optional Europe capitals layer.")
+		return
+	pending.append_array(added)
+	ids.merge(added_ids)
+	city_names.merge(added_names)

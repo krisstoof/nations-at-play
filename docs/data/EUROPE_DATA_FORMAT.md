@@ -33,3 +33,11 @@ The composite map changes no campaign state, save schema, compatibility fingerpr
 ## First import measurement
 
 Measured on Windows, Python 3.12.13, Shapely 2.2.0, pyproj 3.8.0, Natural Earth 5.1.1 archive (4,930,492 bytes). One offline import took 16.755 s, produced 24,388,088 bytes, and peaked at 113,590,691 bytes of Python-traced memory. The selected Europe subset contains 51 country features, 799 polygon parts and 119,910 source vertices. LOD0/LOD1/LOD2 have 5,438/29,573/119,910 vertices and 3,044/27,179/117,516 constrained triangles. Traced Python memory excludes native GEOS allocations and is therefore a lower bound for process peak memory. Recreate with `python tools/gis/import_europe.py --archive data/raw/ne_10m_admin_0_countries.zip`.
+
+## National capitals
+
+GDD §03, World and map, items 3 and 7. The Europe map shows national capitals with gold stars and Polish names from 1.55× zoom. They disappear below 1.35×. Names and markers yield to the HUD and higher-priority collisions. Warsaw keeps its existing PRNG point and dual role. These are geographic labels only. Campaign state and save files remain unchanged.
+
+The bundled data/europe/national_capitals.json adds 44 points from [Natural Earth Populated Places 1:10m, version 5.1.2](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/) ([public domain](https://www.naturalearthdata.com/about/terms-of-use/)). The exporter joins ADM0_A3 to the Europe registry, selects ADM0CAP, and retains NAME_PL and NE_ID. No national capitals are assigned to AX, FO, GG, GI, IM or JE. Coordinates are projected from EPSG:4326 to EPSG:3035 and converted to local map units using the current composite origin at load time.
+
+To regenerate, download the archive at source_url in that JSON and run `python tools/gis/export_europe_capitals.py ne_10m_populated_places.zip`. The exporter checks its SHA-256. No download or PRG reimport is needed to play on an existing composite map.

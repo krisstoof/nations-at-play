@@ -2,7 +2,7 @@ extends RefCounted
 
 const VIEW_MARGIN := 8.0
 const COLLISION_GAP := 3.0
-const CITY_MARKER_SIZE := 12.0
+const CITY_MARKER_SIZE := 15.0
 const CITY_GAP := 6.0
 
 
@@ -23,6 +23,11 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 			var marker := Rect2(anchor - Vector2.ONE * (CITY_MARKER_SIZE * 0.5),
 				Vector2.ONE * CITY_MARKER_SIZE)
 			var marker_visible := _within(marker, area_size) and not _excluded(marker, excluded_rects)
+			if marker_visible:
+				for prior in occupied:
+					if marker.intersects(prior):
+						marker_visible = false
+						break
 			marker_visibility[str(item.id)] = marker_visible
 			if marker_visible:
 				occupied.append(marker)

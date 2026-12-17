@@ -80,7 +80,7 @@ jobs:
           cd "$RUNNER_TEMP"
           godot --headless --main-pack "$RUNNER_TEMP/game/NationsAtPlay.pck" \
             --script "$GITHUB_WORKSPACE/tests/exported_pck_probe.gd" 2>&1 | tee "$RUNNER_TEMP/pck-probe.log"
-          grep -Fx 'PCK VERIFY: PASS EPSG:3035 | 66 rendered | 16 simulated | Germany selectable' "$RUNNER_TEMP/pck-probe.log"
+          grep -Fx 'PCK VERIFY: PASS EPSG:3035 | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible' "$RUNNER_TEMP/pck-probe.log"
           if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$RUNNER_TEMP/pck-probe.log"; then exit 1; fi
           if grep -Eq 'Dane ludnościowe są niedostępne|Etykiety są wyłączone' "$RUNNER_TEMP/godot.log"; then exit 1; fi
       - name: Package notices, metadata and checksum

@@ -15,8 +15,12 @@ const CITY_FONT_SIZE := 14
 const COUNTRY_COLOR := Color("e6e9e9")
 const REGION_COLOR := Color("e6e9e9")
 const CITY_COLOR := Color("e6e9e9")
-const WARSAW_COLOR := Color("d1b477")
+const CAPITAL_COLOR := Color("d1b477")
 const HALO_COLOR := Color("0d1622")
+
+
+static func is_capital(role: String) -> bool:
+	return role in ["country_capital", "country_and_voivodeship_capital"]
 
 
 static func is_visible(kind: String, zoom: float, was_visible: bool, role: String = "") -> bool:
@@ -26,7 +30,7 @@ static func is_visible(kind: String, zoom: float, was_visible: bool, role: Strin
 		"region":
 			return zoom >= (REGION_EXIT_ZOOM if was_visible else REGION_ENTER_ZOOM)
 		"city":
-			if role == "country_and_voivodeship_capital":
+			if is_capital(role):
 				return zoom >= (COUNTRY_CAPITAL_EXIT_ZOOM if was_visible else COUNTRY_CAPITAL_ENTER_ZOOM)
 			return zoom >= (CITY_EXIT_ZOOM if was_visible else CITY_ENTER_ZOOM)
 	return false
