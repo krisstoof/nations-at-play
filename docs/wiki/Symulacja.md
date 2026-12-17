@@ -1,5 +1,13 @@
 # Gospodarka i ludność
 
+## Raport ukończenia inwestycji
+
+Po zastosowaniu efektu infrastruktury silnik zapisuje niezmienny raport projektu. Raport porównuje istniejącym kalkulatorem gospodarki stan regionu bezpośrednio przed zmianą i stan po niej, przy tej samej populacji oraz konfiguracji. Nie księguje ponownie produkcji, podatków ani wpływów. Dzienny model gospodarki korzysta z nowego poziomu infrastruktury od następnego kroku; migracja i zmiana populacji nie są przypisywane efektowi projektu.
+
+Raport podaje faktycznie pobrany koszt i daty, infrastrukturę oraz dzienną produkcję, podatki i wkład do budżetu inwestycyjnego. Wartości modelowe nie gwarantują przyszłego dochodu. Jeżeli populacja jest nieznana, wynik gospodarczy pozostaje nieznany. Raporty ukończonych projektów są dostępne z przycisku „Wyniki inwestycji” po zniknięciu krótkiego powiadomienia i pozostają częścią zapisu kampanii. „Pokaż region” zaznacza region i otwiera jego panel.
+
+Przykład przy populacji 100 000: infrastruktura 25 → 27, produkcja 9 000 000 → 9 090 000 PLN/d, podatki rosną o 9 000 PLN/d, a wkład do budżetu inwestycyjnego o 90 PLN/d. To prognoza wynikająca z parametrów modelu przy stałej populacji, nie gwarantowana kwota przyszłych wpływów.
+
 ## Co daje inwestycja
 
 W prototypie państwo zaczyna z budżetem inwestycyjnym 5 mld PLN, a region z infrastrukturą 25/100. To ustawienia balansu gry. Źródłowe dane ludności GUS mają datę 31.12.2024.

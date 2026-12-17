@@ -8,6 +8,7 @@ const PopulationState = preload("res://scripts/domain/population/population_stat
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const ClockTests = preload("res://tests/simulation/run_clock_tests.gd")
 const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
+const InvestmentReportPanel = preload("res://scripts/ui/investment_completion_report_panel.gd")
 const MapModeSpy = preload("res://tests/ui/map_mode_refresh_spy.gd")
 const InvestmentEngineSpy = preload("res://tests/ui/investment_engine_spy.gd")
 const InvestmentPanelSpy = preload("res://tests/ui/infrastructure_panel_spy.gd")
@@ -213,6 +214,7 @@ func _run() -> void:
 	var budget_country := "PL" if real else "T"
 	var expected_balance: int = main.simulation_engine.get_reader().get_investment_budget(budget_country) - 50_000_000
 	investment._confirm.pressed.emit()
+	var before_completion: Dictionary = main.simulation_engine.export_save_state()
 	_check(main.simulation_engine.get_reader().get_investment_budget(budget_country) == expected_balance, "investment budget reflected in engine")
 	_check(investment._progress.visible and top._finance_button.visible \
 		and top._finance_button.tooltip_text.contains(ViewModel.format_population(expected_balance)), "investment progress and visible finance balance tooltip")
@@ -228,6 +230,12 @@ func _run() -> void:
 	territory.close_requested.emit()
 	selection.select(region_id)
 	_check(investment._progress.visible, "active investment survives panel reopening")
+	if "--capture" in OS.get_cmdline_user_args():
+		viewport.size = Vector2i(1600, 900)
+		await _settle()
+		await RenderingServer.frame_post_draw
+		_check(viewport.get_texture().get_image().save_png("res://.godot/investment-before-1600x900.png") == OK,
+			"pre-completion gameplay screenshot")
 	for i in 30:
 		main.simulation_engine.step()
 	_check(investment._index.text == "27 / 100" and investment._open.visible, "investment completion updates panel")
@@ -243,6 +251,111 @@ func _run() -> void:
 		"last month finance summary includes taxes, net change and completeness")
 	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
+	await _verify_investment_notice_mouse(viewport, main)
+	_check(top._investment_reports_button.visible and main._investment_report_panel.get_reports().size() == 1,
+		"completed investment has persistent report access after notification")
+	var parallel_report_panel := InvestmentReportPanel.new()
+	main.add_child(parallel_report_panel)
+	parallel_report_panel.configure(main.simulation_engine._catalog, [])
+	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
+	var completed_campaign: Dictionary = main.simulation_engine.export_save_state()
+	var old_campaign: Dictionary = before_completion.duplicate(true)
+	old_campaign.erase("investment_completion_reports")
+	_check(main.simulation_engine.restore_save_state(old_campaign) == OK, "restore old save without reports")
+	main._restore_view_state({})
+	_check(main._investment_report_panel.get_reports().is_empty() and not top._investment_reports_button.visible
+		and not main._investment_report_panel.visible and main._investment_report_panel._details.text.is_empty(),
+		"loading old campaign clears report UI")
+	_check(main.simulation_engine.restore_save_state(completed_campaign) == OK, "restore campaign with report")
+	main._restore_view_state({})
+	_check(main._investment_report_panel.get_reports().size() == 1 and top._investment_reports_button.visible,
+		"loading completed campaign replaces report history")
+	_check(main.simulation_engine.restore_save_state(before_completion) == OK, "switch back to active campaign")
+	main._restore_view_state({})
+	for i in 30:
+		main.simulation_engine.step()
+	_check(main._investment_report_panel.get_reports().size() == 1
+		and main.simulation_engine.get_investment_completion_reports().size() == 1,
+		"completion after restoring active campaign creates one fresh report")
+	parallel_report_panel.add_report(first_report)
+	var second_report: Dictionary = first_report.duplicate(true)
+	second_report.report_id = "investment-parallel-ui-test"
+	second_report.order_id = second_report.report_id
+	parallel_report_panel.add_report(second_report)
+	_check(parallel_report_panel.get_reports().size() == 2,
+		"completion report list retains multiple same-day projects")
+	parallel_report_panel.free()
+	top._investment_reports_button.pressed.emit()
+	await _settle()
+	_check(main._investment_report_panel.visible and main._investment_report_panel._title.text.contains("Ukończono inwestycję"),
+		"persistent button reopens report after notification")
+	main._investment_report_panel._show_region_button.pressed.emit()
+	_check(main.selection_controller.get_selected_region_id() == region_id,
+		"report can navigate to the correct selected region")
+	_check(main.region_info_controller.is_open(), "report opens the selected region panel")
+	await _settle()
+	# The offline fixture contains only one region whose bounds equal the whole map.
+	# Add surrounding map space so that panning can move this region out of view.
+	var original_map_bounds: Rect2 = main.camera.camera_state.map_bounds
+	if not real:
+		main.camera.camera_state.map_bounds = original_map_bounds.grow(20.0)
+	main.camera.zoom_at(main.camera.size / 2.0, 16.0)
+	main.camera._process(2.0)
+	var selected_bounds: Rect2 = main.selection_controller.get_selected_region_bounds()
+	main.camera.pan_by(Vector2(-100000, -100000))
+	var outside: bool = not main.camera.get_visible_map_rect().intersects(selected_bounds)
+	if not outside:
+		main.camera.pan_by(Vector2(200000, 200000))
+		outside = not main.camera.get_visible_map_rect().intersects(selected_bounds)
+	_check(outside, "selected region moved completely outside camera")
+	top._investment_reports_button.pressed.emit()
+	main._investment_report_panel._show_region_button.pressed.emit()
+	await _settle()
+	_check(main.camera.get_visible_map_rect().intersects(selected_bounds), "show region reveals already selected region")
+	_check(main.camera.map_to_screen(selected_bounds.get_center()).distance_to(main.camera.camera_state.fit_rect.get_center()) < 2.0,
+		"show region centers selected region within available camera area")
+	top._investment_reports_button.pressed.emit()
+	main._input(escape)
+	_check(not main._investment_report_panel.visible and main.region_info_controller.is_open()
+		and main.selection_controller.get_selected_region_id() == region_id, "Escape closes report while retaining region panel and selection")
+	main.camera.camera_state.map_bounds = original_map_bounds
+	main.camera.reset_view()
+	for i in 3:
+		var long_notice := Label.new()
+		long_notice.text = "zachodniopomorskie: inwestycja ukończona · otwórz raport"
+		long_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		main._investment_notice.add_child(long_notice)
+	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		main._queue_investment_notice_layout()
+		top._investment_reports_button.pressed.emit()
+		await _settle()
+		var notice_rect: Rect2 = main._investment_notice_scroll.get_global_rect()
+		_check(viewport.get_visible_rect().encloses(notice_rect), "notifications fit viewport %s" % resolution)
+		for obstacle in [top, selector, territory, main.status, bottom]:
+			if obstacle.visible:
+				_check(not notice_rect.intersects(obstacle.get_global_rect()), "notifications avoid overlay %s at %s" % [obstacle.name, resolution])
+		if "--capture" in OS.get_cmdline_user_args():
+			main._investment_report_panel.hide()
+			await RenderingServer.frame_post_draw
+			var notice_path := "res://.godot/investment-notices-%dx%d.png" % [resolution.x, resolution.y]
+			_check(viewport.get_texture().get_image().save_png(notice_path) == OK, "%s notices screenshot" % resolution)
+			main._investment_report_panel.show()
+		var report_rect: Rect2 = top._investment_reports_button.get_global_rect()
+		_check(top.get_global_rect().encloses(report_rect), "reports button inside top bar %s" % resolution)
+		for control in [top._game_menu, top._finance_button, top._date, top._pause, top._step] + top._speeds.values():
+			_check(not report_rect.intersects(control.get_global_rect()), "reports button does not overlap %s at %s" % [control.name, resolution])
+			_check(viewport.get_visible_rect().encloses(control.get_global_rect()), "top bar control accessible at %s" % resolution)
+		_check(viewport.get_visible_rect().encloses(main._investment_report_panel.get_global_rect()),
+			"investment report fits %s" % resolution)
+		_check(main._investment_report_panel._signed(1) == "+1",
+			"small non-zero report deltas retain their sign and value")
+		if "--capture" in OS.get_cmdline_user_args():
+			await RenderingServer.frame_post_draw
+			var path := "res://.godot/investment-report-%dx%d.png" % [resolution.x, resolution.y]
+			_check(viewport.get_texture().get_image().save_png(path) == OK, "%s report screenshot" % resolution)
+		main._investment_report_panel.hide()
+	main._investment_report_panel.hide()
 	await _test_investment_quote_layout(viewport, main, territory, selection, region_id)
 	if real:
 		await _test_parallel_investment_refresh(main, selection, region_id, other_id)
@@ -361,6 +474,53 @@ func _verify_legend_scroll(viewport: SubViewport, main: Control) -> void:
 	_check(is_equal_approx(main.camera.camera_state.target_zoom, 1.0), "legend wheel does not zoom map")
 	viewport.size = previous_size
 	await _settle()
+
+
+func _verify_investment_notice_mouse(viewport: SubViewport, main) -> void:
+	var clicks: Array[Vector2] = []
+	main.camera.click_requested.connect(func(point): clicks.append(point))
+	for child in main._investment_notice.get_children():
+		child.free()
+	await _settle()
+	main._investment_notice_scroll.hide()
+	var point: Vector2 = main.camera.get_global_rect().get_center()
+	_push_click(viewport, point)
+	_check(not clicks.is_empty(), "map receives click while notice list is empty")
+	var notification := Label.new()
+	notification.text = "Aktywne powiadomienie"
+	main._investment_notice.add_child(notification)
+	await _settle()
+	_check(main._investment_notice_scroll.visible, "notice scroll becomes visible with a notice")
+	var count := clicks.size()
+	var notice_point := notification.get_global_rect().get_center()
+	_push_click(viewport, notice_point)
+	_check(clicks.size() == count, "active notice intercepts click")
+	notification.free()
+	await _settle()
+	_check(main._investment_notice.get_child_count() == 0 and not main._investment_notice_scroll.visible,
+		"expired notice hides empty scroll")
+	count = clicks.size()
+	_push_click(viewport, point)
+	_check(clicks.size() == count + 1, "map receives click after notice expires")
+	main._investment_notice.add_child(Label.new())
+	await _settle()
+	main._sync_investment_reports()
+	await _settle()
+	_check(main._investment_notice.get_child_count() == 0 and not main._investment_notice_scroll.visible,
+		"campaign restore clears notices and hides empty scroll")
+	clicks.clear()
+	_push_click(viewport, point)
+	_check(not clicks.is_empty(), "map receives click after campaign restore clears notices")
+
+
+func _push_click(viewport: Viewport, point: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = point
+		event.global_position = point
+		viewport.push_input(event, true)
 
 
 func _check_label_exclusions(main: Control) -> void:

@@ -48,6 +48,30 @@ func _run() -> void:
 		and main._save_compatibility.dataset_schema_version == 1,
 		"main normalizes loader schema version for compatibility")
 	var panel = main._save_panel
+	var region_id: String = main.simulation_engine.get_active_region_ids()[0]
+	_check(main.simulation_engine.execute_command({"type": "start_infrastructure_investment", "region_id": region_id, "scale": "SMALL"}).success, "start report load fixture")
+	_check(panel._save("slot_02", false).success, "save active campaign")
+	for i in 30:
+		main.simulation_engine.step()
+	_check(panel._save("slot_03", false).success, "save campaign with report")
+	main._investment_report_panel.show()
+	panel.open_menu()
+	panel._slot_rows["slot_02"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(main._investment_report_panel.get_reports().is_empty() and not main.get_node("TopBar")._investment_reports_button.visible
+		and not main._investment_report_panel.visible, "actual load clears stale report")
+	panel.open_menu()
+	panel._slot_rows["slot_03"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(main._investment_report_panel.get_reports().size() == 1 and main.get_node("TopBar")._investment_reports_button.visible,
+		"actual load restores completed reports")
+	panel.open_menu()
+	panel._slot_rows["slot_02"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	for i in 30:
+		main.simulation_engine.step()
+	_check(main._investment_report_panel.get_reports().size() == 1,
+		"completing again after actual load does not duplicate report")
 	panel._line_edit.text = "Rzeczywista scena"
 	panel._slot_rows["slot_01"].save.pressed.emit()
 	_check(FileAccess.file_exists(ProjectSettings.globalize_path(panel._service.repository.slot_path("slot_01"))),
