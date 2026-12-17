@@ -18,7 +18,11 @@ Run `python tools/gis/import_europe.py --download` to explicitly download and im
 
 The archive is excluded from version control. The import report records source and product sizes, elapsed time, Python traced peak memory, geometry counts and triangle counts. Geometry is stored per country in `geometry/<ID>.json`, while mesh products are split into one file per LOD. This allows loaders to request country geometries on demand. The importer validates the source as a shared-edge coverage and simplifies country polygons together to preserve shared borders. Per-country mesh triangles are constrained to the source polygon, including holes.
 
-The main game scene currently keeps the playable Poland ADM1 map and shows an always-visible Europe ADM0 overview inset. The inset is built from `data/europe/europe_adm0_overview.json`, a compact LOD0 country geometry package derived from this versioned import. It labels sufficiently large countries by their ISO alpha-2 ID. Selecting countries in the inset and loading their ADM1 geometry into the campaign are follow-up renderer and catalog integration work.
+This import does not alter the main game scene. The playable Poland ADM1 interface, scenario initialization and save format remain unchanged. The European products are available for later renderer integration, but this PR adds no European selection or administrative zoom behavior.
+
+## Save compatibility
+
+No campaign state, save schema, compatibility fingerprint, or serialization path changes in this PR. Existing `poland-2025` saves keep their current compatibility and load behavior. European boundary products are immutable source-map assets and are not written into campaign saves.
 
 ## First import measurement
 

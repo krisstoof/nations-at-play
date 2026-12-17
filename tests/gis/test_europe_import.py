@@ -3,27 +3,11 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from shapely.geometry import shape
-from shapely import coverage_is_valid
 
 from tools.gis.import_europe import run
 
 
 class EuropeImportTests(unittest.TestCase):
-    def test_packaged_overview_contains_country_boundaries(self):
-        path = Path(__file__).resolve().parents[2] / "data/europe/europe_adm0_overview.json"
-        data = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(data["dataset_id"], "natural-earth-europe-5.1.1")
-        self.assertEqual(data["crs"], "EPSG:3035")
-        ids = {row["id"] for row in data["countries"]}
-        self.assertEqual(len(ids), 51)
-        self.assertIn("PL", ids)
-        self.assertIn("DE", ids)
-        self.assertTrue(all(shape(row["geometry"]).is_valid for row in data["countries"]))
-        self.assertTrue(all(row["mesh_indices"] and len(row["mesh_indices"]) % 3 == 0
-                            and all(0 <= index < len(row["mesh_vertices"]) for index in row["mesh_indices"])
-                            for row in data["countries"]))
-
     def test_bad_digest_preserves_existing_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
