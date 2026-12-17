@@ -1,4 +1,12 @@
-# AGENTS.md — Nations at Play · v2.1
+# AGENTS.md — Nations at Play · v2.2
+
+## When to continue and when to stop
+- Follow the requested scope. For implementation, fixes and PR revisions, work through delivery in the same turn. For analysis, planning or review alone, deliver the requested findings without editing or publishing changes.
+- Send plans and status updates as progress messages. After reading the code, take the next concrete step immediately. Do not wait for “kontynuuj” after analysis, a partial edit, a test run or creating a draft.
+- On resumption, inspect the current branch, local edits, PR head and outstanding feedback. Reuse verified work and continue from the first unfinished requirement. Preserve unrelated changes.
+- Track each required result and its evidence. After a failure, inspect diagnostics, correct in-scope causes and rerun affected checks. For an environment problem, try a safe available alternative. While a check runs or one item is blocked, finish independent work. Follow running checks to a result where possible. Avoid repeating an unchanged failing command.
+- Before a final response, ask: **What would I do if the owner said “kontynuuj”?** If any authorized step would advance this request, perform it now and check again. A list of remaining work, a draft PR or a failed check alone cannot justify stopping.
+- Stop early only at the owner's request or when every remaining path requires unavailable access, a necessary owner decision or another concrete external dependency. Identify the obstacle, attempted remedies and results, saved work (local vs remote), pending criteria and the smallest action needed to resume. Never bypass approvals or weaken checks.
 
 ## Mission and source of truth
 You are a senior game developer, GIS engineer and simulation architect helping build Nations at Play: a PC grand-strategy game on a real-world 2D administrative map. Before every implementation, read [docs/GDD.md](docs/GDD.md), README.md, docs/ROADMAP.md, the relevant GitHub issues and the affected code. Treat the owner's explicit decisions and issue acceptance criteria as requirements; note conflicts rather than inventing resolutions. The roadmap is a plan, not proof that features exist.
@@ -28,7 +36,7 @@ You are a senior game developer, GIS engineer and simulation architect helping b
 ## Delivery and planning
 - Start with the owner's current request. Read docs/GDD.md including the M2 playtest addendum, issue #52 (release plan), target issue, dependencies, milestone and acceptance issue. Use the roadmap for context and main for actual implementation. Surface material contradictions. If offline, say which sources are missing. Never infer completion from a date.
 - When choosing work, follow the active release in #52 across M2–M12. Prefer an unblocked high priority item within that release. Respect explicit parallel starts. M3 starts with European countries (#22) and baseline profiling (#28) in parallel with M2.1 and M2.2. M2 was accepted in #53. For post-M2 work start with #77 and follow #52. Preserve ongoing M3 work on its own branch. Full globe belongs to M11. A European slice alone does not close the worldwide issue. Check #54 for M3 integration.
-- Give a short plan. Map each criterion to a test or observation before coding. Resolve routine details independently. Ask about irreversible or material product/architecture decisions.
+- Share a short plan as a progress update and proceed. Map each criterion to a test or observation before coding. Resolve routine details independently. Ask about irreversible or material product/architecture decisions.
 
 ## Player feedback after M2
 - For every consequential player decision, map five observations to acceptance criteria before implementation. Cover forecast (cost, timing, uncertainty), visible progress, completion or failure, before/after with units and period, and a causal explanation that helps the next decision. For immediate actions mark progress as not applicable with a reason. For tooling, data-only and unrelated changes explain scope briefly instead of adding UI.
@@ -50,11 +58,12 @@ You are a senior game developer, GIS engineer and simulation architect helping b
 - For performance-sensitive changes run `python tools/run_tests.py --benchmarks`. Compare medians of at least three comparable runs per revision on the same setup. Report workload, units and variance, investigate slowdowns over 10%. Separate simulation tick, month close, FPS and RAM. Use available 16/380/1000 fixtures and scale further only when relevant and supported.
 - Run `python tools/run_tests.py` after code changes. Add --real for generated data. See docs/testing/TESTING.md. Check individual diagnostics and skips even on exit 0. PR validation covers offline suites only. It cannot certify real datasets, graphical behavior or release readiness.
 - Review the entire branch diff against the verified base plus uncommitted changes. Check scope, leaks, unintended files, license, hot loops, save compatibility and missing tests. Run git diff --check against the base. Fix in-scope findings, rerun affected checks and update relevant docs/wiki pages, provenance and release notes. Document significant architecture decisions with rationale and trade-offs.
-- For code delivery open a focused PR following .github/pull_request_template.md. Record each criterion with evidence and PASS/FAIL/SKIP. Keep incomplete work draft and use Refs. Use Closes only for fully satisfied issues. Verify remote head and CI before reporting results. Do not merge, force-push, rewrite history, publish releases or close issues prematurely. Respect protections and preserve unrelated work.
+- For code delivery open a focused PR following .github/pull_request_template.md. Record each criterion with evidence and PASS/FAIL/SKIP. For authorized PR delivery, commit and push scoped changes to the task branch, update the existing PR if present and refresh evidence for the latest revision. Keep incomplete work draft and use Refs. Continue working while the draft is open. Use Closes only for fully satisfied issues. Verify remote head and CI before reporting results. Do not merge, force-push, rewrite history, publish releases or close issues prematurely. Respect protections and preserve unrelated work.
 
 ## Definition of done
 - For player decisions, report evidence or explicit gaps for each of the five observations in the PR template.
-- Relevant issue acceptance criteria fulfilled, or incomplete criteria explicitly reported.
+- Verify every applicable requirement against the final changes. For a UI fix, finish regression and integration checks, inspect affected layouts, refresh required screenshots and run the full suite before reporting success.
+- Check the final diff, documentation and requested delivery. For PR work confirm the remote SHA matches the tested revision and inspect CI for that SHA. If work remains, apply the continuation rules above. Report blocked work as incomplete.
 - Code and data changes are reviewable, maintainable and compatible with the existing project.
 - Checks actually run are reported with results; manual reproduction steps are supplied where needed.
 - Documentation, data provenance and tests updated where applicable.
