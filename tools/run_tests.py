@@ -145,6 +145,11 @@ def real_data_available() -> bool:
     return {"region_catalog.json", "map_geometry.json"}.issubset(names)
 
 
+def should_include_generated_data(real_tests: bool, copy_generated: bool, data_available: bool) -> bool:
+    """Copy products for map smoke tests without requiring all optional real-data suites."""
+    return data_available and (real_tests or copy_generated)
+
+
 def run_process(label: str, command: list[str], cwd: Path, log_path: Path,
                 timeout: int = 300) -> tuple[str, bool]:
     try:
@@ -192,6 +197,8 @@ def main() -> int:
     parser.add_argument("--godot", help="Godot 4 executable path (or set GODOT_BIN)")
     parser.add_argument("--python", help="Python executable (defaults to project .venv, then this interpreter)")
     parser.add_argument("--real", action="store_true", help="Run optional checks against local generated PRG data")
+    parser.add_argument("--include-generated", action="store_true",
+                        help="Copy available generated map products without enabling optional real-data suites")
     parser.add_argument("--benchmarks", action="store_true", help="Run slower simulation benchmarks")
     args = parser.parse_args()
 
@@ -237,7 +244,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="nations-at-play-tests-") as temporary:
         temp_root = Path(temporary)
         project = temp_root / "project"
-        include_generated = args.real and real_data_available()
+        include_generated = should_include_generated_data(
+            args.real, args.include_generated, real_data_available())
         copy_project(project, include_generated)
 
         if godot is None:

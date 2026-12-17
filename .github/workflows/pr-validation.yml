@@ -39,5 +39,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -u tools/run_tests.py --real | tee "$RUNNER_TEMP/nap-tests.log"
+          python -u tools/run_tests.py --include-generated | tee "$RUNNER_TEMP/nap-tests.log"
           grep -Ex 'Summary: PASS [1-9][0-9]* \| FAIL 0 \| SKIP 0' "$RUNNER_TEMP/nap-tests.log"

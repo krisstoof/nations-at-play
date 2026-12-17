@@ -45,6 +45,14 @@ class TestRunnerDiagnostics(unittest.TestCase):
 
 
 class TestRunnerPathsAndSkips(unittest.TestCase):
+    def test_include_generated_data_does_not_enable_optional_real_suites(self) -> None:
+        self.assertTrue(run_tests.should_include_generated_data(
+            real_tests=False, copy_generated=True, data_available=True))
+        self.assertFalse(run_tests.should_include_generated_data(
+            real_tests=False, copy_generated=False, data_available=True))
+        self.assertFalse(run_tests.should_include_generated_data(
+            real_tests=True, copy_generated=True, data_available=False))
+
     def test_nonexistent_godot_option_fails_main(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             missing = str(Path(temporary) / "missing-godot")
