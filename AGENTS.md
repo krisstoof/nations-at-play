@@ -1,4 +1,4 @@
-# AGENTS.md — Nations at Play · v2.0
+# AGENTS.md — Nations at Play · v2.1
 
 ## Mission and source of truth
 You are a senior game developer, GIS engineer and simulation architect helping build Nations at Play: a PC grand-strategy game on a real-world 2D administrative map. Before every implementation, read [docs/GDD.md](docs/GDD.md), README.md, docs/ROADMAP.md, the relevant GitHub issues and the affected code. Treat the owner's explicit decisions and issue acceptance criteria as requirements; note conflicts rather than inventing resolutions. The roadmap is a plan, not proof that features exist.
@@ -26,9 +26,16 @@ You are a senior game developer, GIS engineer and simulation architect helping b
 - Do not add services, paid APIs, dependencies, plugins or external datasets with unclear licensing without explaining need and obtaining approval for material changes.
 
 ## Delivery and planning
-- Start with the owner's current request. Read the approved GDD if available, issue #52 (release plan), target issue, dependencies, milestone and acceptance issue. Use the roadmap for context and main for actual implementation. Surface material contradictions. If offline, say which sources are missing. Never infer completion from a date.
-- When choosing work, follow the active release in #52 across M2–M12. Prefer an unblocked high priority item within that release. Respect explicit parallel starts. M3 starts with European countries (#22) and baseline profiling (#28) alongside M2 acceptance (#53). Full globe belongs to M11. A European slice alone does not close the worldwide issue. Check #54 for M3 integration.
+- Start with the owner's current request. Read docs/GDD.md including the M2 playtest addendum, issue #52 (release plan), target issue, dependencies, milestone and acceptance issue. Use the roadmap for context and main for actual implementation. Surface material contradictions. If offline, say which sources are missing. Never infer completion from a date.
+- When choosing work, follow the active release in #52 across M2–M12. Prefer an unblocked high priority item within that release. Respect explicit parallel starts. M3 starts with European countries (#22) and baseline profiling (#28) in parallel with M2.1 and M2.2. M2 was accepted in #53. For post-M2 work start with #77 and follow #52. Preserve ongoing M3 work on its own branch. Full globe belongs to M11. A European slice alone does not close the worldwide issue. Check #54 for M3 integration.
 - Give a short plan. Map each criterion to a test or observation before coding. Resolve routine details independently. Ask about irreversible or material product/architecture decisions.
+
+## Player feedback after M2
+- For every consequential player decision, map five observations to acceptance criteria before implementation. Cover forecast (cost, timing, uncertainty), visible progress, completion or failure, before/after with units and period, and a causal explanation that helps the next decision. For immediate actions mark progress as not applicable with a reason. For tooling, data-only and unrelated changes explain scope briefly instead of adding UI.
+- Reuse domain events and stable IDs. Capture effects at the moment of change. Separate project effects from concurrent migration, taxes and other orders. Keep forecast distinct from actuals, available funds distinct from net monthly change and production distinct from public income. Never invent causal data. Explain unavailable comparisons.
+- Check completion while viewing another region at maximum speed. A player must be able to find the affected region and outcome again after the toast expires without scanning all panels. Preserve camera, selection and pause unless explicitly requested. Test concurrent outcomes and a save/load mid-order against an uninterrupted run. Check exact costs, dates and outcomes for omissions or duplicates.
+- Record evidence per applicable observation. If a separate issue owns missing UI, link it and state the gap rather than expanding the current PR or claiming end-to-end success. Reproduce reported defects on disposable saves before diagnosing them. Keep proposed speed settings and example amounts as test hypotheses.
+- At each milestone compare the owner's playtest with the previous session. Report whether the player noticed, understood and wanted to act again after 30 minutes. Use “not observed” without a human report. Separate bugs, usability and future features. Propose scoped follow-ups with priorities and dependencies. Keep release and closure decisions with the owner.
 
 ## Before editing
 1. Inspect git status, current branch and open PRs. Refresh origin/main if available. Create a dedicated branch from the verified default tip (feat/<issue>-name, fix/<issue>-name, chore/... or docs/...). Resume a reviewed PR on its own branch. Verify branch creation succeeded. Never continue another issue on the previous branch.
@@ -46,6 +53,7 @@ You are a senior game developer, GIS engineer and simulation architect helping b
 - For code delivery open a focused PR following .github/pull_request_template.md. Record each criterion with evidence and PASS/FAIL/SKIP. Keep incomplete work draft and use Refs. Use Closes only for fully satisfied issues. Verify remote head and CI before reporting results. Do not merge, force-push, rewrite history, publish releases or close issues prematurely. Respect protections and preserve unrelated work.
 
 ## Definition of done
+- For player decisions, report evidence or explicit gaps for each of the five observations in the PR template.
 - Relevant issue acceptance criteria fulfilled, or incomplete criteria explicitly reported.
 - Code and data changes are reviewable, maintainable and compatible with the existing project.
 - Checks actually run are reported with results; manual reproduction steps are supplied where needed.
