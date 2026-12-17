@@ -258,7 +258,7 @@ func _on_camera_view_changed(effective_scale: float) -> void:
 
 func _failed(message: String) -> void:
 	push_warning(message)
-	status.show_error("Brak poprawnych danych mapy. Przygotuj dane poleceniem:\npython tools/gis/import_prg.py --download")
+	status.show_error("Brak poprawnych danych mapy. Przygotuj dane poleceniami:\npython tools/gis/import_prg.py --download --adm1-only\npython tools/gis/import_europe.py --download\npython tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1")
 	_layout_hud()
 
 

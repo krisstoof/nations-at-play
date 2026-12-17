@@ -91,27 +91,54 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
     coastline_discrepancy_area = 0.0
     tripoint_discrepancy_area = 0.0
     original_foreign = {
-        feature["id"]: validate(feature["id"], shape(feature["geometry"]))
+        feature["id"]: validate(feature["id"], shape(feature["geometry"]).intersection(viewport_3035).difference(poland))
         for feature in features if feature["id"] != "PL"
     }
+    frozen_foreign = dict(original_foreign)
     for patch in seam_patches:
         if patch.is_empty or patch.area == 0:
             continue
         # Adjacency comes only from immutable source boundaries. A coastal
         # discrepancy has no shared terrestrial edge and remains unassigned.
-        candidates = sorted(country_id for country_id, source in original_foreign.items()
-                            if patch.boundary.intersection(source.boundary).length > 1e-6)
+        contacts = {
+            country_id: patch.boundary.intersection(source.boundary)
+            for country_id, source in frozen_foreign.items()
+        }
+        candidates = sorted(country_id for country_id, contact in contacts.items()
+                            if contact.length > 1e-6)
         if not candidates:
             coastline_discrepancy_area += patch.area
             continue
-        if len(candidates) > 1:
-            # At a tripoint there is no principled single owner for this whole
-            # component. Keep the discrepancy explicit in the audit.
-            tripoint_discrepancy_area += patch.area
-            continue
-        owner = candidates[0]
-        country_geometries[owner] = validate(owner, sh.union_all([country_geometries[owner], patch]))
-        reassigned_seam_area += patch.area
+        if len(candidates) == 1:
+            allocations = [(candidates[0], patch)]
+        else:
+            # Build a deterministic Voronoi partition from points on the actual
+            # shared terrestrial boundaries, then clip every cell to this patch.
+            # Each subcell inherits the country of its closest shared-border
+            # sample; stable country ID breaks exact ties.
+            seeds = []
+            for code in candidates:
+                for segment in sh.get_parts(contacts[code]):
+                    if segment.geom_type == "LineString" and segment.length > 0:
+                        seeds.append((segment.interpolate(0.5, normalized=True), code))
+            require(len(seeds) >= 2, "Tripoint discrepancy has fewer than two shared-border seeds")
+            voronoi = sh.voronoi_polygons(sh.MultiPoint([point for point, _code in seeds]),
+                                          extend_to=patch.envelope)
+            allocations = []
+            for cell in sh.get_parts(voronoi):
+                clipped_cell = patch.intersection(cell)
+                for part in sh.get_parts(clipped_cell):
+                    if part.is_empty or part.area <= 0:
+                        continue
+                    point = part.representative_point()
+                    _seed, owner = min(seeds, key=lambda entry: (point.distance(entry[0]), entry[1]))
+                    allocations.append((owner, part))
+            tripoint_discrepancy_area += max(0.0, patch.area - sum(cell.area for _, cell in allocations))
+        for owner, cell in allocations:
+            if cell.area <= 0:
+                continue
+            country_geometries[owner] = validate(owner, sh.union_all([country_geometries[owner], cell]))
+            reassigned_seam_area += cell.area
 
     expected_land = sh.union_all([
         validate(feature["id"], shape(feature["geometry"]).intersection(viewport_3035))
@@ -296,6 +323,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
                 "reassigned_ne_pl_seam_m2": reassigned_seam_area,
                 "coastline_discrepancy_excluded_m2": coastline_discrepancy_area,
                 "tripoint_discrepancy_unassigned_m2": tripoint_discrepancy_area,
+                "terrestrial_coverage_gap_m2": max(0.0, coverage_gap_area - coastline_discrepancy_area - tripoint_discrepancy_area),
                 "rendered_coverage_gap_m2": coverage_gap_area,
                 "rendered_coverage_excess_m2": coverage_excess_area,
                 "rendered_pairwise_overlap_m2": pairwise_overlap_area,

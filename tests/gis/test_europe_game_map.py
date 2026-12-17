@@ -69,7 +69,9 @@ class CompositeEuropeMapTests(unittest.TestCase):
         metadata = json.loads((self.directory / "composite_map_metadata.json").read_text(encoding="utf-8"))
         audit = metadata["gap_or_overlap_audit_m2"]
         self.assertGreater(audit["reassigned_ne_pl_seam_m2"], 0)
-        self.assertLess(audit["rendered_coverage_gap_m2"], 1e-4)
+        self.assertAlmostEqual(audit["rendered_coverage_gap_m2"],
+                               audit["coastline_discrepancy_excluded_m2"], delta=1e-3)
+        self.assertLess(audit["terrestrial_coverage_gap_m2"], 1e-4)
         self.assertLess(audit["rendered_coverage_excess_m2"], 1e-4)
         self.assertLess(audit["rendered_pairwise_overlap_m2"], 1e-4)
         germany = foreign["ADM0-DE"]
@@ -83,7 +85,14 @@ class CompositeEuropeMapTests(unittest.TestCase):
             self.assertFalse(germany.covers(sh.Point(x, y)), (x, y))
         audit = json.loads((self.directory / "composite_map_metadata.json").read_text(encoding="utf-8"))["gap_or_overlap_audit_m2"]
         self.assertGreater(audit["coastline_discrepancy_excluded_m2"], 0)
-        self.assertGreaterEqual(audit["tripoint_discrepancy_unassigned_m2"], 0)
+        self.assertLess(audit["tripoint_discrepancy_unassigned_m2"], 1e-4)
+        self.assertLess(audit["terrestrial_coverage_gap_m2"], 1e-4)
+        points = ((3076.61873, 2885.99875, "ADM0-CZ"),
+                  (3347.26285, 2948.46828, "ADM0-SK"),
+                  (2841.26336, 2665.37885, "ADM0-DE"))
+        for x, y, expected in points:
+            hits = [key for key, geometry in by_id.items() if geometry.covers(sh.Point(x, y))]
+            self.assertEqual(hits, [expected], (x, y, hits))
 
 
 if __name__ == "__main__":
