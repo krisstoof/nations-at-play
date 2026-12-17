@@ -311,6 +311,8 @@ func _run() -> void:
 	main._investment_report_panel._show_region_button.pressed.emit()
 	await _settle()
 	_check(main.camera.get_visible_map_rect().intersects(selected_bounds), "show region reveals already selected region")
+	_check(main.camera.map_to_screen(selected_bounds.get_center()).distance_to(main.camera.camera_state.fit_rect.get_center()) < 2.0,
+		"show region centers selected region within available camera area")
 	top._investment_reports_button.pressed.emit()
 	main._input(escape)
 	_check(not main._investment_report_panel.visible and main.region_info_controller.is_open()

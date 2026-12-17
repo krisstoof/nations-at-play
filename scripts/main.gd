@@ -493,12 +493,24 @@ func _show_investment_report_region(region_id: String) -> void:
 	if selection_controller == null:
 		return
 	_investment_report_panel.hide()
-	var already_selected := selection_controller.get_selected_region_id() == region_id
 	selection_controller.get_selection_state().select(region_id)
 	if region_info_controller != null:
 		region_info_controller.refresh_selected_state()
-		if already_selected:
-			_schedule_selected_region_reveal()
+		_reveal_generation += 1
+		call_deferred("_center_report_region", region_id, _reveal_generation)
+
+
+func _center_report_region(region_id: String, generation: int) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if generation != _reveal_generation or selection_controller.get_selected_region_id() != region_id \
+			or not region_info_controller.is_open():
+		return
+	var bounds := selection_controller.get_selected_region_bounds()
+	if not bounds.has_area():
+		return
+	var target := camera.camera_state.fit_rect.get_center()
+	camera.pan_by(target - camera.map_to_screen(bounds.get_center()))
 
 
 func _on_camera_user_interaction() -> void:
