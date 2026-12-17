@@ -140,6 +140,24 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
             country_geometries[owner] = validate(owner, sh.union_all([country_geometries[owner], cell]))
             reassigned_seam_area += cell.area
 
+    # Voronoi unions can leave nearly collinear rings whose winding flips
+    # after Godot parses JSON. Only remove newly introduced slivers below
+    # 10 mm² in projected metre coordinates. Keep original holes intact.
+    sliver_area_m2 = 1e-5
+    for code, geometry in list(country_geometries.items()):
+        source_holes = [sh.Polygon(h) for part in sh.get_parts(frozen_foreign[code]) for h in part.interiors]
+        clean = []
+        for polygon in sh.get_parts(geometry):
+            holes = []
+            for ring in polygon.interiors:
+                hole = sh.Polygon(ring)
+                if hole.area < sliver_area_m2 and not any(hole.intersects(old) for old in source_holes):
+                    print(f"Removed seam sliver in {code} ({hole.area:.3g} m2)")
+                else:
+                    holes.append(ring)
+            clean.append(sh.Polygon(polygon.exterior, holes))
+        country_geometries[code] = validate(code, clean[0] if len(clean)==1 else sh.MultiPolygon(clean))
+
     expected_land = sh.union_all([
         validate(feature["id"], shape(feature["geometry"]).intersection(viewport_3035))
         for feature in features
