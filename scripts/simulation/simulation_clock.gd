@@ -50,10 +50,14 @@ func export_save_state() -> Dictionary:
 		"fractional_usec": _fraction}
 
 
+func can_restore_save_state(state: Dictionary) -> bool:
+	return _engine != null and is_valid_save_state(state)
+
+
 ## Restore the exact accumulator but default to a safe paused state. The saved
 ## pause flag remains in the payload as session metadata and is never auto-run.
 func restore_save_state(state: Dictionary) -> Error:
-	if _engine == null or not is_valid_save_state(state):
+	if not can_restore_save_state(state):
 		return ERR_INVALID_DATA
 	set_speed(state.speed)
 	_day_usec = state.day_usec

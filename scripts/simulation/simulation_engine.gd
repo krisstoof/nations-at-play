@@ -193,8 +193,34 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			"current_date", "step_index", "days_in_period", "last_month_summary",
 			"budget_pln", "orders", "next_order_id", "month_finances",
 			"last_month_finances", "economy_config", "migration_config", "regions"]) \
-			or snapshot.get("scenario_id") != _scenario_id \
-			or snapshot.get("country_id") != _country_id:
+			or not snapshot.get("scenario_id") is String \
+			or not snapshot.get("country_id") is String \
+			or not snapshot.get("start_date") is String \
+			or not snapshot.get("current_date") is String \
+			or not snapshot.get("step_index") is int \
+			or not snapshot.get("days_in_period") is int \
+			or not snapshot.get("budget_pln") is int \
+			or not snapshot.get("next_order_id") is int \
+			or not snapshot.get("last_month_summary") is Dictionary \
+			or not snapshot.get("orders") is Array or not snapshot.get("regions") is Array \
+			or not snapshot.get("month_finances") is Dictionary \
+			or not snapshot.get("last_month_finances") is Dictionary \
+			or not snapshot.get("economy_config") is Dictionary \
+			or not snapshot.get("migration_config") is Dictionary:
+		return ERR_INVALID_DATA
+	var scenario_id: String = snapshot.scenario_id
+	var country_id: String = snapshot.country_id
+	var start_date: String = snapshot.start_date
+	var current_date: String = snapshot.current_date
+	var step: int = snapshot.step_index
+	var period_days: int = snapshot.days_in_period
+	var budget: int = snapshot.budget_pln
+	var next_id: int = snapshot.next_order_id
+	var last_summary: Dictionary = snapshot.last_month_summary
+	if scenario_id != _scenario_id or country_id != _country_id \
+			or not DomainDate.is_valid(start_date) or not DomainDate.is_valid(current_date) \
+			or current_date < start_date or step < 0 or period_days < 0 \
+			or budget < 0 or next_id < 1:
 		return ERR_INVALID_DATA
 	var ids: Array[String] = _world.get_active_region_ids()
 	var region_rows: Variant = snapshot.get("regions")
@@ -279,33 +305,45 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		if not id is String or not order_id is String or not candidate_regions.has(id) \
 				or candidate_orders.has(id) or not seen_orders.has(order_id) or seen_orders[order_id] != id:
 			return ERR_INVALID_DATA
-		if order.get("status") != "IN_PROGRESS" \
-				or not order.get("completed_days") is int or not order.get("duration_days") is int \
+		var order_status: Variant = order.get("status")
+		var completed_days: Variant = order.get("completed_days")
+		var duration_days: Variant = order.get("duration_days")
+		var order_country_id: Variant = order.get("country_id")
+		var cost_pln: Variant = order.get("cost_pln")
+		var start_step_index: Variant = order.get("start_step_index")
+		var scale_name: Variant = order.get("investment_scale")
+		var order_start_date: Variant = order.get("start_date")
+		var order_end_date: Variant = order.get("end_date")
+		var infrastructure_gain: Variant = order.get("infrastructure_gain")
+		if not order_status is String or not completed_days is int or not duration_days is int \
+				or not order_country_id is String or not cost_pln is int \
+				or not start_step_index is int or not scale_name is String \
+				or not order_start_date is String or not order_end_date is String \
+				or not infrastructure_gain is int:
+			return ERR_INVALID_DATA
+		if order_status != "IN_PROGRESS" \
 				or order.completed_days < 0 or order.duration_days < 1 \
 				or order.completed_days > order.duration_days:
 			return ERR_INVALID_DATA
 		if order.completed_days >= order.duration_days:
 			return ERR_INVALID_DATA
-		if order.get("country_id") != _country_id or not order.get("cost_pln") is int \
-				or order.cost_pln < 0 or not order.get("start_step_index") is int \
-				or not order.get("investment_scale") is String or not order.get("start_date") is String \
-				or not order.get("end_date") is String or order.start_step_index < 0 \
-				or order.start_step_index > snapshot.get("step_index", -1):
+		if order_country_id != _country_id or cost_pln < 0 or start_step_index < 0 \
+				or start_step_index > step or not DomainDate.is_valid(order_start_date) \
+				or not DomainDate.is_valid(order_end_date):
 			return ERR_INVALID_DATA
-		var scale_config := InvestmentConfig.get_scale(order.investment_scale)
-		if scale_config.is_empty() or order.duration_days != scale_config.duration_days \
-				or order.infrastructure_gain != scale_config.infrastructure_gain \
-				or order.cost_pln != scale_config.cost_pln \
-				or snapshot.step_index - order.start_step_index != order.completed_days:
+		var scale_config := InvestmentConfig.get_scale(scale_name)
+		if scale_config.is_empty() or duration_days != scale_config.duration_days \
+				or infrastructure_gain != scale_config.infrastructure_gain \
+				or cost_pln != scale_config.cost_pln \
+				or step - start_step_index != completed_days:
 			return ERR_INVALID_DATA
-		var expected_end: String = order.start_date
-		for _day in order.duration_days:
+		var expected_end: String = order_start_date
+		for _day in duration_days:
 			expected_end = Calendar.next_day(expected_end)
-		var expected_current: String = order.start_date
-		for _day in order.completed_days:
+		var expected_current: String = order_start_date
+		for _day in completed_days:
 			expected_current = Calendar.next_day(expected_current)
-		if not DomainDate.is_valid(order.start_date) or expected_end != order.end_date \
-				or expected_current != snapshot.current_date:
+		if expected_end != order_end_date or expected_current != current_date:
 			return ERR_INVALID_DATA
 		var order_number: int = order_id.trim_prefix("investment-").to_int()
 		if order_number < 1 or "investment-%08d" % order_number != order_id:
@@ -314,15 +352,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		candidate_orders[id] = order.duplicate(true)
 	if seen_orders.size() != order_rows.size():
 		return ERR_INVALID_DATA
-	var next_id: Variant = snapshot.get("next_order_id")
-	var step: Variant = snapshot.get("step_index")
-	var budget: Variant = snapshot.get("budget_pln")
-	var current_date: Variant = snapshot.get("current_date")
-	var start_date: Variant = snapshot.get("start_date")
-	var period_days: Variant = snapshot.get("days_in_period")
-	if not next_id is int or next_id <= largest_order_number or not step is int or step < 0 \
-			or not budget is int or budget < 0 or not current_date is String or not DomainDate.is_valid(current_date) \
-			or not start_date is String or not DomainDate.is_valid(start_date) or not period_days is int or period_days < 0:
+	if next_id <= largest_order_number:
 		return ERR_INVALID_DATA
 	if _date_ordinal(current_date) - _date_ordinal(start_date) != step:
 		return ERR_INVALID_DATA
@@ -333,11 +363,19 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		return ERR_INVALID_DATA
 	var finances: Variant = snapshot.get("month_finances")
 	var last_finances: Variant = snapshot.get("last_month_finances")
-	var last_summary: Variant = snapshot.get("last_month_summary")
 	if not last_finances is Dictionary or not last_summary is Dictionary \
 			or not _valid_finance_period(finances, budget) or (not last_finances.is_empty() \
 			and not _valid_finance_period(last_finances, null)):
 		return ERR_INVALID_DATA
+	if not _valid_migration_snapshot(last_summary, ids):
+		return ERR_INVALID_DATA
+	if not last_summary.is_empty():
+		for key in ["year", "month", "days", "step_index"]:
+			if not last_summary.get(key) is int:
+				return ERR_INVALID_DATA
+		if not last_summary.get("end_date") is String \
+				or not DomainDate.is_valid(last_summary.end_date):
+			return ERR_INVALID_DATA
 	var current_parts: PackedStringArray = current_date.split("-")
 	var current_month_start := "%s-%s-01" % [current_parts[0], current_parts[1]]
 	var current_period_start: String = start_date if start_date > current_month_start else current_month_start
@@ -365,6 +403,8 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			return ERR_INVALID_DATA
 		var migration_summary: Variant = last_summary.get("migration")
 		if not migration_summary is Dictionary or not migration_summary.get("country") is Dictionary \
+				or not migration_summary.country.get("year") is int \
+				or not migration_summary.country.get("month") is int \
 				or migration_summary.country.get("year") != last_finances.year \
 				or migration_summary.country.get("month") != last_finances.month:
 			return ERR_INVALID_DATA
@@ -374,8 +414,6 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	if not last_finances.is_empty() and (last_summary.get("year") != last_finances.year \
 			or last_summary.get("month") != last_finances.month \
 			or last_summary.get("days") != last_finances.days):
-		return ERR_INVALID_DATA
-	if not _valid_migration_snapshot(last_summary, ids):
 		return ERR_INVALID_DATA
 	if _world.replace_region_states(replacements) != OK:
 		return ERR_INVALID_DATA

@@ -44,6 +44,7 @@ func _initialize() -> void:
 	_test_round_trip_and_atomic_rejection()
 	_test_backup_recovery()
 	_test_semantic_rejections()
+	_test_mistyped_save_rejections()
 	_test_domain_backup_recovery()
 	_test_month_boundary_investment()
 	_test_deterministic_continuation()
@@ -126,8 +127,17 @@ func _test_round_trip_and_atomic_rejection() -> void:
 	var second := make_engine()
 	var second_clock := Clock.new()
 	check(second_clock.configure(second) == OK, "restore clock configured")
+	var unconfigured_clock := Clock.new()
+	var unconfigured_before: Dictionary = second.export_save_state()
+	var rejected_clock_load := service.restore("slot_01", second, unconfigured_clock, compatibility)
+	check(not rejected_clock_load.get("success", false)
+		and second.export_save_state() == unconfigured_before,
+		"unconfigured clock cannot produce false-success restore")
 	var load_result: Dictionary = service.restore("slot_01", second, second_clock, compatibility)
 	check(load_result.success, "restore save into new engine")
+	check(load_result.success and load_result.metadata.step_index == second.get_step_index()
+		and load_result.metadata.step_index == engine.get_step_index(),
+		"successful restore step matches save metadata and source")
 	check(second.get_current_date() == engine.get_current_date() and second.get_step_index() == engine.get_step_index(),
 		"date and step restored")
 	check(second.get_investment_budget("PL") == engine.get_investment_budget("PL"), "budget restored exactly")
@@ -396,6 +406,92 @@ func _check_invalid_semantic_doc(repository: Repository, service: Service, engin
 		"%s is rejected semantically" % label)
 
 
+func _test_mistyped_save_rejections() -> void:
+	var engine := make_engine()
+	var clock := Clock.new()
+	check(clock.configure(engine) == OK, "type-rejection clock configured")
+	var compatibility := Service.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var service := Service.new()
+	var test_dir := "res://.godot/save-type-test-%d" % Time.get_ticks_usec()
+	var base: Dictionary = service.create_document(engine, clock, "Type checks", compatibility).document
+	var cases: Array[Dictionary] = []
+	var bad_date := base.duplicate(true)
+	bad_date.payload.simulation.current_date = 1
+	cases.append({"document": bad_date, "name": "numeric current_date"})
+	var bad_format := base.duplicate(true)
+	bad_format.metadata.format_version = "one"
+	cases.append({"document": bad_format, "name": "string metadata.format_version"})
+	var bad_scenario := base.duplicate(true)
+	bad_scenario.payload.simulation.scenario_id = true
+	cases.append({"document": bad_scenario, "name": "boolean scenario_id"})
+	var bad_step := base.duplicate(true)
+	bad_step.payload.simulation.step_index = true
+	cases.append({"document": bad_step, "name": "boolean step_index"})
+	var bad_metadata_step := base.duplicate(true)
+	bad_metadata_step.metadata.step_index = true
+	cases.append({"document": bad_metadata_step, "name": "boolean metadata.step_index"})
+	var bad_metadata_scenario := base.duplicate(true)
+	bad_metadata_scenario.metadata.scenario_id = true
+	cases.append({"document": bad_metadata_scenario, "name": "boolean metadata.scenario_id"})
+	for index in cases.size():
+		var repository := Repository.new(test_dir.path_join("case_%d" % index))
+		service.repository = repository
+		var document: Dictionary = cases[index].document
+		check(_write_checksummed_document(repository, "slot_01", document),
+			"%s fixture written with recomputed checksum" % cases[index].name)
+		var path := ProjectSettings.globalize_path(repository.slot_path("slot_01"))
+		var decoded := Codec.decode(FileAccess.get_file_as_string(path))
+		check(decoded.success, "%s fixture checksum verifies" % cases[index].name)
+		var before: Dictionary = engine.export_save_state()
+		var rejected := service.restore("slot_01", engine, clock, compatibility)
+		check(not rejected.get("success", false) and rejected.get("error") != "OK"
+			and engine.export_save_state() == before,
+			"%s is rejected without false success or world mutation" % cases[index].name)
+	var monthly := make_engine()
+	for _day in 31:
+		monthly.step()
+	var monthly_clock := Clock.new()
+	check(monthly_clock.configure(monthly) == OK, "monthly type-rejection clock configured")
+	var monthly_compatibility := Service.build_compatibility(monthly, monthly._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	service.repository = Repository.new(test_dir.path_join("bad_month_summary"))
+	var monthly_doc: Dictionary = service.create_document(monthly, monthly_clock,
+		"Bad summary type", monthly_compatibility).document
+	monthly_doc.payload.simulation.last_month_summary.year = "wrong"
+	check(_write_checksummed_document(service.repository, "slot_01", monthly_doc),
+		"mistyped last month summary uses recomputed checksum")
+	var monthly_path := ProjectSettings.globalize_path(service.repository.slot_path("slot_01"))
+	check(Codec.decode(FileAccess.get_file_as_string(monthly_path)).success,
+		"mistyped summary checksum verifies")
+	var monthly_before: Dictionary = monthly.export_save_state()
+	var monthly_rejected := service.restore("slot_01", monthly, monthly_clock, monthly_compatibility)
+	check(not monthly_rejected.get("success", false)
+		and monthly.export_save_state() == monthly_before,
+		"string summary year is rejected without mutating the world")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _write_checksummed_document(repository: Repository, slot: String,
+		document: Dictionary) -> bool:
+	var encoded: Dictionary = Codec.encode(document)
+	if not encoded.success:
+		return false
+	var directory := ProjectSettings.globalize_path(repository.directory)
+	if DirAccess.make_dir_recursive_absolute(directory) != OK:
+		return false
+	var file := FileAccess.open(ProjectSettings.globalize_path(repository.slot_path(slot)), FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(encoded.text)
+	file.flush()
+	var write_error: Error = file.get_error()
+	file.close()
+	return write_error == OK
+
+
 func _test_domain_backup_recovery() -> void:
 	var engine := make_engine()
 	var clock := Clock.new()
@@ -414,9 +510,12 @@ func _test_domain_backup_recovery() -> void:
 	var known_good_main_meta: Dictionary = service.repository.slot_metadata("slot_01").main_metadata
 	var invalid_main: Dictionary = service.create_document(engine, clock, "Semantically bad",
 		compatibility).document
-	invalid_main.payload.simulation.regions[0].erase("housing_capacity_people")
-	check(service.repository.save_document("slot_01", invalid_main).success,
-		"semantically invalid main has a valid checksum and structural shape")
+	invalid_main.payload.simulation.current_date = 1
+	var main_path := ProjectSettings.globalize_path(service.repository.slot_path("slot_01"))
+	check(DirAccess.copy_absolute(main_path, main_path + ".bak") == OK,
+		"retain current valid main as the recovery backup")
+	check(_write_checksummed_document(service.repository, "slot_01", invalid_main),
+		"type-invalid main has a valid recomputed checksum")
 	var prepared := service.prepare_load("slot_01", engine, compatibility)
 	check(prepared.success and prepared.get("recovery_required", false)
 		and prepared.document.metadata.step_index == known_good_main_meta.step_index,

@@ -112,16 +112,22 @@ func restore(slot: String, engine, clock, expected_compatibility: Dictionary = {
 		return {"success": false, "error": "BACKUP_CONFIRMATION_REQUIRED"}
 	var payload: Dictionary = loaded.document.payload
 	var simulation: Dictionary = payload.simulation
-	if clock != null and not Clock.is_valid_save_state(payload.clock):
+	if clock != null and not clock.can_restore_save_state(payload.clock):
 		return {"success": false, "error": "INVALID_CLOCK"}
-	# Engine validates all region/order/finance invariants before committing its
-	# batched world replacement. Keep the current clock untouched until then.
+	# Capture a rollback point so an unexpected clock commit error cannot report
+	# success after only the simulation world was restored.
+	var engine_before: Dictionary = engine.export_save_state()
+	var clock_before: Dictionary = clock.export_save_state() if clock != null else {}
 	var error: Error = engine.restore_save_state(simulation)
 	if error != OK:
 		return {"success": false, "error": "RESTORE_FAILED"}
 	if clock != null:
 		error = clock.restore_save_state(payload.clock)
-		assert(error == OK, "Clock prevalidation must make commit infallible")
+		if error != OK:
+			engine.restore_save_state(engine_before)
+			clock.restore_save_state(clock_before)
+			clock.set_paused(clock_before.paused)
+			return {"success": false, "error": "RESTORE_FAILED"}
 	return {"success": true, "metadata": loaded.document.metadata.duplicate(true),
 		"view": payload.view.duplicate(true), "backup_available": loaded.get("backup_available", false),
 		"recovered_from_backup": loaded.get("recovered_from_backup", false)}

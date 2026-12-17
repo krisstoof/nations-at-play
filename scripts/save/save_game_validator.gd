@@ -5,7 +5,10 @@ const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 
 static func validate_document(document: Dictionary, expected_compatibility: Dictionary = {}) -> Dictionary:
-	if document.get("format_version") != Codec.FORMAT_VERSION:
+	var document_format_version: Variant = document.get("format_version")
+	if not document_format_version is int:
+		return {"success": false, "error": "INVALID_FORMAT"}
+	if document_format_version != Codec.FORMAT_VERSION:
 		return {"success": false, "error": "UNSUPPORTED_VERSION"}
 	if not document.get("metadata") is Dictionary or not document.get("compatibility") is Dictionary \
 			or not document.get("payload") is Dictionary:
@@ -53,22 +56,34 @@ static func validate_document(document: Dictionary, expected_compatibility: Dict
 			or not view.get("legend_expanded") is bool:
 		return {"success": false, "error": "INVALID_VIEW_STATE"}
 	var metadata: Dictionary = document.metadata
-	if metadata.get("format_version") != document.format_version:
+	var metadata_format_version: Variant = metadata.get("format_version")
+	if not metadata_format_version is int:
+		return {"success": false, "error": "INVALID_METADATA"}
+	if metadata_format_version != document_format_version:
 		return {"success": false, "error": "INVALID_METADATA"}
 	for key in ["save_id", "save_name", "scenario_id", "country_id", "game_date", "created_utc", "modified_utc"]:
 		if not metadata.get(key) is String or metadata[key].is_empty():
 			return {"success": false, "error": "INVALID_METADATA"}
+	var metadata_step_index: Variant = metadata.get("step_index")
+	if not metadata_step_index is int or metadata_step_index < 0:
+		return {"success": false, "error": "INVALID_METADATA"}
 	if metadata.save_id.length() > 128 or metadata.save_name.length() > 80 \
 			or metadata.scenario_id.length() > 128 or metadata.country_id.length() > 16 \
 			or not DomainDate.is_valid(metadata.game_date) \
 			or not metadata.get("app_version") is String:
 		return {"success": false, "error": "INVALID_METADATA"}
 	var simulation: Dictionary = payload.simulation
-	if simulation.get("scenario_id") != metadata.scenario_id \
-			or simulation.get("country_id") != metadata.country_id \
-			or simulation.get("current_date") != metadata.game_date:
+	var simulation_scenario_id: Variant = simulation.get("scenario_id")
+	var simulation_country_id: Variant = simulation.get("country_id")
+	var simulation_current_date: Variant = simulation.get("current_date")
+	var simulation_step_index: Variant = simulation.get("step_index")
+	if not simulation_scenario_id is String or not simulation_country_id is String \
+			or not simulation_current_date is String or not simulation_step_index is int:
 		return {"success": false, "error": "INVALID_METADATA"}
-	if not metadata.get("step_index") is int or metadata.step_index < 0 \
-			or simulation.get("step_index") != metadata.step_index:
+	if simulation_scenario_id != metadata.scenario_id \
+			or simulation_country_id != metadata.country_id \
+			or simulation_current_date != metadata.game_date:
+		return {"success": false, "error": "INVALID_METADATA"}
+	if simulation_step_index != metadata_step_index:
 		return {"success": false, "error": "INVALID_METADATA"}
 	return {"success": true, "error": ""}
