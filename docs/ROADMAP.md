@@ -30,14 +30,16 @@ Celem jest geopolityczna strategia na **prawdziwej Ziemi w administracyjnym wido
 **Gotowe, gdy:** można płynnie obejrzeć Polskę, kliknąć dowolne województwo i odczytać zagregowaną liczbę mieszkańców z jawnie opisanej wersji danych.
 
 ## M2 — Pierwsza grywalna pętla
-- [ ] Model symulacji oddzielony od GUI.
-- [ ] Pauza, prędkości i dzienny/miesięczny krok symulacji.
-- [ ] Zlecenie inwestycji w regionie z kosztem, czasem wykonania i efektem (wdrożenie i weryfikacja w toku, zob. [architektura](architecture/INFRASTRUCTURE_INVESTMENTS.md)).
+- [x] Model symulacji oddzielony od GUI.
+- [x] Pauza, prędkości i dzienny/miesięczny krok symulacji.
+- [x] Zlecenie inwestycji w regionie z kosztem, czasem wykonania i efektem (zob. [architektura](architecture/INFRASTRUCTURE_INVESTMENTS.md)).
 - [x] Zmiany populacji / migracje w prostym modelu.
-- [ ] Podstawowe zależności gospodarcze.
+- [x] Podstawowe zależności gospodarcze.
 - [x] Zapis i wczytanie stanu gry (wersjonowany format `.napsave`; zob. [architekturę zapisów](architecture/SAVE_GAME.md)).
 
 **Gotowe, gdy:** gracz może wydać decyzję w wybranym województwie, uruchomić czas, zaobserwować skutek i zapisać rozgrywkę.
+
+**Weryfikacja:** headless test pętli M2 odtwarza tę samą pełną symulację przez 180 dni przed i po zapisie, również przy odwrotnej kolejności rejestracji regionów. Wspólny runner testów oraz macierz akceptacji znajdują się w [docs/testing/TESTING.md](testing/TESTING.md). Zestaw podstawowy działa offline; produkcyjne dane GIS i benchmarki są opcjonalne.
 
 ## M3 — Skalowanie na prawdziwy świat
 - [ ] Państwa świata, podziały ADM1, opcjonalnie ADM2.

@@ -4,7 +4,7 @@ Gra strategiczna (grand strategy / symulator geopolityczny) rozgrywająca się n
 
 Gracz zarządza terytoriami, ludnością i instytucjami poprzez decyzje strategiczne. Nie kontroluje pojedynczych postaci ani żołnierzy: ludność jest reprezentowana jako **zagregowane dane liczbowe**, a administracja i dowódcy realizują zlecone cele w granicach swoich możliwości.
 
-> **Status:** koncepcja i wczesny prototyp. Prezentowane wartości i zasady są robocze.
+> **Status:** prototyp M2. Pierwsza pętla rozgrywki obejmuje zegar, inwestycje, gospodarkę, migrację i wersjonowany zapis kampanii. Wartości balansu pozostają parametrami scenariusza.
 
 ## Wizja
 - Mapa 2D rzeczywistej Ziemi: państwa → regiony pierwszego poziomu → powiaty / jednostki lokalne (tam, gdzie dane są dostępne).
@@ -77,6 +77,10 @@ Szczegóły trybu administracyjnego i choroplety ludności opisuje [architektura
 [Architektura HUD](docs/architecture/GAME_HUD.md) opisuje sterowanie paskiem warstw, układ interfejsu i weryfikację sceny.
 
 [Zapis i odczyt kampanii](docs/architecture/SAVE_GAME.md) opisuje wersjonowany format `.napsave`, zgodność danych, kopie bezpieczeństwa oraz ręczne sloty zapisu.
+
+## Testy
+
+Powtarzalny, offline'owy zestaw testów Godota i GIS opisuje [przewodnik testowania](docs/testing/TESTING.md). Uruchom `python tools/run_tests.py`; ścieżkę do Godota można podać przez `--godot` lub `GODOT_BIN`. Produkcyjne dane GIS i benchmarki są opcjonalne: `--real` oraz `--benchmarks`.
 
 ## Granice administracyjne Polski
 Starsze zestawy bez `map_meshes.json` wymagają ponownego importu, bo siatki są wymagane do renderowania. Bez opcjonalnych produktów ADM2 mapa województw nadal działa. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu. Pełny import powiatów wymaga pobrania historycznego TERC 2025-01-01 z eTERYT; [instrukcja importu](tools/gis/README.md#terc-2025-i-import-adm1-bez-powiatow) opisuje weryfikację SHA-256. Aby wygenerować mapę województw bez TERC, dodaj `--adm1-only`.

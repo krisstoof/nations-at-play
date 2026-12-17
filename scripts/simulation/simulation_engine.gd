@@ -541,6 +541,9 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 	var country: Dictionary = migration.country
 	var regions: Dictionary = migration.regions
 	var flows: Array = migration.flows
+	var country_id: Variant = country.get("country_id")
+	if not country_id is String or country_id != _country_id:
+		return false
 	for key in ["opening_population", "closing_population", "total_internal_migrants",
 			"total_incoming_people", "total_outgoing_people", "net_migration",
 			"known_regions", "unknown_regions"]:
@@ -564,7 +567,14 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 		if not regions.has(id) or not regions[id] is Dictionary:
 			return false
 		var row: Dictionary = regions[id]
-		if not row.get("data_complete") is bool:
+		var row_id: Variant = row.get("region_id")
+		var data_complete: Variant = row.get("data_complete")
+		var housing_capacity: Variant = row.get("housing_capacity_people")
+		var available_housing: Variant = row.get("available_housing_people")
+		var attractiveness_score: Variant = row.get("attractiveness_score")
+		if not row_id is String or row_id != id or not data_complete is bool \
+				or not attractiveness_score is int or attractiveness_score < 0 \
+				or attractiveness_score > 100:
 			return false
 		for key in ["incoming_people", "outgoing_people", "workforce_capacity_delta"]:
 			if not row.get(key) is int or row[key] < -9223372036854775807:
@@ -573,7 +583,10 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 		outgoing[id] = 0
 		workforce_incoming[id] = 0
 		workforce_outgoing[id] = 0
-		if row.get("data_complete") is bool and row.data_complete:
+		if data_complete:
+			if not housing_capacity is int or housing_capacity < 0 \
+					or not available_housing is int or available_housing < 0:
+				return false
 			for key in ["opening_population", "closing_population", "net_migration"]:
 				if not row.get(key) is int:
 					return false
@@ -581,7 +594,8 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 			var expected_net := _checked_add(row.incoming_people, -row.outgoing_people)
 			if row.opening_population < 0 or row.closing_population < 0 \
 					or not expected_close.success or not expected_net.success \
-					or expected_close.value != row.closing_population or expected_net.value != row.net_migration:
+					or expected_close.value != row.closing_population or expected_net.value != row.net_migration \
+					or available_housing != maxi(0, housing_capacity - row.closing_population):
 				return false
 			var opening_sum := _checked_add(opening, row.opening_population)
 			var closing_sum := _checked_add(closing, row.closing_population)
@@ -591,6 +605,9 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 			closing = closing_sum.value
 			known_count += 1
 		else:
+			if (housing_capacity != null and (not housing_capacity is int or housing_capacity < 0)) \
+					or available_housing != null:
+				return false
 			if row.get("opening_population") != null or row.get("closing_population") != null \
 					or row.get("net_migration") != null:
 				return false

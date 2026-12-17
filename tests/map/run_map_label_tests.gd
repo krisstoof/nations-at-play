@@ -34,7 +34,12 @@ func _run() -> void:
 	await _test_main_scene_label_fallback("country_missing_region_id")
 	await _test_main_scene_label_fallback("region_numeric_region_id")
 	await _test_main_scene_label_fallback("priority_dictionary")
-	if "--real" in OS.get_cmdline_user_args() or not _real_data_path().is_empty():
+	var arguments := OS.get_cmdline_user_args()
+	var real_path_supplied := false
+	for argument in arguments:
+		if argument.begins_with("--real-data="):
+			real_path_supplied = true
+	if "--real" in arguments or real_path_supplied:
 		_test_real_dataset()
 	print("Map label tests: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
