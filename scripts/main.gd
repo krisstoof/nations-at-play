@@ -146,6 +146,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	region_info_controller.configure_investments(simulation_engine)
 	simulation_engine.investment_budget_changed.connect($TopBar.set_investment_budget)
 	$TopBar.set_investment_budget(country_id, simulation_engine.get_investment_budget(country_id))
+	$TopBar.configure_finances(simulation_engine.get_reader(), country_id)
+	simulation_engine.economy_changed.connect(func(_country_id): $TopBar.call("_refresh_finances"))
 	_investment_notice = VBoxContainer.new()
 	_investment_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_investment_notice.position = Vector2(260, 70)

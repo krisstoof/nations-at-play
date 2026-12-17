@@ -116,6 +116,14 @@ func refresh() -> void:
 				_region_name, Formatter.format_population(quote.cost_pln), quote.duration_days,
 				Formatter.format_date(quote.end_date), quote.current_index, quote.predicted_index,
 				Formatter.format_population(quote.budget_pln), Formatter.format_population(quote.balance_after_pln)]
+			if quote.has("production_delta_pln"):
+				_quote.text += "\nPrognoza dzienna (przy stałej populacji):\nProdukcja +%s zł · Podatki +%s zł\nNa inwestycje +%s zł" % [
+					Formatter.format_population(quote.production_delta_pln),
+					Formatter.format_population(quote.tax_delta_pln),
+					Formatter.format_population(quote.investment_delta_pln)]
+				_quote.tooltip_text = "Prognoza zakłada niezmienioną populację i pozostałe warunki gospodarcze."
+			else:
+				_quote.text += "\nBrak danych do prognozy ekonomicznej."
 		else:
 			_quote.text = _region_name
 		if not quote.available:
