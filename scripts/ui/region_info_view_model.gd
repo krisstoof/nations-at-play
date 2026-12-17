@@ -31,6 +31,7 @@ var current_population: Variant = null
 var economy_status := NO_DATA
 var economy_text := ""
 var demography_text := ""
+var migration_text := ""
 var migration_net: Variant = null
 
 
@@ -81,13 +82,26 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 			var housing_text := format_population(housing) if housing != null else NO_DATA
 			var available_text := format_population(available) if available != null else NO_DATA
 			var attractiveness_text := format_population(attractiveness) if attractiveness != null else NO_DATA
-			var migration_text := NO_DATA
-			if migration_net is int:
-				migration_text = ("+" if migration_net > 0 else "") + format_population(migration_net) + " os."
-			demography_text = "DEMOGRAFIA\nAtrakcyjność: %s\nPojemność mieszkaniowa: %s os.\nWolne miejsca: %s os.\nMigracja w ostatnim miesiącu: %s" % [
-				attractiveness_text, housing_text, available_text, migration_text]
+			var utilization_text := NO_DATA
+			if housing is int and housing > 0:
+				utilization_text = "%s%%" % format_decimal(100.0 * float(demography.population_people) / housing, 1)
+			demography_text = "DEMOGRAFIA\nAtrakcyjność: %s/100\nPojemność: %s os.\nWolne miejsca: %s os.\nWykorzystanie: %s" % [
+				attractiveness_text, housing_text, available_text, utilization_text]
+			if last_migration.is_empty():
+				migration_text = "MIGRACJE\nBrak zakończonego miesiąca"
+			else:
+				var incoming: int = last_migration.get("incoming_people", 0)
+				var outgoing: int = last_migration.get("outgoing_people", 0)
+				var incoming_text := ("+" if incoming > 0 else "") + format_population(incoming)
+				var outgoing_text := "-" + format_population(outgoing) if outgoing > 0 else "0"
+				var net_text := NO_DATA
+				if migration_net is int:
+					net_text = ("+" if migration_net > 0 else "") + format_population(migration_net)
+				migration_text = "MIGRACJE · Ostatni miesiąc\nNapływ: %s\nOdpływ: %s\nSaldo: %s" % [
+					incoming_text, outgoing_text, net_text]
 		else:
 			demography_text = "DEMOGRAFIA\nBrak danych"
+			migration_text = "MIGRACJE\nBrak danych"
 	if snapshot == null:
 		if current_population != null:
 			population_status = "Stan symulacji"

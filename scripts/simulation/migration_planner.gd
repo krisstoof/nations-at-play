@@ -98,34 +98,36 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 
 	# Multiple sources share each target's fixed capacity proportionally.
 	var demand_by_target := {}
+	var proposals_by_target := {}
 	for proposal in proposals:
 		var destination: String = proposal.target_id
 		var sum := _checked_add(demand_by_target.get(destination, 0), proposal.people)
 		if not sum.success:
 			return _failure("overflow")
 		demand_by_target[destination] = sum.value
+		if not proposals_by_target.has(destination):
+			proposals_by_target[destination] = []
+		proposals_by_target[destination].append(proposal)
 	var flows: Array[Dictionary] = []
 	for target_id in demand_by_target:
 		var demand: int = demand_by_target[target_id]
 		var capacity: int = by_id[target_id].available_housing_people
+		var target_proposals: Array = proposals_by_target[target_id]
 		if demand <= capacity:
-			for proposal in proposals:
-				if proposal.target_id == target_id:
-					flows.append(proposal.duplicate(true))
+			for proposal in target_proposals:
+				flows.append(proposal.duplicate(true))
 			continue
 		var competing: Array[Dictionary] = []
-		for proposal in proposals:
-			if proposal.target_id == target_id:
-				competing.append({"key": proposal.source_id, "weight": proposal.people})
+		for proposal in target_proposals:
+			competing.append({"key": proposal.source_id, "weight": proposal.people})
 		var distribution := allocate_largest_remainder(capacity, competing)
 		if not distribution.success:
 			return distribution
-		for proposal in proposals:
-			if proposal.target_id == target_id:
-				var accepted: int = distribution.allocations.get(proposal.source_id, 0)
-				if accepted > 0:
-					flows.append({"source_id": proposal.source_id,
-						"target_id": target_id, "people": accepted})
+		for proposal in target_proposals:
+			var accepted: int = distribution.allocations.get(proposal.source_id, 0)
+			if accepted > 0:
+				flows.append({"source_id": proposal.source_id,
+					"target_id": target_id, "people": accepted})
 
 	flows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.source_id == b.source_id:

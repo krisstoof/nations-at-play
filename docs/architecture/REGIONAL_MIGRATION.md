@@ -1,6 +1,6 @@
 # Regional demography and internal migration
 
-Population is an aggregate count stored in `PopulationState`. The simulation never creates person or household nodes. Historical `PopulationSnapshot` records remain immutable inputs; migration changes only the mutable simulation state.
+Population is an aggregate count stored in `PopulationState`. The simulation never creates person or household nodes. The Poland scenario starts from the existing GUS population snapshots dated 31.12.2024 (16 active voivodeships, 37,489,087 residents). Historical `PopulationSnapshot` records, `WorldCatalog`, source boundaries and ADM2 data remain unchanged; migration changes only active mutable simulation state. ADM2 remains informational and is never added to an ADM1 total.
 
 ## Monthly rules
 
@@ -13,9 +13,9 @@ Population is an aggregate count stored in `PopulationState`. The simulation nev
 | `minimum_attractiveness_difference` | 1 | Minimum destination advantage |
 | `migration_bps_per_attractiveness_point` | 1 | Additional outflow basis points per point of advantage |
 
-Attractiveness equals the region's infrastructure index, currently 0–100. Housing capacity is initialized once from the opening population and reserve. Scenarios may provide `housing_capacity_overrides` and `infrastructure_overrides`. A known population of zero remains eligible as a destination when it has explicit available housing; unknown population is never treated as zero and cannot send or receive migrants.
+Attractiveness is `infrastructure_index` on the range 0–100; production and population size are not additional attractiveness factors. Initial housing capacity is `population + floor(population * reserve_bps / 10,000)`, computed once when the scenario is initialized. Available housing is `max(0, capacity - current_population)`. Scenarios may provide `housing_capacity_overrides` and `infrastructure_overrides`. A known population of zero remains eligible as a destination when it has explicit available housing; unknown population is never treated as zero and cannot send or receive migrants.
 
-At the end of a month, each source calculates a potential outflow from its maximum eligible destination advantage, capped by the monthly rate and prorated by the number of simulated days in a partial first month. Each source allocates its potential across higher-attractiveness regions in the same country, weighted by advantage and free housing. Largest-remainder ties resolve by stable region ID. If multiple sources compete for a destination, its fixed housing capacity is allocated proportionally with the same deterministic tie rule. People not accepted by a destination stay at the source. Migration is internal, so country population is conserved.
+At month close, each source selects eligible same-country destinations with higher attractiveness, known population and free housing. It computes `monthly_rate_bps = min(max_monthly_outflow_bps, max_attractiveness_difference * migration_bps_per_attractiveness_point)`. A partial first month uses integer floor `effective_rate_bps = floor(monthly_rate_bps * elapsed_days / calendar_days)`; then `potential_outflow = floor(population * effective_rate_bps / 10,000)`. These integer calculations round down. Each source allocates that potential by largest remainder with weights `min(destination_free_housing, potential_outflow) * attractiveness_difference`; remainder ties resolve by stable `region_id`. Proposals above destination capacity are capped, without redistributing the unfulfilled remainder to another destination. If several sources compete for one destination, its fixed free housing is divided proportionally to their proposals with the same deterministic tie rule. People not accepted by a destination stay at the source. Migration is internal, so country population is conserved.
 
 When workforce capacity is known, only residents beyond reserved workers can migrate. Workforce capacity transfers proportionally with migrating people, rounded down, and reserved workers stay at the source. Sources and destinations with different workforce-data coverage are not paired.
 
@@ -36,4 +36,6 @@ godot --headless --path . --script res://tests/simulation/run_migration_tests.gd
 godot --headless --path . --script res://tests/simulation/benchmark_migration.gd
 ```
 
-The benchmark covers 16, 380 and 1,000 active regions, comparing ordinary days, month closes with no migration, unconstrained monthly migration and housing-constrained migration. Planner work is pairwise over active regions but stores only actual flows; it does not allocate a dense region-by-region matrix.
+The benchmark covers 16, 380 and 1,000 active regions, comparing ordinary days, month closes with no migration, unconstrained monthly migration and housing-constrained migration. Planner time is O(N² + P) for the pairwise destination scan and proposal grouping, where P is the number of eligible source-destination proposals. Memory is O(N + P); in the worst case P can be quadratic, but the planner does not allocate a dense matrix or retain a persistent object for every possible pair. A world-scale implementation will need spatial or attractiveness indexing before raising this scan's region count substantially.
+
+Panel województwa: sekcja demografii pokazuje atrakcyjność, pojemność mieszkaniową, wolne miejsca i wykorzystanie; sekcja migracji pokazuje napływ, odpływ i saldo ostatniego miesiąca. Przed pierwszym zamknięciem miesiąca panel informuje o braku zakończonego miesiąca. Tooltipy opisują modelowe znaczenie wartości.

@@ -21,3 +21,5 @@ godot --path . --script res://tests/ui/run_game_hud_tests.gd -- --real --capture
 Wariant `--real` wymaga pełnego pakietu PRG z ADM2 i etykietami wygenerowanego zgodnie z instrukcją GIS. Wariant graficzny zapisuje dwanaście zrzutów `.godot/hud-*.png` dla 1600×900 i 1920×1080.
 
 Zmień rozmiar uruchomionego okna. Przełącz tryb mapy przy otwartym panelu terytorium. Zwiń i rozwiń selektor przy 1× oraz przy 8×, użyj Home i sprawdź dopasowanie kraju. Przy opuszczonym zoomie przesuń mapę PPM i ŚPM. W trybie ludności przewiń legendę po zmniejszeniu wysokości okna. Wybierz warmińsko-mazurskie, wybierz kujawsko-pomorskie, zamknij panel przyciskiem × i otwórz go ponownie. Sprawdź Tab, Escape, pauzę, prędkości i ręczny krok. Utrata fokusu powinna zatrzymać zegar.
+
+Regional migration is displayed in the region panel alongside the existing population value. The panel distinguishes “Brak zakończonego miesiąca” from missing population data and shows signed inflow, outflow and net balance after a month closes. The map keeps its existing population mode and refreshes it when residents move; migration does not rebuild geometry or reset selection.

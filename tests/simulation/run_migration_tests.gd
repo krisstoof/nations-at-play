@@ -7,7 +7,9 @@ const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const Snapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const WorldStateReader = preload("res://scripts/simulation/world_state_reader.gd")
 const Planner = preload("res://scripts/simulation/migration_planner.gd")
+const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 
 var passed := 0
 var failed := 0
@@ -55,8 +57,16 @@ func close_month(engine: SimulationEngine) -> Dictionary:
 
 func test_reference_flow() -> void:
 	var engine := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30})
-	var result := close_month(engine)
 	var reader = engine.get_reader()
+	var changed: Array[String] = []
+	engine.regions_changed.connect(func(ids: Array[String]): changed.assign(ids))
+	check(reader.get_region_attractiveness("R1") == 30
+		and reader.get_region_housing("R1").housing_capacity_people == 510_000,
+		"attractiveness and initial housing capacity are exposed")
+	var initial_panel: RegionInfoViewModel = RegionInfoViewModel.new(engine._catalog, "R0", reader)
+	check(initial_panel.migration_text.contains("Brak zakończonego miesiąca"),
+		"panel explains when no month has closed yet")
+	var result := close_month(engine)
 	check(result.success and result.month_closed, "month end step succeeds")
 	check(reader.get_region_population("R0") == 999_500, "reference source loses 500 residents")
 	check(reader.get_region_population("R1") == 500_500, "reference destination gains 500 residents")
@@ -64,9 +74,15 @@ func test_reference_flow() -> void:
 	check(result.migration_summary.country.total_internal_migrants == 500, "country summary counts unique migrants")
 	check(result.migration_summary.regions.R0.net_migration == -500
 		and result.migration_summary.regions.R1.net_migration == 500, "regional net migration is reported")
+	check(changed == ["R0", "R1"], "migration emits unique sorted changed region IDs")
+	var updated_panel: RegionInfoViewModel = RegionInfoViewModel.new(engine._catalog, "R0", reader)
+	check(updated_panel.migration_text.contains("Odpływ: -500")
+		and updated_panel.migration_text.contains("Saldo: -500"), "panel presents signed monthly migration flows")
 	var exposed: Dictionary = reader.get_last_country_migration("T")
 	exposed.total_internal_migrants = -1
 	check(reader.get_last_country_migration("T").total_internal_migrants == 500, "reader returns safe copies")
+	check(engine._catalog.get_population_snapshot("R0").total_population == 1_000_000,
+		"migration leaves the source snapshot immutable")
 
 
 func test_capacity_partial_month_and_zero_population() -> void:
@@ -140,6 +156,178 @@ func test_month_boundary_investment_and_planner_edges() -> void:
 		"competing sources share fixed destination capacity")
 	check(competition.flows.size() == 2 and competition.flows[0].people == 5
 		and competition.flows[1].people == 5, "source competition ties resolve by stable region ID")
+	shared_destination.reverse()
+	var reordered := Planner.plan(shared_destination, {
+		"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,
+		"minimum_attractiveness_difference": 1, "migration_bps_per_attractiveness_point": 1}, 31, 31)
+	check(reordered.success and reordered.flows == competition.flows,
+		"plan is independent of snapshot insertion order")
+	var no_better_destination: Array[Dictionary] = [
+		{"region_id": "A", "country_id": "T", "population_known": true, "population": 1_000_000,
+			"housing_capacity_people": 1_000_000, "infrastructure_index": 30,
+			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
+		{"region_id": "B", "country_id": "T", "population_known": true, "population": 500_000,
+			"housing_capacity_people": 510_000, "infrastructure_index": 25,
+			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0}]
+	var lower_target := Planner.plan(no_better_destination, {
+		"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,
+		"minimum_attractiveness_difference": 1, "migration_bps_per_attractiveness_point": 1}, 31, 31)
+	check(lower_target.success and lower_target.flows.is_empty(),
+		"region with no more attractive destination has no outflow")
+	var other_country: Array[Dictionary] = [
+		{"region_id": "A", "country_id": "T", "population_known": true, "population": 1_000_000,
+			"housing_capacity_people": 1_020_000, "infrastructure_index": 25,
+			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
+		{"region_id": "B", "country_id": "X", "population_known": true, "population": 500_000,
+			"housing_capacity_people": 510_000, "infrastructure_index": 30,
+			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0}]
+	var cross_border := Planner.plan(other_country, {
+		"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,
+		"minimum_attractiveness_difference": 1, "migration_bps_per_attractiveness_point": 1}, 31, 31)
+	check(cross_border.success and cross_border.flows.is_empty(), "migration never crosses country borders")
+	var many_targets: Array[Dictionary] = [
+		{"region_id": "A", "country_id": "T", "population_known": true, "population": 1_000_000,
+			"housing_capacity_people": 1_020_000, "infrastructure_index": 0},
+		{"region_id": "B", "country_id": "T", "population_known": true, "population": 0,
+			"housing_capacity_people": 20_000, "infrastructure_index": 50},
+		{"region_id": "C", "country_id": "T", "population_known": true, "population": 1_000_000,
+			"housing_capacity_people": 1_020_000, "infrastructure_index": 100}]
+	for snapshot in many_targets:
+		snapshot["workforce_known"] = false
+		snapshot["workforce_capacity"] = 0
+		snapshot["reserved_workforce"] = 0
+	var many_target_plan := Planner.plan(many_targets, {
+		"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,
+		"minimum_attractiveness_difference": 1, "migration_bps_per_attractiveness_point": 1}, 31, 31)
+	check(many_target_plan.success and many_target_plan.flows.size() == 2
+		and many_target_plan.country.total_internal_migrants == 1_000,
+		"one source can allocate migrants across multiple eligible destinations")
+
+
+func test_boundaries_and_daily_behavior() -> void:
+	var daily := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30})
+	var daily_result := daily.step()
+	check(daily_result.success and daily.get_reader().get_region_population("R0") == 1_000_000
+		and daily.get_reader().get_last_country_migration("T").is_empty(),
+		"ordinary day does not run migration")
+	var same_attraction := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 25})
+	var same_month := close_month(same_attraction)
+	check(same_month.success and same_month.migration_summary.country.total_internal_migrants == 0,
+		"equal attractiveness does not create flows")
+	var no_capacity := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30}, "2025-01-01",
+		{"R1": 500_000})
+	var no_capacity_result := close_month(no_capacity)
+	check(no_capacity_result.success and no_capacity_result.migration_summary.country.total_internal_migrants == 0,
+		"full destination cannot receive migrants")
+	var max_outflow := make_engine([1_000_000, 500_000], {"R0": 0, "R1": 100})
+	max_outflow._migration_config.migration_bps_per_attractiveness_point = 10_000
+	var capped := close_month(max_outflow)
+	check(capped.success and max_outflow.get_reader().get_region_population("R0") == 999_000,
+		"monthly outflow respects the configured maximum")
+	var leap := make_engine([1_000_000], {}, "2024-02-01")
+	var leap_month := close_month(leap)
+	check(leap_month.success and leap.get_current_date() == "2024-03-01"
+		and leap_month.migration_summary.country.month == 2, "leap February closes after 29 days")
+	var new_year := make_engine([1_000_000], {}, "2024-12-01")
+	var december := close_month(new_year)
+	check(december.success and new_year.get_current_date() == "2025-01-01"
+		and december.migration_summary.country.year == 2024, "December closes into the next year")
+	var active := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 25}, "2025-01-31")
+	var accepted := active.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R0", "scale": "SMALL"})
+	var active_boundary := active.step()
+	check(accepted.success and active_boundary.success
+		and active.get_reader().get_active_investment("R0").completed_days == 1
+		and active.get_reader().get_region_state("R0").active_order_ids.size() == 1,
+		"monthly migration preserves a progressing investment order")
+
+
+func test_atomicity_tax_timing_and_long_run() -> void:
+	var failing := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30}, "2025-01-31")
+	var reader = failing.get_reader()
+	var old_budget: int = failing.get_investment_budget("T")
+	var old_finances: Dictionary = failing.get_current_month_finances("T")
+	var emitted := 0
+	failing.regions_changed.connect(func(_ids): emitted += 1)
+	failing.migration_changed.connect(func(_summary): emitted += 1)
+	failing._migration_config = {}
+	var rejected := failing.step()
+	check(not rejected.success and failing.get_current_date() == "2025-01-31"
+		and failing.get_step_index() == 0 and failing.get_investment_budget("T") == old_budget,
+		"failed migration preserves date, step and budget")
+	check(reader.get_region_population("R0") == 1_000_000
+		and failing.get_current_month_finances("T") == old_finances and emitted == 0,
+		"failed migration preserves populations, finance and success signals")
+	var with_migration := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30})
+	var without_migration := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30})
+	without_migration._migration_config.max_monthly_outflow_bps = 0
+	var migrated_month := close_month(with_migration)
+	var unchanged_month := close_month(without_migration)
+	check(migrated_month.month_summary.tax_revenue_pln == unchanged_month.month_summary.tax_revenue_pln,
+		"month-end migration does not change taxes retroactively")
+	check(with_migration.get_reader().get_country_economy("T").daily_tax_revenue_pln
+		> without_migration.get_reader().get_country_economy("T").daily_tax_revenue_pln,
+		"new population changes the next day's economic forecast")
+	var long_run := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30})
+	for day in 3_652:
+		var result: Dictionary = long_run.step()
+		if not result.success:
+			check(false, "10-year simulation completes without step failure")
+			return
+	var long_reader = long_run.get_reader()
+	var source_population: int = long_reader.get_region_population("R0")
+	var target_population: int = long_reader.get_region_population("R1")
+	check(source_population >= 0 and target_population >= 0
+		and source_population + target_population == 1_500_000,
+		"10-year simulation preserves nonnegative population balance")
+	check(target_population <= long_reader.get_region_housing("R1").housing_capacity_people,
+		"10-year simulation never exceeds destination capacity")
+	for day in 32_872:
+		var result: Dictionary = long_run.step()
+		if not result.success:
+			check(false, "100-year simulation completes without step failure")
+			return
+	source_population = long_reader.get_region_population("R0")
+	target_population = long_reader.get_region_population("R1")
+	check(source_population >= 0 and target_population >= 0
+		and source_population + target_population == 1_500_000
+		and target_population <= long_reader.get_region_housing("R1").housing_capacity_people,
+		"100-year simulation preserves population and housing invariants")
+	var poland_populations: Array = [2_359_087]
+	for index in 15:
+		poland_populations.append(2_342_000)
+	var poland_infrastructure := {}
+	for index in 16:
+		poland_infrastructure["R%d" % index] = 25
+	var poland := make_engine(poland_populations, poland_infrastructure)
+	var poland_month := close_month(poland)
+	check(poland_month.success and poland.get_reader().aggregate_population("T").subtotal == 37_489_087,
+		"equal-attractiveness scenario preserves the Poland starting population")
+	var huge: Array[Dictionary] = [
+		{"region_id": "A", "country_id": "T", "population_known": true,
+			"population": 4_611_686_018_427_387_904, "housing_capacity_people": 4_611_686_018_427_387_904,
+			"infrastructure_index": 25, "workforce_known": false,
+			"workforce_capacity": 0, "reserved_workforce": 0},
+		{"region_id": "B", "country_id": "T", "population_known": true,
+			"population": 4_611_686_018_427_387_904, "housing_capacity_people": 4_611_686_018_427_387_904,
+			"infrastructure_index": 30, "workforce_known": false,
+			"workforce_capacity": 0, "reserved_workforce": 0}]
+	var overflow_plan := Planner.plan(huge, {
+		"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,
+		"minimum_attractiveness_difference": 1, "migration_bps_per_attractiveness_point": 1}, 31, 31)
+	check(not overflow_plan.success and overflow_plan.error == "overflow",
+		"planner reports int64 overflow instead of wrapping population summaries")
+	var orphaned_reader = create_orphaned_reader()
+	check(orphaned_reader.get_current_date() == null
+		and orphaned_reader.get_last_country_migration("T").is_empty(),
+		"reader safely handles engine release")
+	check(orphaned_reader.get_region_population("R0") == 1_000_000,
+		"reader retains immutable world access after engine release")
+
+
+func create_orphaned_reader() -> WorldStateReader:
+	var engine := make_engine([1_000_000], {})
+	return engine.get_reader()
 
 
 func _initialize() -> void:
@@ -147,5 +335,7 @@ func _initialize() -> void:
 	test_capacity_partial_month_and_zero_population()
 	test_missing_data_and_workforce()
 	test_month_boundary_investment_and_planner_edges()
+	test_boundaries_and_daily_behavior()
+	test_atomicity_tax_timing_and_long_run()
 	print("Migration tests: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

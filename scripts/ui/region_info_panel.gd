@@ -17,6 +17,7 @@ const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 @onready var _population_source: Label = $Padding/Content/Scroll/Details/PopulationSource
 var _economy_label: Label
 var _demography_label: Label
+var _migration_label: Label
 
 
 func _ready() -> void:
@@ -35,6 +36,11 @@ func _ready() -> void:
 	_demography_label.text = "DEMOGRAFIA\nBrak danych"
 	_demography_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	$Padding/Content/Scroll/Details.add_child(_demography_label)
+	_migration_label = Label.new()
+	_migration_label.name = "Migration"
+	_migration_label.text = "MIGRACJE\nBrak danych"
+	_migration_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	$Padding/Content/Scroll/Details.add_child(_migration_label)
 	set_view_model(null)
 
 
@@ -58,6 +64,7 @@ func set_view_model(view_model: ViewModel) -> void:
 		_population_source.text = ""
 		_economy_label.text = "GOSPODARKA\nBrak danych"
 		_demography_label.text = "DEMOGRAFIA\nBrak danych"
+		_migration_label.text = "MIGRACJE\nBrak danych"
 		_population_status.hide()
 		_population_date.hide()
 		_population_source.hide()
@@ -84,12 +91,16 @@ func set_view_model(view_model: ViewModel) -> void:
 	_population_source.visible = not view_model.population_source.is_empty()
 	_economy_label.text = view_model.economy_text if not view_model.economy_text.is_empty() else "GOSPODARKA\nBrak danych"
 	_demography_label.text = view_model.demography_text if not view_model.demography_text.is_empty() else "DEMOGRAFIA\nBrak danych"
+	_migration_label.text = view_model.migration_text if not view_model.migration_text.is_empty() else "MIGRACJE\nBrak danych"
 	var migration_color := Color("d9e0e8")
 	if view_model.migration_net is int and view_model.migration_net > 0:
 		migration_color = Color("8bc98f")
 	elif view_model.migration_net is int and view_model.migration_net < 0:
 		migration_color = Color("e08d8d")
 	_demography_label.add_theme_color_override("font_color", migration_color)
+	_migration_label.add_theme_color_override("font_color", migration_color)
+	_demography_label.tooltip_text = "Atrakcyjność wynika z indeksu infrastruktury. Pojemność mieszkaniowa to limit przyjęć mieszkańców, a wolne miejsca określają możliwy napływ. Wartości są parametrami modelu gry."
+	_migration_label.tooltip_text = "Napływ to mieszkańcy przybywający z innych regionów; odpływ to mieszkańcy wyjeżdżający; saldo to napływ minus odpływ. Są to zagregowane, modelowe przepływy."
 	_economy_label.tooltip_text = "Wartości modelowe: pracujący wynikają z populacji i parametru zatrudnienia; produkcja zależy od pracujących i infrastruktury; podatki od produkcji; część podatków zasila budżet inwestycyjny."
 
 
