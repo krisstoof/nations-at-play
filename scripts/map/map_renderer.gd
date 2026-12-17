@@ -101,10 +101,16 @@ func build(data: MapData, meshes: MeshData) -> Error:
 	var pending_adm2: Adm2BorderLayer
 	var vertices := PackedVector2Array()
 	var lines := PackedInt32Array()
+	var polish_region_index := 0
 	for id in meshes.get_region_ids():
 		var view := RegionView.new()
 		pending.add_child(view)
-		var color := Color(PALETTE[views.size() % PALETTE.size()])
+		var color: Color
+		if id.begins_with("PL-ADM1-"):
+			color = Color(PALETTE[polish_region_index % PALETTE.size()])
+			polish_region_index += 1
+		else:
+			color = Color("647b87")
 		if view.build(id, meshes.get_region_mesh_data(id), color) != OK:
 			pending.free()
 			return ERR_CANT_CREATE

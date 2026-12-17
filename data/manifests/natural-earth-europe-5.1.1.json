@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "dataset_id": "natural-earth-europe-5.1.1",
+  "source": "Natural Earth",
+  "source_release": "5.1.1",
+  "download_url": "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_0_countries.zip",
+  "sha256": "ce1ac7036499a0edd641fbc093cd209a98f96a49d2eca8480aaacad35138a7f6",
+  "source_crs": "EPSG:4326",
+  "target_crs": "EPSG:3035",
+  "license": "Public domain",
+  "attribution": "Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.",
+  "inclusion": "Features whose Natural Earth CONTINENT attribute is Europe. Source political convention is de facto boundaries.",
+  "expected_feature_count": 51,
+  "expected_polygon_parts": 799,
+  "id_exceptions": {"FRA": "FR", "NOR": "NO", "KOS": "XK"},
+  "expected_country_ids": ["AD", "AL", "AT", "AX", "BA", "BE", "BG", "BY", "CH", "CZ", "DE", "DK", "EE", "ES", "FI", "FO", "FR", "GB", "GG", "GI", "GR", "HR", "HU", "IE", "IM", "IS", "IT", "JE", "LI", "LT", "LU", "LV", "MC", "MD", "ME", "MK", "MT", "NL", "NO", "PL", "PT", "RO", "RS", "RU", "SE", "SI", "SK", "SM", "UA", "VA", "XK"]
+}

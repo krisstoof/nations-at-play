@@ -26,6 +26,7 @@ var population_status := ""
 var county_count := ""
 var population_share := ""
 var area_text := NO_DATA
+var area_label := "Powierzchnia geometryczna (PRG)"
 var density_text := NO_DATA
 var current_population: Variant = null
 var economy_status := NO_DATA
@@ -45,6 +46,8 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 	region_id = region.id
 	region_name = region.name
 	administrative_type = _administrative_type(region)
+	if region.administrative_unit_type == "country":
+		area_label = "Powierzchnia geometrii (Natural Earth)"
 	var country: CountryDefinition = catalog.get_country(region.country_id)
 	if country != null and not country.name.strip_edges().is_empty():
 		country_name = country.name
@@ -158,4 +161,6 @@ static func format_date(source_date: String) -> String:
 func _administrative_type(region: RegionDefinition) -> String:
 	if region.admin_level == 1 and region.country_id == "PL":
 		return "Województwo"
+	if region.administrative_unit_type == "country":
+		return "Państwo · ADM0"
 	return "Jednostka administracyjna · poziom %d" % region.admin_level

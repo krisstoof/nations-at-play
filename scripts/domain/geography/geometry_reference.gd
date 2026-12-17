@@ -38,11 +38,12 @@ func _init(
 	_geometry_snapshot_date = p_geometry_snapshot_date
 
 
-func is_valid() -> bool:
+func is_valid(allow_undated_administrative_reference: bool = false) -> bool:
 	return (
 		not dataset_id.strip_edges().is_empty()
 		and not feature_id.strip_edges().is_empty()
 		and not source_crs.strip_edges().is_empty()
-		and DomainDate.is_valid(administrative_reference_date)
+		and (DomainDate.is_valid(administrative_reference_date)
+			or (allow_undated_administrative_reference and administrative_reference_date.is_empty()))
 		and (geometry_snapshot_date.is_empty() or DomainDate.is_valid(geometry_snapshot_date))
 	)

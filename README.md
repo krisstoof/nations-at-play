@@ -57,13 +57,13 @@ Decyzja o licencji autorskiego kodu gry pozostaje po stronie właściciela. Osob
 Zobacz [docs/ROADMAP.md](docs/ROADMAP.md) oraz [GitHub Issues](../../issues) — zadania zawierają kryteria akceptacji.
 
 ## Uruchamianie
-Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę główną. Po wygenerowaniu danych scena pokazuje [mapę 16 województw](docs/architecture/MAP_RENDERING.md) z granicami PRG 2025. Działa offline. Bez danych wyświetla polecenie importu.
+Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę główną. Po wygenerowaniu pakietu kompozytowego scena startuje nad Polską, a ta sama mapa obejmuje sąsiednie państwa i całą Europę. Polska zachowuje 16 województw, warstwę ludności i symulację M2; granice państw pochodzą z Natural Earth i nie dodają niezweryfikowanej ludności. Działa offline. Bez wygenerowanych danych gra podaje polecenia importu.
 
 ### Sterowanie mapą
 
-- Kółko myszy przybliża i oddala mapę względem położenia kursora. Od około 4× pojawiają się uproszczone granice powiatów, a od 8× dokładniejszy wariant; poniżej 3,5× mapa wraca do samych województw.
+- Kółko myszy przybliża i oddala mapę względem położenia kursora. Widok początkowy skupia się na Polsce; oddal mapę do 1×, by zobaczyć Europę. Od około 4× pojawiają się uproszczone granice powiatów, a od 8× dokładniejszy wariant; poniżej 3,5× mapa wraca do samych granic województw i państw.
 - Przytrzymaj prawy lub środkowy przycisk myszy i przeciągnij, aby przesunąć mapę.
-- Kliknij region lewym przyciskiem, aby go wyróżnić; kliknięcie pustego miejsca czyści wybór.
+- Kliknij region lub państwo lewym przyciskiem, aby je wyróżnić; kliknięcie pustego miejsca czyści wybór. Państwa bez danych ADM1 lub ludności nadal można wybrać.
 - Panel po lewej przełącza mapę administracyjną i ludnościową. Widok ludności pokazuje bezwzględną liczbę osób według stałych przedziałów, z legendą i datą źródła; nie przedstawia gęstości zaludnienia.
 - Zaznaczenie otwiera panel regionu po prawej. Zobaczysz w nim nazwę, państwo, kod TERYT oraz dostępne dane ludnościowe; brakujących wartości panel nie zastępuje zerem.
 - Dla 16 województw dostępna jest historyczna liczba ludności GUS na 31.12.2024. Panel podaje datę odniesienia i źródło; zobacz [opis danych i importu](docs/data/POPULATION_DATA_FORMAT.md).
@@ -89,6 +89,8 @@ Starsze zestawy bez `map_meshes.json` wymagają ponownego importu, bo siatki są
 
 ```sh
 python tools/gis/import_prg.py --download --adm1-only
+python tools/gis/import_europe.py --download
+python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
 python -m unittest discover -s tests/gis -v
 python tools/data/import_gus_population.py --check
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd
@@ -99,6 +101,10 @@ godot --headless --path . --script res://tests/map/run_map_render_tests.gd -- --
 godot --headless --path . --script res://tests/map/run_map_camera_tests.gd
 godot --headless --path . --script res://tests/map/run_map_label_tests.gd
 ```
+
+## Europe ADM0 boundaries and main map
+
+The main map combines PRG Poland ADM1 and Natural Earth 5.1.1 ADM0 boundaries in EPSG:3035. PRG's original EPSG:2180 source remains preserved; European original EPSG:4326 geometries remain in the composite package for reprojection. The Natural Earth Poland feature is not rendered over PRG. Country products use the Europe viewport while full source shapes, including overseas territories, remain independent of it. Provenance, scope, limitations and import commands are documented in [European data format](docs/data/EUROPE_DATA_FORMAT.md) and [the GIS import instructions](tools/gis/README.md#composite-europe-game-map).
 
 Jeśli pobrano TERC, pełny import wykonaj przez `python tools/gis/import_prg.py --download --terc-archive data/raw/terc`. W trybie offline użyj `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --adm1-only`. [Format mapy i API loadera](docs/data/MAP_DATA_FORMAT.md) opisują też wykrytą różnicę pokrycia między granicą kraju a województwami.
 

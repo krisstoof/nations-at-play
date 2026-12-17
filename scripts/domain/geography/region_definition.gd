@@ -65,8 +65,9 @@ func is_valid() -> bool:
 		and not parent_id.strip_edges().is_empty()
 		and not source_code.strip_edges().is_empty()
 		and id != parent_id
-		and admin_level > 0
+		and admin_level >= 0
+		and (admin_level != 0 or administrative_unit_type == "country")
 		and (admin_level != 2 or not administrative_unit_type.strip_edges().is_empty())
 		and geometry_reference != null
-		and geometry_reference.is_valid()
+		and geometry_reference.is_valid(administrative_unit_type == "country")
 	)

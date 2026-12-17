@@ -7,6 +7,7 @@ const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd"
 var _rows: Array[Dictionary] = []
 var _unit_label: Label
 var _coverage_label: Label
+var _foreign_label: Label
 var _total_caption: Label
 var _total_label: Label
 var _date_label: Label
@@ -26,12 +27,13 @@ func _ready() -> void:
 		_add_row(definition.label, definition.color)
 	_add_row(PopulationScale.NO_DATA_LABEL, PopulationScale.NO_DATA_COLOR)
 	_coverage_label = _label("", &"Secondary")
+	_foreign_label = _label("", &"Secondary")
 	_total_caption = _label("", &"Secondary")
 	_total_label = _label("", &"Metric")
 	_date_label = _label("", &"Secondary")
 	_source_label = _label("", &"Secondary")
 	_status_label = _label("", &"Heading")
-	for label in [_coverage_label, _total_caption, _total_label, _date_label, _source_label, _status_label]:
+	for label in [_coverage_label, _foreign_label, _total_caption, _total_label, _date_label, _source_label, _status_label]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		add_child(label)
 	set_legend({})
@@ -44,7 +46,14 @@ func set_legend(value: Dictionary) -> void:
 	var complete: bool = value.get("is_complete", false)
 	var expected := int(value.get("expected_count", 0))
 	var available := int(value.get("available_count", 0))
-	_coverage_label.text = "Dane dla %d z %d województw" % [available, expected] if has_data and not complete else ""
+	var country_feature_count := int(value.get("country_feature_count", 0))
+	var country_feature_unknown_count := int(value.get("country_feature_unknown_count", 0))
+	if country_feature_count > 0 and expected > 0:
+		_coverage_label.text = "Polskie województwa z danymi: %d z %d" % [available, expected]
+	else:
+		_coverage_label.text = "Dane dla %d z %d województw" % [available, expected] if has_data and not complete else ""
+	_foreign_label.text = "Brak danych ludnościowych dla %d państw ADM0" % country_feature_unknown_count \
+		if country_feature_unknown_count > 0 else ""
 	_total_caption.text = str(value.get("country_name", ""))
 	_total_caption.visible = complete and not _total_caption.text.is_empty()
 	_total_label.text = RegionInfoViewModel.format_population(int(value.total_population)) if complete else ""
@@ -60,12 +69,20 @@ func set_legend(value: Dictionary) -> void:
 		_status_label.text = "Suma kraju niedostępna dla niepełnych danych"
 	elif complete and value.get("is_synthetic", false):
 		_status_label.text = "Dane testowe"
-	for label in [_coverage_label, _total_caption, _total_label, _date_label, _source_label, _status_label]:
+	for label in [_coverage_label, _foreign_label, _total_caption, _total_label, _date_label, _source_label, _status_label]:
 		label.visible = not label.text.is_empty()
 
 
 func get_country_caption_text() -> String:
 	return _total_caption.text if _total_caption != null else ""
+
+
+func get_coverage_text() -> String:
+	return _coverage_label.text if _coverage_label != null else ""
+
+
+func get_foreign_data_text() -> String:
+	return _foreign_label.text if _foreign_label != null else ""
 
 
 func _add_row(text: String, color: Color) -> void:

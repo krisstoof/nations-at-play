@@ -1,0 +1,275 @@
+{
+  "capitals": {
+    "AD": {
+      "easting_m": 3624016.14,
+      "name": "Andora",
+      "ne_id": "1159149089",
+      "northing_m": 2195396.58
+    },
+    "AL": {
+      "easting_m": 5143798.28,
+      "name": "Tirana",
+      "ne_id": "1159151117",
+      "northing_m": 2078711.22
+    },
+    "AT": {
+      "easting_m": 4793664.53,
+      "name": "Wiedeń",
+      "ne_id": "1159151563",
+      "northing_m": 2807989.73
+    },
+    "BA": {
+      "easting_m": 4995063.17,
+      "name": "Sarajewo",
+      "ne_id": "1159151177",
+      "northing_m": 2342249.62
+    },
+    "BE": {
+      "easting_m": 3922116.59,
+      "name": "Bruksela",
+      "ne_id": "1159151465",
+      "northing_m": 3095876.59
+    },
+    "BG": {
+      "easting_m": 5409165.56,
+      "name": "Sofia",
+      "ne_id": "1159151147",
+      "northing_m": 2272095.84
+    },
+    "BY": {
+      "easting_m": 5462587.75,
+      "name": "Mińsk",
+      "ne_id": "1159151149",
+      "northing_m": 3561173.21
+    },
+    "CH": {
+      "easting_m": 4127920.6,
+      "name": "Berno",
+      "ne_id": "1159149737",
+      "northing_m": 2648095.89
+    },
+    "CZ": {
+      "easting_m": 4637345.48,
+      "name": "Praga",
+      "ne_id": "1159151359",
+      "northing_m": 3006721.77
+    },
+    "DE": {
+      "easting_m": 4551650.88,
+      "name": "Berlin",
+      "ne_id": "1159151529",
+      "northing_m": 3273669.65
+    },
+    "DK": {
+      "easting_m": 4482192.31,
+      "name": "Kopenhaga",
+      "ne_id": "1159151437",
+      "northing_m": 3622431.43
+    },
+    "EE": {
+      "easting_m": 5151671.67,
+      "name": "Tallinn",
+      "ne_id": "1159150877",
+      "northing_m": 4123558.5
+    },
+    "ES": {
+      "easting_m": 3160668.9,
+      "name": "Madryt",
+      "ne_id": "1159151503",
+      "northing_m": 2027947.48
+    },
+    "FI": {
+      "easting_m": 5145125.48,
+      "name": "Helsinki",
+      "ne_id": "1159151419",
+      "northing_m": 4205415.41
+    },
+    "FR": {
+      "easting_m": 3760846.53,
+      "name": "Paryż",
+      "ne_id": "1159151613",
+      "northing_m": 2889643.95
+    },
+    "GB": {
+      "easting_m": 3620981.18,
+      "name": "Londyn",
+      "ne_id": "1159151577",
+      "northing_m": 3203213.16
+    },
+    "GR": {
+      "easting_m": 5528730.01,
+      "name": "Ateny",
+      "ne_id": "1159151545",
+      "northing_m": 1764965.01
+    },
+    "HR": {
+      "easting_m": 4787502.8,
+      "name": "Zagrzeb",
+      "ne_id": "1159150875",
+      "northing_m": 2539616.64
+    },
+    "HU": {
+      "easting_m": 5003700.04,
+      "name": "Budapeszt",
+      "ne_id": "1159151257",
+      "northing_m": 2751772.87
+    },
+    "IE": {
+      "easting_m": 3248713.63,
+      "name": "Dublin",
+      "ne_id": "1159151309",
+      "northing_m": 3480794.38
+    },
+    "IS": {
+      "easting_m": 2821309.06,
+      "name": "Reykjavík",
+      "ne_id": "1159150587",
+      "northing_m": 4911293.04
+    },
+    "IT": {
+      "easting_m": 4527627.55,
+      "name": "Rzym",
+      "ne_id": "1159151593",
+      "northing_m": 2091693.87
+    },
+    "LI": {
+      "easting_m": 4284302.24,
+      "name": "Vaduz",
+      "ne_id": "1159146061",
+      "northing_m": 2669027.09
+    },
+    "LT": {
+      "easting_m": 5300592.09,
+      "name": "Wilno",
+      "ne_id": "1159150809",
+      "northing_m": 3613090.75
+    },
+    "LU": {
+      "easting_m": 4041409.72,
+      "name": "Luksemburg",
+      "ne_id": "1159146437",
+      "northing_m": 2951687.25
+    },
+    "LV": {
+      "easting_m": 5173448.25,
+      "name": "Ryga",
+      "ne_id": "1159150811",
+      "northing_m": 3845079.2
+    },
+    "MC": {
+      "easting_m": 4111647.58,
+      "name": "Monako",
+      "ne_id": "1159149077",
+      "northing_m": 2295892.47
+    },
+    "MD": {
+      "easting_m": 5738627.09,
+      "name": "Kiszyniów",
+      "ne_id": "1159150677",
+      "northing_m": 2836473.96
+    },
+    "ME": {
+      "easting_m": 5083415.04,
+      "name": "Podgorica",
+      "ne_id": "1159149511",
+      "northing_m": 2198151.81
+    },
+    "MK": {
+      "easting_m": 5267588.05,
+      "name": "Skopje",
+      "ne_id": "1159150073",
+      "northing_m": 2171519.94
+    },
+    "MT": {
+      "easting_m": 4732242.27,
+      "name": "Valletta",
+      "ne_id": "1159151199",
+      "northing_m": 1438708.74
+    },
+    "NL": {
+      "easting_m": 3974818.51,
+      "name": "Amsterdam",
+      "ne_id": "1159151519",
+      "northing_m": 3261255.22
+    },
+    "NO": {
+      "easting_m": 4362948.24,
+      "name": "Oslo",
+      "ne_id": "1159151281",
+      "northing_m": 4091117.37
+    },
+    "PT": {
+      "easting_m": 2664943.98,
+      "name": "Lizbona",
+      "ne_id": "1159151273",
+      "northing_m": 1947183.55
+    },
+    "RO": {
+      "easting_m": 5594013.02,
+      "name": "Bukareszt",
+      "ne_id": "1159151263",
+      "northing_m": 2507216.07
+    },
+    "RS": {
+      "easting_m": 5147210.9,
+      "name": "Belgrad",
+      "ne_id": "1159151079",
+      "northing_m": 2470142.21
+    },
+    "RU": {
+      "easting_m": 6006306.56,
+      "name": "Moskwa",
+      "ne_id": "1159151585",
+      "northing_m": 3957498.18
+    },
+    "SE": {
+      "easting_m": 4780093.95,
+      "name": "Sztokholm",
+      "ne_id": "1159151507",
+      "northing_m": 4050903.71
+    },
+    "SI": {
+      "easting_m": 4670581.86,
+      "name": "Lublana",
+      "ne_id": "1159149461",
+      "northing_m": 2559757.8
+    },
+    "SK": {
+      "easting_m": 4849885.76,
+      "name": "Bratysława",
+      "ne_id": "1159149463",
+      "northing_m": 2807340.01
+    },
+    "SM": {
+      "easting_m": 4517471.86,
+      "name": "San Marino",
+      "ne_id": "1159146051",
+      "northing_m": 2317249.26
+    },
+    "UA": {
+      "easting_m": 5756644.76,
+      "name": "Kijów",
+      "ne_id": "1159151495",
+      "northing_m": 3239029.73
+    },
+    "VA": {
+      "easting_m": 4525285.0,
+      "name": "Watykan",
+      "ne_id": "1159127243",
+      "northing_m": 2092213.09
+    },
+    "XK": {
+      "easting_m": 5235453.86,
+      "name": "Prisztina",
+      "ne_id": "1159149757",
+      "northing_m": 2241411.78
+    }
+  },
+  "license": "Public domain",
+  "projected_crs": "EPSG:3035",
+  "schema_version": 1,
+  "sha256": "cd149186f03d2603e0410da399b980a4357d0ac32d3a2305a49ed3dffcc41d7b",
+  "source": "Natural Earth Populated Places 5.1.2",
+  "source_crs": "EPSG:4326",
+  "source_url": "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip"
+}

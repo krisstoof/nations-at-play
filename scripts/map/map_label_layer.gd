@@ -156,7 +156,7 @@ func _color(definition: Dictionary) -> Color:
 		return Style.COUNTRY_COLOR
 	if definition.kind == "region":
 		return Style.REGION_COLOR
-	return Style.WARSAW_COLOR if definition.get("name", "") == "Warszawa" else Style.CITY_COLOR
+	return Style.CAPITAL_COLOR if Style.is_capital(str(definition.get("role", ""))) else Style.CITY_COLOR
 
 
 func _draw() -> void:
@@ -164,12 +164,12 @@ func _draw() -> void:
 		if definition.kind != "city" or not _visible_markers.get(definition.id, false):
 			continue
 		var point: Vector2 = _camera.map_to_screen(Vector2(definition.map_position[0], definition.map_position[1]))
-		if definition.get("name", "") == "Warszawa":
+		if Style.is_capital(str(definition.get("role", ""))):
 			var star := PackedVector2Array()
 			for i in 10:
 				var radius := 7.0 if i % 2 == 0 else 3.2
 				star.append(point + Vector2.UP.rotated(PI * i / 5.0) * radius)
-			draw_colored_polygon(star, Style.WARSAW_COLOR)
+			draw_colored_polygon(star, Style.CAPITAL_COLOR)
 			draw_polyline(star + PackedVector2Array([star[0]]), Style.HALO_COLOR, 1.0, true)
 		else:
 			draw_circle(point, 5.5, Style.HALO_COLOR, true, -1.0, true)

@@ -45,6 +45,27 @@ class TestRunnerDiagnostics(unittest.TestCase):
 
 
 class TestRunnerPathsAndSkips(unittest.TestCase):
+    def test_include_generated_data_does_not_enable_optional_real_suites(self) -> None:
+        self.assertTrue(run_tests.should_include_generated_data(
+            real_tests=False, copy_generated=True, data_available=True))
+        self.assertFalse(run_tests.should_include_generated_data(
+            real_tests=False, copy_generated=False, data_available=True))
+        self.assertFalse(run_tests.should_include_generated_data(
+            real_tests=True, copy_generated=True, data_available=False))
+
+    def test_composite_products_count_as_generated_test_data(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            composite = root / "data/generated/europe-game-5.1.1-prg-2025"
+            composite.mkdir(parents=True)
+            for name in ("region_catalog.json", "map_geometry.json", "map_meshes.json"):
+                (composite / name).write_text("{}", encoding="utf-8")
+            with mock.patch.object(run_tests, "ROOT", root):
+                self.assertTrue(run_tests.generated_data_available())
+                self.assertTrue(run_tests.should_include_generated_data(
+                    real_tests=False, copy_generated=True,
+                    data_available=run_tests.generated_data_available()))
+
     def test_nonexistent_godot_option_fails_main(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             missing = str(Path(temporary) / "missing-godot")

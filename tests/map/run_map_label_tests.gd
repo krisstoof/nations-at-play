@@ -110,6 +110,10 @@ func _test_zoom_hysteresis() -> void:
 		"Warsaw appears at the national-capital zoom threshold")
 	check(not Style.is_visible("city", 2.5, false) and Style.is_visible("city", 2.7, false),
 		"city labels use a higher threshold with hysteresis")
+	check(Style.is_visible("city", 1.6, false, "country_capital")
+		and Style.is_visible("city", 1.4, true, "country_capital")
+		and not Style.is_visible("city", 1.0, true, "country_capital"),
+		"foreign capitals share the stable national-capital zoom thresholds")
 	check(Style.label_text({"kind": "region"}, "województwo mazowieckie") == "mazowieckie",
 		"region label removes the administrative prefix")
 	check(Style.label_text({"kind": "country"}) == "P O L S K A", "country name is letter-spaced uppercase")
@@ -140,6 +144,12 @@ func _test_layout_determinism_and_exclusions() -> void:
 	check(alternatives[0].marker_visible and alternatives[0].visible
 		and alternatives[0].rect.position != Vector2(150, 91),
 		"city labels use a free alternate while marker anchor remains unchanged")
+	var crowded := Layout.solve([
+		{"id": "capital", "kind": "city", "anchor": Vector2(150, 100), "size": Vector2(64, 18), "priority": 85},
+		{"id": "town", "kind": "city", "anchor": Vector2(153, 100), "size": Vector2(64, 18), "priority": 60},
+	], Vector2(300, 200), [])
+	check(crowded[0].marker_visible and not crowded[1].marker_visible and not crowded[1].visible,
+		"overlapping markers keep the higher priority capital")
 	var outside_marker := Layout.solve([{"id": "city", "kind": "city", "anchor": Vector2(-4, 100),
 		"size": Vector2(64, 18), "priority": 10}], Vector2(300, 200), [])
 	check(not outside_marker[0].marker_visible and not outside_marker[0].visible,

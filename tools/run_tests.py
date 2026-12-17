@@ -119,6 +119,11 @@ def copy_project(destination: Path, include_generated: bool) -> None:
                 ignored.add(name)
             elif not include_generated and relative.as_posix() == "data" and name == "generated":
                 ignored.add(name)
+            elif relative.as_posix() == "data/generated" and name == "prg-pl-2025":
+                try:
+                    next((ROOT / "data/generated/prg-pl-2025").iterdir())
+                except (OSError, StopIteration):
+                    ignored.add(name)
         return ignored
 
     shutil.copytree(ROOT, destination, ignore=ignore)
@@ -143,6 +148,18 @@ def real_data_available() -> bool:
     except OSError:
         return False
     return {"region_catalog.json", "map_geometry.json"}.issubset(names)
+
+
+def generated_data_available() -> bool:
+    if real_data_available():
+        return True
+    composite = ROOT / "data/generated/europe-game-5.1.1-prg-2025"
+    return all((composite / name).is_file() for name in ("region_catalog.json", "map_geometry.json", "map_meshes.json"))
+
+
+def should_include_generated_data(real_tests: bool, copy_generated: bool, data_available: bool) -> bool:
+    """Copy products for map smoke tests without requiring all optional real-data suites."""
+    return data_available and (real_tests or copy_generated)
 
 
 def run_process(label: str, command: list[str], cwd: Path, log_path: Path,
@@ -192,6 +209,8 @@ def main() -> int:
     parser.add_argument("--godot", help="Godot 4 executable path (or set GODOT_BIN)")
     parser.add_argument("--python", help="Python executable (defaults to project .venv, then this interpreter)")
     parser.add_argument("--real", action="store_true", help="Run optional checks against local generated PRG data")
+    parser.add_argument("--include-generated", action="store_true",
+                        help="Copy available generated map products without enabling optional real-data suites")
     parser.add_argument("--benchmarks", action="store_true", help="Run slower simulation benchmarks")
     args = parser.parse_args()
 
@@ -237,7 +256,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="nations-at-play-tests-") as temporary:
         temp_root = Path(temporary)
         project = temp_root / "project"
-        include_generated = args.real and real_data_available()
+        include_generated = should_include_generated_data(
+            args.real, args.include_generated, generated_data_available())
         copy_project(project, include_generated)
 
         if godot is None:
@@ -266,7 +286,7 @@ def main() -> int:
                 failed += int(not ok)
 
             if args.real:
-                if not include_generated:
+                if not real_data_available():
                     print("SKIP --real Godot suites (data/generated/prg-pl-2025 is absent)")
                     skipped += len(REAL_GODOT_TESTS)
                 else:

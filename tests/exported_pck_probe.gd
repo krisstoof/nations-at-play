@@ -1,0 +1,57 @@
+extends SceneTree
+
+const MapData = preload("res://scripts/data/map_data_loader.gd")
+const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+
+
+func _initialize() -> void:
+	call_deferred("_verify")
+
+
+func _verify() -> void:
+	var directory := "res://data/generated/europe-game-5.1.1-prg-2025"
+	if not FileAccess.file_exists(directory.path_join("region_catalog.json")):
+		_fail("composite dataset is missing from PCK")
+		return
+	var data := MapData.new()
+	if data.load_from_directory(directory, "") != OK:
+		_fail("dataset failed to load: " + data.get_last_error())
+		return
+	if data.get_metadata().get("projected_crs") != "EPSG:3035":
+		_fail("expected EPSG:3035")
+		return
+	if data.get_region_ids().size() != 66:
+		_fail("expected 66 rendered regions")
+		return
+	var main: Control = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	for _frame in 8:
+		await process_frame
+	if not bool(main.get("_data_initialized")):
+		_fail("main gameplay scene failed to initialize")
+		return
+	var renderer = main.get("renderer")
+	var engine = main.get("simulation_engine")
+	if renderer.get_region_ids().size() != 66 or engine.get_active_region_ids().size() != 16:
+		_fail("expected 66 rendered regions and 16 simulated regions")
+		return
+	var labels = main.get("map_label_layer")
+	if labels == null or not labels.is_city_marker_visible("DE:capital"):
+		_fail("Berlin capital marker is missing from the package")
+		return
+	var camera: CameraController = main.get("camera")
+	var state = camera.camera_state
+	camera.restore_view(state.fit_rect.get_center() - state.map_bounds.get_center() * state.base_scale, 1.0)
+	var selection = main.get("selection_controller")
+	camera.click_requested.emit(camera.map_to_screen(Vector2(2532.8478, 2829.4004)))
+	if selection.get_selected_region_id() != "ADM0-DE":
+		_fail("Germany could not be selected")
+		return
+	print("PCK VERIFY: PASS EPSG:3035 | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible")
+	main.queue_free()
+	quit(0)
+
+
+func _fail(reason: String) -> void:
+	printerr("FAIL: PCK verify: " + reason)
+	quit(1)

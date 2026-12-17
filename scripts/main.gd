@@ -15,7 +15,8 @@ const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd"
 const SimulationRunner = preload("res://scripts/simulation_runner.gd")
 const SaveGameService = preload("res://scripts/save/save_game_service.gd")
 const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
-const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
+const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
+const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
 const CAMERA_LAYOUT_MARGIN := 24.0
@@ -34,6 +35,8 @@ var simulation_engine: SimulationEngine
 var simulation_runner: SimulationRunner
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
+var _map_projected_crs := ""
+var _poland_map_bounds := Rect2()
 var _reveal_generation := 0
 var _mode_reveal_generation := 0
 var _meters_per_map_unit := 0.0
@@ -58,9 +61,16 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var start := Time.get_ticks_msec()
+	var environment_data_directory := OS.get_environment("NATIONS_GAME_MAP_DIR")
+	if not environment_data_directory.is_empty():
+		data_directory = environment_data_directory
 	var data := MapData.new()
 	var meshes := MeshData.new()
-	var population_path := POPULATION_METADATA_PATH if data_directory == DEFAULT_DATA_DIRECTORY else ""
+	if not FileAccess.file_exists(data_directory.path_join("region_catalog.json")) \
+			and data_directory == DEFAULT_DATA_DIRECTORY:
+		data_directory = LEGACY_POLAND_DATA_DIRECTORY
+	var population_path := POPULATION_METADATA_PATH \
+		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
 	if data.load_from_directory(data_directory, population_path) != OK:
 		_failed(data.get_last_error())
 		return
@@ -92,7 +102,7 @@ func _ready() -> void:
 		return
 	if not label_warning_reason.is_empty():
 		unavailable_layers.append("etykiety")
-		optional_layer_warnings.append("Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download" % label_warning_reason)
+		optional_layer_warnings.append("Etykiety mapy są wyłączone. Powód: %s\nAby wygenerować ponownie: python tools/gis/import_prg.py --download --adm1-only; python tools/gis/import_europe.py --download; python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1" % label_warning_reason)
 	if not optional_layer_warnings.is_empty():
 		var message := "Warstwy opcjonalne wymagają ponownego importu:\n" + "\n".join(optional_layer_warnings)
 		push_warning(message)
@@ -109,7 +119,9 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	var ids := data.get_region_ids()
 	if ids.is_empty():
 		return ERR_INVALID_DATA
-	var country_id: String = data.get_catalog().get_region(ids[0]).country_id
+	var country_id := "PL" if data.get_catalog().get_country("PL") != null \
+		and not data.get_catalog().get_region_ids_at_level("PL", 1).is_empty() \
+		else data.get_catalog().get_region(ids[0]).country_id
 	var config := {
 		"scenario_id": "poland-2025" if country_id == "PL" else "test-" + country_id,
 		"country_id": country_id,
@@ -127,6 +139,20 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	camera.view_changed.connect(_on_camera_view_changed)
 	camera.set_fit_rect(get_camera_fit_rect())
+	if data.get_metadata().get("composite_dataset_id", "") == "prg-pl-2025+natural-earth-europe-5.1.1":
+		var poland_bounds := Rect2()
+		for id in data.get_region_ids():
+			if not id.begins_with("PL-ADM1-"):
+				continue
+			var box: Array = data.get_region_geometry(id).bbox
+			var region_rect := Rect2(Vector2(box[0], box[1]), Vector2(box[2] - box[0], box[3] - box[1]))
+			poland_bounds = region_rect if not poland_bounds.has_area() else poland_bounds.merge(region_rect)
+		if poland_bounds.has_area():
+			_poland_map_bounds = poland_bounds
+			var initial_zoom := 3.0
+			var center_screen := camera.camera_state.fit_rect.get_center()
+			camera.restore_view(center_screen - poland_bounds.get_center()
+				* camera.camera_state.base_scale * initial_zoom, initial_zoom)
 	camera.user_interaction_started.connect(_on_camera_user_interaction)
 	if not label_definitions.is_empty():
 		map_label_layer = MapLabelLayerScript.new()
@@ -183,6 +209,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		$TopBar.set_country(country.name)
 	selection_controller.selection_changed.connect(_on_region_selection_changed)
 	var metadata := data.get_metadata()
+	_map_projected_crs = str(metadata.get("projected_crs", ""))
 	_meters_per_map_unit = float(metadata.get("meters_per_map_unit", 0.0))
 	_on_camera_view_changed(camera.get_effective_scale())
 	_apply_panel_layout(false)
@@ -231,7 +258,7 @@ func _on_camera_view_changed(effective_scale: float) -> void:
 
 func _failed(message: String) -> void:
 	push_warning(message)
-	status.show_error("Brak poprawnych danych mapy. Przygotuj dane poleceniem:\npython tools/gis/import_prg.py --download")
+	status.show_error("Brak poprawnych danych mapy. Przygotuj dane poleceniami:\npython tools/gis/import_prg.py --download --adm1-only\npython tools/gis/import_europe.py --download\npython tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1")
 	_layout_hud()
 
 
@@ -428,13 +455,24 @@ func _capture_view_state() -> Dictionary:
 	var state = camera.get_camera_state()
 	return {"camera_x": state.position.x, "camera_y": state.position.y,
 		"zoom": state.zoom, "map_mode": map_mode_controller.get_current_mode(),
+		"map_crs": _map_projected_crs,
 		"selected_region_id": selection_controller.get_selected_region_id(),
 		"legend_expanded": not map_mode_selector.is_collapsed()}
 
 
 func _restore_view_state(view: Dictionary) -> void:
 	if view.get("camera_x") is float and view.get("camera_y") is float and view.get("zoom") is float:
-		camera.restore_view(Vector2(view.camera_x, view.camera_y), view.zoom)
+		if view.get("map_crs", "") == _map_projected_crs:
+			camera.restore_view(Vector2(view.camera_x, view.camera_y), view.zoom)
+		elif _map_projected_crs == "EPSG:3035" and _poland_map_bounds.has_area():
+			# Older saves store a screen offset calculated against Poland-only
+			# EPSG:2180 bounds. Keep their saved zoom, but recenter on Poland instead
+			# of interpreting that stale offset in the Europe map coordinate system.
+			var state = camera.get_camera_state()
+			var target_zoom := clampf(view.zoom, state.min_zoom, state.max_zoom)
+			var target_position: Vector2 = state.fit_rect.get_center() - _poland_map_bounds.get_center() \
+				* state.base_scale * target_zoom
+			camera.restore_view(target_position, target_zoom)
 	var mode: Variant = view.get("map_mode")
 	if mode is int and map_mode_controller.set_mode(mode) == OK:
 		map_mode_selector.set_active_mode(mode)

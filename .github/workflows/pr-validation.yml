@@ -21,6 +21,15 @@ jobs:
           python-version: '3.12'
       - name: Install GIS dependencies
         run: python -m pip install -r tools/gis/requirements.txt
+      - name: Build verified Poland and Europe game map
+        run: |
+          python tools/gis/import_prg.py --download --adm1-only
+          python tools/gis/import_europe.py --download
+          curl -fsSL --retry 3 https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip -o "$RUNNER_TEMP/ne_10m_populated_places.zip"
+          python tools/gis/export_europe_capitals.py "$RUNNER_TEMP/ne_10m_populated_places.zip" --output "$RUNNER_TEMP/national_capitals.json"
+          cmp "$RUNNER_TEMP/national_capitals.json" data/europe/national_capitals.json
+          python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
+          echo "EUROPE_ARCHIVE=$GITHUB_WORKSPACE/data/raw/ne_10m_admin_0_countries.zip" >> "$GITHUB_ENV"
       - name: Install verified Godot 4.8
         working-directory: ${{ runner.temp }}
         run: |
@@ -30,9 +39,27 @@ jobs:
           mkdir -p bin
           install -m755 Godot_v4.8-stable_linux.x86_64 bin/godot
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -o templates.tpz
+          echo 'b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  templates.tpz' | sha256sum -c
+          unzip -q templates.tpz -d "$RUNNER_TEMP"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv "$RUNNER_TEMP/templates" "$HOME/.local/share/godot/export_templates/4.8.stable"
       - name: Run offline suites and require complete runner summary
         shell: bash
         run: |
           set -euo pipefail
-          python -u tools/run_tests.py | tee "$RUNNER_TEMP/nap-tests.log"
+          python -u tools/run_tests.py --include-generated | tee "$RUNNER_TEMP/nap-tests.log"
           grep -Ex 'Summary: PASS [1-9][0-9]* \| FAIL 0 \| SKIP 0' "$RUNNER_TEMP/nap-tests.log"
+      - name: Export and verify Europe PCK outside the project
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tools/release/windows.cfg export_presets.cfg
+          godot --headless --path . --export-pack "Windows Desktop" "$RUNNER_TEMP/NationsAtPlay.pck" 2>&1 | tee "$RUNNER_TEMP/export.log"
+          test -s "$RUNNER_TEMP/NationsAtPlay.pck"
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' "$RUNNER_TEMP/export.log"; then exit 1; fi
+          cd "$RUNNER_TEMP"
+          godot --headless --main-pack "$RUNNER_TEMP/NationsAtPlay.pck" \
+            --script "$GITHUB_WORKSPACE/tests/exported_pck_probe.gd" 2>&1 | tee "$RUNNER_TEMP/pck-probe.log"
+          grep -Fx 'PCK VERIFY: PASS EPSG:3035 | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible' "$RUNNER_TEMP/pck-probe.log"
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$RUNNER_TEMP/pck-probe.log"; then exit 1; fi

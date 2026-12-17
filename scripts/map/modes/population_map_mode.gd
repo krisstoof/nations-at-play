@@ -9,33 +9,42 @@ const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 func prepare(catalog: WorldCatalog, renderer: Node, reader = null) -> Dictionary:
 	var colors := {}
 	var rendered_ids: Array[String] = renderer.get_region_ids()
-	var rendered_countries := {}
-	var rendered_levels := {}
+	var population_countries := {}
+	var population_scope_ids: Array[String] = []
+	var country_feature_count := 0
+	var country_feature_unknown_count := 0
 	var rendered_available := 0
 	for region_id in rendered_ids:
 		var region: RegionDefinition = catalog.get_region(region_id)
 		if region == null:
 			return {"ok": false}
-		rendered_countries[region.country_id] = true
-		rendered_levels[region.admin_level] = true
+		var is_country_feature := region.admin_level == 0 and region.administrative_unit_type == "country"
+		if is_country_feature:
+			country_feature_count += 1
 		var snapshot: PopulationSnapshot = catalog.get_population_snapshot(region_id)
 		var value: Variant = reader.get_region_population(region_id) if reader != null else (snapshot.total_population if snapshot != null else null)
 		colors[region_id] = PopulationScale.color_for(value)
 		if value != null and PopulationScale.classify(value) >= 0:
 			rendered_available += 1
+		if region.admin_level == 1 and not is_country_feature:
+			population_countries[region.country_id] = true
+			population_scope_ids.append(region_id)
+		elif is_country_feature and value == null:
+			country_feature_unknown_count += 1
 
-	var ambiguous_country := rendered_countries.size() > 1
-	var has_rendered_adm1 := rendered_levels.has(1)
-	var country_id := str(rendered_countries.keys()[0]) if rendered_countries.size() == 1 and has_rendered_adm1 else ""
+	var ambiguous_country := population_countries.size() > 1
+	var country_id := str(population_countries.keys()[0]) if population_countries.size() == 1 else ""
 	var legend := country_summary(catalog, country_id, reader)
 	legend.merge({
 		"classes": PopulationScale.get_classes(),
 		"missing_color": PopulationScale.NO_DATA_COLOR,
 		"missing_label": PopulationScale.NO_DATA_LABEL,
 		"is_aggregate_ambiguous": ambiguous_country,
+		"country_feature_count": country_feature_count,
+		"country_feature_unknown_count": country_feature_unknown_count,
 		"unit": "osoby",
 	}, true)
-	if not has_rendered_adm1 or ambiguous_country:
+	if population_scope_ids.is_empty() or ambiguous_country:
 		legend.expected_count = rendered_ids.size()
 		legend.available_count = rendered_available
 	legend.has_data = legend.has_data or rendered_available > 0

@@ -43,7 +43,11 @@ func add_regions(definitions: Array) -> Error:
 			return ERR_ALREADY_EXISTS
 		if not _countries.has(definition.country_id):
 			return ERR_DOES_NOT_EXIST
-		if definition.admin_level == 1:
+		if definition.admin_level == 0:
+			if definition.parent_id != definition.country_id \
+					or definition.administrative_unit_type != "country":
+				return ERR_INVALID_PARAMETER
+		elif definition.admin_level == 1:
 			if definition.parent_id != definition.country_id:
 				return ERR_INVALID_PARAMETER
 		else:
