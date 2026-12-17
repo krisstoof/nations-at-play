@@ -393,6 +393,54 @@ func _test_semantic_rejections() -> void:
 	broken_finance_continuity.payload.simulation.last_month_finances.investment_income_pln += 1
 	_check_invalid_semantic_doc(repository, service, monthly, compatibility,
 		"slot_03", broken_finance_continuity, "financial periods are balance-contiguous")
+	var unknown_row: Dictionary = monthly_base.payload.simulation.last_month_summary.migration.regions.R01
+	check(unknown_row.housing_capacity_people == null and unknown_row.available_housing_people == null,
+		"unknown population keeps valid null housing fields in migration summary")
+	check(repository.save_document("quicksave", monthly_base).success
+		and service.prepare_load("quicksave", monthly, compatibility).success,
+		"valid nullable migration fields survive save and restore validation")
+	var migration_cases: Array[Dictionary] = []
+	var bad_country_id := monthly_base.duplicate(true)
+	bad_country_id.payload.simulation.last_month_summary.migration.country.country_id = "X"
+	migration_cases.append({"document": bad_country_id, "name": "migration country ID mismatch"})
+	var bad_region_id := monthly_base.duplicate(true)
+	bad_region_id.payload.simulation.last_month_summary.migration.regions.R00.region_id = "R01"
+	migration_cases.append({"document": bad_region_id, "name": "migration region ID mismatch"})
+	var bad_housing_type := monthly_base.duplicate(true)
+	bad_housing_type.payload.simulation.last_month_summary.migration.regions.R00.housing_capacity_people = "0"
+	migration_cases.append({"document": bad_housing_type, "name": "migration housing capacity type"})
+	var bad_available_housing := monthly_base.duplicate(true)
+	bad_available_housing.payload.simulation.last_month_summary.migration.regions.R00.available_housing_people = 1
+	migration_cases.append({"document": bad_available_housing, "name": "migration available housing mismatch"})
+	var bad_attractiveness := monthly_base.duplicate(true)
+	bad_attractiveness.payload.simulation.last_month_summary.migration.regions.R00.attractiveness_score = 101
+	migration_cases.append({"document": bad_attractiveness, "name": "migration attractiveness range"})
+	for index in migration_cases.size():
+		var case_dir := test_dir.path_join("migration_case_%d" % index)
+		var case_service := Service.new()
+		case_service.repository = Repository.new(case_dir)
+		check(case_service.repository.save_document("slot_01", monthly_base).success,
+			"%s valid recovery source saved" % migration_cases[index].name)
+		check(case_service.repository.save_document("slot_01", migration_cases[index].document).success,
+			"%s malformed document stored with recomputed checksum" % migration_cases[index].name)
+		var checksum_candidate: Dictionary = case_service.repository.read_slot_candidates(
+			"slot_01", compatibility).main
+		check(checksum_candidate.success,
+			"%s passes checksum and document-structure validation" % migration_cases[index].name)
+		var before_engine: Dictionary = monthly.export_save_state()
+		var before_clock: Dictionary = monthly_clock.export_save_state()
+		var prepared := case_service.prepare_load("slot_01", monthly, compatibility)
+		check(prepared.success and prepared.get("recovery_required", false),
+			"%s rejects primary and offers the valid backup" % migration_cases[index].name)
+		var denied := case_service.restore("slot_01", monthly, monthly_clock, compatibility)
+		check(not denied.get("success", false) and denied.get("error") == "BACKUP_CONFIRMATION_REQUIRED"
+			and monthly.export_save_state() == before_engine
+			and monthly_clock.export_save_state() == before_clock,
+			"%s rejection is explicit and leaves world and clock unchanged" % migration_cases[index].name)
+		var recovered := case_service.restore("slot_01", monthly, monthly_clock, compatibility, true)
+		check(recovered.get("success", false) and monthly.export_save_state() == before_engine
+			and monthly_clock.export_save_state() == before_clock,
+			"%s can restore its valid backup without partial state" % migration_cases[index].name)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
 
 
