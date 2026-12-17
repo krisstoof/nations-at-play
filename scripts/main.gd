@@ -7,6 +7,7 @@ const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const MapLabelLayerScript = preload("res://scripts/map/map_label_layer.gd")
 const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
 const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
+const EuropeOverviewScript = preload("res://scripts/map/europe_overview.gd")
 const RegionInfoControllerScript = preload("res://scripts/ui/region_info_controller.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
@@ -30,6 +31,7 @@ var selection_controller: SelectionController
 var region_info_controller: RegionInfoControllerScript
 var map_mode_controller: MapModeControllerScript
 var map_label_layer: MapLabelLayerScript
+var europe_overview: EuropeOverviewScript
 var simulation_engine: SimulationEngine
 var simulation_runner: SimulationRunner
 var data_directory := DEFAULT_DATA_DIRECTORY
@@ -123,6 +125,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	if renderer.build(data, meshes) != OK:
 		return ERR_INVALID_DATA
+	europe_overview = EuropeOverviewScript.new()
+	add_child(europe_overview)
 	if not camera.configure(renderer, renderer.get_map_bounds()):
 		return ERR_INVALID_DATA
 	camera.view_changed.connect(_on_camera_view_changed)
@@ -354,6 +358,8 @@ func _layout_hud() -> void:
 
 
 func _on_panel_open_changed(is_open: bool) -> void:
+	if europe_overview != null:
+		europe_overview.visible = not is_open
 	_apply_panel_layout(is_open, is_open)
 	_refresh_labels_after_layout()
 
