@@ -54,3 +54,28 @@ func get_step_index():
 func get_current_date():
 	var engine = _engine.get_ref()
 	return engine.get_current_date() if engine != null else null
+
+
+func get_region_economy(region_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_region_economy(region_id).duplicate(true) if engine != null else {}
+
+
+func get_country_economy(country_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_country_economy(country_id).duplicate(true) if engine != null else {}
+
+
+func get_country_finances(country_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_country_finances(country_id).duplicate(true) if engine != null else {}
+
+
+func get_current_month_finances(country_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_current_month_finances(country_id).duplicate(true) if engine != null else {}
+
+
+func get_last_month_finances(country_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_last_month_finances(country_id).duplicate(true) if engine != null else {}

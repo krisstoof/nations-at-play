@@ -8,6 +8,7 @@ signal investment_started(order: Dictionary)
 signal investment_progressed(order: Dictionary)
 signal investment_completed(order: Dictionary)
 signal investment_budget_changed(country_id: String, budget: int)
+signal economy_changed(country_id: String)
 
 const Initializer = preload("res://scripts/simulation/scenario_initializer.gd")
 const Reader = preload("res://scripts/simulation/world_state_reader.gd")
@@ -15,6 +16,7 @@ const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const RegionState = preload("res://scripts/domain/world/region_state.gd")
 const InvestmentOrder = preload("res://scripts/domain/world/infrastructure_investment_order.gd")
+const Economy = preload("res://scripts/simulation/regional_economy_calculator.gd")
 
 var _world
 var _reader
@@ -29,6 +31,8 @@ var _country_id := ""
 var _budget: int = 0
 var _orders := {}
 var _next_order_id := 1
+var _month_finances := {}
+var _last_month_finances := {}
 
 
 func initialize(catalog, config: Dictionary) -> Error:
@@ -46,6 +50,7 @@ func initialize(catalog, config: Dictionary) -> Error:
 	_scenario_id = config.scenario_id
 	_start_date = config.start_date
 	_current_date = _start_date
+	_month_finances = _new_finance_period(_budget)
 	_reader = Reader.new(_world, self)
 	return OK
 
@@ -87,6 +92,59 @@ func get_last_month_summary() -> Dictionary:
 
 func get_investment_budget(country_id: String):
 	return _budget if _world != null and country_id == _country_id else null
+
+
+func _new_finance_period(opening_balance: int) -> Dictionary:
+	return {"year": _current_date.substr(0, 4).to_int(),
+		"month": _current_date.substr(5, 2).to_int(), "days": 0,
+		"production_pln": 0, "tax_revenue_pln": 0, "investment_income_pln": 0,
+		"investment_expenses_pln": 0, "opening_balance_pln": opening_balance,
+		"net_change_pln": 0, "closing_balance_pln": opening_balance,
+		"complete": true}
+
+
+func get_current_month_finances(country_id: String) -> Dictionary:
+	return _month_finances.duplicate(true) if _world != null and country_id == _country_id else {}
+
+
+func get_last_month_finances(country_id: String) -> Dictionary:
+	return _last_month_finances.duplicate(true) if _world != null and country_id == _country_id else {}
+
+
+func get_region_economy(region_id: String) -> Dictionary:
+	if _world == null:
+		return {}
+	var state = _world.get_region_state(region_id)
+	if state == null:
+		return {}
+	return Economy.calculate(state.population.total_population if state.population != null else null,
+		state.infrastructure_index)
+
+
+func get_country_economy(country_id: String) -> Dictionary:
+	var result := {"found": country_id == _country_id and _world != null,
+		"known_regions": 0, "unknown_regions": 0, "complete": true,
+		"daily_production_pln": 0, "daily_tax_revenue_pln": 0,
+		"daily_investment_contribution_pln": 0}
+	if not result.found:
+		return result
+	for id in _world.get_active_region_ids():
+		var economy := get_region_economy(id)
+		if not economy.get("complete", false):
+			result.unknown_regions += 1
+			result.complete = false
+			continue
+		result.known_regions += 1
+		for key in ["daily_production_pln", "daily_tax_revenue_pln", "daily_investment_contribution_pln"]:
+			result[key] += economy[key]
+	return result
+
+
+func get_country_finances(country_id: String) -> Dictionary:
+	if _world == null or country_id != _country_id:
+		return {}
+	return {"investment_budget_pln": _budget,
+		"daily_investment_forecast_pln": get_country_economy(country_id).daily_investment_contribution_pln}
 
 
 func get_active_investment(region_id: String) -> Dictionary:
@@ -180,6 +238,9 @@ func execute_command(command: Dictionary) -> Dictionary:
 			result.error = ERR_INVALID_DATA
 			return result
 		_budget -= quote.cost_pln
+		_month_finances.investment_expenses_pln += quote.cost_pln
+		_month_finances.net_change_pln -= quote.cost_pln
+		_month_finances.closing_balance_pln = _budget
 		_orders[id] = order
 		_next_order_id += 1
 		result.success = true
@@ -197,6 +258,14 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result.error = ERR_INVALID_DATA
 		return result
 	var previous := _current_date
+	var daily_economy := get_country_economy(_country_id)
+	if not daily_economy.complete:
+		# Missing regional population is allowed; available regions are still accounted for.
+		pass
+	var daily_income: int = daily_economy.daily_investment_contribution_pln
+	if _budget > 9223372036854775807 - daily_income:
+		result.error = ERR_INVALID_DATA
+		return result
 	var progressed: Array = []
 	var completed: Array = []
 	var replacements: Array = []
@@ -228,6 +297,14 @@ func execute_command(command: Dictionary) -> Dictionary:
 		changed_region_ids.append(replacement.region_id)
 	_orders = next_orders
 	_current_date = next
+	_month_finances.days += 1
+	_month_finances.production_pln += daily_economy.daily_production_pln
+	_month_finances.tax_revenue_pln += daily_economy.daily_tax_revenue_pln
+	_month_finances.investment_income_pln += daily_income
+	_month_finances.net_change_pln += daily_income
+	_budget += daily_income
+	_month_finances.closing_balance_pln = _budget
+	_month_finances.complete = _month_finances.complete and daily_economy.complete
 	_step_index += 1
 	_days_in_period += 1
 	result.success = true
@@ -238,7 +315,12 @@ func execute_command(command: Dictionary) -> Dictionary:
 	if result.month_closed:
 		_last_month_summary = {"year": previous.substr(0, 4).to_int(), "month": previous.substr(5, 2).to_int(),
 			"end_date": previous, "days": _days_in_period, "step_index": _step_index}
+		_month_finances.year = previous.substr(0, 4).to_int()
+		_month_finances.month = previous.substr(5, 2).to_int()
+		_last_month_finances = _month_finances.duplicate(true)
+		_last_month_summary.merge(_last_month_finances, true)
 		_days_in_period = 0
+		_month_finances = _new_finance_period(_budget)
 		result.month_summary = _last_month_summary.duplicate(true)
 	for order in progressed:
 		investment_progressed.emit(order)
@@ -247,6 +329,9 @@ func execute_command(command: Dictionary) -> Dictionary:
 	if not changed_region_ids.is_empty():
 		regions_changed.emit(changed_region_ids.duplicate())
 	date_changed.emit(next)
+	if daily_income > 0:
+		investment_budget_changed.emit(_country_id, _budget)
+	economy_changed.emit(_country_id)
 	if result.month_closed:
 		month_closed.emit(_last_month_summary.duplicate(true))
 	if result.year_closed:
