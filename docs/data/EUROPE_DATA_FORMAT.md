@@ -36,7 +36,7 @@ Measured on Windows, Python 3.12.13, Shapely 2.2.0, pyproj 3.8.0, Natural Earth 
 
 ## National capitals
 
-GDD §03, World and map, items 3 and 7. The Europe map shows national capitals with gold stars and Polish names from 1.55× zoom. They disappear below 1.35×. Names and markers yield to the HUD and higher-priority collisions. Warsaw keeps its existing PRNG point and dual role. These are geographic labels only. Campaign state and save files remain unchanged.
+GDD §03, §2 items 3 and 7. The Europe map shows national capitals with gold stars and Polish names from 1.55× zoom. They disappear below 1.35×. Names and markers yield to the HUD and higher-priority collisions. Warsaw keeps its existing PRNG point and dual role. These are geographic labels only. Campaign state and save files remain unchanged.
 
 The bundled data/europe/national_capitals.json adds 44 points from [Natural Earth Populated Places 1:10m, version 5.1.2](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/) ([public domain](https://www.naturalearthdata.com/about/terms-of-use/)). The exporter joins ADM0_A3 to the Europe registry, selects ADM0CAP, and retains NAME_PL and NE_ID. No national capitals are assigned to AX, FO, GG, GI, IM or JE. Coordinates are projected from EPSG:4326 to EPSG:3035 and converted to local map units using the current composite origin at load time.
 
