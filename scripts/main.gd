@@ -43,7 +43,6 @@ var _mode_reveal_generation := 0
 var _meters_per_map_unit := 0.0
 var _population_cache := {}
 var _investment_notice: VBoxContainer
-var _investment_reports_button: Button
 var _investment_report_panel: InvestmentReportPanel
 var _save_service: SaveGameService
 var _save_panel: SaveGamePanel
@@ -186,22 +185,17 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_investment_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_investment_notice.position = Vector2(260, 70)
 	add_child(_investment_notice)
-	_investment_reports_button = Button.new()
-	_investment_reports_button.text = "Wyniki inwestycji"
-	_investment_reports_button.position = Vector2(260, 42)
-	_investment_reports_button.pressed.connect(_open_investment_reports)
-	add_child(_investment_reports_button)
+	$TopBar.investment_reports_requested.connect(_open_investment_reports)
 	_investment_report_panel = InvestmentReportPanel.new()
 	_investment_report_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_investment_report_panel.position = Vector2(-280, -230)
 	_investment_report_panel.z_index = 30
 	add_child(_investment_report_panel)
-	_investment_report_panel.configure(data.get_catalog(), simulation_engine.get_investment_completion_reports())
+	_investment_report_panel.configure(simulation_engine._catalog, simulation_engine.get_investment_completion_reports())
 	_investment_report_panel.show_region_requested.connect(_show_investment_report_region)
 	simulation_engine.investment_completed.connect(func(order):
 		var definition = data.get_catalog().get_region(order.region_id)
 		var notice := Label.new()
-		notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		notice.mouse_filter = Control.MOUSE_FILTER_STOP
 		notice.text = "%s: inwestycja ukończona · otwórz raport" % definition.name
 		notice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -217,9 +211,9 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	)
 	simulation_engine.investment_report_created.connect(func(report):
 		_investment_report_panel.add_report(report)
-		_investment_reports_button.visible = true
+		$TopBar.set_investment_reports_visible(true)
 	)
-	_investment_reports_button.visible = not simulation_engine.get_investment_completion_reports().is_empty()
+	_sync_investment_reports()
 	for active_id in simulation_engine.get_active_region_ids():
 		_population_cache[active_id] = simulation_engine.get_reader().get_region_population(active_id)
 	map_mode_controller = MapModeControllerScript.new()
@@ -443,6 +437,16 @@ func _open_investment_reports() -> void:
 		_investment_report_panel.move_to_front()
 
 
+func _sync_investment_reports() -> void:
+	if _investment_report_panel == null:
+		return
+	_investment_report_panel.configure(simulation_engine._catalog, simulation_engine.get_investment_completion_reports())
+	_investment_report_panel.hide()
+	$TopBar.set_investment_reports_visible(not simulation_engine.get_investment_completion_reports().is_empty())
+	for child in _investment_notice.get_children():
+		child.queue_free()
+
+
 func _open_investment_report(report_id: String) -> void:
 	if _investment_report_panel == null:
 		return
@@ -511,6 +515,7 @@ func _capture_view_state() -> Dictionary:
 
 
 func _restore_view_state(view: Dictionary) -> void:
+	_sync_investment_reports()
 	if view.get("camera_x") is float and view.get("camera_y") is float and view.get("zoom") is float:
 		if view.get("map_crs", "") == _map_projected_crs:
 			camera.restore_view(Vector2(view.camera_x, view.camera_y), view.zoom)

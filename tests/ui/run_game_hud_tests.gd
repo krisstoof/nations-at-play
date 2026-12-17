@@ -214,6 +214,7 @@ func _run() -> void:
 	var budget_country := "PL" if real else "T"
 	var expected_balance: int = main.simulation_engine.get_reader().get_investment_budget(budget_country) - 50_000_000
 	investment._confirm.pressed.emit()
+	var before_completion: Dictionary = main.simulation_engine.export_save_state()
 	_check(main.simulation_engine.get_reader().get_investment_budget(budget_country) == expected_balance, "investment budget reflected in engine")
 	_check(investment._progress.visible and top._finance_button.visible \
 		and top._finance_button.tooltip_text.contains(ViewModel.format_population(expected_balance)), "investment progress and visible finance balance tooltip")
@@ -250,12 +251,31 @@ func _run() -> void:
 		"last month finance summary includes taxes, net change and completeness")
 	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
-	_check(main._investment_reports_button.visible and main._investment_report_panel.get_reports().size() == 1,
+	_check(top._investment_reports_button.visible and main._investment_report_panel.get_reports().size() == 1,
 		"completed investment has persistent report access after notification")
 	var parallel_report_panel := InvestmentReportPanel.new()
 	main.add_child(parallel_report_panel)
 	parallel_report_panel.configure(main.simulation_engine._catalog, [])
 	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
+	var completed_campaign: Dictionary = main.simulation_engine.export_save_state()
+	var old_campaign: Dictionary = before_completion.duplicate(true)
+	old_campaign.erase("investment_completion_reports")
+	_check(main.simulation_engine.restore_save_state(old_campaign) == OK, "restore old save without reports")
+	main._restore_view_state({})
+	_check(main._investment_report_panel.get_reports().is_empty() and not top._investment_reports_button.visible
+		and not main._investment_report_panel.visible and main._investment_report_panel._details.text.is_empty(),
+		"loading old campaign clears report UI")
+	_check(main.simulation_engine.restore_save_state(completed_campaign) == OK, "restore campaign with report")
+	main._restore_view_state({})
+	_check(main._investment_report_panel.get_reports().size() == 1 and top._investment_reports_button.visible,
+		"loading completed campaign replaces report history")
+	_check(main.simulation_engine.restore_save_state(before_completion) == OK, "switch back to active campaign")
+	main._restore_view_state({})
+	for i in 30:
+		main.simulation_engine.step()
+	_check(main._investment_report_panel.get_reports().size() == 1
+		and main.simulation_engine.get_investment_completion_reports().size() == 1,
+		"completion after restoring active campaign creates one fresh report")
 	parallel_report_panel.add_report(first_report)
 	var second_report: Dictionary = first_report.duplicate(true)
 	second_report.report_id = "investment-parallel-ui-test"
@@ -264,7 +284,7 @@ func _run() -> void:
 	_check(parallel_report_panel.get_reports().size() == 2,
 		"completion report list retains multiple same-day projects")
 	parallel_report_panel.free()
-	main._investment_reports_button.pressed.emit()
+	top._investment_reports_button.pressed.emit()
 	await _settle()
 	_check(main._investment_report_panel.visible and main._investment_report_panel._title.text.contains("Ukończono inwestycję"),
 		"persistent button reopens report after notification")
@@ -272,13 +292,18 @@ func _run() -> void:
 	_check(main.selection_controller.get_selected_region_id() == region_id,
 		"report can navigate to the correct selected region")
 	_check(main.region_info_controller.is_open(), "report opens the selected region panel")
-	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]:
+	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		viewport.size = resolution
-		main._investment_reports_button.pressed.emit()
+		top._investment_reports_button.pressed.emit()
 		await _settle()
+		var report_rect: Rect2 = top._investment_reports_button.get_global_rect()
+		_check(top.get_global_rect().encloses(report_rect), "reports button inside top bar %s" % resolution)
+		for control in [top._game_menu, top._finance_button, top._date, top._pause, top._step] + top._speeds.values():
+			_check(not report_rect.intersects(control.get_global_rect()), "reports button does not overlap %s at %s" % [control.name, resolution])
+			_check(viewport.get_visible_rect().encloses(control.get_global_rect()), "top bar control accessible at %s" % resolution)
 		_check(viewport.get_visible_rect().encloses(main._investment_report_panel.get_global_rect()),
 			"investment report fits %s" % resolution)
-		_check(main._investment_report_panel._format_row("Test", 9_000_000, 9_000_001, "PLN/day").contains("+1 PLN/day"),
+		_check(main._investment_report_panel._signed(1) == "+1",
 			"small non-zero report deltas retain their sign and value")
 		if "--capture" in OS.get_cmdline_user_args():
 			await RenderingServer.frame_post_draw

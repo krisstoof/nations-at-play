@@ -54,6 +54,11 @@ func _ready() -> void:
 func configure(catalog, reports: Array[Dictionary] = []) -> void:
 	_catalog = catalog
 	_reports = reports.duplicate(true)
+	_title.text = ""
+	_details.text = ""
+	_impact.text = ""
+	for child in _table.get_children():
+		child.queue_free()
 	_refresh_list()
 
 
@@ -102,9 +107,9 @@ func _render_report(report: Dictionary) -> void:
 	var region_name: String = definition.name if definition != null else report.region_id
 	_title.text = "Ukończono inwestycję · %s" % region_name
 	var scale_names := {"SMALL": "Mała inwestycja", "MEDIUM": "Średnia inwestycja", "LARGE": "Duża inwestycja"}
-	_details.text = "%s\nData ukończenia: %s\nKoszt poniesiony przy zleceniu: %s zł" % [
+	_details.text = "%s\nData rozpoczęcia: %s\nData ukończenia: %s\nKoszt poniesiony przy zleceniu: %s zł" % [
 		scale_names.get(report.investment_scale, report.investment_scale),
-		Formatter.format_date(report.completion_date), Formatter.format_population(report.cost_pln)]
+		Formatter.format_date(report.start_date), Formatter.format_date(report.completion_date), Formatter.format_population(report.cost_pln)]
 	var rows: Array[Array] = [["Wskaźnik", "Przed", "Po", "Zmiana"],
 		["Infrastruktura", "%s pkt" % Formatter.format_population(report.infrastructure_before),
 			"%s pkt" % Formatter.format_population(report.infrastructure_after),
@@ -129,14 +134,6 @@ func _render_report(report: Dictionary) -> void:
 		_impact.text = "Zmiana wynika z poziomu infrastruktury przy niezmienionej populacji. Produkcja: %s zł/d; wkład do budżetu inwestycyjnego: %s zł/d. To wpływ modelowy, nie gwarantowany przyszły dochód. Rozliczenie zaczyna się następnego dnia.\n%s" % [
 			_signed(production_delta), _signed(contribution_delta), explanation]
 	_fill_table(rows)
-
-
-func _format_row(label: String, before: int, after: int, unit: String) -> String:
-	var delta := after - before
-	var color := Color("7bc49a") if delta > 0 else Color("e07a78") if delta < 0 else Color("aab2bd")
-	return "%s · %s %s · %s %s · [color=#%s]%s %s[/color]" % [label,
-		Formatter.format_population(before), unit, Formatter.format_population(after), unit,
-		color.to_html(false), _signed(delta), unit]
 
 
 func _fill_table(rows: Array[Array]) -> void:
