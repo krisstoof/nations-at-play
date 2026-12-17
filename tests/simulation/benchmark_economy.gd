@@ -5,7 +5,7 @@ const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const Snapshot = preload("res://scripts/domain/population/population_snapshot.gd")
-const Engine = preload("res://scripts/simulation/simulation_engine.gd")
+const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
 const Calculator = preload("res://scripts/simulation/regional_economy_calculator.gd")
 
 
@@ -21,7 +21,7 @@ func _catalog(count: int):
 
 
 func _engine(count: int):
-	var engine := Engine.new()
+	var engine := SimulationEngine.new()
 	var error := engine.initialize(_catalog(count), {"scenario_id": "benchmark", "country_id": "PL",
 		"start_date": "2025-01-01", "admin_level": 1,
 		"infrastructure_index": 25, "expected_region_count": count})

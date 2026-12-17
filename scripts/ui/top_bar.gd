@@ -8,7 +8,6 @@ const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 
 var _country := Label.new()
 var _date := Label.new()
-var _budget := Label.new()
 var _finance_button := Button.new()
 var _finance_panel := PopupPanel.new()
 var _finance_text := Label.new()
@@ -39,7 +38,6 @@ func _ready() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
-	_budget.visible = false
 	_finance_button.text = "Finanse"
 	_finance_button.pressed.connect(_toggle_finance_panel)
 	_finance_button.tooltip_text = "Otwórz finanse państwa"
@@ -78,9 +76,10 @@ func set_country(country_name: String) -> void:
 
 
 func set_investment_budget(_country_id: String, amount: int) -> void:
-	_budget.text = "Inwestycje: %s zł" % DateFormat.format_population(amount)
-	_budget.tooltip_text = "Budżet inwestycyjny: %s zł" % DateFormat.format_population(amount)
-	_refresh_finances()
+	_finance_button.text = "Inwestycje %s zł" % _short_money(amount)
+	_finance_button.tooltip_text = "Saldo: %s zł" % DateFormat.format_population(amount)
+	if _finance_reader != null:
+		_refresh_finances()
 
 
 func configure_finances(reader, country_id: String) -> void:
@@ -118,11 +117,14 @@ func _refresh_finances() -> void:
 	if last.is_empty():
 		summary += "\n\nOstatni zakończony miesiąc: brak podsumowania."
 	else:
-		summary += "\n\nOstatni miesiąc (%d dni):\nPrzychody: %s zł · Wydatki: %s zł\nSaldo: %s → %s zł" % [
-			last.get("days", 0), DateFormat.format_population(last.get("investment_income_pln", 0)),
+		summary += "\n\nOstatni miesiąc (%d dni):\nWpływy podatkowe: %s zł\nNa inwestycje: %s zł · Wydatki: %s zł\nZmiana netto: %s zł\nSaldo: %s → %s zł\nDane: %s" % [
+			last.get("days", 0), DateFormat.format_population(last.get("tax_revenue_pln", 0)),
+			DateFormat.format_population(last.get("investment_income_pln", 0)),
 			DateFormat.format_population(last.get("investment_expenses_pln", 0)),
+			DateFormat.format_population(last.get("net_change_pln", 0)),
 			DateFormat.format_population(last.get("opening_balance_pln", 0)),
-			DateFormat.format_population(last.get("closing_balance_pln", 0))]
+			DateFormat.format_population(last.get("closing_balance_pln", 0)),
+			"kompletne" if last.get("complete", false) else "niekompletne"]
 	_finance_text.text = summary
 
 
@@ -132,6 +134,13 @@ func _short_money(amount: int) -> String:
 	if amount >= 1_000_000:
 		return "%.1f mln" % (float(amount) / 1_000_000.0)
 	return DateFormat.format_population(amount)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if _finance_panel.visible and event is InputEventKey and event.pressed \
+			and not event.echo and event.keycode == KEY_ESCAPE:
+		_finance_panel.hide()
+		get_viewport().set_input_as_handled()
 
 
 

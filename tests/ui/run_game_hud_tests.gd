@@ -212,13 +212,28 @@ func _run() -> void:
 	investment._open.pressed.emit()
 	investment._confirm.pressed.emit()
 	_check(main.simulation_engine.get_reader().get_investment_budget("PL" if real else "T") == 4_950_000_000, "investment budget reflected in engine")
-	_check(investment._progress.visible and top._budget.text.contains("4 950 000 000"), "investment progress and HUD budget")
+	_check(investment._progress.visible and top._finance_button.visible \
+		and top._finance_button.tooltip_text.contains("4 950 000 000"), "investment progress and visible finance balance tooltip")
+	top._finance_button.pressed.emit()
+	await _settle()
+	_check(top._finance_panel.visible and top._finance_text.text.contains("Wydatki inwestycyjne: 50 000 000 zł"),
+		"finance panel shows investment expense")
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	top._unhandled_key_input(escape)
+	_check(not top._finance_panel.visible, "Escape closes finance popup")
 	territory.close_requested.emit()
 	selection.select(region_id)
 	_check(investment._progress.visible, "active investment survives panel reopening")
 	for i in 30:
 		main.simulation_engine.step()
 	_check(investment._index.text == "27 / 100" and investment._open.visible, "investment completion updates panel")
+	top._finance_button.pressed.emit()
+	_check(top._finance_panel.visible and top._finance_text.text.contains("Wpływy podatkowe:") \
+		and top._finance_text.text.contains("Zmiana netto:") and top._finance_text.text.contains("Dane: kompletne"),
+		"last month finance summary includes taxes, net change and completeness")
+	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
 	await _test_investment_quote_layout(viewport, main, territory, selection, region_id)
 	if real:

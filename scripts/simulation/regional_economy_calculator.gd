@@ -16,6 +16,8 @@ static func calculate(population: Variant, infrastructure_index: int, config: Di
 		+ (population % Config.BASIS_POINTS) * settings.employment_rate_bps / Config.BASIS_POINTS)
 	var productivity: int = Config.BASIS_POINTS \
 		+ (infrastructure_index - settings.infrastructure_baseline) * settings.infrastructure_bonus_per_point_bps
+	if productivity <= 0:
+		return {"success": false, "error": "invalid_productivity"}
 	var output_per_worker: int = settings.daily_output_per_worker_pln
 	if employed > 0 and output_per_worker > MAX_INT / employed:
 		return {"success": false, "error": "overflow"}

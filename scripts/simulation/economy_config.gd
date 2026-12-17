@@ -26,4 +26,10 @@ static func is_valid(values: Dictionary) -> bool:
 			or values.infrastructure_bonus_per_point_bps < 0 \
 			or values.infrastructure_bonus_per_point_bps > (MAX_INT - BASIS_POINTS) / 100:
 		return false
-	return values.daily_output_per_worker_pln <= MAX_INT / 100_000_000
+	var productivity_at_zero: int = BASIS_POINTS - values.infrastructure_baseline * values.infrastructure_bonus_per_point_bps
+	var productivity_at_hundred: int = BASIS_POINTS \
+		+ (100 - values.infrastructure_baseline) * values.infrastructure_bonus_per_point_bps
+	var minimum_productivity := mini(productivity_at_zero, productivity_at_hundred)
+	var maximum_productivity := maxi(productivity_at_zero, productivity_at_hundred)
+	return minimum_productivity > 0 and maximum_productivity > 0 \
+		and values.daily_output_per_worker_pln <= MAX_INT / 100_000_000
