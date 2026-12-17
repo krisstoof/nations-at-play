@@ -99,17 +99,17 @@ func _initialize() -> void:
 		no_data.engine.step()
 	check(not no_data.engine.get_last_month_finances("PL").complete,
 		"last month summary retains incomplete coverage")
-	var mutable_read := engine.get_reader().get_region_economy("R")
+	var mutable_read: Dictionary = engine.get_reader().get_region_economy("R")
 	mutable_read.daily_production_pln = 0
-	var finance_read := engine.get_reader().get_country_finances("PL")
+	var finance_read: Dictionary = engine.get_reader().get_country_finances("PL")
 	finance_read.investment_budget_pln = 0
-	var month_read := engine.get_reader().get_current_month_finances("PL")
+	var month_read: Dictionary = engine.get_reader().get_current_month_finances("PL")
 	month_read.investment_income_pln = 0
 	check(engine.get_reader().get_region_economy("R").daily_production_pln == 90_000_000 \
 		and engine.get_investment_budget("PL") == 5_002_790_000 \
 		and engine.get_reader().get_current_month_finances("PL").investment_income_pln == 0,
 		"reader dictionaries are safe copies")
-	var invest_fixture := fixture(1_000_000)
+	var invest_fixture := fixture(1_000_000, "2025-01-02")
 	var invest_engine = invest_fixture.engine
 	var economy_before: Dictionary = invest_engine.get_region_economy("R")
 	var invest_command := {"type": "start_infrastructure_investment", "region_id": "R", "scale": "SMALL"}
@@ -136,11 +136,11 @@ func _initialize() -> void:
 	check(last_month.days == 30 and last_month.investment_expenses_pln == 50_000_000 \
 		and last_month.complete and last_month.opening_balance_pln + last_month.net_change_pln == last_month.closing_balance_pln,
 		"month boundary ledger includes expense and reconciles")
-	var leap := fixture(0, "2024-02-28").engine
+	var leap: SimulationEngine = fixture(0, "2024-02-28").engine
 	check(leap.step().current_date == "2024-02-29", "leap day transition")
 	var leap_close: Dictionary = leap.step()
 	check(leap_close.month_closed and leap_close.month_summary.days == 2, "leap February closes with actual elapsed days")
-	var new_year := fixture(0, "2024-12-31").engine
+	var new_year: SimulationEngine = fixture(0, "2024-12-31").engine
 	var year_result: Dictionary = new_year.step()
 	check(year_result.year_closed and year_result.current_date == "2025-01-01", "year boundary closes deterministically")
 	var near_limit := fixture(1_000_000)
