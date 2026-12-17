@@ -15,6 +15,7 @@ const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 @onready var _population_status: Label = $Padding/Content/Scroll/Details/PopulationStatus
 @onready var _population_date: Label = $Padding/Content/Scroll/Details/PopulationDate
 @onready var _population_source: Label = $Padding/Content/Scroll/Details/PopulationSource
+var _economy_label: Label
 
 
 func _ready() -> void:
@@ -23,6 +24,11 @@ func _ready() -> void:
 	_close_button.tooltip_text = "Zamknij panel"
 	_close_button.focus_mode = Control.FOCUS_ALL
 	$Padding/Content/Scroll.mouse_force_pass_scroll_events = false
+	_economy_label = Label.new()
+	_economy_label.name = "Economy"
+	_economy_label.text = "GOSPODARKA\nBrak danych"
+	_economy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	$Padding/Content/Scroll/Details.add_child(_economy_label)
 	set_view_model(null)
 
 
@@ -44,6 +50,7 @@ func set_view_model(view_model: ViewModel) -> void:
 		_population_status.text = ""
 		_population_date.text = ""
 		_population_source.text = ""
+		_economy_label.text = "GOSPODARKA\nBrak danych"
 		_population_status.hide()
 		_population_date.hide()
 		_population_source.hide()
@@ -68,6 +75,8 @@ func set_view_model(view_model: ViewModel) -> void:
 	_population_source.text = "Źródło: %s" % view_model.population_source \
 		if not view_model.population_source.is_empty() else ""
 	_population_source.visible = not view_model.population_source.is_empty()
+	_economy_label.text = view_model.economy_text if not view_model.economy_text.is_empty() else "GOSPODARKA\nBrak danych"
+	_economy_label.tooltip_text = "Wartości modelowe: pracujący wynikają z populacji i parametru zatrudnienia; produkcja zależy od pracujących i infrastruktury; podatki od produkcji; część podatków zasila budżet inwestycyjny."
 
 
 func _on_close_pressed() -> void:
