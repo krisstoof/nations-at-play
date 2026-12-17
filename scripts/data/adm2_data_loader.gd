@@ -237,7 +237,7 @@ func _load_lod(root: Variant, lod: int, path: String, metadata: Dictionary,
 		_error = "Nieprawidłowy nagłówek granic ADM2 LOD%d" % lod
 		return false
 	var product_name := "granice ADM2 LOD%d" % lod
-	if not _string_field_matches(root, "projected_crs", "EPSG:2180", product_name) \
+	if not _string_field_matches(root, "projected_crs", str(metadata.get("projected_crs", "")), product_name) \
 			or not _string_field_matches(root, "vertex_layout", "flat_xy_line_pairs", product_name) \
 			or not _digest_field_matches(root, "adm2_catalog_sha256", catalog_sha256, product_name) \
 			or not _digest_field_matches(root, "terc_archive_sha256", terc_sha256, product_name):

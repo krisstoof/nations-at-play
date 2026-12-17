@@ -1,0 +1,123 @@
+extends SceneTree
+
+const MapData = preload("res://scripts/data/map_data_loader.gd")
+const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
+const HitTester = preload("res://scripts/map/region_hit_tester.gd")
+const Selection = preload("res://scripts/map/region_selection.gd")
+const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
+const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+
+var failures := 0
+var assertions := 0
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var directory := OS.get_environment("NATIONS_GAME_MAP_DIR")
+	if directory.is_empty():
+		directory = "res://data/generated/europe-game-5.1.1-prg-2025"
+	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(directory)):
+		print("SKIP: generated PRG + Europe game map is unavailable")
+		quit(0)
+		return
+	var data := MapData.new()
+	var status: Error = data.load_from_directory(directory, "")
+	_check(status == OK, "composite map loads: %s" % data.get_last_error())
+	if status != OK:
+		_finish()
+		return
+	_check(data.get_metadata().get("projected_crs") == "EPSG:3035", "Poland and Europe use EPSG:3035")
+	_check(data.get_region_ids().size() == 66, "16 Polish regions and 50 European ADM0 regions are present")
+	_check(data.get_catalog().get_region_ids_at_level("PL", 1).size() == 16,
+		"Polish campaign retains all 16 ADM1 simulation regions")
+	_check(data.get_catalog().get_country("DE") != null, "foreign country exists without ADM1 data")
+	var meshes := MeshData.new()
+	status = meshes.load_from_directory(directory, data)
+	_check(status == OK, "composite meshes match the reprojected geometry: %s" % meshes.get_last_error())
+	var hit_tester := HitTester.new()
+	status = hit_tester.configure(data)
+	_check(status == OK, "country geometry is hit-testable")
+	var germany_id := hit_tester.find_region(Vector2(2532.8478, 2829.4004))
+	_check(germany_id == "ADM0-DE", "country without ADM1 can be selected by geometry")
+	var selection := Selection.new()
+	selection.configure(data.get_region_ids())
+	selection.select(germany_id)
+	_check(selection.get_selected_region_id() == "ADM0-DE", "country selection state accepts ADM0 ID")
+	_check(data.get_catalog().get_population_snapshot("ADM0-DE") == null,
+		"missing foreign population stays unknown")
+	var info := RegionInfoViewModel.new(data.get_catalog(), "ADM0-DE")
+	_check(info.is_available and info.country_name == data.get_catalog().get_country("DE").name,
+		"foreign selection displays its country name")
+	_check(info.administrative_type == "Państwo · ADM0"
+		and info.area_label == "Powierzchnia geometrii (Natural Earth)",
+		"foreign selection reports its ADM0 level and geometry source")
+	_check(info.population_text == RegionInfoViewModel.NO_DATA,
+		"foreign selection does not fabricate population")
+	var county_file := directory.path_join("adm2_borders_lod1.json")
+	if FileAccess.file_exists(county_file):
+		_check(data.has_adm2(), "reprojected Polish county LOD products load: %s" % data.get_adm2_warning())
+	await _test_main_game_scene(directory)
+	_finish()
+
+
+func _test_main_game_scene(directory: String) -> void:
+	var main: Control = load("res://scenes/main.tscn").instantiate()
+	main.set("data_directory", directory)
+	root.add_child(main)
+	for _frame in 8:
+		await process_frame
+	var initialized := bool(main.get("_data_initialized"))
+	_check(initialized, "main gameplay scene starts from the composite map")
+	if not initialized:
+		main.queue_free()
+		return
+	var engine = main.get("simulation_engine")
+	var renderer = main.get("renderer")
+	var selection = main.get("selection_controller")
+	var info_controller = main.get("region_info_controller")
+	var camera: CameraController = main.get("camera")
+	_check(engine.get_active_region_ids().size() == 16,
+		"Polish simulation remains limited to 16 voivodeships")
+	_check(renderer.get_region_ids().size() == 66, "Europe is rendered in the main map renderer")
+	var poland_bounds := Rect2()
+	for id in renderer.get_region_ids():
+		if not id.begins_with("PL-ADM1-"):
+			continue
+		var region_bounds: Rect2 = selection.get_hit_tester().get_region_bounds(id)
+		poland_bounds = poland_bounds.merge(region_bounds) if poland_bounds.has_area() else region_bounds
+	var poland_screen := camera.map_to_screen(poland_bounds.get_center())
+	_check(poland_screen.distance_to(camera.camera_state.fit_rect.get_center()) < 2.0,
+		"Polish campaign opens with the camera centered on Poland")
+	_check(is_equal_approx(camera.camera_state.zoom, 3.0), "Polish start zoom reveals neighboring countries before county detail")
+	main.call("_restore_view_state", {"camera_x": 400.0, "camera_y": 300.0, "zoom": 2.0,
+		"map_mode": 0, "selected_region_id": "", "legend_expanded": false})
+	var restored_poland_screen := camera.map_to_screen(poland_bounds.get_center())
+	_check(is_equal_approx(camera.camera_state.zoom, 2.0)
+		and restored_poland_screen.distance_to(camera.camera_state.fit_rect.get_center()) < 2.0,
+		"older Poland saves keep their zoom and recenter safely on the new Europe map")
+	var state = camera.camera_state
+	var europe_center: Vector2 = state.fit_rect.get_center()
+	camera.restore_view(europe_center - state.map_bounds.get_center() * state.base_scale, 1.0)
+	var germany_screen := camera.map_to_screen(Vector2(2532.8478, 2829.4004))
+	camera.click_requested.emit(germany_screen)
+	_check(selection.get_selected_region_id() == "ADM0-DE",
+		"foreign country selection works in the live main scene")
+	_check(info_controller.is_open(), "foreign country opens the existing information panel")
+	main.queue_free()
+
+
+func _check(condition: bool, message: String) -> void:
+	assertions += 1
+	if condition:
+		print("PASS: ", message)
+	else:
+		failures += 1
+		push_error("FAIL: " + message)
+
+
+func _finish() -> void:
+	print("Composite map tests: %d passed, %d failed" % [assertions - failures, failures])
+	quit(1 if failures else 0)

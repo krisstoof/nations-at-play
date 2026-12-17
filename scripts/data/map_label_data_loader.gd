@@ -38,7 +38,7 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 	var data: Dictionary = json.data
 	if not (data.get("label_schema_version") is int or data.get("label_schema_version") is float) \
 			or data.label_schema_version != 1.0 \
-			or data.get("projected_crs") != "EPSG:2180":
+			or data.get("projected_crs") not in ["EPSG:2180", "EPSG:3035"]:
 		_error = "Unsupported label dataset schema or projected CRS"
 		return ERR_INVALID_DATA
 	for key in PROVENANCE:

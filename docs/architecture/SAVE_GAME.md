@@ -22,6 +22,8 @@ Fingerprint uwzględnia scenariusz i kraj, `dataset_id`, wersję schematu, datę
 
 Właściciel i kontrolujący zapisani są oddzielnie od bazowego katalogu. Zapis przeznaczony dla innego fingerprintu nie jest odtwarzany.
 
+Widok mapy jest stanem interfejsu poza fingerprintem. Nowsze zapisy zawierają CRS widoku; starsze zapisy Polski pozostają zgodne, ale przy wczytaniu do mapy EPSG:3035 kamera wraca nad Polskę z zachowaniem zoomu, ponieważ stare współrzędne ekranu używały innych granic i projekcji mapy.
+
 ## Trwały i pochodny stan
 
 Silnik eksportuje datę scenariusza, datę bieżącą, indeks kroku, częściowy okres, ostatnie podsumowanie, kraj i saldo, licznik ID, aktywne inwestycje, finanse bieżącego i ostatniego okresu, konfiguracje gospodarki i migracji, ostatnie raporty migracji oraz aktywne regiony. Region przechowuje właściciela, kontrolującego, infrastrukturę, znaną lub nieznaną populację, pokrycie zdolności pracy, rezerwacje, powiązane aktywne zlecenia i aktualną pojemność mieszkaniową. Populacja zero pozostaje różna od braku pomiaru.

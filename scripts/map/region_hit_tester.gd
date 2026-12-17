@@ -3,9 +3,11 @@ class_name RegionHitTester
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const EDGE_EPSILON := 0.0001 # Map units; 10 cm for the PRG projection scale.
+const GRID_CELL_SIZE := 250.0 # 250 km at the continental map's 1 km map unit.
 
 var _regions: Array[Dictionary] = []
 var _regions_by_id := {}
+var _spatial_grid := {}
 var _map_bounds := Rect2()
 var _configured := false
 
@@ -13,6 +15,7 @@ var _configured := false
 func configure(data: MapData) -> Error:
 	_regions.clear()
 	_regions_by_id.clear()
+	_spatial_grid.clear()
 	_configured = false
 	if data == null or data.get_catalog() == null:
 		return ERR_INVALID_DATA
@@ -41,11 +44,23 @@ func configure(data: MapData) -> Error:
 					return ERR_INVALID_DATA
 				holes.append(packed_hole)
 			parts.append({"bounds": _ring_bounds(exterior), "exterior": exterior, "holes": holes})
-		var prepared := {"id": id, "bounds": Rect2(source.bbox[0], source.bbox[1],
-			source.bbox[2] - source.bbox[0], source.bbox[3] - source.bbox[1]), "parts": parts}
+		var indexed_bounds: Rect2 = data.get_region_spatial_bounds(id)
+		var prepared := {"id": id, "bounds": indexed_bounds, "parts": parts}
 		_regions.append(prepared)
 		_regions_by_id[id] = prepared
+		var first_cell := Vector2i(floori(prepared.bounds.position.x / GRID_CELL_SIZE),
+			floori(prepared.bounds.position.y / GRID_CELL_SIZE))
+		var last_cell := Vector2i(floori(prepared.bounds.end.x / GRID_CELL_SIZE),
+			floori(prepared.bounds.end.y / GRID_CELL_SIZE))
+		for cell_x in range(first_cell.x, last_cell.x + 1):
+			for cell_y in range(first_cell.y, last_cell.y + 1):
+				var cell_key := Vector2i(cell_x, cell_y)
+				if not _spatial_grid.has(cell_key):
+					_spatial_grid[cell_key] = []
+				_spatial_grid[cell_key].append(id)
 	_regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
+	for candidates in _spatial_grid.values():
+		candidates.sort()
 	_configured = not _regions.is_empty()
 	return OK if _configured else ERR_INVALID_DATA
 
@@ -71,7 +86,9 @@ func find_region(map_position: Vector2) -> String:
 	if not _configured or not map_position.is_finite() or not _contains(_map_bounds, map_position):
 		return ""
 	var first_boundary_id := ""
-	for region in _regions:
+	var cell := Vector2i(floori(map_position.x / GRID_CELL_SIZE), floori(map_position.y / GRID_CELL_SIZE))
+	for region_id in _spatial_grid.get(cell, []):
+		var region: Dictionary = _regions_by_id[region_id]
 		if not _contains(region.bounds, map_position):
 			continue
 		var region_is_interior := false

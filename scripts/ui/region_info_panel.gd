@@ -73,7 +73,7 @@ func set_view_model(view_model: ViewModel) -> void:
 	$Padding/Content/Scroll/Details/CountyCount.visible = not view_model.county_count.is_empty()
 	$Padding/Content/Scroll/Details/PopulationShare.text = "%s ludności kraju" % view_model.population_share
 	$Padding/Content/Scroll/Details/PopulationShare.visible = not view_model.population_share.is_empty()
-	$Padding/Content/Scroll/Details/Area.text = "Powierzchnia geometryczna (PRG)\n%s" % view_model.area_text
+	$Padding/Content/Scroll/Details/Area.text = "%s\n%s" % [view_model.area_label, view_model.area_text]
 	$Padding/Content/Scroll/Details/Density.text = "Gęstość obliczona\n%s" % view_model.density_text
 	_name_label.text = view_model.region_name
 	_type_label.text = view_model.administrative_type
