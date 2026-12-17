@@ -1,5 +1,8 @@
 name: Synchronizuj milestones
 on:
+  push:
+    branches: [main]
+    paths: [tools/release/milestones.py]
   workflow_dispatch:
     inputs:
       apply:
@@ -19,6 +22,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python tools/release/milestones.py ${{ inputs.apply && '--apply' || '' }}
+      - run: python tools/release/milestones.py ${{ (github.event_name == 'push' || inputs.apply) && '--apply' || '' }}
         env:
           GH_TOKEN: ${{ github.token }}
