@@ -54,6 +54,28 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertFalse(any(row["id"] == "ADM0-DE" and "population" in row
                              for row in self.catalog["regions"]))
 
+    def test_prg_natural_earth_seam_has_no_gaps_or_overlaps_and_hit_tests(self):
+        by_id = {row["region_id"]: row for row in self.geometry["regions"]}
+        geometries = {key: polygonal(row) for key, row in by_id.items()}
+        poland = sh.union_all([geometry for key, geometry in geometries.items()
+                               if key.startswith("PL-ADM1-")])
+        foreign = {key: geometry for key, geometry in geometries.items() if key.startswith("ADM0-")}
+        for region_id, geometry in foreign.items():
+            self.assertLessEqual(geometry.intersection(poland).area, 1e-8, region_id)
+        foreign_rows = list(foreign.items())
+        for index, (left_id, left) in enumerate(foreign_rows):
+            for right_id, right in foreign_rows[index + 1:]:
+                self.assertLessEqual(left.intersection(right).area, 1e-8, f"{left_id}/{right_id}")
+        metadata = json.loads((self.directory / "composite_map_metadata.json").read_text(encoding="utf-8"))
+        audit = metadata["gap_or_overlap_audit_m2"]
+        self.assertGreater(audit["reassigned_ne_pl_seam_m2"], 0)
+        self.assertLess(audit["rendered_coverage_gap_m2"], 1e-4)
+        self.assertLess(audit["rendered_coverage_excess_m2"], 1e-4)
+        self.assertLess(audit["rendered_pairwise_overlap_m2"], 1e-4)
+        germany = foreign["ADM0-DE"]
+        point = germany.representative_point()
+        self.assertEqual(next(key for key, geometry in foreign.items() if geometry.covers(point)), "ADM0-DE")
+
 
 if __name__ == "__main__":
     unittest.main()

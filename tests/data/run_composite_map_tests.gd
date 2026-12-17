@@ -34,6 +34,12 @@ func _run() -> void:
 	_check(data.get_catalog().get_region_ids_at_level("PL", 1).size() == 16,
 		"Polish campaign retains all 16 ADM1 simulation regions")
 	_check(data.get_catalog().get_country("DE") != null, "foreign country exists without ADM1 data")
+	var germany = data.get_catalog().get_region("ADM0-DE")
+	_check(germany != null and germany.admin_level == 0 and germany.administrative_unit_type == "country"
+		and germany.geometry_reference.dataset_id == "natural-earth-europe-5.1.1"
+		and germany.geometry_reference.source_crs == "EPSG:4326"
+		and germany.geometry_reference.administrative_reference_date.is_empty(),
+		"foreign ADM0 keeps Natural Earth provenance without pretending to have ADM1 subdivisions")
 	var meshes := MeshData.new()
 	status = meshes.load_from_directory(directory, data)
 	_check(status == OK, "composite meshes match the reprojected geometry: %s" % meshes.get_last_error())

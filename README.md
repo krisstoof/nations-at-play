@@ -89,6 +89,8 @@ Starsze zestawy bez `map_meshes.json` wymagają ponownego importu, bo siatki są
 
 ```sh
 python tools/gis/import_prg.py --download --adm1-only
+python tools/gis/import_europe.py --download
+python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
 python -m unittest discover -s tests/gis -v
 python tools/data/import_gus_population.py --check
 godot --headless --path . --script res://tests/data/run_map_data_tests.gd

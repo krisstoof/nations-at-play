@@ -4,6 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from shapely import coverage_is_valid
+from shapely.geometry import shape
+
 from tools.gis.import_europe import run
 
 

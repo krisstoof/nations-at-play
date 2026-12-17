@@ -66,7 +66,7 @@ func _ready() -> void:
 		data_directory = environment_data_directory
 	var data := MapData.new()
 	var meshes := MeshData.new()
-	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(data_directory)) \
+	if not FileAccess.file_exists(data_directory.path_join("region_catalog.json")) \
 			and data_directory == DEFAULT_DATA_DIRECTORY:
 		data_directory = LEGACY_POLAND_DATA_DIRECTORY
 	var population_path := POPULATION_METADATA_PATH \

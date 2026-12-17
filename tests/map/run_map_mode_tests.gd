@@ -145,6 +145,37 @@ func production_data_tests(catalog: WorldCatalog, renderer: FakeRenderer) -> voi
 
 func catalog_coverage_tests(source: WorldCatalog) -> void:
 	var mode := PopulationMode.new()
+	var composite := _copy_population_catalog(source)
+	var composite_renderer := FakeRenderer.new()
+	for index in REGION_CODES.size():
+		composite_renderer.add_region("PL-ADM1-" + REGION_CODES[index], Color.WHITE)
+	for index in 50:
+		var foreign_id := "X%02d" % index
+		composite.add_country(Country.new(foreign_id, "Państwo %d" % index, foreign_id))
+		var reference := GeometryReference.new("natural-earth-europe-5.1.1", foreign_id, "EPSG:4326", "")
+		var country_region := Region.new("ADM0-" + foreign_id, "Państwo %d" % index,
+			foreign_id, foreign_id, 0, foreign_id, reference, "country")
+		check(composite.add_region(country_region) == OK, "ADM0 country stays separate from its ADM1 hierarchy")
+		composite_renderer.add_region(country_region.id, Color.WHITE)
+	var composite_legend: Dictionary = mode.prepare(composite, composite_renderer).legend
+	check(composite_legend.expected_count == 16 and composite_legend.available_count == 16
+		and composite_legend.total_population == 37489087
+		and composite_legend.reference_date == "2024-12-31"
+		and composite_legend.source == "Główny Urząd Statystyczny - Rocznik Demograficzny 2025, tablica II",
+		"European ADM0 features do not change Polish population coverage, total, source or date")
+	check(composite_legend.country_feature_count == 50 and composite_legend.country_feature_unknown_count == 50,
+		"foreign country population remains explicitly unknown")
+	var composite_selector := preload("res://scripts/ui/map_mode_selector.gd").new()
+	root.add_child(composite_selector)
+	await process_frame
+	composite_selector.set_active_mode(ModeController.Mode.POPULATION)
+	composite_selector.get_legend_panel().set_legend(composite_legend)
+	check(composite_selector.get_legend_panel().get_coverage_text() == "Polskie województwa z danymi: 16 z 16"
+		and composite_selector.get_legend_panel().get_foreign_data_text() == "Brak danych ludnościowych dla 50 państw ADM0",
+		"population legend distinguishes Polish ADM1 coverage from unknown foreign ADM0 data")
+	composite_selector.queue_free()
+	await process_frame
+	composite_renderer.free()
 	for visible_count in [1, 8, 16]:
 		var renderer := FakeRenderer.new()
 		var all_ids := source.get_region_ids_at_level("PL", 1)

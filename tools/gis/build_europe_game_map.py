@@ -79,6 +79,43 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
         clipped = validate(country_id, displayed.difference(poland))
         country_geometries[country_id] = clipped
 
+    # Natural Earth and PRG are independently maintained boundary sources, so
+    # their Polish borders do not coincide. Keep PRG authoritative for Poland;
+    # reassign only the Natural Earth Poland land outside PRG to the adjacent
+    # Natural Earth country. This closes the seam without buffering coastlines,
+    # filling water, or changing either retained source geometry.
+    ne_poland_feature = next(feature for feature in features if feature["id"] == "PL")
+    ne_poland = validate("Natural Earth PL", shape(ne_poland_feature["geometry"]))
+    seam_patches = sh.get_parts(ne_poland.intersection(viewport_3035).difference(poland))
+    reassigned_seam_area = 0.0
+    for patch in seam_patches:
+        if patch.is_empty or patch.area == 0:
+            continue
+        candidates = []
+        for country_id, geometry in country_geometries.items():
+            shared = patch.boundary.intersection(geometry.boundary).length
+            candidates.append((shared, -patch.distance(geometry), country_id))
+        require(bool(candidates), "Cannot reconcile PRG/Europe border without neighboring countries")
+        _shared_length, _negative_distance, owner = max(candidates)
+        country_geometries[owner] = validate(owner, sh.union_all([country_geometries[owner], patch]))
+        reassigned_seam_area += patch.area
+
+    expected_land = sh.union_all([
+        validate(feature["id"], shape(feature["geometry"]).intersection(viewport_3035))
+        for feature in features
+    ] + [poland])
+    rendered_regions = [poland, *country_geometries.values()]
+    rendered_land = sh.union_all(rendered_regions)
+    region_tree = sh.STRtree(rendered_regions)
+    pairwise_overlap_area = 0.0
+    for index, geometry in enumerate(rendered_regions):
+        for candidate in region_tree.query(geometry):
+            other_index = int(candidate)
+            if other_index > index:
+                pairwise_overlap_area += geometry.intersection(rendered_regions[other_index]).area
+    coverage_gap_area = expected_land.difference(rendered_land).area
+    coverage_excess_area = rendered_land.difference(expected_land).area
+
     # The displayed map includes the NE Europe-specific extent, but keeps full
     # source geometries separately for future projections and off-viewport land.
     all_projected = list(prg_geometries.values()) + list(country_geometries.values())
@@ -127,17 +164,22 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
         region_id = f"ADM0-{country_id}"
         catalog_regions.append({
             "id": region_id, "name": source_row["name"], "country_id": country_id,
-            "parent_id": country_id, "admin_level": 1, "source_code": source_row["iso_alpha3"],
+            "parent_id": country_id, "admin_level": 0, "source_code": source_row["iso_alpha3"],
             "geometry_reference": {
-                "dataset_id": metadata["dataset_id"], "feature_id": source_row["iso_alpha3"],
-                "source_crs": metadata["source_crs"],
-                "administrative_reference_date": metadata["administrative_reference_date"],
-                "geometry_snapshot_date": metadata["geometry_snapshot_date"],
+                "dataset_id": europe_meta["dataset_id"], "feature_id": source_row["iso_alpha3"],
+                "source_crs": europe_meta["source_crs"],
+                "administrative_reference_date": "",
+                "geometry_snapshot_date": "",
             },
             "administrative_unit_type": "country",
         })
     combined_catalog = dict(prg_catalog, countries=sorted(countries, key=lambda x: x["id"]),
                             regions=sorted(catalog_regions, key=lambda x: x["id"]))
+    combined_catalog.update({
+        "country_source_dataset_id": europe_meta["dataset_id"],
+        "country_source_crs": europe_meta["source_crs"],
+        "country_source_archive_sha256": europe_meta["source_archive_sha256"],
+    })
     composite_map = dict(**metadata, regions=sorted(output_regions, key=lambda x: x["region_id"]))
 
     # Use full PRG ADM1 meshes and Natural Earth LOD1 meshes. Source country
@@ -234,10 +276,14 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
             "natural_earth_source_crs": europe_meta["source_crs"],
             "extent_bounds_epsg3035": [west, south, east, north],
             "viewport_extent_lon_lat": EUROPE_VIEWPORT_LON_LAT,
-            "poland_source": "PRG ADM1 union", "foreign_geometry_policy": "Natural Earth LOD1 clipped to PRG Poland",
+            "poland_source": "PRG ADM1 union", "foreign_geometry_policy": "Natural Earth LOD1 reconciled to PRG Poland; NE PL seam land assigned to the adjacent NE country",
             "source_geometries": "PRG source boundary archive retained in boundaries.geojson; Natural Earth source EPSG:4326 retained in source/natural-earth/geometry",
             "gap_or_overlap_audit_m2": {
                 "foreign_overlap_with_poland": sum(g.intersection(poland).area for g in country_geometries.values()),
+                "reassigned_ne_pl_seam_m2": reassigned_seam_area,
+                "rendered_coverage_gap_m2": coverage_gap_area,
+                "rendered_coverage_excess_m2": coverage_excess_area,
+                "rendered_pairwise_overlap_m2": pairwise_overlap_area,
                 "country_geometry_count": len(country_geometries),
             },
         })

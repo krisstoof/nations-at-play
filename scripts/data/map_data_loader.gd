@@ -88,7 +88,7 @@ func get_adm2_lod_metadata(lod: int) -> Dictionary:
 func _read(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		_error = "Cannot open %s. Run python tools/gis/import_prg.py --download" % path
+		_error = "Cannot open %s. Generate the composite map with python tools/gis/import_prg.py --download --adm1-only, python tools/gis/import_europe.py --download, then python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1" % path
 		return {}
 	var json := JSON.new()
 	if json.parse(file.get_as_text()) != OK:
@@ -150,22 +150,46 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 		if not row is Dictionary or not _strings(row, ["id", "name", "source_code", "parent_id", "country_id"]):
 			return false
 		_error = "Invalid catalog region " + row.id
-		if codes.has(row.source_code) or not _number(row.get("admin_level")) or row.admin_level != 1:
+		var admin_level: Variant = row.get("admin_level")
+		var admin_level_int := int(admin_level) if _number(admin_level) else -1
+		var unit_type := str(row.get("administrative_unit_type", ""))
+		if codes.has(row.source_code) or not _number(admin_level) or admin_level_int not in [0, 1] \
+				or float(admin_level) != float(admin_level_int):
+			_error = "Invalid catalog level or duplicate source code for " + row.id
 			return false
 		codes[row.source_code] = true
 		var ref: Variant = row.get("geometry_reference")
 		if not ref is Dictionary or not _strings(ref, ["feature_id"]) or ref.feature_id != row.source_code:
+			_error = "Invalid geometry feature reference for " + row.id
 			return false
-		for field in ["dataset_id", "source_crs", "administrative_reference_date", "geometry_snapshot_date"]:
-			if not ref.has(field) or not is_same(ref[field], data[field]):
+		if not ref.has_all(["dataset_id", "source_crs", "administrative_reference_date", "geometry_snapshot_date"]):
+			_error = "Incomplete geometry reference for " + row.id
+			return false
+		if admin_level_int == 0:
+			if unit_type != "country" or row.id != "ADM0-" + row.country_id \
+					or row.parent_id != row.country_id \
+					or ref.dataset_id != data.get("country_source_dataset_id", "") \
+					or ref.source_crs != data.get("country_source_crs", "") \
+					or ref.administrative_reference_date != "" or ref.geometry_snapshot_date != "":
+				_error = "Invalid ADM0 metadata for " + row.id
 				return false
+		else:
+			if unit_type == "country":
+				_error = "ADM1 cannot use country type: " + row.id
+				return false
+			for field in ["dataset_id", "source_crs", "administrative_reference_date", "geometry_snapshot_date"]:
+				if not is_same(ref[field], data[field]):
+					_error = "Mismatched geometry provenance for " + row.id + ": " + field
+					return false
 		var reference := GeometryReference.new(
 			ref.dataset_id, ref.feature_id, ref.source_crs, ref.administrative_reference_date,
 			"" if snapshot == null else snapshot
 		)
 		var region := Region.new(row.id, row.name, row.country_id, row.parent_id,
-			int(row.admin_level), row.source_code, reference, str(row.get("administrative_unit_type", "")))
-		if catalog.add_region(region) != OK:
+			admin_level_int, row.source_code, reference, unit_type)
+		var add_status: Error = catalog.add_region(region)
+		if add_status != OK:
+			_error = "Invalid catalog region %s (catalog status %d)" % [row.id, add_status]
 			return false
 	return true
 
