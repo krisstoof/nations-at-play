@@ -17,7 +17,8 @@ func slot_path(slot: String) -> String:
 	return directory.path_join(slot + ".napsave")
 
 
-func save_document(slot: String, document: Dictionary) -> Dictionary:
+func save_document(slot: String, document: Dictionary,
+		semantic_validator: Callable = Callable()) -> Dictionary:
 	var target := slot_path(slot)
 	if target.is_empty():
 		return {"success": false, "error": "INVALID_SLOT"}
@@ -39,13 +40,15 @@ func save_document(slot: String, document: Dictionary) -> Dictionary:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
 	var verify := _read_document(temporary)
-	if not verify.success or not Validator.validate_document(verify.document).success:
+	if not verify.success or not Validator.validate_document(verify.document).success \
+			or (not semantic_validator.is_null() and not semantic_validator.call(verify.document)):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
 	var backup := target + ".bak"
 	if FileAccess.file_exists(target):
 		var previous := _read_document(target)
-		if previous.success and Validator.validate_document(previous.document).success:
+		if previous.success and Validator.validate_document(previous.document).success \
+				and (semantic_validator.is_null() or semantic_validator.call(previous.document)):
 			var copy_error := DirAccess.copy_absolute(ProjectSettings.globalize_path(target),
 				ProjectSettings.globalize_path(backup))
 			if copy_error != OK:
@@ -65,32 +68,59 @@ func save_document(slot: String, document: Dictionary) -> Dictionary:
 
 
 func load_document(slot: String, expected_compatibility: Dictionary = {}) -> Dictionary:
+	var candidates := read_slot_candidates(slot, expected_compatibility)
+	if not candidates.success:
+		return candidates
+	var main: Dictionary = candidates.main
+	var backup: Dictionary = candidates.backup
+	if main.success:
+		main["backup_available"] = backup.success
+		return main
+	main["backup_available"] = backup.success
+	main["backup_metadata"] = backup.get("metadata", {})
+	return main
+
+
+func read_slot_candidates(slot: String, expected_compatibility: Dictionary = {}) -> Dictionary:
 	var target := slot_path(slot)
 	if target.is_empty():
 		return {"success": false, "error": "INVALID_SLOT"}
-	var result := _read_document(target)
-	if result.success:
-		var valid := Validator.validate_document(result.document, expected_compatibility)
-		if valid.success:
-			return result
-		result = valid
-	var backup := _read_document(target + ".bak")
-	if backup.success:
-		var backup_valid := Validator.validate_document(backup.document, expected_compatibility)
-		if backup_valid.success:
-			backup["backup_available"] = true
-			return backup
-	return result
+	return {"success": true,
+		"main": _validated_candidate(target, expected_compatibility),
+		"backup": _validated_candidate(target + ".bak", expected_compatibility)}
+
+
+func _validated_candidate(path: String, expected_compatibility: Dictionary) -> Dictionary:
+	var candidate := _read_document(path)
+	if not candidate.success:
+		candidate["state"] = "missing" if candidate.error == "FILE_NOT_FOUND" else "corrupt"
+		return candidate
+	var valid := Validator.validate_document(candidate.document, expected_compatibility)
+	if not valid.success:
+		return {"success": false, "state": "invalid", "error": valid.error}
+	candidate["state"] = "valid"
+	candidate["metadata"] = candidate.document.get("metadata", {}).duplicate(true)
+	return candidate
 
 
 func slot_metadata(slot: String) -> Dictionary:
-	var target := slot_path(slot)
-	if target.is_empty() or not FileAccess.file_exists(target):
-		return {"available": false}
-	var result := _read_document(target)
-	if not result.success:
-		return {"available": false, "corrupt": true, "error": result.error}
-	return {"available": true, "metadata": result.document.get("metadata", {}).duplicate(true)}
+	var candidates := read_slot_candidates(slot)
+	if not candidates.success:
+		return {"available": false, "main_state": "invalid_slot", "backup_state": "missing"}
+	var main: Dictionary = candidates.main
+	var backup: Dictionary = candidates.backup
+	var main_valid: bool = main.get("success", false)
+	var backup_valid: bool = backup.get("success", false)
+	var chosen: Dictionary = main if main_valid else backup
+	return {"available": main_valid or backup_valid,
+		"main_state": main.get("state", "missing"),
+		"backup_state": backup.get("state", "missing"),
+		"recovery_available": not main_valid and backup_valid,
+		"corrupt": main.get("state") == "corrupt" or main.get("state") == "invalid",
+		"metadata": chosen.get("metadata", {}).duplicate(true),
+		"main_metadata": main.get("metadata", {}).duplicate(true),
+		"backup_metadata": backup.get("metadata", {}).duplicate(true),
+		"error": main.get("error", "")}
 
 
 func _read_document(path: String) -> Dictionary:

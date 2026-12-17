@@ -38,11 +38,11 @@ Pozycja i przybliżenie kamery, tryb mapy, wybrany aktywny region i stan legendy
 
 Sloty znajdują się w `user://saves/`: `slot_01`, `slot_02`, `slot_03` i `quicksave`, każdy z najwyżej jedną kopią `.bak`. Nazwa kampanii jest wyłącznie metadaną i nigdy nie tworzy ścieżki.
 
-Repository zapisuje plik `.tmp` w tym samym katalogu, zamyka go, ponownie parsuje i sprawdza checksumę. Dopiero wtedy kopiuje poprzedni poprawny plik do `.bak`, zastępuje plik główny i weryfikuje wynik. Wadliwy plik główny nie zastępuje poprawnego backupu. Nieudany odczyt główny pozwala świadomie wybrać poprawny backup. Operacje używają `DirAccess` i ścieżek absolutnych Godota, także na Windows.
+Repository zapisuje plik `.tmp` w tym samym katalogu, zamyka go, ponownie parsuje i sprawdza checksumę. Dopiero wtedy kopiuje poprzedni poprawny plik do `.bak`, zastępuje plik główny i weryfikuje wynik. Zapis przez `SaveGameService` sprawdza przed kopiowaniem również semantykę stanu na odizolowanym silniku; strukturalnie poprawny, lecz domenowo błędny plik nie nadpisze backupu. Wadliwy plik główny nie zastępuje poprawnego backupu. Odczyt najpierw sprawdza dokument główny oraz kopię, a gdy może użyć backupu, pokazuje jego metadane i wymaga świadomego potwierdzenia gracza. Brak lub uszkodzenie pliku głównego nie powoduje automatycznego odtworzenia backupu. Operacje używają `DirAccess` i ścieżek absolutnych Godota, także na Windows.
 
 ## Bezpieczne wczytywanie i błędy
 
-Etap przygotowania odczytuje ograniczony plik, sprawdza JSON, checksumę, wersję, metadane, kompatybilność, zegar oraz pełny stan domenowy. Silnik buduje wszystkie `RegionState` i zlecenia w pamięci i weryfikuje relacje ID oraz równania księgowe. Dopiero pełny sukces zatwierdza stany jedną operacją świata. Niepoprawny odczyt nie zmienia bieżącej kampanii. Po zatwierdzeniu UI odświeża mapę, legendę, wybór, finanse, inwestycje, datę i zegar; reader zachowuje ten sam obiekt świata i silnika, więc nie dubluje sygnałów.
+Etap przygotowania odczytuje ograniczony plik, sprawdza JSON, checksumę, wersję, metadane, kompatybilność, zegar oraz pełny stan domenowy w odizolowanej instancji silnika. Weryfikowane są wymagane pola, zachowanie znanych populacji, bilans ludności, kalendarz okresu bieżącego i ostatniego, ciągłość sald, migracje, regiony i zlecenia. Silnik buduje wszystkie `RegionState` i zlecenia w pamięci i weryfikuje relacje ID oraz równania księgowe. Dopiero pełny sukces zatwierdza stany jedną operacją świata. Niepoprawny odczyt nie zmienia bieżącej kampanii. Po zatwierdzeniu UI odświeża mapę, legendę, wybór, finanse, inwestycje, datę i zegar; reader zachowuje ten sam obiekt świata i silnika, więc nie dubluje sygnałów.
 
 Warstwy zwracają jawne kody, m.in. `FILE_NOT_FOUND`, `FILE_TOO_LARGE`, `FILE_READ_FAILED`, `FILE_WRITE_FAILED`, `INVALID_JSON`, `INVALID_FORMAT`, `UNSUPPORTED_VERSION`, `CHECKSUM_MISMATCH`, `INCOMPATIBLE_DATASET`, `INVALID_VIEW_STATE`, `INVALID_CLOCK` i `RESTORE_FAILED`. UI wyświetla krótkie komunikaty po polsku, bez stack trace.
 
@@ -68,6 +68,7 @@ Przykład pokazuje kodowanie typu int; pełny plik zawiera wszystkie wymagane me
 
 ```sh
 godot --headless --path . --script res://tests/simulation/run_save_game_tests.gd
+godot --headless --path . --script res://tests/ui/run_save_game_integration_tests.gd
 godot --headless --path . --script res://tests/simulation/benchmark_save_game.gd
 ```
 
@@ -77,9 +78,9 @@ Pojedynczy przebieg Godot 4.8 (syntetyczna kampania z zamkniętym miesiącem, pr
 
 | Aktywne regiony | Rozmiar | Migawka | Serializacja | SHA-256 | Zapis | Odczyt | Parsowanie | Walidacja | Odtworzenie |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 16 | 24 633 B | 4 190 µs | 3 079 µs | 82 µs | 454 µs | 230 µs | 2 577 µs | 33 µs | 913 µs |
-| 380 | 4 155 552 B | 1 390 322 µs | 1 191 533 µs | 13 301 µs | 3 507 µs | 3 621 µs | 986 584 µs | 279 µs | 435 846 µs |
-| 1000 | 10 945 607 B | 3 437 997 µs | 3 259 810 µs | 34 999 µs | 10 941 µs | 9 836 µs | 2 696 773 µs | 421 µs | 1 501 219 µs |
+| 16 | 24 633 B | 4 179 µs | 3 012 µs | 72 µs | 379 µs | 433 µs | 2 662 µs | 33 µs | 958 µs |
+| 380 | 4 155 552 B | 1 257 239 µs | 1 144 600 µs | 13 115 µs | 3 486 µs | 3 604 µs | 966 079 µs | 283 µs | 414 573 µs |
+| 1000 | 10 945 607 B | 3 176 831 µs | 2 980 470 µs | 33 240 µs | 8 732 µs | 9 318 µs | 2 473 271 µs | 421 µs | 1 324 821 µs |
 
 To pojedyncze pomiary headless, nie profilowanie wielu rozgrzanych iteracji. Koszt wzrasta przez szczegółowe przepływy migracji; nie uzasadnia to jeszcze pracy asynchronicznej przy polskiej mapie (16 regionów). Syntetyczny przypadek 1000 regionów zajmuje ok. 10,9 MB i pozostaje poniżej limitu pliku.
 

@@ -1,5 +1,7 @@
 extends PopupPanel
 
+signal menu_visibility_changed(is_open: bool)
+
 const Service = preload("res://scripts/save/save_game_service.gd")
 const SLOTS := ["slot_01", "slot_02", "slot_03", "quicksave"]
 const SLOT_NAMES := {"slot_01": "Slot 1", "slot_02": "Slot 2", "slot_03": "Slot 3", "quicksave": "Szybki zapis"}
@@ -88,6 +90,11 @@ func open_menu() -> void:
 		_clock.set_paused(true)
 	_refresh_slots()
 	popup_centered(size)
+	menu_visibility_changed.emit(true)
+
+
+func blocks_simulation_input() -> bool:
+	return visible or _confirm.visible
 
 
 func hide_menu() -> void:
@@ -97,6 +104,7 @@ func hide_menu() -> void:
 		get_viewport().set_input_as_handled()
 		return
 	hide()
+	menu_visibility_changed.emit(false)
 	if not _successful_load and _allow_resume and _resume_after_close and _clock != null:
 		_clock.set_paused(false)
 
@@ -142,13 +150,19 @@ func _request_save(slot: String) -> void:
 
 
 func _request_load(slot: String) -> void:
-	var checked := _service.load_slot(slot, _compatibility)
+	var checked := _service.prepare_load(slot, _engine, _compatibility)
 	if not checked.success:
 		_status.text = "Nie można wczytać zapisu: %s." % _error_text(checked.error)
 		return
 	_pending_slot = slot
-	_pending_action = "load"
-	_confirm.dialog_text = "Wczytać kampanię? Bieżąca rozgrywka zostanie zastąpiona."
+	_pending_action = "recover" if checked.get("recovery_required", false) else "load"
+	if checked.get("recovery_required", false):
+		if checked.get("main_state") == "missing":
+			_confirm.dialog_text = "Brak głównego zapisu. Czy wczytać ostatnią poprawną kopię bezpieczeństwa?"
+		else:
+			_confirm.dialog_text = "Główny zapis jest uszkodzony. Czy wczytać ostatnią poprawną kopię bezpieczeństwa?"
+	else:
+		_confirm.dialog_text = "Wczytać kampanię? Bieżąca rozgrywka zostanie zastąpiona."
 	_confirm.popup_centered()
 
 
@@ -157,17 +171,19 @@ func _confirm_pending() -> void:
 	_pending_action = ""
 	if action == "save":
 		_save(_pending_slot, false)
-	elif action == "load":
-		var result: Dictionary = _service.restore(_pending_slot, _engine, _clock, _compatibility)
+	elif action in ["load", "recover"]:
+		var result: Dictionary = _service.restore(_pending_slot, _engine, _clock,
+			_compatibility, action == "recover")
 		if not result.success:
 			_status.text = "Nie można wczytać zapisu: %s." % _error_text(result.error)
 			return
 		if not _restore_view.is_null():
 			_restore_view.call(result.view)
 		_successful_load = true
-		_status.text = "Gra została wczytana." + (" Dostępna jest kopia bezpieczeństwa." if result.backup_available else "")
+		_status.text = "Gra została wczytana z kopii bezpieczeństwa." if result.get("recovered_from_backup", false) else "Gra została wczytana."
 		_refresh_slots()
 		hide()
+		menu_visibility_changed.emit(false)
 
 
 func _save(slot: String, quiet: bool) -> Dictionary:
@@ -185,22 +201,23 @@ func _save(slot: String, quiet: bool) -> Dictionary:
 
 func _refresh_slots() -> void:
 	for slot in SLOTS:
-		var state: Dictionary = _service.repository.slot_metadata(slot)
+		var state: Dictionary = _service.prepare_load(slot, _engine, _compatibility)
 		var row: Dictionary = _slot_rows[slot]
 		var load_button: Button = row.load
-		load_button.disabled = not state.get("available", false)
-		if state.get("corrupt", false):
-			row.info.text = "%s — zapis uszkodzony" % SLOT_NAMES[slot]
-		elif state.get("available", false):
-			var metadata: Dictionary = state.metadata
-			var checked := _service.load_slot(slot, _compatibility)
-			if not checked.success:
-				row.info.text = "%s — zapis niezgodny" % SLOT_NAMES[slot]
-			else:
-				row.info.text = "%s — %s, %s, %s · %s" % [SLOT_NAMES[slot], metadata.get("save_name", ""),
-					metadata.get("country_id", ""), metadata.get("game_date", ""), metadata.get("modified_utc", "")]
-		else:
+		load_button.disabled = not state.get("success", false)
+		if state.get("success", false):
+			var metadata: Dictionary = state.document.metadata
+			var label := "%s — %s, %s, %s · %s" % [SLOT_NAMES[slot], metadata.get("save_name", ""),
+				metadata.get("country_id", ""), metadata.get("game_date", ""), metadata.get("modified_utc", "")]
+			if state.get("recovery_required", false):
+				label += " — dostępny poprawny backup"
+			row.info.text = label
+		elif state.get("main_state") == "missing" and state.get("backup_state") == "missing":
 			row.info.text = "%s — pusty" % SLOT_NAMES[slot]
+		elif state.get("main_state") in ["corrupt", "invalid"]:
+			row.info.text = "%s — zapis uszkodzony, brak poprawnego backupu" % SLOT_NAMES[slot]
+		else:
+			row.info.text = "%s — zapis niezgodny" % SLOT_NAMES[slot]
 
 
 func _error_text(code: String) -> String:

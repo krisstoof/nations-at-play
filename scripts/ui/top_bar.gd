@@ -59,17 +59,26 @@ func _ready() -> void:
 	_pause.text = "Pauza"
 	_pause.toggle_mode = true
 	_pause.pressed.connect(func() -> void:
+		if not _enabled:
+			_pause.set_pressed_no_signal(_paused)
+			return
 		set_paused(not _pause.button_pressed)
 		pause_requested.emit()
 	)
 	row.add_child(_pause)
 	_step.text = "+1 dzień"
-	_step.pressed.connect(func() -> void: step_requested.emit())
+	_step.pressed.connect(func() -> void:
+		if _enabled:
+			step_requested.emit()
+	)
 	row.add_child(_step)
 	for speed in [1, 2, 4]:
 		var button := Button.new()
 		button.text = "%d×" % speed
-		button.pressed.connect(func() -> void: speed_requested.emit(speed))
+		button.pressed.connect(func() -> void:
+			if _enabled:
+				speed_requested.emit(speed)
+		)
 		_speeds[speed] = button
 		row.add_child(button)
 	set_paused(true)

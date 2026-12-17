@@ -20,6 +20,7 @@ var _last_pointer := Vector2.ZERO
 var _configured := false
 var _pending_click := false
 var _click_start := Vector2.ZERO
+var _input_locked := false
 
 
 func _ready() -> void:
@@ -59,6 +60,13 @@ func restore_view(position: Vector2, zoom: float) -> bool:
 	_apply_transform()
 	view_changed.emit(camera_state.get_effective_scale())
 	return true
+
+
+func set_input_locked(locked: bool) -> void:
+	_input_locked = locked
+	if locked:
+		_end_drag()
+		_cancel_pending_click()
 
 
 func set_viewport_size(viewport_size: Vector2) -> bool:
@@ -181,6 +189,9 @@ func _apply_transform() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if _input_locked:
+		accept_event()
+		return
 	if not _configured:
 		return
 	if event is InputEventMouseButton:
@@ -233,6 +244,8 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if _input_locked:
+		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
 		reset_view()
 		get_viewport().set_input_as_handled()
@@ -250,6 +263,8 @@ func _is_drag_button(button_index: int) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if _input_locked:
+		return
 	# A release outside the control may bypass _gui_input. Cancel in viewport
 	# coordinates, but let in-area releases flow through GUI controls first.
 	if event is InputEventMouseButton and not event.pressed:

@@ -20,6 +20,8 @@ static func validate_document(document: Dictionary, expected_compatibility: Dict
 		if not compatibility.get(key) is String or compatibility[key].is_empty():
 			return {"success": false, "error": "INVALID_COMPATIBILITY"}
 	if not compatibility.get("dataset_schema_version") is int \
+			or compatibility.dataset_schema_version < 0 \
+			or compatibility.dataset_schema_version > 2147483647 \
 			or not compatibility.get("active_region_ids") is Array \
 			or not compatibility.get("administrative_reference_date") is String \
 			or not DomainDate.is_valid(compatibility.administrative_reference_date):

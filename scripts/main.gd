@@ -198,6 +198,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	add_child(_save_panel)
 	_save_panel.configure(_save_service, simulation_engine, simulation_runner.clock,
 		_save_compatibility, Callable(self, "_capture_view_state"), Callable(self, "_restore_view_state"))
+	_save_panel.menu_visibility_changed.connect(_on_save_menu_visibility_changed)
+	simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))
 	$TopBar.game_menu_requested.connect(_toggle_save_menu)
 	status.hide()
 	_data_initialized = true
@@ -459,7 +461,17 @@ func _toggle_save_menu() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not _data_initialized or not event is InputEventKey or not event.pressed or event.echo:
+	if not _data_initialized:
+		return
+	if _save_panel != null and _save_panel.visible:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_ESCAPE:
+				_save_panel.handle_escape()
+				get_viewport().set_input_as_handled()
+			elif event.keycode in [KEY_F5, KEY_F9]:
+				get_viewport().set_input_as_handled()
+		return
+	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var focus := get_viewport().gui_get_focus_owner()
 	if event.keycode in [KEY_F5, KEY_F9] and (focus is LineEdit or focus is TextEdit):
@@ -494,3 +506,11 @@ func _input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _save_panel != null and _save_panel.visible:
 		_save_panel.on_focus_lost()
+
+
+func _on_save_menu_visibility_changed(is_open: bool) -> void:
+	$TopBar.set_time_controls_enabled(not is_open)
+	if simulation_runner != null:
+		simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))
+	if camera != null:
+		camera.set_input_locked(is_open)

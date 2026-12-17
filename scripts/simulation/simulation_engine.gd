@@ -189,7 +189,11 @@ func export_save_state() -> Dictionary:
 ## Applies a previously validated state as one batch. No simulation work is run
 ## during restoration; readers keep their reference to the same WorldState.
 func restore_save_state(snapshot: Dictionary) -> Error:
-	if _world == null or snapshot.get("scenario_id") != _scenario_id \
+	if _world == null or not snapshot.has_all(["scenario_id", "country_id", "start_date",
+			"current_date", "step_index", "days_in_period", "last_month_summary",
+			"budget_pln", "orders", "next_order_id", "month_finances",
+			"last_month_finances", "economy_config", "migration_config", "regions"]) \
+			or snapshot.get("scenario_id") != _scenario_id \
 			or snapshot.get("country_id") != _country_id:
 		return ERR_INVALID_DATA
 	var ids: Array[String] = _world.get_active_region_ids()
@@ -202,7 +206,10 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	var candidate_demography := {}
 	var replacements: Array[RegionState] = []
 	for row in region_rows:
-		if not row is Dictionary or not row.get("region_id") is String:
+		if not row is Dictionary or not row.has_all(["region_id", "owner_country_id",
+				"controller_country_id", "infrastructure_index", "population",
+				"active_order_ids", "housing_capacity_people"]) \
+				or not row.get("region_id") is String:
 			return ERR_INVALID_DATA
 		var id: String = row.region_id
 		if not ids.has(id) or candidate_regions.has(id):
@@ -214,11 +221,14 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		var housing: Variant = row.get("housing_capacity_people")
 		var raw_population: Variant = row.get("population")
 		if not owner is String or not controller is String or not infrastructure is int \
-				or not active_ids is Array or (housing != null and (not housing is int or housing < 0)):
+				or infrastructure < 0 or infrastructure > 100 or not active_ids is Array \
+				or (housing != null and (not housing is int or housing < 0)):
 			return ERR_INVALID_DATA
 		var population: Variant = null
 		if raw_population != null:
-			if not raw_population is Dictionary or not raw_population.get("total_population") is int \
+			if not raw_population is Dictionary or not raw_population.has_all(["total_population",
+					"workforce_known", "workforce_capacity", "reserved_workforce"]) \
+					or not raw_population.get("total_population") is int \
 					or not raw_population.get("workforce_known") is bool \
 					or not raw_population.get("workforce_capacity") is int \
 					or not raw_population.get("reserved_workforce") is int:
@@ -228,6 +238,14 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 				raw_population.workforce_known)
 			if not population.is_valid():
 				return ERR_INVALID_DATA
+			if not housing is int or housing < 0:
+				return ERR_INVALID_DATA
+		else:
+			if housing != null:
+				return ERR_INVALID_DATA
+		var baseline_population = _catalog.get_population_snapshot(id)
+		if (baseline_population != null) != (population != null):
+			return ERR_INVALID_DATA
 		var string_order_ids: Array[String] = []
 		for order_id in active_ids:
 			if not order_id is String or seen_orders.has(order_id):
@@ -247,10 +265,14 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		replacements.append(replacement)
 	if candidate_regions.size() != ids.size():
 		return ERR_INVALID_DATA
+	if not _preserves_known_population(candidate_regions, ids):
+		return ERR_INVALID_DATA
 	var candidate_orders := {}
 	var largest_order_number := 0
 	for order in order_rows:
-		if not order is Dictionary:
+		if not order is Dictionary or not order.has_all(["region_id", "order_id", "status",
+				"completed_days", "duration_days", "country_id", "cost_pln", "start_step_index",
+				"investment_scale", "start_date", "end_date", "infrastructure_gain"]):
 			return ERR_INVALID_DATA
 		var id: Variant = order.get("region_id")
 		var order_id: Variant = order.get("order_id")
@@ -317,9 +339,38 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			and not _valid_finance_period(last_finances, null)):
 		return ERR_INVALID_DATA
 	var current_parts: PackedStringArray = current_date.split("-")
+	var current_month_start := "%s-%s-01" % [current_parts[0], current_parts[1]]
+	var current_period_start: String = start_date if start_date > current_month_start else current_month_start
+	var expected_period_days := _date_ordinal(current_date) - _date_ordinal(current_period_start)
 	if finances.year != current_parts[0].to_int() or finances.month != current_parts[1].to_int() \
-			or finances.days != period_days:
+			or finances.days != period_days or period_days != expected_period_days:
 		return ERR_INVALID_DATA
+	var has_closed_month: bool = current_month_start > start_date
+	if has_closed_month:
+		var previous_end := _previous_day(current_month_start)
+		var previous_parts: PackedStringArray = previous_end.split("-")
+		var previous_month_start := "%s-%s-01" % [previous_parts[0], previous_parts[1]]
+		var previous_period_start: String = start_date if start_date > previous_month_start else previous_month_start
+		var expected_previous_days := _date_ordinal(previous_end) - _date_ordinal(previous_period_start) + 1
+		var expected_close_step := _date_ordinal(current_month_start) - _date_ordinal(start_date)
+		if last_finances.is_empty() or last_finances.year != previous_parts[0].to_int() \
+				or last_finances.month != previous_parts[1].to_int() \
+				or last_finances.days != expected_previous_days \
+				or finances.opening_balance_pln != last_finances.closing_balance_pln \
+				or last_summary.get("year") != last_finances.year \
+				or last_summary.get("month") != last_finances.month \
+				or last_summary.get("days") != expected_previous_days \
+				or last_summary.get("end_date") != previous_end \
+				or last_summary.get("step_index") != expected_close_step:
+			return ERR_INVALID_DATA
+		var migration_summary: Variant = last_summary.get("migration")
+		if not migration_summary is Dictionary or not migration_summary.get("country") is Dictionary \
+				or migration_summary.country.get("year") != last_finances.year \
+				or migration_summary.country.get("month") != last_finances.month:
+			return ERR_INVALID_DATA
+	else:
+		if not last_finances.is_empty() or not last_summary.is_empty():
+			return ERR_INVALID_DATA
 	if not last_finances.is_empty() and (last_summary.get("year") != last_finances.year \
 			or last_summary.get("month") != last_finances.month \
 			or last_summary.get("days") != last_finances.days):
@@ -387,6 +438,59 @@ func _date_ordinal(value: String) -> int:
 	for index in range(1, month):
 		ordinal += DomainDate.days_in_month(year, index)
 	return ordinal + parts[2].to_int()
+
+
+## Validates the complete save against an isolated engine built from this
+## engine's immutable catalog. The live campaign is never changed.
+func validate_save_state(snapshot: Dictionary) -> Error:
+	if _world == null or _catalog == null or not snapshot.get("start_date") is String:
+		return ERR_INVALID_DATA
+	var ids: Array[String] = get_active_region_ids()
+	if ids.is_empty():
+		return ERR_INVALID_DATA
+	var definition = _catalog.get_region(ids[0])
+	if definition == null:
+		return ERR_INVALID_DATA
+	var probe = get_script().new()
+	var probe_config := {"scenario_id": _scenario_id, "country_id": _country_id,
+		"start_date": snapshot.start_date, "admin_level": definition.admin_level,
+		"infrastructure_index": 0, "expected_region_count": ids.size(),
+		"economy": snapshot.get("economy_config", _economy_config),
+		"migration": snapshot.get("migration_config", _migration_config)}
+	var error: Error = probe.initialize(_catalog, probe_config)
+	if error != OK:
+		return ERR_INVALID_DATA
+	return probe.restore_save_state(snapshot)
+
+
+func _previous_day(value: String) -> String:
+	var parts: PackedStringArray = value.split("-")
+	var year: int = parts[0].to_int()
+	var month: int = parts[1].to_int()
+	if month == 1:
+		year -= 1
+		month = 12
+	else:
+		month -= 1
+	return "%04d-%02d-%02d" % [year, month, DomainDate.days_in_month(year, month)]
+
+
+func _preserves_known_population(regions: Dictionary, active_ids: Array[String]) -> bool:
+	var baseline_total := 0
+	var restored_total := 0
+	for id in active_ids:
+		var baseline = _catalog.get_population_snapshot(id)
+		if baseline == null:
+			continue
+		var base_sum := _checked_add(baseline_total, baseline.total_population)
+		var restored: RegionState = regions[id]
+		var population: PopulationState = restored.population
+		var current_sum := _checked_add(restored_total, population.total_population)
+		if not base_sum.success or not current_sum.success:
+			return false
+		baseline_total = base_sum.value
+		restored_total = current_sum.value
+	return baseline_total == restored_total
 
 
 func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> bool:
