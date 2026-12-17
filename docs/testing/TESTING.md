@@ -1,5 +1,13 @@
 # Testy projektu
 
+## Przed rozpoczęciem zadania
+
+Po odświeżeniu `origin/main` i utworzeniu czystej gałęzi podaj jej planowaną nazwę, np. `python tools/preflight.py --branch feat/22-europe`. Opcja `--base` wskazuje lokalnie dostępny punkt odniesienia. Skrypt nie pobiera zmian. Sprawdza gałąź, historię, blokadę indeksu, możliwość zapisu pliku tymczasowego obok indeksu i stan katalogu. Nie usuwa blokad. W razie błędu sprawdź komunikat i zachowaj cudze zmiany.
+
+Domyślnie sprawdza także Pythona, import bibliotek GIS i Godota 4.8 zgodnego z eksportem Windows. Przy pracy na lokalnych danych dodaj `--real`, aby wymagać czytelnego katalogu regionów i geometrii PRG. Do samej dokumentacji służy `--git-only`. Kod wyjścia 1 oznacza niespełniony warunek. Weryfikuj dane właściwymi testami.
+
+W PR do main zadanie **PR validation** uruchamia zestawy offline na tymczasowym środowisku z zależnościami GIS. Wymaga kodu 0 oraz podsumowania runnera bez błędów i pominiętych zestawów. Wynik nie obejmuje danych lokalnych, benchmarków ani ręcznej oceny gry. W opisie PR podaj także ograniczenia poszczególnych testów.
+
 ## Uruchamianie
 
 Podstawowy, offline'owy zestaw Godota i testów GIS uruchamia wspólny runner:

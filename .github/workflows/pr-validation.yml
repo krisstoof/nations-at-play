@@ -1,0 +1,38 @@
+name: PR validation
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nap-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install GIS dependencies
+        run: python -m pip install -r tools/gis/requirements.txt
+      - name: Install verified Godot 4.8
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o editor.zip
+          echo 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  editor.zip' | sha256sum -c
+          unzip -q editor.zip
+          mkdir -p bin
+          install -m755 Godot_v4.8-stable_linux.x86_64 bin/godot
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Run offline suites and require complete runner summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -u tools/run_tests.py | tee "$RUNNER_TEMP/nap-tests.log"
+          grep -Ex 'Summary: PASS [1-9][0-9]* \| FAIL 0 \| SKIP 0' "$RUNNER_TEMP/nap-tests.log"
