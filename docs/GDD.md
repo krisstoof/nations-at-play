@@ -28,6 +28,22 @@ Proponowana sesja testowa dla polskiego prototypu. Podane minuty dotyczą czasu 
 
 **Próba grywalności.** Po pierwszej inwestycji prowadzący przestaje podpowiadać. Zapisuje, czy gracz sam otworzył następną decyzję, jaki efekt chciał zobaczyć i czy potrafił wyjaśnić zmianę budżetu. Po 30 minutach proponuje zakończenie sesji. Najważniejsza jest dobrowolna chęć dalszej gry i konkretny powód. Same kliknięcia ani czas spędzony na szukaniu opcji nie potwierdzają sukcesu.
 
+### Wnioski po wydaniu M2 · v0.1.0
+
+Pierwsza sesja trwała 30–59 minut. Gracz łatwo znalazł inwestycję i rozumiał prognozę. Po ukończeniu prac widział wzrost infrastruktury, ale nie potrafił wyjaśnić zmiany finansów. Po pół godzinie miał poczucie, że widział już wszystko. To obserwacja z jednej sesji.
+
+Każdą istotną decyzję projektujemy tak, żeby gracz mógł odpowiedzieć na pięć pytań.
+
+1. Co przewiduję przed zatwierdzeniem, ile zapłacę i kiedy zobaczę rezultat?
+2. Jak sprawdzę postęp i pozostały czas?
+3. Skąd dowiem się o zakończeniu, przerwaniu lub niepowodzeniu?
+4. Co zmieniło się względem stanu sprzed decyzji i w jakich jednostkach?
+5. Którą zmianę spowodowała decyzja, jakie były inne przyczyny i co mogę zrobić dalej?
+
+**Próba odbiorowa.** Zleć projekt, przejdź do innego województwa i przyspiesz czas. Po zniknięciu komunikatu odszukaj wynik bez przeglądania wszystkich paneli. Wyjaśnij różnicę między produkcją, podatkami i kwotą dostępną na inwestycje. Porównaj stan po odczycie z przebiegiem ciągłym. W osobnej sesji po 30 minutach zapytaj gracza, czy chce podjąć kolejną decyzję i dlaczego.
+
+Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations-at-play/issues/52). Powyższe kryteria dotyczą projektowania i odbioru kolejnych zmian.
+
 ## 03 · Rejestr decyzji projektowych
 
 ### 1. Wizja i tożsamość

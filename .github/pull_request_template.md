@@ -6,6 +6,19 @@ Powiązane zadanie, etap i wersja. Przy częściowej realizacji użyj „Refs #�
 |---|---|---|
 | | | |
 
+## Co zobaczy gracz?
+Dla istotnych decyzji podaj odwołanie do GDD i po jednym dowodzie lub braku dla każdego punktu. Przy innych zmianach wystarczy krótkie uzasadnienie, dlaczego sekcja nie dotyczy PR.
+
+| Obserwacja | Dowód i wynik lub brak i powiązane zadanie |
+|---|---|
+| Prognoza | |
+| Postęp | |
+| Zakończenie lub niepowodzenie | |
+| Przed i po z jednostką i okresem | |
+| Przyczyna i kolejna możliwa decyzja | |
+
+Czy po zniknięciu powiadomienia można odnaleźć wynik z innego regionu? Jak sprawdzono odczyt w połowie realizacji?
+
 ## Weryfikacja
 - Baza i sprawdzony commit, wersje Godota i Pythona, źródło danych
 - Polecenia, wyniki przed i po zmianie, przyczyny pominięć
