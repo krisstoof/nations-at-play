@@ -16,6 +16,7 @@ const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 @onready var _population_date: Label = $Padding/Content/Scroll/Details/PopulationDate
 @onready var _population_source: Label = $Padding/Content/Scroll/Details/PopulationSource
 var _economy_label: Label
+var _demography_label: Label
 
 
 func _ready() -> void:
@@ -29,6 +30,11 @@ func _ready() -> void:
 	_economy_label.text = "GOSPODARKA\nBrak danych"
 	_economy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	$Padding/Content/Scroll/Details.add_child(_economy_label)
+	_demography_label = Label.new()
+	_demography_label.name = "Demography"
+	_demography_label.text = "DEMOGRAFIA\nBrak danych"
+	_demography_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	$Padding/Content/Scroll/Details.add_child(_demography_label)
 	set_view_model(null)
 
 
@@ -51,6 +57,7 @@ func set_view_model(view_model: ViewModel) -> void:
 		_population_date.text = ""
 		_population_source.text = ""
 		_economy_label.text = "GOSPODARKA\nBrak danych"
+		_demography_label.text = "DEMOGRAFIA\nBrak danych"
 		_population_status.hide()
 		_population_date.hide()
 		_population_source.hide()
@@ -76,6 +83,13 @@ func set_view_model(view_model: ViewModel) -> void:
 		if not view_model.population_source.is_empty() else ""
 	_population_source.visible = not view_model.population_source.is_empty()
 	_economy_label.text = view_model.economy_text if not view_model.economy_text.is_empty() else "GOSPODARKA\nBrak danych"
+	_demography_label.text = view_model.demography_text if not view_model.demography_text.is_empty() else "DEMOGRAFIA\nBrak danych"
+	var migration_color := Color("d9e0e8")
+	if view_model.migration_net is int and view_model.migration_net > 0:
+		migration_color = Color("8bc98f")
+	elif view_model.migration_net is int and view_model.migration_net < 0:
+		migration_color = Color("e08d8d")
+	_demography_label.add_theme_color_override("font_color", migration_color)
 	_economy_label.tooltip_text = "Wartości modelowe: pracujący wynikają z populacji i parametru zatrudnienia; produkcja zależy od pracujących i infrastruktury; podatki od produkcji; część podatków zasila budżet inwestycyjny."
 
 

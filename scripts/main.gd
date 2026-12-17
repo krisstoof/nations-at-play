@@ -168,6 +168,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if map_mode_controller.configure(data.get_catalog(), renderer, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
+	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.refresh_selected_state())
 	map_mode_controller.mode_changed.connect(_on_map_mode_changed)
 	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
 	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())

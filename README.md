@@ -100,3 +100,7 @@ Mapa pokazuje nazwy Polski i województw zależnie od zoomu oraz 18 stolic wojew
 
 ## Nazwa
 „Nations at Play” jest roboczą nazwą projektu.
+
+## Regional migration
+
+Monthly internal migration changes mutable regional population while conserving country totals. It uses infrastructure attractiveness and housing capacity; missing population remains unknown. See [migration model and validation](docs/architecture/REGIONAL_MIGRATION.md).

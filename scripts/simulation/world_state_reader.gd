@@ -79,3 +79,28 @@ func get_current_month_finances(country_id: String) -> Dictionary:
 func get_last_month_finances(country_id: String) -> Dictionary:
 	var engine = _engine.get_ref()
 	return engine.get_last_month_finances(country_id).duplicate(true) if engine != null else {}
+
+
+func get_region_demography(region_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_region_demography(region_id).duplicate(true) if engine != null else {}
+
+
+func get_region_attractiveness(region_id: String):
+	var engine = _engine.get_ref()
+	return engine.get_region_attractiveness(region_id) if engine != null else null
+
+
+func get_region_housing(region_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_region_housing(region_id).duplicate(true) if engine != null else {}
+
+
+func get_last_region_migration(region_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_last_region_migration(region_id).duplicate(true) if engine != null else {}
+
+
+func get_last_country_migration(country_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_last_country_migration(country_id).duplicate(true) if engine != null else {}

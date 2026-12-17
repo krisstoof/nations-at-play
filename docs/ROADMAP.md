@@ -33,7 +33,7 @@ Celem jest geopolityczna strategia na **prawdziwej Ziemi w administracyjnym wido
 - [ ] Model symulacji oddzielony od GUI.
 - [ ] Pauza, prędkości i dzienny/miesięczny krok symulacji.
 - [ ] Zlecenie inwestycji w regionie z kosztem, czasem wykonania i efektem (wdrożenie i weryfikacja w toku, zob. [architektura](architecture/INFRASTRUCTURE_INVESTMENTS.md)).
-- [ ] Zmiany populacji / migracje w prostym modelu.
+- [x] Zmiany populacji / migracje w prostym modelu.
 - [ ] Podstawowe zależności gospodarcze.
 - [ ] Zapis i wczytanie stanu gry.
 

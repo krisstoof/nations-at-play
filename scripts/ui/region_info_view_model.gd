@@ -30,6 +30,8 @@ var density_text := NO_DATA
 var current_population: Variant = null
 var economy_status := NO_DATA
 var economy_text := ""
+var demography_text := ""
+var migration_net: Variant = null
 
 
 func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> void:
@@ -69,6 +71,23 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 				format_population(economy.daily_investment_contribution_pln)]
 		else:
 			economy_text = "GOSPODARKA\nBrak danych"
+		var demography: Dictionary = reader.get_region_demography(region.id)
+		if not demography.is_empty() and demography.population_known:
+			var housing: Variant = demography.housing_capacity_people
+			var available: Variant = demography.available_housing_people
+			var last_migration: Dictionary = demography.last_migration
+			migration_net = last_migration.get("net_migration")
+			var attractiveness: Variant = demography.attractiveness_score
+			var housing_text := format_population(housing) if housing != null else NO_DATA
+			var available_text := format_population(available) if available != null else NO_DATA
+			var attractiveness_text := format_population(attractiveness) if attractiveness != null else NO_DATA
+			var migration_text := NO_DATA
+			if migration_net is int:
+				migration_text = ("+" if migration_net > 0 else "") + format_population(migration_net) + " os."
+			demography_text = "DEMOGRAFIA\nAtrakcyjność: %s\nPojemność mieszkaniowa: %s os.\nWolne miejsca: %s os.\nMigracja w ostatnim miesiącu: %s" % [
+				attractiveness_text, housing_text, available_text, migration_text]
+		else:
+			demography_text = "DEMOGRAFIA\nBrak danych"
 	if snapshot == null:
 		if current_population != null:
 			population_status = "Stan symulacji"

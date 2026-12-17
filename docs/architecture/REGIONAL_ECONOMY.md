@@ -29,3 +29,5 @@ godot --headless --path . --script res://tests/simulation/run_economy_tests.gd
 ```
 
 Test obejmuje wartości referencyjne, punkty graniczne produktywności, zero i brak populacji, overflow, odczyt tylko do kopii, prognozę inwestycji, naliczenie kosztu, zamknięcia miesiąca/roku oraz równanie salda. Test HUD sprawdza widoczny przycisk finansów, dokładne saldo w tooltipie i Escape. Benchmark syntetyczny (`benchmark_economy.gd`) mierzy kalkulator, pełny krok i zamknięcia miesięcy dla 16/380/1000 regionów i 365/3650 dni oraz aktywną inwestycję. Pomiary nie aktywują ADM2 w polskim scenariuszu.
+
+Migration runs only at month boundaries, after that day's economy has used opening-of-day population and after completed infrastructure investments. The model conserves people within the country, respects housing capacity and leaves unknown population untouched. See [regional migration](REGIONAL_MIGRATION.md).
