@@ -1,5 +1,16 @@
 # Import granic PRG 2025
 
+## European ADM0 dataset
+
+The first European ADM0 pipeline uses the versioned Natural Earth release and explicit manifest in `data/manifests/natural-earth-europe-5.1.1.json`. See [format, provenance and measured baseline](../../docs/data/EUROPE_DATA_FORMAT.md) and [the country ID registry](../../docs/data/EUROPE_ADM0_REGISTRY.csv). Import downloads only with an explicit `--download` flag. For offline import, provide the verified archive:
+
+```sh
+python tools/gis/import_europe.py --download
+python tools/gis/import_europe.py --archive data/raw/ne_10m_admin_0_countries.zip
+```
+
+Products go to `data/generated/europe-5.1.1/`. The source country polygons are checked as a valid coverage, then simplified together to preserve shared edges. Geometry for original boundaries is retained per country. Political control and ownership remain outside this dataset.
+
 Polecenia wykonuj w katalogu repozytorium. Użyj Pythona 3.12 (sprawdzono 3.12.14) oraz [przypiętych wersji bibliotek](requirements.txt). Godot czyta wyniki bez instalowania Pythona lub GIS w grze.
 
 ## Przygotowanie

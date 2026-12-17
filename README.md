@@ -100,6 +100,10 @@ godot --headless --path . --script res://tests/map/run_map_camera_tests.gd
 godot --headless --path . --script res://tests/map/run_map_label_tests.gd
 ```
 
+## Europe ADM0 boundaries
+
+The first European country dataset uses verified Natural Earth 5.1.1 ADM0 boundaries, with offline import and three geometry LOD products. Provenance, scope, limitations and the initial import measurements are documented in [European data format](docs/data/EUROPE_DATA_FORMAT.md). See the [GIS import instructions](tools/gis/README.md#european-adm0-dataset) to reproduce it.
+
 Jeśli pobrano TERC, pełny import wykonaj przez `python tools/gis/import_prg.py --download --terc-archive data/raw/terc`. W trybie offline użyj `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --adm1-only`. [Format mapy i API loadera](docs/data/MAP_DATA_FORMAT.md) opisują też wykrytą różnicę pokrycia między granicą kraju a województwami.
 
 ## Etykiety mapy
