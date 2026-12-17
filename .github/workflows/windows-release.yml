@@ -1,0 +1,125 @@
+name: Windows x64 - package or draft
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, e.g. v0.1.0 or v0.2.0-alpha.1'
+        required: true
+        type: string
+      draft:
+        description: 'Also create an unpublished GitHub Release draft'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ inputs.version }}
+  cancel-in-progress: false
+env:
+  VERSION: ${{ inputs.version }}
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Validate version
+        run: |
+          [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$ ]]
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare verified Godot 4.8 and Windows templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable
+          curl -fsSL --retry 3 "${base}_linux.x86_64.zip" -o editor.zip
+          curl -fsSL --retry 3 "${base}_export_templates.tpz" -o templates.tpz
+          echo 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  editor.zip' | sha256sum -c
+          echo 'b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  templates.tpz' | sha256sum -c
+          unzip -q editor.zip
+          mkdir -p bin
+          install -m755 Godot_v4.8-stable_linux.x86_64 bin/godot
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          unzip -q templates.tpz -d "$RUNNER_TEMP"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv templates "$HOME/.local/share/godot/export_templates/4.8.stable"
+      - name: Build Polish ADM1 dataset
+        run: |
+          python -m pip install -r tools/gis/requirements.txt
+          python tools/gis/import_prg.py --download --adm1-only
+          for f in region_catalog map_geometry map_meshes map_labels; do
+            test -s "data/generated/prg-pl-2025/$f.json"
+          done
+      - name: Import, test and export
+        shell: bash
+        run: |
+          set -euo pipefail
+          check() {
+            godot --headless --path . "$@" 2>&1 | tee "$RUNNER_TEMP/godot.log"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:|WARNING: Cannot open res://data/' "$RUNNER_TEMP/godot.log"; then exit 1; fi
+          }
+          cp tools/release/windows.cfg export_presets.cfg
+          check --editor --import --quit
+          check --quit-after 120
+          grep -q 'Map load:' "$RUNNER_TEMP/godot.log"
+          check --script res://tests/data/run_map_data_tests.gd
+          check --script res://tests/data/run_population_data_tests.gd
+          for f in tests/domain/run_*tests.gd tests/simulation/run_*tests.gd; do
+            check --script "res://$f"
+          done
+          mkdir -p "$RUNNER_TEMP/game"
+          check --export-release "Windows Desktop" "$RUNNER_TEMP/game/NationsAtPlay.exe"
+          test -s "$RUNNER_TEMP/game/NationsAtPlay.exe"
+          test -s "$RUNNER_TEMP/game/NationsAtPlay.pck"
+          check --main-pack "$RUNNER_TEMP/game/NationsAtPlay.pck" --quit-after 120
+          grep -q 'Map load:' "$RUNNER_TEMP/godot.log"
+          if grep -Eq 'Dane ludnościowe są niedostępne|Etykiety są wyłączone' "$RUNNER_TEMP/godot.log"; then exit 1; fi
+      - name: Package notices, metadata and checksum
+        run: |
+          dest="$RUNNER_TEMP/game"
+          cp ATTRIBUTIONS.md THIRD_PARTY_NOTICES.md "$dest"
+          for file in LICENSE.txt AUTHORS.md COPYRIGHT.txt; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/godotengine/godot/4.8-stable/$file" -o "$dest/GODOT-$file"
+          done
+          printf '%s\n' "$VERSION" "$GITHUB_SHA" "Godot 4.8 stable | Windows x64 | PRG 2025 ADM1" > "$dest/BUILD.txt"
+          mkdir dist
+          archive="Nations-at-Play-$VERSION-windows-x64.zip"
+          (cd "$dest" && zip -qr "$GITHUB_WORKSPACE/dist/$archive" .)
+          cd dist
+          unzip -tq "$archive"
+          sha256sum "$archive" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ inputs.version }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+  draft:
+    needs: build
+    if: inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-${{ inputs.version }}
+      - name: Create draft for the tested commit only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          if gh release view "$VERSION" >/dev/null 2>&1; then echo "Release exists"; exit 1; fi
+          tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$VERSION" <<< "$tags"; then echo "Tag exists"; exit 1; fi
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$VERSION" --draft "${flags[@]}" --target "$GITHUB_SHA" \
+            --title "Nations at Play $VERSION" --generate-notes \
+            "Nations-at-Play-$VERSION-windows-x64.zip" SHA256SUMS
