@@ -91,11 +91,14 @@ func test_validation() -> void:
 
 
 func _initialize() -> void:
+	var run_large_benchmarks := "--benchmarks" in OS.get_cmdline_user_args()
 	test_validation()
 	var uninitialized := SimulationEngine.new()
 	check(not uninitialized.step().success, "step before initialization rejected")
 	check(uninitialized.initialize(null, config(1)) != OK, "null catalog rejected")
 	for count in [1, 3, 16, 380, 1000]:
+		var large_catalog: bool = count >= 380
+		var step_count: int = 1000 if not large_catalog or run_large_benchmarks else 1
 		var catalog := make_catalog(count)
 		var other_catalog := make_catalog(count, -1, true)
 		var engine := SimulationEngine.new()
@@ -115,12 +118,12 @@ func _initialize() -> void:
 		check(reader.get_region_population("missing") == null, "unknown region")
 		check(not engine.execute_command({"type": "invalid"}).success and engine.get_step_index() == 0, "invalid command is atomic")
 		started = Time.get_ticks_usec()
-		for step in 1000:
+		for step in step_count:
 			engine.step()
 			if step in [0, 99, 999]:
 				check(reader.get_step_index() == step + 1, "step index")
 		var elapsed_steps := Time.get_ticks_usec() - started
-		for step in 1000:
+		for step in step_count:
 			other.step()
 		check(reader.get_step_index() == other.get_reader().get_step_index(), "deterministic step index")
 		check(reader.aggregate_population("PL") == other.get_reader().aggregate_population("PL"), "deterministic state")
@@ -130,7 +133,10 @@ func _initialize() -> void:
 		check(aggregation.complete and aggregation.total_population == count * (count - 1) / 2, "complete population")
 		check(engine.initialize(catalog, config(count)) == ERR_ALREADY_IN_USE, "repeat initialization rejected")
 		check(reader.get_region_state("R0001").population != catalog.get_population_snapshot("R0001") if count > 1 else true, "separate population state")
-		print("BENCH %d regions: init %d us; 1000 steps %d us; aggregate %d us" % [count, elapsed_init, elapsed_steps, elapsed_aggregate])
+		if large_catalog and not run_large_benchmarks:
+			print("CHECK %d regions: one step; init %d us; aggregate %d us" % [count, elapsed_init, elapsed_aggregate])
+		else:
+			print("BENCH %d regions: init %d us; %d steps %d us; aggregate %d us" % [count, elapsed_init, step_count, elapsed_steps, elapsed_aggregate])
 	var incomplete := SimulationEngine.new()
 	var missing_catalog := make_catalog(3, 1)
 	check(incomplete.initialize(missing_catalog, config(3)) == OK, "missing snapshot initialization")

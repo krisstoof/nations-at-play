@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import io
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from tools import run_tests
+
+
+class TestRunnerDiagnostics(unittest.TestCase):
+    def _run_text(self, text: str) -> tuple[str, bool]:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        log = Path(temporary.name) / "runner.log"
+        output = io.StringIO()
+        with redirect_stdout(output):
+            result = run_tests.run_process("synthetic process", [
+                sys.executable, "-c", f"print({text!r})"
+            ], Path.cwd(), log)
+        return output.getvalue(), result[1]
+
+    def test_script_error_with_zero_exit_is_failure(self) -> None:
+        output, success = self._run_text("SCRIPT ERROR: bad resource")
+        self.assertFalse(success)
+        self.assertIn("FAIL synthetic process (exit 0)", output)
+
+    def test_godot_error_with_zero_exit_is_failure(self) -> None:
+        output, success = self._run_text("ERROR: Failed loading resource: res://missing.tscn")
+        self.assertFalse(success)
+        self.assertIn("FAIL synthetic process (exit 0)", output)
+
+    def test_other_godot_error_diagnostic_with_zero_exit_is_failure(self) -> None:
+        _, success = self._run_text("ERROR: Cannot open file 'res://missing.cfg'.")
+        self.assertFalse(success)
+
+    def test_clean_zero_exit_is_pass(self) -> None:
+        output, success = self._run_text("all good")
+        self.assertTrue(success)
+        self.assertIn("PASS synthetic process (exit 0)", output)
+
+
+class TestRunnerPathsAndSkips(unittest.TestCase):
+    def test_nonexistent_godot_option_fails_main(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = str(Path(temporary) / "missing-godot")
+            with mock.patch.object(sys, "argv", ["run_tests.py", "--godot", missing]):
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(run_tests.main(), 1)
+
+    def test_nonexistent_python_option_fails_main(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = str(Path(temporary) / "missing-python")
+            with mock.patch.object(sys, "argv", ["run_tests.py", "--python", missing]):
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(run_tests.main(), 1)
+
+    def test_project_virtualenv_is_preferred_without_resolving_its_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            virtualenv_python = Path(temporary) / ".venv" / "bin" / "python"
+            virtualenv_python.parent.mkdir(parents=True)
+            virtualenv_python.write_text("placeholder", encoding="utf-8")
+            with mock.patch.object(Path, "resolve", side_effect=AssertionError("must preserve interpreter path")):
+                selected = run_tests.choose_python(None, virtualenv_python, sys.executable)
+            self.assertEqual(selected, os.path.abspath(str(virtualenv_python)))
+
+    def test_explicit_python_is_preferred_to_project_virtualenv(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            explicit = Path(temporary) / "custom-python"
+            virtualenv_python = Path(temporary) / ".venv-python"
+            explicit.write_text("placeholder", encoding="utf-8")
+            virtualenv_python.write_text("placeholder", encoding="utf-8")
+            self.assertEqual(
+                run_tests.choose_python(str(explicit), virtualenv_python, sys.executable),
+                os.path.abspath(str(explicit)),
+            )
+
+    def test_optional_gis_skip_is_allowed_when_python_tests_ran(self) -> None:
+        missing_dependencies = mock.Mock(return_value=mock.Mock(returncode=1))
+        with mock.patch.object(run_tests.subprocess, "run", missing_dependencies):
+            self.assertFalse(run_tests.python_gis_available(sys.executable, Path.cwd()))
+        self.assertEqual(run_tests.final_exit_code(failed=0, tests_run=1), 0)
+
+    def test_all_tests_skipped_cannot_return_success(self) -> None:
+        self.assertEqual(run_tests.final_exit_code(failed=0, tests_run=0), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -27,26 +27,83 @@ BENCHMARKS = (
     "tests/simulation/benchmark_migration.gd",
     "tests/simulation/benchmark_save_game.gd",
 )
+LARGE_SIMULATION_BENCHMARK = "tests/simulation/run_simulation_tests.gd"
+GODOT_CANDIDATES = ("godot", "godot4", "godot_console.exe", "godot.exe")
 ERROR_PATTERNS = (
     re.compile(r"SCRIPT ERROR|Parse Error|Division by zero", re.IGNORECASE),
     re.compile(r"RID allocations leaked|ObjectDB instances leaked", re.IGNORECASE),
+    re.compile(r"^\s*ERROR:", re.MULTILINE),
     re.compile(r"^\s*FAIL:", re.MULTILINE),
 )
 
 
-def find_executable(explicit: str | None, env_name: str, candidates: tuple[str, ...]) -> str | None:
-    configured = explicit or os.environ.get(env_name)
+def find_executable(configured: str) -> str | None:
+    """Return an absolute invocation path without resolving symlinks."""
+    candidate = Path(configured).expanduser()
+    if candidate.is_file():
+        return os.path.abspath(str(candidate))
+    found = shutil.which(configured)
+    return os.path.abspath(found) if found else None
+
+
+def choose_python(explicit: str | None, project_venv: Path, fallback: str) -> str:
+    if explicit:
+        executable = find_executable(explicit)
+        if executable is None:
+            raise FileNotFoundError(f"Python executable not found: {explicit}")
+        return executable
+    virtualenv = find_executable(str(project_venv))
+    if virtualenv:
+        return virtualenv
+    executable = find_executable(fallback)
+    if executable:
+        return executable
+    raise FileNotFoundError(f"Python executable not found: {fallback}")
+
+
+def choose_godot(explicit: str | None) -> str | None:
+    configured = explicit or os.environ.get("GODOT_BIN")
     if configured:
-        candidate = Path(configured).expanduser()
-        if candidate.is_file():
-            return str(candidate.resolve())
-        found = shutil.which(configured)
-        return found
-    for name in candidates:
+        executable = find_executable(configured)
+        if executable is None:
+            raise FileNotFoundError(f"Godot executable not found: {configured}")
+        return executable
+    for name in GODOT_CANDIDATES:
         found = shutil.which(name)
         if found:
-            return found
+            return os.path.abspath(found)
     return None
+
+
+def command_version(executable: str, label: str) -> tuple[str | None, str | None]:
+    try:
+        result = subprocess.run([executable, "--version"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                 errors="replace", check=False)
+    except OSError as error:
+        return None, f"{label} could not be started: {error}"
+    output = result.stdout.strip()
+    if result.returncode != 0:
+        return output or None, f"{label} returned exit code {result.returncode}"
+    if label == "Godot" and any(pattern.search(output) for pattern in ERROR_PATTERNS):
+        return output or None, f"{label} emitted an error diagnostic"
+    return output, None
+
+
+def final_exit_code(failed: int, tests_run: int) -> int:
+    return 1 if failed > 0 or tests_run == 0 else 0
+
+
+def python_gis_available(executable: str, cwd: Path) -> bool:
+    try:
+        result = subprocess.run(
+            [executable, "-c", "import numpy, pyproj, shapefile, shapely"],
+            cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", check=False,
+        )
+    except OSError:
+        return False
+    return result.returncode == 0
 
 
 def copy_project(destination: Path, include_generated: bool) -> None:
@@ -123,49 +180,70 @@ def run_process(label: str, command: list[str], cwd: Path, log_path: Path,
         if partial:
             print(partial.rstrip())
         return partial, False
-
-
-def godot_user_args() -> list[str]:
-    return ["--"]
+    except OSError as error:
+        output = f"{label} could not be started: {error}"
+        log_path.write_text(output + "\n", encoding="utf-8")
+        print(f"FAIL {output}")
+        return output, False
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", help="Godot 4 executable path (or set GODOT_BIN)")
-    parser.add_argument("--python", help="Python executable for GIS tests")
+    parser.add_argument("--python", help="Python executable (defaults to project .venv, then this interpreter)")
     parser.add_argument("--real", action="store_true", help="Run optional checks against local generated PRG data")
     parser.add_argument("--benchmarks", action="store_true", help="Run slower simulation benchmarks")
     args = parser.parse_args()
 
-    godot = find_executable(args.godot, "GODOT_BIN", ("godot", "godot4", "godot_console.exe", "godot.exe"))
     local_python = ROOT / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
-    python = find_executable(args.python, "PYTHON_BIN", ("python3", "python")) \
-        or (str(local_python) if local_python.is_file() else sys.executable)
+    try:
+        godot = choose_godot(args.godot)
+    except FileNotFoundError as error:
+        print(f"FAIL {error}")
+        return 1
+    try:
+        python = choose_python(args.python, local_python, sys.executable)
+    except FileNotFoundError as error:
+        print(f"FAIL {error}")
+        return 1
+
+    _, python_error = command_version(python, "Python")
+    if python_error and args.python:
+        print(f"FAIL invalid --python: {python_error}")
+        return 1
+    if python_error and python != os.path.abspath(sys.executable):
+        # A stale or non-runnable project venv may fall back to the interpreter
+        # running this script; explicit --python values never silently fall back.
+        python = find_executable(sys.executable) or sys.executable
+        _, python_error = command_version(python, "Python")
+    if python_error:
+        print(f"FAIL no runnable Python interpreter: {python_error}")
+        return 1
+
     passed = failed = skipped = 0
+    tests_run = 0
+    godot_test_sources = sorted((ROOT / "tests").rglob("run_*_tests.gd"))
+    godot_version: str | None = None
+    if godot is not None:
+        godot_version, version_error = command_version(godot, "Godot")
+        match = re.search(r"\b(\d+)\.", godot_version or "")
+        if version_error or not match or int(match.group(1)) < 4:
+            print(f"FAIL Godot version check: {version_error or godot_version or 'not Godot 4'}")
+            failed += 1
+            godot = None
+        else:
+            print(f"INFO Godot {godot_version}")
 
     with tempfile.TemporaryDirectory(prefix="nations-at-play-tests-") as temporary:
         temp_root = Path(temporary)
         project = temp_root / "project"
         include_generated = args.real and real_data_available()
         copy_project(project, include_generated)
-        godot_test_sources = sorted((ROOT / "tests").rglob("run_*_tests.gd"))
 
         if godot is None:
-            print("SKIP Godot import, smoke test, and Godot test suites (Godot 4 not found)")
+            print("SKIP Godot import, smoke test, and Godot test suites (Godot 4 unavailable)")
             skipped += 2 + len(godot_test_sources)
         else:
-            version = subprocess.run([godot, "--version"], stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                     errors="replace", check=False)
-            match = re.search(r"\b(\d+)\.", version.stdout)
-            if version.returncode != 0 or not match or int(match.group(1)) < 4:
-                print(f"FAIL Godot version check: {version.stdout.strip() or 'not Godot 4'}")
-                failed += 1
-                godot = None
-            else:
-                print(f"INFO Godot {version.stdout.strip()}")
-
-        if godot:
             import_log = temp_root / "godot-import.log"
             _, ok = run_process("Godot headless import", [godot, "--headless", "--path", str(project),
                 "--editor", "--import", "--quit", "--log-file", str(import_log)], project, import_log)
@@ -181,6 +259,7 @@ def main() -> int:
             for test_file in sorted((project / "tests").rglob("run_*_tests.gd")):
                 relative = test_file.relative_to(project).as_posix()
                 log = temp_root / (relative.replace("/", "_") + ".log")
+                tests_run += 1
                 _, ok = run_process(relative, [godot, "--headless", "--path", str(project),
                     "--script", f"res://{relative}", "--log-file", str(log)], project, log)
                 passed += int(ok)
@@ -197,33 +276,40 @@ def main() -> int:
                             skipped += 1
                             continue
                         log = temp_root / (relative.replace("/", "_") + "_real.log")
+                        tests_run += 1
                         _, ok = run_process(relative + " --real", [godot, "--headless", "--path", str(project),
                             "--script", f"res://{relative}", "--log-file", str(log), "--", "--real"], project, log)
                         passed += int(ok)
                         failed += int(not ok)
 
-            if args.benchmarks:
-                for relative in BENCHMARKS:
-                    if not (project / relative).is_file():
-                        print(f"SKIP {relative} (not present)")
-                        skipped += 1
-                        continue
-                    log = temp_root / (relative.replace("/", "_") + ".log")
-                    _, ok = run_process(relative, [godot, "--headless", "--path", str(project),
-                        "--script", f"res://{relative}", "--log-file", str(log)], project, log, timeout=600)
-                    passed += int(ok)
-                    failed += int(not ok)
+        runner_test_log = temp_root / "python-runner-tests.log"
+        tests_run += 1
+        _, ok = run_process("Python runner regression tests", [python, "-m", "unittest",
+            "discover", "-s", "tests/python", "-v"], project, runner_test_log, timeout=300)
+        passed += int(ok)
+        failed += int(not ok)
 
-        python_check = subprocess.run(
-            [python, "-c", "import numpy, pyproj, shapefile, shapely"],
-            cwd=project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", check=False,
-        )
-        if python_check.returncode != 0:
+        if godot is not None and args.benchmarks:
+            benchmark_command_specs = [(relative, []) for relative in BENCHMARKS]
+            benchmark_command_specs.append((LARGE_SIMULATION_BENCHMARK, ["--benchmarks"]))
+            for relative, extra_args in benchmark_command_specs:
+                if not (project / relative).is_file():
+                    print(f"SKIP {relative} (not present)")
+                    skipped += 1
+                    continue
+                log = temp_root / (relative.replace("/", "_") + "_benchmark.log")
+                _, ok = run_process(relative + " benchmark", [godot, "--headless", "--path", str(project),
+                    "--script", f"res://{relative}", "--log-file", str(log), *( ["--", *extra_args] if extra_args else [])],
+                    project, log, timeout=600)
+                passed += int(ok)
+                failed += int(not ok)
+
+        if not python_gis_available(python, project):
             print("SKIP Python GIS suite (install project GIS test dependencies; see tools/gis/README.md)")
             skipped += 1
         else:
             log = temp_root / "python-gis.log"
+            tests_run += 1
             _, ok = run_process("Python GIS unittest", [python, "-m", "unittest", "discover",
                 "-s", "tests/gis", "-v"], project, log, timeout=600)
             passed += int(ok)
@@ -231,8 +317,11 @@ def main() -> int:
 
     if args.real and not include_generated:
         print("INFO --real requires locally generated PRG products; no downloads are performed")
+    if tests_run == 0:
+        print("FAIL no tests were executed")
+        failed += 1
     print(f"Summary: PASS {passed} | FAIL {failed} | SKIP {skipped}")
-    return 1 if failed else 0
+    return final_exit_code(failed, tests_run)
 
 
 if __name__ == "__main__":
