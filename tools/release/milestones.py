@@ -5,9 +5,9 @@ import subprocess
 
 REPO = "krisstoof/nations-at-play"
 PLAN = [
-    ("M2", "v0.1.0", "Polska", [15,16,17,18,19,20,21,53], "2026-12-23"),
-    ("M3", "v0.2.0", "Europa", [22,23,24,25,26,27,28,54], "2027-02-26"),
-    ("M4", "v0.3.0", "Gospodarka i przemysł", list(range(55,61)), None),
+    ("M2", "v0.1.0", "Polska", [15,16,17,18,19,20,21,53], "2026-12-17"),
+    ("M3", "v0.2.0", "Europa", [22,23,24,25,26,27,28,54], "2026-12-23"),
+    ("M4", "v0.3.0", "Gospodarka i przemysł", list(range(55,61)), "2027-01-08"),
     ("M5", "v0.4.0", "Ludność i miasta", [61], None),
     ("M6", "v0.5.0", "Polityka", [62], None),
     ("M7", "v0.6.0", "Handel i dyplomacja", [63], None),
