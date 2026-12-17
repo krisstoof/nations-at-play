@@ -1,0 +1,60 @@
+name: Publish tested M2 Windows archive
+on:
+  push:
+    branches: [release/m2-v0.1.0]
+    paths: [.github/workflows/m2-once.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-v0.1.0
+          github-token: ${{ github.token }}
+          run-id: 50061304487
+      - name: Verify identical files and publish v0.1.0 once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE: 756eac6e5f171e6d5a216e66d680f1a96e64d02d
+        run: |
+          set -euo pipefail
+          archive=Nations-at-Play-v0.1.0-windows-x64.zip
+          echo "a6603698ee7960a0d71f640486c556dbc7ccdd763b264972abe149ff39cd1064  $archive" | sha256sum -c
+          test "$(cat SHA256SUMS)" = "a6603698ee7960a0d71f640486c556dbc7ccdd763b264972abe149ff39cd1064  $archive"
+          test "$(unzip -p "$archive" BUILD.txt | sed -n 2p)" = "$SOURCE"
+          test "$(gh api repos/$GH_REPO/actions/runs/50061304487 --jq .conclusion)" = success
+          tags=$(gh api repos/$GH_REPO/git/matching-refs/tags/v0.1.0 --jq '.[].ref')
+          if grep -Fxq refs/tags/v0.1.0 <<< "$tags"; then exit 1; fi
+          if gh release view v0.1.0 >/dev/null 2>&1; then exit 1; fi
+          cat > notes.md <<'END'
+          ## M2 · Pierwsza kampania w Polsce
+          
+          Wybierz jedno z 16 województw, zaplanuj inwestycję w infrastrukturę i przyspiesz czas. Obserwuj, jak zmieniają się produkcja, finanse i migracje po zamknięciu miesiąca. Możesz zapisać kampanię w trakcie inwestycji i wrócić do niej później.
+          
+          ### Uruchomienie na Windows x64
+          
+          1. Pobierz **Nations-at-Play-v0.1.0-windows-x64.zip** z sekcji Assets. Pliki Source code zawierają źródła projektu.
+          2. Rozpakuj całe archiwum do nowego folderu. Pozostaw pliki EXE i PCK razem.
+          3. Uruchom **NationsAtPlay.exe**. Edytor Godot nie jest wymagany. Paczka jest niepodpisana. Sumę SHA-256 znajdziesz w SHA256SUMS.
+          
+          ### Zakres i ograniczenia
+          
+          - Mapa Polski na poziomie województw, warstwy administracyjna i ludnościowa, aktywna pauza i regulacja czasu.
+          - Prototyp ma uproszczoną gospodarkę. Parametry symulacji służą do testowania rozgrywki. Wydanie nie obejmuje powiatów ani gry międzynarodowej.
+          - Zalecamy nową kampanię i zachowanie kopii wcześniejszych zapisów roboczych. Nie potwierdzono ich zgodności ze wszystkimi kompilacjami.
+          - Testy startu wykonano w trybie headless. Nie obejmują oceny grafiki na komputerze gracza.
+          
+          Granice GUGiK PRG 2025, podział GUS TERYT/TERC na 01.01.2025, ludność GUS na 31.12.2024. [Źródła i opracowanie](https://github.com/krisstoof/nations-at-play/blob/v0.1.0/ATTRIBUTIONS.md) · [Poradnik](https://github.com/krisstoof/nations-at-play/blob/v0.1.0/docs/wiki/Pierwsza-kampania.md)
+          
+          Godot 4.8 stable · 756eac6e5f171e6d5a216e66d680f1a96e64d02d
+          
+          [Odbiór M2](https://github.com/krisstoof/nations-at-play/issues/53) · [Kompilacja i testy](https://github.com/krisstoof/nations-at-play/actions/runs/50061304487)
+          END
+          gh release create v0.1.0 --target "$SOURCE" --title "Nations at Play v0.1.0 – Polska (M2)" --notes-file notes.md "$archive" SHA256SUMS
+          gh release view v0.1.0 --json url,isDraft,assets,tagName --jq '{url,isDraft,tagName,files:[.assets[]|{name,size,digest}]}'
+          test "$(gh api repos/$GH_REPO/commits/v0.1.0 --jq .sha)" = "$SOURCE"
