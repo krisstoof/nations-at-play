@@ -18,14 +18,20 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 		var id: Variant = snapshot.get("region_id")
 		if not id is String or id.is_empty() or by_id.has(id):
 			return _failure("invalid_snapshot")
-		if not snapshot.get("population_known", false):
+		var country_id: Variant = snapshot.get("country_id")
+		var population_known: Variant = snapshot.get("population_known", false)
+		var infrastructure_index: Variant = snapshot.get("infrastructure_index")
+		if not country_id is String or country_id.is_empty() or not population_known is bool \
+				or not infrastructure_index is int or infrastructure_index < 0 or infrastructure_index > 100:
+			return _failure("invalid_snapshot")
+		if not population_known:
 			by_id[id] = snapshot.duplicate(true)
 			ids.append(id)
 			unknown_ids.append(id)
 			continue
 		var population: Variant = snapshot.get("population")
 		var housing: Variant = snapshot.get("housing_capacity_people")
-		var infra: Variant = snapshot.get("infrastructure_index")
+		var infra: Variant = infrastructure_index
 		if not population is int or population < 0 or not housing is int or housing < 0 \
 				or not infra is int or infra < 0 or infra > 100:
 			return _failure("invalid_snapshot")
