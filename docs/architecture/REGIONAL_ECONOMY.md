@@ -12,6 +12,8 @@ Okres finansowy obejmuje dni rozliczone przez kroki symulacji. Saldo zamknięcia
 
 ## Konfiguracja, źródła i ograniczenia
 
+Bieżące i ostatnie księgi okresów, saldo oraz parametry kalkulatora są przechowywane w [zapisie kampanii](SAVE_GAME.md), aby wznowienie nie naliczało ponownie dochodu za rozliczone dni.
+
 Wartości `employment_rate_bps=4500`, `daily_output_per_worker_pln=200`, `effective_tax_rate_bps=1000`, `investment_allocation_bps=100`, infrastruktura bazowa `25` oraz bonus `50 bps/punkt` są stałymi balansu gry w `scripts/simulation/economy_config.gd`. Nie pochodzą z GUS. Populacja pochodzi z istniejącego katalogu scenariusza i jego `PopulationSnapshot`, a potem z mutowalnego `PopulationState`; bieżące obliczenia nie zastępują danych historycznych. Brak populacji nie jest zamieniany na zero. Dostępne regiony są agregowane bez podwójnego liczenia ADM1/ADM2, a wynik państwa wskazuje niekompletne pokrycie.
 
 Walidator wyznacza produktywność dla obu końców infrastruktury (0 i 100), korzystając z liniowości wzoru. Odrzuca konfigurację, gdy minimum produktywności jest niedodatnie albo maksimum nie mieści się w int64. Kalkulator ponownie odrzuca niedodatnią produktywność przed dzieleniem, niezależnie od walidacji konfiguracji.

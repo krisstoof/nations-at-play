@@ -6,6 +6,8 @@ Górny pasek pobiera nazwę państwa z katalogu i datę z silnika symulacji. Dat
 
 Górny pasek pokazuje budżet inwestycyjny państwa. Panel aktywnego województwa udostępnia wycenę i uruchomienie inwestycji oraz postęp zlecenia. Zmiana zaznaczenia zamyka formularz; dane i walidacja pochodzą z silnika, zgodnie z [opisem inwestycji](INFRASTRUCTURE_INVESTMENTS.md).
 
+Menu gry otwierane przyciskiem „Menu” zawiera wznowienie oraz cztery sloty zapisu/odczytu. F5 zapisuje kampanię do szybkiego slotu, F9 otwiera potwierdzenie odczytu, a Escape zamyka kolejno potwierdzenie, okno zapisu, finanse i szczegóły regionu, po czym otwiera menu. W czasie wpisywania nazwy F5/F9 nie przejmują klawiszy. Zapisy i odświeżanie UI opisuje [architektura zapisów](SAVE_GAME.md).
+
 Wysokości pasków wynikają z bieżącego układu kontrolek i wyznaczają pionowe granice MapArea oraz panelu terytorium. Panel warstw po zwinięciu zachowuje oba tryby i chowa legendę. Legenda zajmuje wysokość treści do limitu dostępnego między paskami, a po osiągnięciu limitu jest przewijana. Aktualna szerokość selektora wyznacza lewą krawędź `get_camera_fit_rect()`. Otwarty panel terytorium zmniejsza szerokość MapArea. Kamera przy zmianie obszaru zachowuje logiczny zoom i punkt widoku w granicach dopuszczalnego przesunięcia. Etykiety uwzględniają prostokąty selektora, kompasu i ostrzeżenia w układzie MapArea. Dolny pasek skaluje linijkę z efektywnej skali kamery i pokazuje osobno jej mnożnik logiczny.
 
 Brak opcjonalnych danych pokazuje ostrzeżenie pod nagłówkiem. Szczegóły są dostępne w dymku oraz logu. Przycisk × zwija ostrzeżenie, a przycisk „Ostrzeżenia” rozwija je ponownie. Błąd wymaganej geometrii wskazuje polecenie regeneracji.

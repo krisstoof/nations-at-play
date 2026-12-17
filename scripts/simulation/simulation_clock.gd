@@ -44,6 +44,37 @@ func get_fractional_usec() -> float:
 	return _fraction
 
 
+func export_save_state() -> Dictionary:
+	return {"paused": _paused, "speed": _speed, "day_usec": _day_usec,
+		"max_steps": _max_steps, "accumulated_usec": _accumulated,
+		"fractional_usec": _fraction}
+
+
+## Restore the exact accumulator but default to a safe paused state. The saved
+## pause flag remains in the payload as session metadata and is never auto-run.
+func restore_save_state(state: Dictionary) -> Error:
+	if _engine == null or not is_valid_save_state(state):
+		return ERR_INVALID_DATA
+	set_speed(state.speed)
+	_day_usec = state.day_usec
+	_max_steps = state.max_steps
+	_accumulated = state.accumulated_usec
+	_fraction = state.fractional_usec
+	set_paused(true)
+	return OK
+
+
+static func is_valid_save_state(state: Dictionary) -> bool:
+	return state.get("paused") is bool and state.get("speed") is int \
+		and state.speed in [1, 2, 4] and state.get("day_usec") is int \
+		and state.day_usec >= 1 and state.day_usec <= 1000000000000000 \
+		and state.get("max_steps") is int and state.max_steps >= 1 and state.max_steps <= 1000 \
+		and state.get("accumulated_usec") is int and state.accumulated_usec >= 0 \
+		and state.accumulated_usec <= MAX_ACCUMULATOR \
+		and state.get("fractional_usec") is float and is_finite(state.fractional_usec) \
+		and state.fractional_usec >= -1.0 and state.fractional_usec < 1.0
+
+
 func set_paused(value: bool) -> void:
 	if _paused != value:
 		_paused = value

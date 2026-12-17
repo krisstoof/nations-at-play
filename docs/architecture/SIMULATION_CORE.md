@@ -12,7 +12,7 @@ Każdy wynik polecenia zawiera `success`, `error`, `step_index` i `changed_regio
 
 Panel, legenda i choroplety czytają bieżącą populację z tego samego czytnika. Dane historyczne opisujące pochodzenie pozostają w katalogu. Gdy wartość odbiega od bazowego pomiaru, panel oznacza ją jako stan symulacji, a legenda nie przypisuje jej daty GUS. Wartości pochodne udziału i gęstości korzystają z bieżącej populacji. Przy braku pełnego agregatu udział kraju nie jest wyświetlany.
 
-Stan przygotowany dla przyszłego zapisu obejmuje ID scenariusza, liczbę kroków i `RegionState` pod stabilnymi ID. Geometria, siatki, zaznaczenie, kamera i LOD należą do warstw poza symulacją. Zapis na dysk będzie przedmiotem #20.
+Silnik udostępnia `export_save_state()` i kontrolowane, atomowe `restore_save_state()` dla serializacji dynamicznego stanu. Geometria, siatki, zaznaczenie, kamera i LOD nie należą do symulacji; widok jest osobnym fragmentem pliku. Zob. [format zapisów](SAVE_GAME.md).
 
 Uruchom test niezależny od mapy:
 

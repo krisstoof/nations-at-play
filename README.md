@@ -76,6 +76,8 @@ Szczegóły trybu administracyjnego i choroplety ludności opisuje [architektura
 
 [Architektura HUD](docs/architecture/GAME_HUD.md) opisuje sterowanie paskiem warstw, układ interfejsu i weryfikację sceny.
 
+[Zapis i odczyt kampanii](docs/architecture/SAVE_GAME.md) opisuje wersjonowany format `.napsave`, zgodność danych, kopie bezpieczeństwa oraz ręczne sloty zapisu.
+
 ## Granice administracyjne Polski
 Starsze zestawy bez `map_meshes.json` wymagają ponownego importu, bo siatki są wymagane do renderowania. Bez opcjonalnych produktów ADM2 mapa województw nadal działa. Po [przygotowaniu środowiska Python](tools/gis/README.md) wygeneruj lokalny zestaw i uruchom testy z katalogu projektu. Pełny import powiatów wymaga pobrania historycznego TERC 2025-01-01 z eTERYT; [instrukcja importu](tools/gis/README.md#terc-2025-i-import-adm1-bez-powiatow) opisuje weryfikację SHA-256. Aby wygenerować mapę województw bez TERC, dodaj `--adm1-only`.
 

@@ -3,6 +3,7 @@ extends PanelContainer
 signal pause_requested
 signal speed_requested(speed: int)
 signal step_requested
+signal game_menu_requested
 
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 
@@ -34,6 +35,11 @@ func _ready() -> void:
 	row.add_child(title)
 	_country.theme_type_variation = &"Secondary"
 	row.add_child(_country)
+	var game_menu := Button.new()
+	game_menu.text = "Menu"
+	game_menu.tooltip_text = "Zapis i odczyt gry"
+	game_menu.pressed.connect(func() -> void: game_menu_requested.emit())
+	row.add_child(game_menu)
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -139,8 +145,15 @@ func _short_money(amount: int) -> String:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _finance_panel.visible and event is InputEventKey and event.pressed \
 			and not event.echo and event.keycode == KEY_ESCAPE:
-		_finance_panel.hide()
+		close_finances()
 		get_viewport().set_input_as_handled()
+
+
+func close_finances() -> bool:
+	if not _finance_panel.visible:
+		return false
+	_finance_panel.hide()
+	return true
 
 
 

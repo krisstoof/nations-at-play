@@ -44,6 +44,23 @@ func get_camera_state() -> CameraState:
 	return camera_state
 
 
+func restore_view(position: Vector2, zoom: float) -> bool:
+	if not _configured or not position.is_finite() or not is_finite(zoom) \
+			or zoom < camera_state.min_zoom or zoom > camera_state.max_zoom:
+		return false
+	camera_state.stop_zoom_animation()
+	camera_state.zoom = zoom
+	camera_state.target_zoom = zoom
+	camera_state.position = position
+	camera_state._clamp_position()
+	set_process(false)
+	_end_drag()
+	_cancel_pending_click()
+	_apply_transform()
+	view_changed.emit(camera_state.get_effective_scale())
+	return true
+
+
 func set_viewport_size(viewport_size: Vector2) -> bool:
 	if not _configured or not camera_state.set_viewport_size(viewport_size):
 		return false

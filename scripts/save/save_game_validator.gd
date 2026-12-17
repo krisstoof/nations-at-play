@@ -1,0 +1,72 @@
+extends RefCounted
+
+const Codec = preload("res://scripts/save/save_game_codec.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
+
+
+static func validate_document(document: Dictionary, expected_compatibility: Dictionary = {}) -> Dictionary:
+	if document.get("format_version") != Codec.FORMAT_VERSION:
+		return {"success": false, "error": "UNSUPPORTED_VERSION"}
+	if not document.get("metadata") is Dictionary or not document.get("compatibility") is Dictionary \
+			or not document.get("payload") is Dictionary:
+		return {"success": false, "error": "INVALID_FORMAT"}
+	var compatibility: Dictionary = document.compatibility
+	for key in ["scenario_id", "country_id", "dataset_id", "dataset_schema_version",
+			"administrative_reference_date", "population_dataset_id", "simulation_rules_version",
+			"active_region_ids", "population_baseline_sha256", "rules_fingerprint", "fingerprint"]:
+		if not compatibility.has(key):
+			return {"success": false, "error": "MISSING_REQUIRED_FIELD"}
+	for key in ["scenario_id", "country_id", "dataset_id", "population_dataset_id", "simulation_rules_version"]:
+		if not compatibility.get(key) is String or compatibility[key].is_empty():
+			return {"success": false, "error": "INVALID_COMPATIBILITY"}
+	if not compatibility.get("dataset_schema_version") is int \
+			or not compatibility.get("active_region_ids") is Array \
+			or not compatibility.get("administrative_reference_date") is String \
+			or not DomainDate.is_valid(compatibility.administrative_reference_date):
+		return {"success": false, "error": "INVALID_COMPATIBILITY"}
+	for key in ["population_baseline_sha256", "rules_fingerprint", "fingerprint"]:
+		if not compatibility.get(key) is String or compatibility[key].length() != 64 \
+				or not compatibility[key].is_valid_hex_number(false):
+			return {"success": false, "error": "INVALID_COMPATIBILITY"}
+	var seen_region_ids := {}
+	var previous_id := ""
+	for region_id in compatibility.active_region_ids:
+		if not region_id is String or region_id.is_empty() or seen_region_ids.has(region_id) \
+				or (not previous_id.is_empty() and region_id < previous_id):
+			return {"success": false, "error": "INVALID_COMPATIBILITY"}
+		seen_region_ids[region_id] = true
+		previous_id = region_id
+	for key in expected_compatibility:
+		if compatibility.get(key) != expected_compatibility[key]:
+			return {"success": false, "error": "INCOMPATIBLE_DATASET"}
+	var payload: Dictionary = document.payload
+	if not payload.get("simulation") is Dictionary or not payload.get("clock") is Dictionary \
+			or not payload.get("view") is Dictionary:
+		return {"success": false, "error": "MISSING_REQUIRED_FIELD"}
+	var view: Dictionary = payload.view
+	if view.size() > 16 or not view.get("camera_x") is float or not view.get("camera_y") is float \
+			or not view.get("zoom") is float or not is_finite(view.camera_x) or not is_finite(view.camera_y) \
+			or view.zoom < 1.0 or view.zoom > 16.0 or not view.get("map_mode") is int \
+			or view.map_mode not in [0, 1] or not view.get("selected_region_id") is String \
+			or not view.get("legend_expanded") is bool:
+		return {"success": false, "error": "INVALID_VIEW_STATE"}
+	var metadata: Dictionary = document.metadata
+	if metadata.get("format_version") != document.format_version:
+		return {"success": false, "error": "INVALID_METADATA"}
+	for key in ["save_id", "save_name", "scenario_id", "country_id", "game_date", "created_utc", "modified_utc"]:
+		if not metadata.get(key) is String or metadata[key].is_empty():
+			return {"success": false, "error": "INVALID_METADATA"}
+	if metadata.save_id.length() > 128 or metadata.save_name.length() > 80 \
+			or metadata.scenario_id.length() > 128 or metadata.country_id.length() > 16 \
+			or not DomainDate.is_valid(metadata.game_date) \
+			or not metadata.get("app_version") is String:
+		return {"success": false, "error": "INVALID_METADATA"}
+	var simulation: Dictionary = payload.simulation
+	if simulation.get("scenario_id") != metadata.scenario_id \
+			or simulation.get("country_id") != metadata.country_id \
+			or simulation.get("current_date") != metadata.game_date:
+		return {"success": false, "error": "INVALID_METADATA"}
+	if not metadata.get("step_index") is int or metadata.step_index < 0 \
+			or simulation.get("step_index") != metadata.step_index:
+		return {"success": false, "error": "INVALID_METADATA"}
+	return {"success": true, "error": ""}

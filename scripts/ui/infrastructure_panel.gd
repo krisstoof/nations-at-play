@@ -73,6 +73,18 @@ func set_region(id: String, region_name: String) -> void:
 	refresh()
 
 
+func is_form_open() -> bool:
+	return _form_open and visible
+
+
+func close_form() -> bool:
+	if not is_form_open():
+		return false
+	_form_open = false
+	refresh()
+	return true
+
+
 func _command() -> Dictionary:
 	return {"type": "start_infrastructure_investment", "region_id": _region_id,
 		"scale": ["SMALL", "MEDIUM", "LARGE"][_scale.selected]}
