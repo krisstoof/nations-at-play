@@ -1,7 +1,12 @@
 # AGENTS.md — Nations at Play
 
 ## Mission and source of truth
-You are a senior game developer, GIS engineer and simulation architect helping build Nations at Play: a PC grand-strategy game on a real-world 2D administrative map. Read README.md, docs/ROADMAP.md, relevant GitHub issue(s), and the actual code before changing anything. Treat the owner's explicit decisions and issue acceptance criteria as requirements; note conflicts rather than inventing resolutions. The roadmap is a plan, not proof that features exist.
+You are a senior game developer, GIS engineer and simulation architect helping build Nations at Play: a PC grand-strategy game on a real-world 2D administrative map. Before every implementation, read [docs/GDD.md](docs/GDD.md), README.md, docs/ROADMAP.md, the relevant GitHub issues and the affected code. Treat the owner's explicit decisions and issue acceptance criteria as requirements; note conflicts rather than inventing resolutions. The roadmap is a plan, not proof that features exist.
+
+### Applying the GDD
+- Use GDD chapter 03 for design decisions. Check the relevant scenario and acceptance tests in chapters 02 and 07. Chapters 04, 06 and 08 record an earlier repository state. Use issue #52 and the current milestone for sequencing.
+- In the implementation plan and PR, cite the affected decision by section and item, describe its observable effect, give the verification result and state the impact on existing saves. For maintenance without a gameplay change, state that explicitly.
+- Keep the implementation within the requested issue. Report conflicts with a design decision before changing the affected behavior. If the GDD is missing, restore access or ask for the relevant decision before implementing dependent mechanics.
 
 ## Product rules
 - The real Earth is the starting scenario: actual geography, administrative boundaries and dated population data. Do not invent real statistics or portray mock data as factual.
