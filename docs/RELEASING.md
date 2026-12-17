@@ -1,10 +1,10 @@
 # Wydania Nations at Play
 
-[Plan #52](https://github.com/krisstoof/nations-at-play/issues/52) obejmuje M2–M12. Przeglądy gotowości nie publikują wydań. M3 ma dwie alfy w ramach jednego etapu, M12 obejmuje RC i 1.0. Terminy M2 i M3 pochodzą z planu. Etapy bez ustalonego dnia nie mają daty.
+[Plan #52](https://github.com/krisstoof/nations-at-play/issues/52) obejmuje M2–M12. Przeglądy gotowości nie publikują wydań. M3 ma dwie alfy w ramach jednego etapu, M12 obejmuje RC i 1.0. Terminy M2–M4 pochodzą z planu. Etapy bez ustalonego dnia nie mają daty.
 
 ## Milestones
 
-Po scaleniu zmiany tools/release/milestones.py do main workflow „Synchronizuj milestones” tworzy brakujące etapy i przypisuje wskazane zadania, także ukończone. #52 jest wspólnym indeksem i pozostaje bez przypisania. Skrypt nie przenosi zadań z innych etapów, nie otwiera ponownie zamkniętych etapów i nie nadpisuje ich dat. Konflikty wymagają przeglądu logu. Ponowienie jest bezpieczne.
+Po scaleniu zmiany tools/release/milestones.py do main workflow „Synchronizuj milestones” tworzy brakujące etapy i przypisuje wskazane zadania, także ukończone. #52 jest wspólnym indeksem i pozostaje bez przypisania. Skrypt nie przenosi zadań z innych etapów, nie otwiera ponownie zamkniętych etapów i zachowuje ręcznie ustawione terminy spoza poprzedniego planu. Dla aktywnych etapów aktualizuje poprzednie daty M2 i M3 oraz pusty termin M4 zgodnie z #52. Konflikty wymagają przeglądu logu. Ponowienie jest bezpieczne.
 
 W Actions można uruchomić podgląd ręcznie na main. Pole apply włącza zapis z uprawnieniem issues: write. Alternatywnie po zalogowaniu w GitHub CLI uruchom z katalogu repozytorium:
 
