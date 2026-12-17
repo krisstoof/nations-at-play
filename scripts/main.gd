@@ -43,6 +43,7 @@ var _mode_reveal_generation := 0
 var _meters_per_map_unit := 0.0
 var _population_cache := {}
 var _investment_notice: VBoxContainer
+var _investment_notice_scroll: ScrollContainer
 var _investment_report_panel: InvestmentReportPanel
 var _save_service: SaveGameService
 var _save_panel: SaveGamePanel
@@ -56,6 +57,7 @@ func _ready() -> void:
 	map_mode_selector.resized.connect(_on_map_area_resized)
 	map_mode_selector.collapse_changing.connect(_schedule_layout_reveal)
 	status.exclusions_changed.connect(_refresh_labels_after_layout)
+	status.exclusions_changed.connect(_queue_investment_notice_layout)
 	_layout_hud()
 	resized.connect(_on_main_resized)
 	camera.resized.connect(_on_map_area_resized)
@@ -181,10 +183,14 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	$TopBar.set_investment_budget(country_id, simulation_engine.get_investment_budget(country_id))
 	$TopBar.configure_finances(simulation_engine.get_reader(), country_id)
 	simulation_engine.economy_changed.connect(func(_country_id): $TopBar.call("_refresh_finances"))
+	_investment_notice_scroll = ScrollContainer.new()
+	_investment_notice_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_investment_notice_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_investment_notice_scroll)
 	_investment_notice = VBoxContainer.new()
 	_investment_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_investment_notice.position = Vector2(260, 70)
-	add_child(_investment_notice)
+	_investment_notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_investment_notice_scroll.add_child(_investment_notice)
 	$TopBar.investment_reports_requested.connect(_open_investment_reports)
 	_investment_report_panel = InvestmentReportPanel.new()
 	_investment_report_panel.set_anchors_preset(Control.PRESET_CENTER)
@@ -197,6 +203,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		var definition = data.get_catalog().get_region(order.region_id)
 		var notice := Label.new()
 		notice.mouse_filter = Control.MOUSE_FILTER_STOP
+		notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		notice.text = "%s: inwestycja ukończona · otwórz raport" % definition.name
 		notice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var report_id: String = order.order_id
@@ -205,9 +212,11 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 				_open_investment_report(report_id)
 		)
 		_investment_notice.add_child(notice)
+		_queue_investment_notice_layout()
 		get_tree().create_timer(4.0).timeout.connect(func():
 			if is_instance_valid(notice):
-				notice.queue_free())
+				notice.queue_free()
+				_queue_investment_notice_layout())
 	)
 	simulation_engine.investment_report_created.connect(func(report):
 		_investment_report_panel.add_report(report)
@@ -399,6 +408,7 @@ func _layout_hud() -> void:
 		status.size = Vector2(320.0, 0.0)
 		status.position = (size - status.size) * 0.5
 	_on_map_area_resized()
+	_queue_investment_notice_layout()
 
 
 func _on_panel_open_changed(is_open: bool) -> void:
@@ -412,6 +422,7 @@ func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
 	region_info_panel.set_panel_width(width)
 	camera.offset_right = -width if is_open else 0.0
 	atlas_overlay.set_reserved_right_width(width if is_open else 0.0)
+	_queue_investment_notice_layout()
 	if is_open and reveal_on_open:
 		_schedule_selected_region_reveal()
 	_refresh_labels_after_layout()
@@ -421,6 +432,29 @@ func _on_map_area_resized() -> void:
 	if camera != null and camera.camera_state != null:
 		camera.set_fit_rect(get_camera_fit_rect())
 	_refresh_labels_after_layout()
+	_queue_investment_notice_layout()
+
+
+func _queue_investment_notice_layout() -> void:
+	if _investment_notice_scroll != null:
+		call_deferred("_layout_investment_notices")
+
+
+func _layout_investment_notices() -> void:
+	if _investment_notice_scroll == null or not is_inside_tree():
+		return
+	var margin := 12.0
+	var left := map_mode_selector.position.x + map_mode_selector.size.x + margin
+	var right := size.x - (_panel_width() if region_info_controller != null and region_info_controller.is_open() else 0.0) - margin
+	var width := minf(440.0, maxf(120.0, right - left))
+	var x := left
+	var y: float = $TopBar.size.y + margin
+	var notice_band := Rect2(x, y, width, maxf(0.0, size.y - $BottomBar.size.y - y))
+	if status.visible and notice_band.intersects(status.get_rect()):
+		y = maxf(y, status.position.y + status.size.y + margin)
+	var available := maxf(0.0, size.y - $BottomBar.size.y - margin - y)
+	_investment_notice_scroll.position = Vector2(x, y)
+	_investment_notice_scroll.size = Vector2(width, minf(available, maxf(32.0, _investment_notice.get_combined_minimum_size().y)))
 
 
 func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
@@ -459,9 +493,12 @@ func _show_investment_report_region(region_id: String) -> void:
 	if selection_controller == null:
 		return
 	_investment_report_panel.hide()
+	var already_selected := selection_controller.get_selected_region_id() == region_id
 	selection_controller.get_selection_state().select(region_id)
 	if region_info_controller != null:
 		region_info_controller.refresh_selected_state()
+		if already_selected:
+			_schedule_selected_region_reveal()
 
 
 func _on_camera_user_interaction() -> void:
@@ -580,6 +617,10 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ESCAPE:
 		if _save_panel.handle_escape():
+			get_viewport().set_input_as_handled()
+			return
+		if _investment_report_panel != null and _investment_report_panel.visible:
+			_investment_report_panel.hide()
 			get_viewport().set_input_as_handled()
 			return
 		if $TopBar.close_finances():

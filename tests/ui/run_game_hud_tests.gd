@@ -292,10 +292,52 @@ func _run() -> void:
 	_check(main.selection_controller.get_selected_region_id() == region_id,
 		"report can navigate to the correct selected region")
 	_check(main.region_info_controller.is_open(), "report opens the selected region panel")
+	await _settle()
+	# The offline fixture contains only one region whose bounds equal the whole map.
+	# Add surrounding map space so that panning can move this region out of view.
+	var original_map_bounds: Rect2 = main.camera.camera_state.map_bounds
+	if not real:
+		main.camera.camera_state.map_bounds = original_map_bounds.grow(20.0)
+	main.camera.zoom_at(main.camera.size / 2.0, 16.0)
+	main.camera._process(2.0)
+	var selected_bounds: Rect2 = main.selection_controller.get_selected_region_bounds()
+	main.camera.pan_by(Vector2(-100000, -100000))
+	var outside: bool = not main.camera.get_visible_map_rect().intersects(selected_bounds)
+	if not outside:
+		main.camera.pan_by(Vector2(200000, 200000))
+		outside = not main.camera.get_visible_map_rect().intersects(selected_bounds)
+	_check(outside, "selected region moved completely outside camera")
+	top._investment_reports_button.pressed.emit()
+	main._investment_report_panel._show_region_button.pressed.emit()
+	await _settle()
+	_check(main.camera.get_visible_map_rect().intersects(selected_bounds), "show region reveals already selected region")
+	top._investment_reports_button.pressed.emit()
+	main._input(escape)
+	_check(not main._investment_report_panel.visible and main.region_info_controller.is_open()
+		and main.selection_controller.get_selected_region_id() == region_id, "Escape closes report while retaining region panel and selection")
+	main.camera.camera_state.map_bounds = original_map_bounds
+	main.camera.reset_view()
+	for i in 3:
+		var long_notice := Label.new()
+		long_notice.text = "zachodniopomorskie: inwestycja ukończona · otwórz raport"
+		long_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		main._investment_notice.add_child(long_notice)
 	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		viewport.size = resolution
+		main._queue_investment_notice_layout()
 		top._investment_reports_button.pressed.emit()
 		await _settle()
+		var notice_rect: Rect2 = main._investment_notice_scroll.get_global_rect()
+		_check(viewport.get_visible_rect().encloses(notice_rect), "notifications fit viewport %s" % resolution)
+		for obstacle in [top, selector, territory, main.status, bottom]:
+			if obstacle.visible:
+				_check(not notice_rect.intersects(obstacle.get_global_rect()), "notifications avoid overlay %s at %s" % [obstacle.name, resolution])
+		if "--capture" in OS.get_cmdline_user_args():
+			main._investment_report_panel.hide()
+			await RenderingServer.frame_post_draw
+			var notice_path := "res://.godot/investment-notices-%dx%d.png" % [resolution.x, resolution.y]
+			_check(viewport.get_texture().get_image().save_png(notice_path) == OK, "%s notices screenshot" % resolution)
+			main._investment_report_panel.show()
 		var report_rect: Rect2 = top._investment_reports_button.get_global_rect()
 		_check(top.get_global_rect().encloses(report_rect), "reports button inside top bar %s" % resolution)
 		for control in [top._game_menu, top._finance_button, top._date, top._pause, top._step] + top._speeds.values():
