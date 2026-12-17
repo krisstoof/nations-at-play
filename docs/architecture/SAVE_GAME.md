@@ -1,0 +1,87 @@
+# Zapis i odczyt kampanii
+
+## Zakres i granice
+
+Zapis kampanii jest niezależnym od scen formatem danych. `SimulationEngine.export_save_state()` udostępnia kontrolowaną migawkę, a `restore_save_state()` waliduje i zatwierdza pełną paczkę aktywnych regionów. `SaveGameSnapshot`, `SaveGameCodec`, `SaveGameValidator`, `SaveGameRepository` i `SaveGameService` rozdzielają przygotowanie danych, kodowanie, walidację, pliki i koordynację. UI nie odczytuje pól prywatnych silnika.
+
+Nie zapisuje się katalogu świata, geometrii, siatek, scen, węzłów, sygnałów, rendererów ani obiektów Godota. Bazowa geografia i historyczne migawki ludności pozostają niezmienione. Dynamiczne stany regionów są wiązane ze stabilnym `region_id`; nieaktywne ADM2 nie są odtwarzane.
+
+## Format v1 i precyzja
+
+Plik ma rozszerzenie `.napsave`, jest tekstem JSON UTF-8 i zawiera `format_version`, `metadata`, `compatibility`, `payload` i `checksum`. Wersja v1 nie wykonuje fikcyjnych migracji; nieznana wersja zwraca `UNSUPPORTED_VERSION`. Jeden punkt (`SaveGameService`) będzie właścicielem przyszłych migracji.
+
+Metadane zawierają ID i nazwę zapisu, wersję formatu i aplikacji, scenariusz, kraj, datę i krok gry oraz znaczniki UTC utworzenia i modyfikacji. Czas systemowy nie trafia do symulacji.
+
+Każda wartość typu `int` w payloadzie jest kodowana jako obiekt `{"$int64":"-123"}`. Parser sprawdza kanoniczny zapis dziesiętny oraz zakres signed int64 przed konwersją. Zapobiega to pośredniemu zaokrągleniu liczb powyżej 2^53. Ułamkowa reszta zegara pozostaje skończonym `float`, gdyż jest wielkością ułamkową. Klucze słowników są sortowane do kanonicznej reprezentacji; kolejność tablic, m.in. regionów i zleceń, jest stabilna.
+
+SHA-256 obejmuje kanoniczny dokument bez pola `checksum`. Najpierw weryfikowana jest integralność, potem struktura, zgodność danych i semantyka domenowa. Hash wykrywa przypadkowe uszkodzenie, nie jest ochroną przed edycją zapisu przez gracza. Plik jest ograniczony do 64 MiB i 1 000 000 elementów.
+
+## Zgodność zestawu danych
+
+Fingerprint uwzględnia scenariusz i kraj, `dataset_id`, wersję schematu, datę referencyjną podziału, jawne ID datasetu populacyjnego, wersję oraz fingerprint domyślnych reguł symulacji, posortowaną listę aktywnych regionów oraz SHA-256 bazowych stanów populacji (ID, dostępność, wartość, źródło i data). Nie zależy od ścieżek lokalnych, etykiet, stylu mapy, LOD ani geometrii renderowanej. Wersję reguł należy podnieść przy zmianie znaczenia zapisywanego stanu.
+
+Właściciel i kontrolujący zapisani są oddzielnie od bazowego katalogu. Zapis przeznaczony dla innego fingerprintu nie jest odtwarzany.
+
+## Trwały i pochodny stan
+
+Silnik eksportuje datę scenariusza, datę bieżącą, indeks kroku, częściowy okres, ostatnie podsumowanie, kraj i saldo, licznik ID, aktywne inwestycje, finanse bieżącego i ostatniego okresu, konfiguracje gospodarki i migracji, ostatnie raporty migracji oraz aktywne regiony. Region przechowuje właściciela, kontrolującego, infrastrukturę, znaną lub nieznaną populację, pokrycie zdolności pracy, rezerwacje, powiązane aktywne zlecenia i aktualną pojemność mieszkaniową. Populacja zero pozostaje różna od braku pomiaru.
+
+Aktywne inwestycje odtwarzane są jako zapisane zlecenia. Odczyt nie wykonuje komendy zakupu, nie pobiera ponownie kosztu, nie resetuje postępu i nie nakłada efektu. `WorldState.initialize()` nadal odrzuca zlecenia w nowym scenariuszu; kontrolowane odtworzenie waliduje regiony i zlecenia, a następnie używa batchowego `replace_region_states()` przed oddaniem stanu UI.
+
+Finanse walidują saldo otwarcia plus zmianę netto równe saldu zamknięcia oraz wpływy inwestycyjne minus wydatki równe zmianie netto. Zamknięte dni nie są księgowane przy odczycie. Pochodne prognozy ekonomiczne wylicza istniejący kalkulator.
+
+Zegar przechowuje pauzę z migawki, prędkość, mikrosekundy długości dnia, akumulator, signed fractional remainder i limit kroków. Po wczytaniu jest zatrzymany; ręczne wznowienie kontynuuje zachowany akumulator. Nie nalicza czasu poza aplikacją.
+
+Pozycja i przybliżenie kamery, tryb mapy, wybrany aktywny region i stan legendy są osobną częścią `payload.view`. Węzły, animacje, tooltipy, tymczasowe powiadomienia i formularze nie są odtwarzane.
+
+## Bezpieczny zapis i kopie
+
+Sloty znajdują się w `user://saves/`: `slot_01`, `slot_02`, `slot_03` i `quicksave`, każdy z najwyżej jedną kopią `.bak`. Nazwa kampanii jest wyłącznie metadaną i nigdy nie tworzy ścieżki.
+
+Repository zapisuje plik `.tmp` w tym samym katalogu, zamyka go, ponownie parsuje i sprawdza checksumę. Dopiero wtedy kopiuje poprzedni poprawny plik do `.bak`, zastępuje plik główny i weryfikuje wynik. Zapis przez `SaveGameService` sprawdza przed kopiowaniem również semantykę stanu na odizolowanym silniku; strukturalnie poprawny, lecz domenowo błędny plik nie nadpisze backupu. Wadliwy plik główny nie zastępuje poprawnego backupu. Odczyt najpierw sprawdza dokument główny oraz kopię, a gdy może użyć backupu, pokazuje jego metadane i wymaga świadomego potwierdzenia gracza. Brak lub uszkodzenie pliku głównego nie powoduje automatycznego odtworzenia backupu. Operacje używają `DirAccess` i ścieżek absolutnych Godota, także na Windows.
+
+## Bezpieczne wczytywanie i błędy
+
+Etap przygotowania odczytuje ograniczony plik, sprawdza JSON, checksumę, wersję, metadane, kompatybilność, zegar oraz pełny stan domenowy w odizolowanej instancji silnika. Weryfikowane są wymagane pola, zachowanie znanych populacji, bilans ludności, kalendarz okresu bieżącego i ostatniego, ciągłość sald, migracje, regiony i zlecenia. Silnik buduje wszystkie `RegionState` i zlecenia w pamięci i weryfikuje relacje ID oraz równania księgowe. Dopiero pełny sukces zatwierdza stany jedną operacją świata. Niepoprawny odczyt nie zmienia bieżącej kampanii. Po zatwierdzeniu UI odświeża mapę, legendę, wybór, finanse, inwestycje, datę i zegar; reader zachowuje ten sam obiekt świata i silnika, więc nie dubluje sygnałów.
+
+Warstwy zwracają jawne kody, m.in. `FILE_NOT_FOUND`, `FILE_TOO_LARGE`, `FILE_READ_FAILED`, `FILE_WRITE_FAILED`, `INVALID_JSON`, `INVALID_FORMAT`, `UNSUPPORTED_VERSION`, `CHECKSUM_MISMATCH`, `INCOMPATIBLE_DATASET`, `INVALID_VIEW_STATE`, `INVALID_CLOCK` i `RESTORE_FAILED`. UI wyświetla krótkie komunikaty po polsku, bez stack trace.
+
+## Przykład syntetyczny
+
+```json
+{
+  "format_version": {"$int64": "1"},
+  "metadata": {"save_id": "fixture-1", "save_name": "Test", "country_id": "PL"},
+  "compatibility": {"scenario_id": "test", "fingerprint": "..."},
+  "payload": {
+    "simulation": {"current_date": "2025-01-01", "step_index": {"$int64": "0"}, "regions": []},
+    "clock": {"paused": true, "speed": {"$int64": "1"}},
+    "view": {"camera_x": 0.0, "camera_y": 0.0, "zoom": 1.0}
+  },
+  "checksum": {"algorithm": "SHA-256", "value": "..."}
+}
+```
+
+Przykład pokazuje kodowanie typu int; pełny plik zawiera wszystkie wymagane metadane i pola regionów.
+
+## Weryfikacja
+
+```sh
+godot --headless --path . --script res://tests/simulation/run_save_game_tests.gd
+godot --headless --path . --script res://tests/ui/run_save_game_integration_tests.gd
+godot --headless --path . --script res://tests/simulation/benchmark_save_game.gd
+```
+
+Testy używają wyłącznie izolowanych katalogów `.godot/` i nie otwierają slotów gracza. Benchmark osobno mierzy przygotowanie migawki, serializację, SHA-256, zapis, odczyt, parsowanie/walidację i odtworzenie dla 16, 380 i 1000 regionów. Tworzy wyłącznie scenariusze syntetyczne. Sprawdza też, że payload nie zawiera geometrii ani siatek. Synchronizacja asynchroniczna nie jest potrzebna bez pomiarów wskazujących problem responsywności.
+
+Pojedynczy przebieg Godot 4.8 (syntetyczna kampania z zamkniętym miesiącem, przepływami migracji i jedną aktywną inwestycją) zmierzył:
+
+| Aktywne regiony | Rozmiar | Migawka | Serializacja | SHA-256 | Zapis | Odczyt | Parsowanie | Walidacja | Odtworzenie |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 24 633 B | 4 179 µs | 3 012 µs | 72 µs | 379 µs | 433 µs | 2 662 µs | 33 µs | 958 µs |
+| 380 | 4 155 552 B | 1 257 239 µs | 1 144 600 µs | 13 115 µs | 3 486 µs | 3 604 µs | 966 079 µs | 283 µs | 414 573 µs |
+| 1000 | 10 945 607 B | 3 176 831 µs | 2 980 470 µs | 33 240 µs | 8 732 µs | 9 318 µs | 2 473 271 µs | 421 µs | 1 324 821 µs |
+
+To pojedyncze pomiary headless, nie profilowanie wielu rozgrzanych iteracji. Koszt wzrasta przez szczegółowe przepływy migracji; nie uzasadnia to jeszcze pracy asynchronicznej przy polskiej mapie (16 regionów). Syntetyczny przypadek 1000 regionów zajmuje ok. 10,9 MB i pozostaje poniżej limitu pliku.
+
+Ręcznie: uruchomić scenę z danymi PRG, zapisać kampanię do pustego slotu, rozpocząć inwestycję, wykonać część dni, zmienić tryb mapy i zaznaczenie, zapisać ponownie, zamknąć i otworzyć grę, a następnie wczytać slot. Sprawdzić stan zlecenia, budżet, datę, populację/migracje, widok mapy i pauzę. F5 nadpisuje szybki zapis, F9 prosi o potwierdzenie, Menu/Escape otwiera okno slotów.

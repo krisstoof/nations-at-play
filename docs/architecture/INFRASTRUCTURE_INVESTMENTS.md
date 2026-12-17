@@ -8,7 +8,7 @@ Każdy udany dzienny krok silnika zwiększa postęp, niezależnie od prędkości
 
 Krok przygotowuje kopie zleceń i wszystkie nowe stany regionów, a `WorldState` waliduje całą paczkę przed jej zatwierdzeniem. Nieprawidłowy stan choćby jednego regionu powoduje odrzucenie kroku bez zmiany daty, postępu, budżetu i podsumowań oraz bez zdarzeń sukcesu. Otwarty formularz odświeża wycenę po zmianie daty i budżetu, zachowując skalę i przewijanie; zdarzenia postępu innych regionów nie odświeżają panelu. Osobne, czasowe powiadomienia pozwalają jednocześnie pokazać ukończenie kilku inwestycji.
 
-Zlecenia nie są obecnie serializowane; #20 może zapisać datę, licznik ID, budżet i aktywne zlecenia. #18 może rozszerzyć państwowy budżet o dochody i wydatki. Podatki, zadłużenie i anulowanie rozpoczętych inwestycji pozostają poza zakresem.
+Aktywne zlecenia, ich licznik ID, postęp i budżet są zapisywane w [wersjonowanym formacie kampanii](SAVE_GAME.md). Podatki, zadłużenie i anulowanie rozpoczętych inwestycji pozostają poza zakresem.
 
 Testy: `godot --headless --path . --script res://tests/simulation/run_investment_tests.gd` oraz `godot --headless --path . --script res://tests/ui/run_game_hud_tests.gd`. Test inwestycji mierzy 20 dni w trakcie realizacji dla 0, 16 i 380 aktywnych zleceń; 380 używa odrębnego syntetycznego katalogu i budżetu.
 

@@ -53,6 +53,10 @@ func get_panel() -> RegionInfoPanelScript:
 	return _panel
 
 
+func close_infrastructure_form() -> bool:
+	return _infrastructure_panel.close_form() if _infrastructure_panel != null else false
+
+
 func _on_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
 	if not _configured:
 		return

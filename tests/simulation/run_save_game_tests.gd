@@ -1,0 +1,543 @@
+extends SceneTree
+
+const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
+const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const Region = preload("res://scripts/domain/geography/region_definition.gd")
+const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
+const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
+const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const Clock = preload("res://scripts/simulation/simulation_clock.gd")
+const Codec = preload("res://scripts/save/save_game_codec.gd")
+const Repository = preload("res://scripts/save/save_game_repository.gd")
+const Service = preload("res://scripts/save/save_game_service.gd")
+const Validator = preload("res://scripts/save/save_game_validator.gd")
+
+var passed := 0
+var failed := 0
+
+
+func check(value: bool, message: String) -> void:
+	if value:
+		passed += 1
+	else:
+		failed += 1
+		printerr("FAIL: ", message)
+
+
+func make_engine(start_date: String = "2025-01-01") -> SimulationEngine:
+	var catalog := Catalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	for i in 16:
+		var id := "R%02d" % i
+		catalog.add_region(Region.new(id, id, "PL", "PL", 1, id,
+			Geometry.new("fixture", id, "EPSG:2180", "2025-01-01")))
+	catalog.add_population_snapshot(PopulationSnapshot.new("R00", 0, "fixture", "2024-12-31", true))
+	var engine := SimulationEngine.new()
+	check(engine.initialize(catalog, {"scenario_id": "test", "country_id": "PL",
+		"start_date": start_date, "admin_level": 1,
+		"infrastructure_index": 25, "expected_region_count": 16}) == OK, "engine fixture")
+	return engine
+
+
+func _initialize() -> void:
+	_test_codec()
+	_test_round_trip_and_atomic_rejection()
+	_test_backup_recovery()
+	_test_semantic_rejections()
+	_test_mistyped_save_rejections()
+	_test_domain_backup_recovery()
+	_test_month_boundary_investment()
+	_test_deterministic_continuation()
+	print("Save/load tests: %d passed, %d failed" % [passed, failed])
+	quit(1 if failed else 0)
+
+
+func _test_codec() -> void:
+	check(Service._normalize_schema_version(1) == 1
+		and Service._normalize_schema_version(1.0) == 1,
+		"schema versions accept exact int and JSON float representations")
+	check(Service._normalize_schema_version(1.5) == null
+		and Service._normalize_schema_version(INF) == null
+		and Service._normalize_schema_version(NAN) == null
+		and Service._normalize_schema_version("1") == null
+		and Service._normalize_schema_version(2147483648) == null,
+		"schema versions reject fractional, non-finite, mistyped and out-of-range values")
+	var large := 9007199254740993
+	var document := {"format_version": 1, "metadata": {"format_version": 1,
+		"app_version": "test", "save_id": "test", "save_name": "Test",
+		"scenario_id": "test", "country_id": "PL", "game_date": "2025-01-01",
+		"step_index": large, "created_utc": "utc", "modified_utc": "utc"},
+		"compatibility": {"scenario_id": "test", "country_id": "PL", "dataset_id": "fixture",
+			"dataset_schema_version": 1, "administrative_reference_date": "2025-01-01",
+			"population_dataset_id": "fixture", "simulation_rules_version": "test",
+			"active_region_ids": [], "population_baseline_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			"rules_fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			"fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+		"payload": {"simulation": {"scenario_id": "test", "country_id": "PL",
+			"current_date": "2025-01-01", "money": large, "population": large, "step_index": large},
+			"clock": {}, "view": {}}}
+	var encoded: Dictionary = Codec.encode(document)
+	check(encoded.success and encoded.text.contains("\"$int64\":\"9007199254740993\""), "64-bit values use exact decimal strings")
+	var decoded: Dictionary = Codec.decode(encoded.text)
+	check(decoded.success and decoded.document.payload.simulation.money == large,
+		"64-bit integer round trips above 2^53")
+	var damaged: String = encoded.text.replace("9007199254740993", "9007199254740992")
+	check(Codec.decode(damaged).error == "CHECKSUM_MISMATCH", "modified payload checksum rejected")
+	var unsupported := document.duplicate(true)
+	unsupported.format_version = 2
+	var future_text: String = Codec.encode(unsupported).text
+	var future_decoded: Dictionary = Codec.decode(future_text)
+	check(future_decoded.success and Validator.validate_document(future_decoded.document).error == "UNSUPPORTED_VERSION",
+		"unsupported version has explicit error")
+	var float_schema := document.duplicate(true)
+	float_schema.compatibility.dataset_schema_version = 1.0
+	var float_schema_encoded: Dictionary = Codec.encode(float_schema)
+	var float_schema_decoded: Dictionary = Codec.decode(float_schema_encoded.text)
+	check(float_schema_decoded.success
+		and Validator.validate_document(float_schema_decoded.document).error == "INVALID_COMPATIBILITY",
+		"persisted compatibility documents still require an integer schema version")
+	check(not Codec.decode("{truncated").success, "truncated JSON rejected")
+	check(not Codec._is_int64_text("9223372036854775808") and not Codec._is_int64_text("1e5")
+		and not Codec._is_int64_text(""), "invalid integer encodings rejected")
+
+
+func _test_round_trip_and_atomic_rejection() -> void:
+	var engine := make_engine()
+	var clock := Clock.new()
+	check(clock.configure(engine) == OK, "clock configured")
+	check(engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "MEDIUM"}).success, "investment started")
+	check(engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R01", "scale": "SMALL"}).success, "parallel investment started")
+	for _day in 13:
+		engine.step()
+	clock.set_speed(4)
+	clock.set_paused(false)
+	clock.advance(0.25)
+	clock.advance(0.0000003)
+	clock.set_paused(true)
+	var compatibility := Service.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "fixture", "schema_version": 1, "administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-test-%d" % Time.get_ticks_usec()
+	var repository := Repository.new(test_dir)
+	var service := Service.new()
+	service.repository = repository
+	var save_result: Dictionary = service.save("slot_01", engine, clock, "Test kampanii", compatibility)
+	check(save_result.success, "save active investment")
+	var second := make_engine()
+	var second_clock := Clock.new()
+	check(second_clock.configure(second) == OK, "restore clock configured")
+	var unconfigured_clock := Clock.new()
+	var unconfigured_before: Dictionary = second.export_save_state()
+	var rejected_clock_load := service.restore("slot_01", second, unconfigured_clock, compatibility)
+	check(not rejected_clock_load.get("success", false)
+		and second.export_save_state() == unconfigured_before,
+		"unconfigured clock cannot produce false-success restore")
+	var load_result: Dictionary = service.restore("slot_01", second, second_clock, compatibility)
+	check(load_result.success, "restore save into new engine")
+	check(load_result.success and load_result.metadata.step_index == second.get_step_index()
+		and load_result.metadata.step_index == engine.get_step_index(),
+		"successful restore step matches save metadata and source")
+	check(second.get_current_date() == engine.get_current_date() and second.get_step_index() == engine.get_step_index(),
+		"date and step restored")
+	check(second.get_investment_budget("PL") == engine.get_investment_budget("PL"), "budget restored exactly")
+	check(second.get_reader().get_region_population("R00") == 0, "known population zero remains distinct")
+	check(second.get_active_investment("R00").completed_days == 13, "investment progress restored")
+	check(second.get_active_investment("R01").completed_days == 13, "parallel investment progress restored")
+	check(second.get_reader().get_region_state("R00").active_order_ids == ["investment-00000001"], "order linkage restored")
+	check(second_clock.is_paused() and second_clock.get_speed() == 4
+		and second_clock.get_accumulated_usec() == clock.get_accumulated_usec()
+		and is_equal_approx(second_clock.get_fractional_usec(), clock.get_fractional_usec()),
+		"clock progress and fractional remainder restored paused")
+	var date_signal_connections := second.date_changed.get_connections().size()
+	check(service.restore("slot_01", second, second_clock, compatibility).success
+		and second.date_changed.get_connections().size() == date_signal_connections,
+		"repeated load does not add engine signal connections")
+	var previous_date := second.get_current_date()
+	var previous_budget: int = second.get_investment_budget("PL")
+	var invalid_state: Dictionary = second.export_save_state()
+	invalid_state.regions[0].region_id = "UNKNOWN"
+	check(second.restore_save_state(invalid_state) != OK and second.get_current_date() == previous_date
+		and second.get_investment_budget("PL") == previous_budget, "failed restore leaves live world unchanged")
+	var invalid_document: Dictionary = service.create_document(engine, clock, "bad region",
+		compatibility).document
+	invalid_document.payload.simulation.regions[0].region_id = "UNKNOWN"
+	check(repository.save_document("slot_02", invalid_document).success,
+		"semantically invalid save can carry a valid re-created checksum")
+	check(not service.restore("slot_02", second, second_clock, compatibility).success
+		and second.get_current_date() == previous_date
+		and second.get_investment_budget("PL") == previous_budget,
+		"semantic rejection leaves current campaign untouched")
+	for _day in 77:
+		second.step()
+	check(second.get_active_investment("R00").is_empty()
+		and second.get_reader().get_infrastructure_index("R00") == 30, "remaining investment applies effect once")
+	check(second.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "SMALL"}).success
+		and second.get_active_investment("R00").order_id == "investment-00000003",
+		"next investment ID remains unique after load")
+	var bad_compatibility := compatibility.duplicate(true)
+	bad_compatibility.dataset_id = "different"
+	check(not service.load_slot("slot_01", bad_compatibility).success, "incompatible dataset rejected")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_deterministic_continuation() -> void:
+	var control := make_engine()
+	var resumed := make_engine()
+	var control_clock := Clock.new()
+	var saved_clock := Clock.new()
+	check(control_clock.configure(control) == OK and saved_clock.configure(resumed) == OK,
+		"determinism clocks configured")
+	for engine in [control, resumed]:
+		check(engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": "R00", "scale": "MEDIUM"}).success, "determinism investment")
+		check(engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": "R01", "scale": "SMALL"}).success, "determinism parallel investment")
+	for _day in 45:
+		control.step()
+		resumed.step()
+	var compatibility := Service.build_compatibility(resumed, resumed._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-determinism-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	check(service.save("slot_01", resumed, saved_clock, "Determinism", compatibility).success,
+		"save determinism checkpoint")
+	var reloaded := make_engine()
+	var reloaded_clock := Clock.new()
+	check(reloaded_clock.configure(reloaded) == OK
+		and service.restore("slot_01", reloaded, reloaded_clock, compatibility).success,
+		"reload determinism checkpoint")
+	var closed_months := [0]
+	reloaded.month_closed.connect(func(_summary: Dictionary) -> void: closed_months[0] += 1)
+	for days in [1, 30, 365, 3650]:
+		for _day in days:
+			control.step()
+			reloaded.step()
+		check(control.export_save_state() == reloaded.export_save_state(),
+			"deterministic continuation after %d additional days" % days)
+	check(control_clock.is_paused() and reloaded_clock.is_paused(), "determinism sessions remain paused")
+	check(closed_months[0] >= 2, "loaded campaign can close multiple subsequent months")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_month_boundary_investment() -> void:
+	var control := make_engine("2025-01-02")
+	var source := make_engine("2025-01-02")
+	var target_engine := make_engine()
+	var clock := Clock.new()
+	var restored_clock := Clock.new()
+	check(clock.configure(source) == OK and restored_clock.configure(target_engine) == OK,
+		"month-boundary clocks configured")
+	for _day in 29:
+		control.step()
+		source.step()
+	check(source.get_current_date() == "2025-01-31", "month-boundary fixture reaches January 31")
+	clock.set_paused(true)
+	check(source.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "SMALL"}).success,
+		"investment can be placed while paused at month end")
+	check(control.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "SMALL"}).success,
+		"control investment placed at month end")
+	var compatibility := Service.build_compatibility(source, source._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-month-boundary-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	check(service.save("slot_01", source, clock, "Month boundary", compatibility).success,
+		"save paused investment at month end")
+	check(service.restore("slot_01", target_engine, restored_clock, compatibility).success,
+		"restore paused investment at month end")
+	control.step()
+	target_engine.step()
+	check(control.get_current_date() == "2025-02-01"
+		and control.export_save_state() == target_engine.export_save_state(),
+		"month-boundary investment resumes deterministically after load")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_backup_recovery() -> void:
+	var test_dir := "res://.godot/save-backup-test-%d" % Time.get_ticks_usec()
+	var repository := Repository.new(test_dir)
+	var document := {"format_version": 1, "metadata": {"format_version": 1, "app_version": "test",
+		"save_id": "id", "save_name": "name",
+		"scenario_id": "test", "country_id": "PL", "game_date": "2025-01-01", "step_index": 0,
+		"created_utc": "utc", "modified_utc": "utc"},
+		"compatibility": {"scenario_id": "test", "country_id": "PL", "dataset_id": "fixture",
+			"dataset_schema_version": 1, "administrative_reference_date": "2025-01-01",
+			"population_dataset_id": "fixture", "simulation_rules_version": "test",
+			"active_region_ids": [], "population_baseline_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			"rules_fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			"fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+		"payload": {"simulation": {"scenario_id": "test", "country_id": "PL",
+			"current_date": "2025-01-01", "step_index": 0}, "clock": {}, "view": {"camera_x": 0.0,
+			"camera_y": 0.0, "zoom": 1.0, "map_mode": 0,
+			"selected_region_id": "", "legend_expanded": false}}}
+	check(repository.save_document("slot_01", document).success, "first atomic file save")
+	document.metadata.game_date = "2025-01-02"
+	document.metadata.modified_utc = "utc-2"
+	document.payload.simulation.current_date = "2025-01-02"
+	check(repository.save_document("slot_01", document).success, "replacement saves backup")
+	var main_path := ProjectSettings.globalize_path(repository.slot_path("slot_01"))
+	var backup_path := main_path + ".bak"
+	var file := FileAccess.open(main_path, FileAccess.WRITE)
+	file.store_string("{truncated")
+	file.close()
+	var corrupt_main := repository.slot_metadata("slot_01")
+	check(corrupt_main.available and corrupt_main.get("recovery_available", false)
+		and corrupt_main.get("main_state") == "corrupt"
+		and corrupt_main.backup_metadata.game_date == "2025-01-01",
+		"corrupt main is distinguished from usable backup metadata")
+	var missing_error: Dictionary = repository.load_document("slot_01")
+	check(not missing_error.success and missing_error.backup_available,
+		"repository does not silently load backup after corrupt main")
+	DirAccess.remove_absolute(main_path)
+	var missing_main := repository.slot_metadata("slot_01")
+	check(missing_main.get("main_state") == "missing" and missing_main.recovery_available
+		and missing_main.metadata.game_date == "2025-01-01",
+		"missing main still exposes valid backup metadata")
+	file = FileAccess.open(backup_path, FileAccess.WRITE)
+	file.store_string("{also broken")
+	file.close()
+	var both_corrupt := repository.slot_metadata("slot_01")
+	check(not both_corrupt.available and not both_corrupt.recovery_available
+		and both_corrupt.get("backup_state") == "corrupt", "two corrupt copies are unavailable")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_semantic_rejections() -> void:
+	var engine := make_engine()
+	var clock := Clock.new()
+	clock.configure(engine)
+	var compatibility := Service.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-semantic-test-%d" % Time.get_ticks_usec()
+	var repository := Repository.new(test_dir)
+	var service := Service.new()
+	service.repository = repository
+	var base: Dictionary = service.create_document(engine, clock, "Semantic", compatibility).document
+	var cases: Array[Dictionary] = []
+	var missing_period := base.duplicate(true)
+	missing_period.payload.simulation.erase("days_in_period")
+	cases.append({"document": missing_period, "name": "required simulation period field"})
+	var missing_population := base.duplicate(true)
+	missing_population.payload.simulation.regions[0].erase("population")
+	cases.append({"document": missing_population, "name": "required population field"})
+	var missing_housing := base.duplicate(true)
+	missing_housing.payload.simulation.regions[0].erase("housing_capacity_people")
+	cases.append({"document": missing_housing, "name": "required housing field"})
+	var unknown_known_population := base.duplicate(true)
+	unknown_known_population.payload.simulation.regions[0].population = null
+	cases.append({"document": unknown_known_population, "name": "known population cannot become unknown"})
+	var unknown_known_housing := base.duplicate(true)
+	unknown_known_housing.payload.simulation.regions[0].housing_capacity_people = null
+	cases.append({"document": unknown_known_housing, "name": "known population requires known housing"})
+	var impossible_month := base.duplicate(true)
+	impossible_month.payload.simulation.days_in_period = 31
+	impossible_month.payload.simulation.month_finances.days = 31
+	cases.append({"document": impossible_month, "name": "period length matches current calendar date"})
+	var impossible_finance := base.duplicate(true)
+	impossible_finance.payload.simulation.month_finances.days = 1
+	cases.append({"document": impossible_finance, "name": "finance day count matches elapsed days"})
+	var impossible_current_date := base.duplicate(true)
+	impossible_current_date.payload.simulation.current_date = "2025-01-02"
+	impossible_current_date.metadata.game_date = "2025-01-02"
+	cases.append({"document": impossible_current_date, "name": "step index matches current date"})
+	var impossible_start_date := base.duplicate(true)
+	impossible_start_date.payload.simulation.start_date = "2025-01-02"
+	cases.append({"document": impossible_start_date, "name": "current date cannot precede scenario start"})
+	var impossible_step := base.duplicate(true)
+	impossible_step.payload.simulation.step_index = 1
+	impossible_step.metadata.step_index = 1
+	cases.append({"document": impossible_step, "name": "step counter matches elapsed calendar days"})
+	var population_imbalance := base.duplicate(true)
+	population_imbalance.payload.simulation.regions[0].population.total_population = 1
+	cases.append({"document": population_imbalance, "name": "known country population balance"})
+	for index in cases.size():
+		var slot: String = ["slot_01", "slot_02", "slot_03", "quicksave"][index % 4]
+		var document: Dictionary = cases[index].document
+		check(repository.save_document(slot, document).success,
+			"malformed %s document has a valid recomputed checksum" % cases[index].name)
+		var candidate: Dictionary = repository.read_slot_candidates(slot, compatibility).main
+		check(candidate.success, "%s passes JSON/checksum/structure" % cases[index].name)
+		var prepared := service.prepare_load(slot, engine, compatibility)
+		check(not prepared.success and prepared.error == "INVALID_SAVE_STATE",
+			"semantic validator rejects %s" % cases[index].name)
+		var before: Dictionary = engine.export_save_state()
+		check(not service.restore(slot, engine, clock, compatibility).success
+			and engine.export_save_state() == before,
+			"failed load of %s leaves live campaign unchanged" % cases[index].name)
+	var monthly := make_engine()
+	for _day in 31:
+		monthly.step()
+	var monthly_clock := Clock.new()
+	monthly_clock.configure(monthly)
+	var monthly_base: Dictionary = service.create_document(monthly, monthly_clock,
+		"Closed month", compatibility).document
+	var bad_closed_month := monthly_base.duplicate(true)
+	bad_closed_month.payload.simulation.last_month_summary.end_date = "2025-01-30"
+	_check_invalid_semantic_doc(repository, service, monthly, compatibility,
+		"slot_01", bad_closed_month, "last closed financial month matches calendar")
+	var bad_migration_period := monthly_base.duplicate(true)
+	bad_migration_period.payload.simulation.last_month_summary.migration.country.month = 2
+	_check_invalid_semantic_doc(repository, service, monthly, compatibility,
+		"slot_02", bad_migration_period, "migration report matches closed month")
+	var broken_finance_continuity := monthly_base.duplicate(true)
+	broken_finance_continuity.payload.simulation.last_month_finances.closing_balance_pln += 1
+	broken_finance_continuity.payload.simulation.last_month_finances.net_change_pln += 1
+	broken_finance_continuity.payload.simulation.last_month_finances.investment_income_pln += 1
+	_check_invalid_semantic_doc(repository, service, monthly, compatibility,
+		"slot_03", broken_finance_continuity, "financial periods are balance-contiguous")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _check_invalid_semantic_doc(repository: Repository, service: Service, engine: SimulationEngine,
+		compatibility: Dictionary, slot: String, document: Dictionary, label: String) -> void:
+	check(repository.save_document(slot, document).success,
+		"%s fixture has a correct recomputed checksum" % label)
+	var candidate: Dictionary = repository.read_slot_candidates(slot, compatibility).main
+	check(candidate.success, "%s fixture passes structural validation" % label)
+	check(not service.prepare_load(slot, engine, compatibility).success,
+		"%s is rejected semantically" % label)
+
+
+func _test_mistyped_save_rejections() -> void:
+	var engine := make_engine()
+	var clock := Clock.new()
+	check(clock.configure(engine) == OK, "type-rejection clock configured")
+	var compatibility := Service.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var service := Service.new()
+	var test_dir := "res://.godot/save-type-test-%d" % Time.get_ticks_usec()
+	var base: Dictionary = service.create_document(engine, clock, "Type checks", compatibility).document
+	var cases: Array[Dictionary] = []
+	var bad_date := base.duplicate(true)
+	bad_date.payload.simulation.current_date = 1
+	cases.append({"document": bad_date, "name": "numeric current_date"})
+	var bad_format := base.duplicate(true)
+	bad_format.metadata.format_version = "one"
+	cases.append({"document": bad_format, "name": "string metadata.format_version"})
+	var bad_scenario := base.duplicate(true)
+	bad_scenario.payload.simulation.scenario_id = true
+	cases.append({"document": bad_scenario, "name": "boolean scenario_id"})
+	var bad_step := base.duplicate(true)
+	bad_step.payload.simulation.step_index = true
+	cases.append({"document": bad_step, "name": "boolean step_index"})
+	var bad_metadata_step := base.duplicate(true)
+	bad_metadata_step.metadata.step_index = true
+	cases.append({"document": bad_metadata_step, "name": "boolean metadata.step_index"})
+	var bad_metadata_scenario := base.duplicate(true)
+	bad_metadata_scenario.metadata.scenario_id = true
+	cases.append({"document": bad_metadata_scenario, "name": "boolean metadata.scenario_id"})
+	for index in cases.size():
+		var repository := Repository.new(test_dir.path_join("case_%d" % index))
+		service.repository = repository
+		var document: Dictionary = cases[index].document
+		check(_write_checksummed_document(repository, "slot_01", document),
+			"%s fixture written with recomputed checksum" % cases[index].name)
+		var path := ProjectSettings.globalize_path(repository.slot_path("slot_01"))
+		var decoded := Codec.decode(FileAccess.get_file_as_string(path))
+		check(decoded.success, "%s fixture checksum verifies" % cases[index].name)
+		var before: Dictionary = engine.export_save_state()
+		var rejected := service.restore("slot_01", engine, clock, compatibility)
+		check(not rejected.get("success", false) and rejected.get("error") != "OK"
+			and engine.export_save_state() == before,
+			"%s is rejected without false success or world mutation" % cases[index].name)
+	var monthly := make_engine()
+	for _day in 31:
+		monthly.step()
+	var monthly_clock := Clock.new()
+	check(monthly_clock.configure(monthly) == OK, "monthly type-rejection clock configured")
+	var monthly_compatibility := Service.build_compatibility(monthly, monthly._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	service.repository = Repository.new(test_dir.path_join("bad_month_summary"))
+	var monthly_doc: Dictionary = service.create_document(monthly, monthly_clock,
+		"Bad summary type", monthly_compatibility).document
+	monthly_doc.payload.simulation.last_month_summary.year = "wrong"
+	check(_write_checksummed_document(service.repository, "slot_01", monthly_doc),
+		"mistyped last month summary uses recomputed checksum")
+	var monthly_path := ProjectSettings.globalize_path(service.repository.slot_path("slot_01"))
+	check(Codec.decode(FileAccess.get_file_as_string(monthly_path)).success,
+		"mistyped summary checksum verifies")
+	var monthly_before: Dictionary = monthly.export_save_state()
+	var monthly_rejected := service.restore("slot_01", monthly, monthly_clock, monthly_compatibility)
+	check(not monthly_rejected.get("success", false)
+		and monthly.export_save_state() == monthly_before,
+		"string summary year is rejected without mutating the world")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _write_checksummed_document(repository: Repository, slot: String,
+		document: Dictionary) -> bool:
+	var encoded: Dictionary = Codec.encode(document)
+	if not encoded.success:
+		return false
+	var directory := ProjectSettings.globalize_path(repository.directory)
+	if DirAccess.make_dir_recursive_absolute(directory) != OK:
+		return false
+	var file := FileAccess.open(ProjectSettings.globalize_path(repository.slot_path(slot)), FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(encoded.text)
+	file.flush()
+	var write_error: Error = file.get_error()
+	file.close()
+	return write_error == OK
+
+
+func _test_domain_backup_recovery() -> void:
+	var engine := make_engine()
+	var clock := Clock.new()
+	clock.configure(engine)
+	var compatibility := Service.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-domain-backup-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	check(service.save("slot_01", engine, clock, "Valid", compatibility).success,
+		"first domain-valid slot save")
+	engine.step()
+	check(service.save("slot_01", engine, clock, "Valid newer", compatibility).success,
+		"second domain-valid slot save creates backup")
+	var known_good_main_meta: Dictionary = service.repository.slot_metadata("slot_01").main_metadata
+	var invalid_main: Dictionary = service.create_document(engine, clock, "Semantically bad",
+		compatibility).document
+	invalid_main.payload.simulation.current_date = 1
+	var main_path := ProjectSettings.globalize_path(service.repository.slot_path("slot_01"))
+	check(DirAccess.copy_absolute(main_path, main_path + ".bak") == OK,
+		"retain current valid main as the recovery backup")
+	check(_write_checksummed_document(service.repository, "slot_01", invalid_main),
+		"type-invalid main has a valid recomputed checksum")
+	var prepared := service.prepare_load("slot_01", engine, compatibility)
+	check(prepared.success and prepared.get("recovery_required", false)
+		and prepared.document.metadata.step_index == known_good_main_meta.step_index,
+		"semantic failure selects the valid backup and its metadata")
+	var before := engine.export_save_state()
+	var denied := service.restore("slot_01", engine, clock, compatibility)
+	check(not denied.success and denied.error == "BACKUP_CONFIRMATION_REQUIRED"
+		and engine.export_save_state() == before,
+		"backup recovery requires explicit confirmation and cancellation preserves game")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(
+		service.repository.slot_path("slot_01")))
+	var missing_main := service.prepare_load("slot_01", engine, compatibility)
+	check(missing_main.success and missing_main.get("recovery_required", false)
+		and missing_main.get("main_state") == "missing",
+		"missing main file still permits explicitly confirmed valid backup recovery")
+	var recovered := service.restore("slot_01", engine, clock, compatibility, true)
+	check(recovered.success and recovered.get("recovered_from_backup", false)
+		and engine.get_step_index() == known_good_main_meta.step_index,
+		"explicit backup recovery restores the selected historical campaign")
+	check(service.save("slot_01", engine, clock, "After recovery", compatibility).success,
+		"save after domain recovery succeeds")
+	var after_save_meta: Dictionary = service.repository.slot_metadata("slot_01").backup_metadata
+	check(after_save_meta.step_index == known_good_main_meta.step_index,
+		"structurally valid but domain-invalid main never replaces valid backup")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))

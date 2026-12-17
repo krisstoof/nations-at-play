@@ -231,6 +231,11 @@ func _run() -> void:
 	for i in 30:
 		main.simulation_engine.step()
 	_check(investment._index.text == "27 / 100" and investment._open.visible, "investment completion updates panel")
+	investment._open.pressed.emit()
+	main._input(escape)
+	_check(not investment._form.visible and main.region_info_controller.is_open(),
+		"Escape closes investment form before region panel")
+	main.simulation_engine.step()
 	top._finance_button.pressed.emit()
 	var completeness := "Dane: kompletne" if real else "Dane: niekompletne"
 	_check(top._finance_panel.visible and top._finance_text.text.contains("Wpływy podatkowe:") \

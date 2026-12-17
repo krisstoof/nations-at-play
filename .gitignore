@@ -24,6 +24,11 @@ Thumbs.db
 *.tif
 *.tiff
 
+# Player campaign saves (never version real user data).
+/saves/
+*.napsave
+*.napsave.bak
+
 # Offline GIS tooling
 /.venv/
 __pycache__/

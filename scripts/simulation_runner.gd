@@ -3,6 +3,7 @@ extends Node
 const Clock = preload("res://scripts/simulation/simulation_clock.gd")
 var clock: Clock
 var _top_bar
+var _input_blocker: Callable
 
 
 func configure(engine, top_bar) -> Error:
@@ -30,8 +31,19 @@ func configure(engine, top_bar) -> Error:
 	return OK
 
 
+func set_input_blocker(blocker: Callable) -> void:
+	_input_blocker = blocker
+
+
+func _is_input_blocked() -> bool:
+	return not _input_blocker.is_null() and bool(_input_blocker.call())
+
+
 func _process(delta: float) -> void:
 	if clock != null:
+		if _is_input_blocked():
+			clock.set_paused(true)
+			return
 		var result: Dictionary = clock.advance(delta)
 		if not result.success:
 			push_error("Simulation clock error: %s" % result.error)
@@ -43,7 +55,7 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if clock == null or not event is InputEventKey or not event.pressed or event.echo:
+	if clock == null or _is_input_blocked() or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit:
@@ -64,16 +76,19 @@ func _input(event: InputEvent) -> void:
 
 
 func _toggle_pause() -> void:
-	clock.set_paused(not clock.is_paused())
+	if not _is_input_blocked():
+		clock.set_paused(not clock.is_paused())
 
 
 func _choose_speed(speed: int) -> void:
+	if _is_input_blocked():
+		return
 	if clock.set_speed(speed) == OK:
 		clock.set_paused(false)
 
 
 func _step() -> void:
-	if clock.is_paused():
+	if not _is_input_blocked() and clock.is_paused():
 		var result: Dictionary = clock.advance_one_day()
 		if not result.success:
 			push_error("Simulation step error: %s" % result.error)

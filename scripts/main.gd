@@ -13,6 +13,8 @@ const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_contro
 const MapModeSelectorScript = preload("res://scripts/ui/map_mode_selector.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
 const SimulationRunner = preload("res://scripts/simulation_runner.gd")
+const SaveGameService = preload("res://scripts/save/save_game_service.gd")
+const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
@@ -37,6 +39,9 @@ var _mode_reveal_generation := 0
 var _meters_per_map_unit := 0.0
 var _population_cache := {}
 var _investment_notice: VBoxContainer
+var _save_service: SaveGameService
+var _save_panel: SaveGamePanel
+var _save_compatibility := {}
 
 
 func _ready() -> void:
@@ -185,6 +190,17 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	add_child(simulation_runner)
 	if simulation_runner.configure(simulation_engine, $TopBar) != OK:
 		return ERR_INVALID_DATA
+	_save_service = SaveGameService.new()
+	_save_compatibility = SaveGameService.build_compatibility(simulation_engine, data.get_catalog(),
+		data.get_metadata(), "gus-pl-adm1-2024")
+	_save_panel = SaveGamePanel.new()
+	_save_panel.name = "SaveGamePanel"
+	add_child(_save_panel)
+	_save_panel.configure(_save_service, simulation_engine, simulation_runner.clock,
+		_save_compatibility, Callable(self, "_capture_view_state"), Callable(self, "_restore_view_state"))
+	_save_panel.menu_visibility_changed.connect(_on_save_menu_visibility_changed)
+	simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))
+	$TopBar.game_menu_requested.connect(_toggle_save_menu)
 	status.hide()
 	_data_initialized = true
 	return OK
@@ -406,3 +422,95 @@ func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 func _refresh_labels_after_layout() -> void:
 	if map_label_layer != null:
 		map_label_layer.call_deferred("set_exclusions_changed")
+
+
+func _capture_view_state() -> Dictionary:
+	var state = camera.get_camera_state()
+	return {"camera_x": state.position.x, "camera_y": state.position.y,
+		"zoom": state.zoom, "map_mode": map_mode_controller.get_current_mode(),
+		"selected_region_id": selection_controller.get_selected_region_id(),
+		"legend_expanded": not map_mode_selector.is_collapsed()}
+
+
+func _restore_view_state(view: Dictionary) -> void:
+	if view.get("camera_x") is float and view.get("camera_y") is float and view.get("zoom") is float:
+		camera.restore_view(Vector2(view.camera_x, view.camera_y), view.zoom)
+	var mode: Variant = view.get("map_mode")
+	if mode is int and map_mode_controller.set_mode(mode) == OK:
+		map_mode_selector.set_active_mode(mode)
+		map_mode_selector.set_legend(map_mode_controller.get_legend())
+	var selected: Variant = view.get("selected_region_id")
+	if selected is String and not selected.is_empty() and simulation_engine.get_active_region_ids().has(selected):
+		selection_controller.get_selection_state().select(selected)
+		region_info_controller.refresh_selected_state()
+	else:
+		selection_controller.get_selection_state().clear()
+	map_mode_selector.set_collapsed(not bool(view.get("legend_expanded", false)))
+	$TopBar.set_game_date(simulation_engine.get_current_date())
+	$TopBar.call("_refresh_finances")
+	_on_simulation_regions_changed(simulation_engine.get_active_region_ids())
+
+
+func _toggle_save_menu() -> void:
+	if _save_panel == null:
+		return
+	if _save_panel.visible:
+		_save_panel.hide_menu()
+	else:
+		_save_panel.open_menu()
+
+
+func _input(event: InputEvent) -> void:
+	if not _data_initialized:
+		return
+	if _save_panel != null and _save_panel.visible:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_ESCAPE:
+				_save_panel.handle_escape()
+				get_viewport().set_input_as_handled()
+			elif event.keycode in [KEY_F5, KEY_F9]:
+				get_viewport().set_input_as_handled()
+		return
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if event.keycode in [KEY_F5, KEY_F9] and (focus is LineEdit or focus is TextEdit):
+		return
+	if event.keycode == KEY_F5:
+		var result: Dictionary = _save_service.save("quicksave", simulation_engine, simulation_runner.clock,
+			"Szybki zapis", _save_compatibility, _capture_view_state())
+		status.show_warning("Gra została zapisana." if result.success else "Nie udało się zapisać gry.",
+			"Zapis szybkiej gry.")
+		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_F9:
+		_save_panel.quick_load()
+		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_ESCAPE:
+		if _save_panel.handle_escape():
+			get_viewport().set_input_as_handled()
+			return
+		if $TopBar.close_finances():
+			get_viewport().set_input_as_handled()
+			return
+		if region_info_controller.close_infrastructure_form():
+			get_viewport().set_input_as_handled()
+			return
+		if region_info_controller.is_open():
+			selection_controller.get_selection_state().clear()
+			get_viewport().set_input_as_handled()
+			return
+		_save_panel.open_menu()
+		get_viewport().set_input_as_handled()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _save_panel != null and _save_panel.visible:
+		_save_panel.on_focus_lost()
+
+
+func _on_save_menu_visibility_changed(is_open: bool) -> void:
+	$TopBar.set_time_controls_enabled(not is_open)
+	if simulation_runner != null:
+		simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))
+	if camera != null:
+		camera.set_input_locked(is_open)

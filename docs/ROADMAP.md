@@ -35,7 +35,7 @@ Celem jest geopolityczna strategia na **prawdziwej Ziemi w administracyjnym wido
 - [ ] Zlecenie inwestycji w regionie z kosztem, czasem wykonania i efektem (wdrożenie i weryfikacja w toku, zob. [architektura](architecture/INFRASTRUCTURE_INVESTMENTS.md)).
 - [x] Zmiany populacji / migracje w prostym modelu.
 - [ ] Podstawowe zależności gospodarcze.
-- [ ] Zapis i wczytanie stanu gry.
+- [x] Zapis i wczytanie stanu gry (wersjonowany format `.napsave`; zob. [architekturę zapisów](architecture/SAVE_GAME.md)).
 
 **Gotowe, gdy:** gracz może wydać decyzję w wybranym województwie, uruchomić czas, zaobserwować skutek i zapisać rozgrywkę.
 

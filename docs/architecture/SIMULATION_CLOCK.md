@@ -10,7 +10,7 @@ Czytnik zachowuje świat przez silną referencję, a silnik przez słabą. Po zw
 
 Przejście do kolejnego miesiąca zwraca podsumowanie kończonego miesiąca: rok, miesiąc, datę końcową, faktyczną liczbę dni i indeks kroku. Przy przejściu roku kolejność sygnałów kalendarza to zmiana daty, zamknięcie miesiąca, zamknięcie roku. Przechowywane jest tylko ostatnie podsumowanie. Dzienne kroki realizują [inwestycje infrastrukturalne](INFRASTRUCTURE_INVESTMENTS.md) przed podsumowaniem okresu.
 
-`SimulationRunner` przekazuje delta i intencje HUD do zegara. Space przełącza pauzę, 1/2/3 wybierają 1×/2×/4× i wznawiają grę, N wykonuje dzień na pauzie. Utrata fokusu włącza pauzę, a powrót nie wznawia gry. Dane zegara obejmują prędkość, pauzę, akumulator i jego resztę; zapis na dysk pozostaje poza zakresem.
+`SimulationRunner` przekazuje delta i intencje HUD do zegara. Space przełącza pauzę, 1/2/3 wybierają 1×/2×/4× i wznawiają grę, N wykonuje dzień na pauzie. Utrata fokusu włącza pauzę, a powrót nie wznawia gry. Dane zegara obejmują prędkość, pauzę, mikrosekundy długości dnia, akumulator, fractional remainder i limit kroków. Migawka zegara należy do [wersjonowanego zapisu kampanii](SAVE_GAME.md); odtworzenie zachowuje akumulator i prędkość, ale uruchamia zegar na pauzie.
 
 Wyniki zależą od kolejności wykonanych kroków, nie od prędkości ani klatek renderowania. Pomiary testu `run_clock_tests.gd` dotyczą wyłącznie neutralnych kroków na syntetycznym katalogu 16 regionów, nie przewidują kosztu gospodarki.
 
