@@ -123,6 +123,15 @@ func test_missing_data_and_workforce() -> void:
 		"reserved source workforce is preserved")
 	check(migrated_source.workforce_capacity + migrated_target.workforce_capacity == 675_000,
 		"known workforce capacity moves without being created or destroyed")
+	check(migrated_source.workforce_capacity == 449_806 and migrated_target.workforce_capacity == 225_194,
+		"500 migrants transfer 194 workforce capacity with proportional floor rounding")
+	var migration_summary: Dictionary = workforce.get_last_month_summary().migration
+	check(migration_summary.regions.R0.workforce_capacity_delta == -194
+		and migration_summary.regions.R1.workforce_capacity_delta == 194,
+		"regional migration rows report workforce capacity deltas")
+	check(migration_summary.flows == migration_summary.country.flows
+		and migration_summary.flows[0].workforce_capacity == 194,
+		"country and top-level flow reports include the same workforce transfer")
 
 
 func test_month_boundary_investment_and_planner_edges() -> void:
@@ -156,6 +165,23 @@ func test_month_boundary_investment_and_planner_edges() -> void:
 		"competing sources share fixed destination capacity")
 	check(competition.flows.size() == 2 and competition.flows[0].people == 5
 		and competition.flows[1].people == 5, "source competition ties resolve by stable region ID")
+	var asymmetric_demand: Array[Dictionary] = [
+		{"region_id": "A", "country_id": "T", "population_known": true, "population": 1_000_000,
+			"housing_capacity_people": 1_020_000, "infrastructure_index": 25,
+			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
+		{"region_id": "B", "country_id": "T", "population_known": true, "population": 200_000,
+			"housing_capacity_people": 204_000, "infrastructure_index": 25,
+			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
+		{"region_id": "C", "country_id": "T", "population_known": true, "population": 500_000,
+			"housing_capacity_people": 500_060, "infrastructure_index": 30,
+			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0}]
+	var asymmetric_plan := Planner.plan(asymmetric_demand, {
+		"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,
+		"minimum_attractiveness_difference": 1, "migration_bps_per_attractiveness_point": 1}, 31, 31)
+	check(asymmetric_plan.success and asymmetric_plan.flows.size() == 2
+		and asymmetric_plan.flows[0].source_id == "A" and asymmetric_plan.flows[0].people == 50
+		and asymmetric_plan.flows[1].source_id == "B" and asymmetric_plan.flows[1].people == 10,
+		"destination capacity competition uses full demand before proportional allocation")
 	shared_destination.reverse()
 	var reordered := Planner.plan(shared_destination, {
 		"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,

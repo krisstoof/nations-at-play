@@ -98,7 +98,7 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 		if not allocated.success:
 			return allocated
 		for target_id in allocated.allocations:
-			var count: int = mini(allocated.allocations[target_id], by_id[target_id].available_housing_people)
+			var count: int = allocated.allocations[target_id]
 			if count > 0:
 				proposals.append({"source_id": source_id, "target_id": target_id, "people": count})
 

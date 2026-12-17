@@ -270,6 +270,7 @@ func _prepare_monthly_migration(candidate_states: Dictionary, elapsed_days: int,
 			workforce_deltas[source_id] = source_delta.value
 			workforce_deltas[flow.target_id] = target_delta.value
 	plan.flows = flows.duplicate(true)
+	plan.country.flows = flows.duplicate(true)
 	plan.country.year = _current_date.substr(0, 4).to_int()
 	plan.country.month = _current_date.substr(5, 2).to_int()
 	var replacements := {}
@@ -283,6 +284,7 @@ func _prepare_monthly_migration(candidate_states: Dictionary, elapsed_days: int,
 			return {"success": false, "error": "unknown_population_transfer"}
 		var new_population := _checked_add(old_state.population.total_population, row.net_migration)
 		var workforce_delta: int = workforce_deltas.get(id, 0)
+		row.workforce_capacity_delta = workforce_delta
 		var new_workforce := _checked_add(old_state.population.workforce_capacity, workforce_delta)
 		if not new_population.success or not new_workforce.success or new_population.value < 0:
 			return {"success": false, "error": "overflow"}
@@ -549,10 +551,11 @@ func execute_command(command: Dictionary) -> Dictionary:
 		var original: RegionState = _world.get_region_state(id)
 		if replacement != original:
 			replacements.append(replacement)
-			changed_region_ids.append(id)
 	if _world.replace_region_states(replacements) != OK:
 		result.error = ERR_INVALID_DATA
 		return result
+	for replacement in replacements:
+		changed_region_ids.append(replacement.region_id)
 	_orders = next_orders
 	_current_date = next
 	_month_finances = candidate_period

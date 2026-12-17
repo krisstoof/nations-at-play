@@ -23,7 +23,7 @@ When workforce capacity is known, only residents beyond reserved workers can mig
 
 The final day of a month is economically calculated using opening-of-day populations. Completed infrastructure investments are applied to a candidate state, then migration uses the resulting infrastructure attractiveness. The engine validates all population, workforce, capacity, financial and replacement states before replacing any `RegionState`. A migration or arithmetic error rejects the complete day: date, budget, orders, population, infrastructure and summaries remain unchanged.
 
-The last closed month summary retains its existing financial fields and adds `migration.country`, `migration.regions`, and deterministic `migration.flows`. Unknown regions have null opening, closing and net population values and make `data_complete` false. Reader methods return copies. Only the current and last month summaries are retained.
+The last closed month summary retains its existing financial fields and adds `migration.country`, `migration.regions`, and deterministic `migration.flows`. Regional rows include the net `workforce_capacity_delta`; the country summary's `flows` mirrors the top-level flows, including transferred workforce capacity. Unknown regions have null opening, closing and net population values and make `data_complete` false. Reader methods return copies. Only the current and last month summaries are retained.
 
 The region panel shows available housing and the previous month's net migration with a sign and direction color. Missing population remains “Brak danych”; a known zero is shown as zero.
 
