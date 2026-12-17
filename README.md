@@ -1,5 +1,7 @@
 # Nations at Play
 
+[Wiki projektu](docs/wiki/Home.md) · [Pierwsza kampania](docs/wiki/Pierwsza-kampania.md) · [Plan wydań](https://github.com/krisstoof/nations-at-play/issues/52)
+
 Gra strategiczna (grand strategy / symulator geopolityczny) rozgrywająca się na **rzeczywistej mapie świata w widoku administracyjnym**.
 
 Gracz zarządza terytoriami, ludnością i instytucjami poprzez decyzje strategiczne. Nie kontroluje pojedynczych postaci ani żołnierzy: ludność jest reprezentowana jako **zagregowane dane liczbowe**, a administracja i dowódcy realizują zlecone cele w granicach swoich możliwości.
