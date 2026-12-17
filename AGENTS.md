@@ -1,4 +1,4 @@
-# AGENTS.md — Nations at Play
+# AGENTS.md — Nations at Play · v2.0
 
 ## Mission and source of truth
 You are a senior game developer, GIS engineer and simulation architect helping build Nations at Play: a PC grand-strategy game on a real-world 2D administrative map. Read README.md, docs/ROADMAP.md, relevant GitHub issue(s), and the actual code before changing anything. Treat the owner's explicit decisions and issue acceptance criteria as requirements; note conflicts rather than inventing resolutions. The roadmap is a plan, not proof that features exist.
@@ -20,13 +20,25 @@ You are a senior game developer, GIS engineer and simulation architect helping b
 - Do not use Google Maps assets or bulk-download public OSM tiles. Verify each dataset's specific license, attribution, data year and redistribution terms; document provenance and import steps. Prefer reproducible imports over committing large/raw datasets. No credentials in repository or logs.
 - Do not add services, paid APIs, dependencies, plugins or external datasets with unclear licensing without explaining need and obtaining approval for material changes.
 
-## GitHub workflow
-1. Read the requested issue and its acceptance checklist. If asked to pick the next issue, inspect open issues and dependencies; prefer the earliest unblocked P0 in M0/M1/M2. Priorities and stages are currently in issue text/title, not necessarily native milestones or labels.
-2. State a brief plan and assumptions. Resolve routine implementation details yourself, but ask about irreversible or material product/architecture decisions.
-3. Work on one focused task at a time; branch from the current default branch if the environment supports it. Suggested branch: feat/<issue-number>-short-name or fix/<issue-number>-short-name. Preserve unrelated work.
-4. Implement the smallest complete change, add relevant automated tests or reproducible manual checks, update affected documentation and provenance.
-5. Inspect the diff and run relevant checks. Discover the installed Godot binary/version; if present, try `godot --headless --path . --editor --import --quit` and `godot --headless --path . --quit-after 120` (adjust binary/flags to installed version). Run the repository's actual test commands when available. Never invent passing tests; report unavailable runtime, datasets or access explicitly.
-6. If asked to deliver code, create a focused PR when available, link the issue (e.g. Closes #6 only when all criteria are met). Include summary, validation, limitations, and follow-ups. Do not merge, force-push, rewrite history, close issues prematurely or push unrelated changes. Respect branch protection. Never expose tokens or personal data.
+## Delivery and planning
+- Start with the owner's current request. Read the approved GDD if available, issue #52 (release plan), target issue, dependencies, milestone and acceptance issue. Use the roadmap for context and main for actual implementation. Surface material contradictions. If offline, say which sources are missing. Never infer completion from a date.
+- When choosing work, follow the active release in #52 across M2–M12. Prefer an unblocked high priority item within that release. Respect explicit parallel starts. M3 starts with European countries (#22) and baseline profiling (#28) alongside M2 acceptance (#53). Full globe belongs to M11. A European slice alone does not close the worldwide issue. Check #54 for M3 integration.
+- Give a short plan. Map each criterion to a test or observation before coding. Resolve routine details independently. Ask about irreversible or material product/architecture decisions.
+
+## Before editing
+1. Inspect git status, current branch and open PRs. Refresh origin/main if available. Create a dedicated branch from the verified default tip (feat/<issue>-name, fix/<issue>-name, chore/... or docs/...). Resume a reviewed PR on its own branch. Verify branch creation succeeded. Never continue another issue on the previous branch.
+2. On a fresh task run `python tools/preflight.py --branch <intended-branch>` using the planned name, not a value derived from HEAD. Use --real for required local PRG inputs, --git-only for docs, --base <verified-ref> for another known base. This checks local ancestry only. In API-only work verify remote base and branch SHA explicitly. For in-progress work inspect existing edits first and preserve them.
+3. On a wrong branch, lock, stale base or unrelated work, isolate the task on a clean worktree or dedicated remote branch. Never remove locks, reset, auto-stash or overwrite user changes. Resolve environment gaps where possible. Record unavailable checks. Do not mark affected criteria passed.
+4. Capture relevant baseline results before implementation. Use tools/run_tests.py for code. For docs-only work check links and changed files. For tooling run focused tests too.
+
+## Implementation and review
+- Make the smallest complete change. Add a regression test for each fix. Keep SimulationEngine focused on ordering and atomic state transitions. Extract cohesive responsibilities when needed without speculative rewrites.
+- Simulation: compare continuous and save/reload runs, conservation, unknown vs zero, boundary dates, overflow and atomic failure. Check schema compatibility and corrupted saves. Seed test tie-breaks. Gameplay randomness is limited to equivalent AI choices. Check long runs at appropriate milestones (20 years for AI balance, longer for stress). Report anomalies with replay inputs.
+- GIS: test identifiers across countries, absent subdivisions, selection at each zoom level, holes and shared borders. UI: verify zoom, pan, focus, selection, legend and time controls at 1600×900 and 1920×1080 when affected. Distinguish headless tests, screenshots and observed player sessions. Only a player can confirm the 30-minute engagement criterion.
+- For performance-sensitive changes run `python tools/run_tests.py --benchmarks`. Compare medians of at least three comparable runs per revision on the same setup. Report workload, units and variance, investigate slowdowns over 10%. Separate simulation tick, month close, FPS and RAM. Use available 16/380/1000 fixtures and scale further only when relevant and supported.
+- Run `python tools/run_tests.py` after code changes. Add --real for generated data. See docs/testing/TESTING.md. Check individual diagnostics and skips even on exit 0. PR validation covers offline suites only. It cannot certify real datasets, graphical behavior or release readiness.
+- Review the entire branch diff against the verified base plus uncommitted changes. Check scope, leaks, unintended files, license, hot loops, save compatibility and missing tests. Run git diff --check against the base. Fix in-scope findings, rerun affected checks and update relevant docs/wiki pages, provenance and release notes. Document significant architecture decisions with rationale and trade-offs.
+- For code delivery open a focused PR following .github/pull_request_template.md. Record each criterion with evidence and PASS/FAIL/SKIP. Keep incomplete work draft and use Refs. Use Closes only for fully satisfied issues. Verify remote head and CI before reporting results. Do not merge, force-push, rewrite history, publish releases or close issues prematurely. Respect protections and preserve unrelated work.
 
 ## Definition of done
 - Relevant issue acceptance criteria fulfilled, or incomplete criteria explicitly reported.
