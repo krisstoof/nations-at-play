@@ -54,13 +54,15 @@ func _ready() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
-	_finance_button.custom_minimum_size = Vector2(280, 46)
+	_finance_button.custom_minimum_size = Vector2(310, 46)
 	_finance_button.pressed.connect(_toggle_finance_panel)
 	row.add_child(_finance_button)
 	var columns := HBoxContainer.new()
 	columns.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_finance_button.add_child(columns)
 	columns.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	columns.offset_left = 6
+	columns.offset_right = -6
 	for title_text in ["Dostępne", "Wynik miesiąca", "Prognoza"]:
 		var column := VBoxContainer.new()
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL

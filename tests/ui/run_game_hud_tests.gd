@@ -251,6 +251,12 @@ func _run() -> void:
 	escape.pressed = true
 	top._unhandled_key_input(escape)
 	_check(not top._finance_panel.visible, "Escape closes finance popup")
+	var map_clicks: Array[Vector2] = []
+	main.camera.click_requested.connect(func(point): map_clicks.append(point))
+	var map_point: Vector2 = main.camera.get_global_rect().get_center()
+	_push_click(viewport, map_point)
+	await _settle()
+	_check(not map_clicks.is_empty(), "map accepts clicks after finance panel closes")
 	territory.close_requested.emit()
 	selection.select(region_id)
 	_check(investment._progress.visible, "active investment survives panel reopening")

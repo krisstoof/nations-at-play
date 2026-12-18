@@ -32,6 +32,14 @@ func _run() -> void:
 	if top._finance_values[0].text != "5,05 mld zł" or top._finance_values[1].text != "+52 mln zł" or top._finance_values[2].text != "+3,4 mln zł/d":
 		printerr("FAIL: reference finance summary")
 		errors += 1
+	top._toggle_finance_panel()
+	await process_frame
+	reader.current.net_change_pln = 51000000
+	top._refresh_finances()
+	if not top._finance_panel.visible or top._finance_rows["Wynik miesiąca"].text != "+51 000 000 zł":
+		printerr("FAIL: open panel refresh")
+		errors += 1
+	top.close_finances()
 	reader.state.investment_budget_pln = 4952000000
 	reader.current.net_change_pln = -48000000
 	reader.state.forecast_complete = false
