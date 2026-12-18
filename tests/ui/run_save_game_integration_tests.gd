@@ -189,10 +189,56 @@ func _run() -> void:
 
 	var finances_before: Dictionary = main.simulation_engine.get_current_month_finances("T")
 	var summary_before: Array = [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text]
+	var report_batches_before_race: int = main._report_batch_count
 	_check(panel._save("slot_02", false).success, "save active campaign")
 	for i in 30:
 		main.simulation_engine.step()
+	_check(main._pending_investment_reports.size() == 1 and main._investment_report_batch_queued,
+		"completion waits in the deferred report batch before HUD refresh")
+	var abandoned_report_id: String = main._pending_investment_reports[0].report_id
+	_check(main.simulation_engine.get_investment_completion_reports().size() == 1
+		and get_nodes_in_group("investment_completion_notifications").size() == 1,
+		"completion updates the domain and creates a notice before the HUD batch")
+	panel.open_menu()
+	panel._slot_rows["slot_03"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(main.simulation_engine.get_investment_completion_reports().is_empty()
+		and main._pending_investment_reports.is_empty() and main._investment_report_batch_queued,
+		"loading the earlier save clears stale reports but preserves the outstanding callback flag")
+	_check(main._investment_report_panel.get_reports().is_empty()
+		and not top._investment_reports_button.visible and not main._investment_report_panel.visible
+		and changes._effects.is_empty() and changes._outlines.is_empty()
+		and not changes._effects.has(abandoned_report_id),
+		"loading before the deferred callback leaves no stale report UI or markers")
 	await process_frame
+	_check(not main._investment_report_batch_queued and main._pending_investment_reports.is_empty()
+		and main._report_batch_count == report_batches_before_race
+		and main.simulation_engine.get_investment_completion_reports().is_empty()
+		and main._investment_report_panel.get_reports().is_empty()
+		and not top._investment_reports_button.visible
+		and changes._effects.is_empty() and changes._outlines.is_empty()
+		and not changes._effects.has(abandoned_report_id)
+		and get_nodes_in_group("investment_completion_notifications").is_empty(),
+		"the old deferred callback drains safely without adding a report, marker or notice")
+	_check(main.simulation_engine.get_step_index() == 0
+		and main.simulation_engine.get_current_date() == "2025-01-01"
+		and main.simulation_engine.get_active_investments("T").is_empty(),
+		"race recovery restores the earlier no-investment campaign")
+	_check(main.simulation_engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": region_id, "scale": "SMALL"}).success,
+		"a new investment can start after stale callback cleanup")
+	_check(panel._save("slot_02", false).success, "save the replacement active campaign")
+	var report_batches_before_new_project: int = main._report_batch_count
+	for i in 30:
+		main.simulation_engine.step()
+	await process_frame
+	_check(main._report_batch_count == report_batches_before_new_project + 1
+		and main.simulation_engine.get_investment_completion_reports().size() == 1
+		and main._investment_report_panel.get_reports().size() == 1
+		and top._investment_reports_button.visible
+		and changes._effects.size() == 1 and changes._outlines.size() == 1
+		and get_nodes_in_group("investment_completion_notifications").size() == 1,
+		"the next investment produces exactly one report batch, marker and notice")
 	_check(changes._effects.size() == 1, "an actual completion creates one map marker")
 	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
 	var report_id: String = first_report.report_id
@@ -204,6 +250,35 @@ func _run() -> void:
 	var continuous_last: Dictionary = main.simulation_engine.get_last_month_finances("T")
 	var continuous_summary: Array = [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text]
 	_check(panel._save("slot_03", false).success, "save campaign with report")
+	var second_project_region_id: String = region_id
+	_check(main.simulation_engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": second_project_region_id, "scale": "SMALL"}).success,
+		"start a second completion while a different report history is saved")
+	for i in 30:
+		main.simulation_engine.step()
+	_check(main._pending_investment_reports.size() == 1 and main._investment_report_batch_queued,
+		"second completion is pending while the saved history contains another report")
+	_check(main.simulation_engine.get_investment_completion_reports().size() == 2,
+		"current simulation contains the saved report and the pending completion")
+	panel.open_menu()
+	panel._slot_rows["slot_03"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(main.simulation_engine.get_investment_completion_reports().size() == 1
+		and main.simulation_engine.get_investment_completion_reports()[0].report_id == report_id
+		and main._pending_investment_reports.is_empty() and main._investment_report_batch_queued,
+		"loading a different report history discards the pending completion")
+	_check(main._investment_report_panel.get_reports().size() == 1
+		and main._investment_report_panel.get_reports()[0].report_id == report_id
+		and top._investment_reports_button.visible and not main._investment_report_panel.visible,
+		"the HUD immediately reflects only the report history from the loaded save")
+	await process_frame
+	_check(not main._investment_report_batch_queued and main._pending_investment_reports.is_empty()
+		and main._report_batch_count == report_batches_before_new_project + 1
+		and main.simulation_engine.get_investment_completion_reports().size() == 1
+		and main._investment_report_panel.get_reports().size() == 1
+		and changes._effects.is_empty() and changes._outlines.is_empty()
+		and get_nodes_in_group("investment_completion_notifications").is_empty(),
+		"the stale callback cannot append the abandoned completion to a different history")
 	main._investment_report_panel.show()
 	panel.open_menu()
 	panel._slot_rows["slot_02"].load.pressed.emit()

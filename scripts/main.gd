@@ -586,6 +586,10 @@ func _open_investment_reports() -> void:
 
 
 func _sync_investment_reports() -> void:
+	# Discard reports queued by the previous simulation state before showing loaded history.
+	# Keep the queued flag while its deferred flush is still outstanding; that callback
+	# will reset it and can consume only reports emitted after this synchronization.
+	_pending_investment_reports.clear()
 	if _investment_report_panel == null:
 		return
 	var reports: Array[Dictionary] = simulation_engine.get_investment_completion_reports()
