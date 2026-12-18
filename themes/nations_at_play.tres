@@ -127,6 +127,7 @@ Label/colors/font_color = Color(0.9020, 0.9137, 0.9137, 1)
 Button/colors/font_color = Color(0.9020, 0.9137, 0.9137, 1)
 Button/colors/font_disabled_color = Color(0.6549, 0.7098, 0.7608, 1)
 PanelContainer/styles/panel = SubResource("panel")
+PopupPanel/styles/panel = SubResource("panel")
 Bar/base_type = &"PanelContainer"
 Bar/styles/panel = SubResource("bar")
 HBoxContainer/constants/separation = 10

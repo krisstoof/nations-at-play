@@ -179,9 +179,10 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel, data, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	region_info_controller.configure_investments(simulation_engine)
-	simulation_engine.investment_budget_changed.connect($TopBar.set_investment_budget)
-	$TopBar.set_investment_budget(country_id, simulation_engine.get_investment_budget(country_id))
+	var country := data.get_catalog().get_country(country_id)
+	$TopBar.set_country(country.name if country != null else country_id)
 	$TopBar.configure_finances(simulation_engine.get_reader(), country_id)
+	simulation_engine.investment_started.connect(func(_order): $TopBar.call("_refresh_finances"))
 	simulation_engine.economy_changed.connect(func(_country_id): $TopBar.call("_refresh_finances"))
 	_investment_notice_scroll = ScrollContainer.new()
 	_investment_notice_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -241,9 +242,6 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
 	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
-	var country := data.get_catalog().get_country("PL")
-	if country != null:
-		$TopBar.set_country(country.name)
 	selection_controller.selection_changed.connect(_on_region_selection_changed)
 	var metadata := data.get_metadata()
 	_map_projected_crs = str(metadata.get("projected_crs", ""))

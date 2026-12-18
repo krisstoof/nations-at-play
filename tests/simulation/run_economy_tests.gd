@@ -93,6 +93,10 @@ func _initialize() -> void:
 		"missing population does not block scenario")
 	check(no_data.engine.step().success and no_data.engine.get_investment_budget("PL") == 5_000_000_000,
 		"unknown population produces no fictional income")
+	var missing_forecast: Dictionary = no_data.engine.get_reader().get_country_finances("PL")
+	check(missing_forecast.forecast_success and not missing_forecast.forecast_complete
+		and missing_forecast.known_regions == 0 and missing_forecast.unknown_regions == 1,
+		"finance reader reports unavailable regional forecast without hiding balance")
 	var no_data_finance: Dictionary = no_data.engine.get_reader().get_current_month_finances("PL")
 	check(not no_data_finance.complete, "country month marks incomplete regional coverage")
 	for i in 30:
@@ -136,6 +140,14 @@ func _initialize() -> void:
 	check(last_month.days == 30 and last_month.investment_expenses_pln == 50_000_000 \
 		and last_month.complete and last_month.opening_balance_pln + last_month.net_change_pln == last_month.closing_balance_pln,
 		"month boundary ledger includes expense and reconciles")
+	var report_case: SimulationEngine = fixture(100_000, "2025-01-02").engine
+	var country_before: Dictionary = report_case.get_country_finances("PL")
+	check(report_case.execute_command(invest_command).success, "start reference report investment")
+	for i in 30:
+		report_case.step()
+	var country_after: Dictionary = report_case.get_country_finances("PL")
+	check(country_after.daily_investment_forecast_pln - country_before.daily_investment_forecast_pln == 90,
+		"country forecast matches report impact of 90 PLN/day after month close")
 	var leap: SimulationEngine = fixture(0, "2024-02-28").engine
 	check(leap.step().current_date == "2024-02-29", "leap day transition")
 	var leap_close: Dictionary = leap.step()

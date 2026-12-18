@@ -843,8 +843,11 @@ func _prepare_monthly_migration(candidate_states: Dictionary, elapsed_days: int,
 func get_country_finances(country_id: String) -> Dictionary:
 	if _world == null or country_id != _country_id:
 		return {}
+	var economy := get_country_economy(country_id)
 	return {"investment_budget_pln": _budget,
-		"daily_investment_forecast_pln": get_country_economy(country_id).daily_investment_contribution_pln}
+		"daily_investment_forecast_pln": economy.daily_investment_contribution_pln,
+		"forecast_success": economy.success, "forecast_complete": economy.complete,
+		"known_regions": economy.known_regions, "unknown_regions": economy.unknown_regions}
 
 
 func get_region_demography(region_id: String) -> Dictionary:

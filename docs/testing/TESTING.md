@@ -49,6 +49,19 @@ Testy Python GIS wymagają Python 3 oraz pakietów `numpy`, `pyproj`, `pyshp` i 
 
 Wersja zweryfikowana w tym repozytorium: Godot 4.8 oraz Python 3.12.13.
 
+## Przykład finansów na lokalnej mapie
+
+W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `godot --headless --path . --script res://tests/ui/check_finance_real.gd`. Test rozpoczyna dwie inwestycje w pauzie, ogląda trzeci region, uruchamia czas 4× i porównuje przebieg ciągły z odczytem w połowie budowy. Sprawdza koszt, dwa raporty dostępne po wygaśnięciu powiadomień, przycisk raportów, kamerę i zaznaczenie. Tymczasowy zapis trafia wyłącznie do odrębnego katalogu w `.godot`. To test automatyczny, a nie sesja gracza ani pełny zestaw `--real`.
+
+## Observed `--real` limitations (Godot 4.8 Windows)
+
+On the locally regenerated PRG products used for PR #93, the full `python tools/run_tests.py --real` run completed with PASS 31, FAIL 2, SKIP 0. The failures are outside the finance change:
+
+- `tests/map/run_region_selection_tests.gd --real` reported 127 passed and one missing Shapely reference. The runner intentionally excludes `.godot`, while this optional test expects `.godot/region_selection_reference.json`. Running `python tests/gis/generate_region_selection_reference.py data/generated/prg-pl-2025/map_geometry.json .godot/region_selection_reference.json` first, then rerunning the test directly, passed all 253 checks. Follow-up: make the runner provision the ignored reference in its temporary project when `--real` is enabled.
+- `tests/ui/run_game_hud_tests.gd --real` crashed Godot 4.8 with exit code 3221225477 after map loading and repeated `Object was deleted while awaiting a callback` diagnostics. It reproduces on the unmodified `main` baseline with the same engine and generated inputs. The synthetic HUD suite passes. Follow-up: isolate the real-map HUD teardown/callback lifetime crash in a separate engine/UI task; do not broaden issue #78 or alter GIS geometry to mask it.
+
+The focused real-map finance scenario and the real-map selection test pass when their local prerequisites are prepared. These observations do not certify every PRG/TERC product or graphical behavior.
+
 ## Fixture'y offline
 
 - `tests/fixtures/m2_loop_fixture.gd` tworzy deterministyczne państwo testowe z trzema aktywnymi regionami ADM1, jednostką ADM2, różną infrastrukturą, znanym zerem, znaną dodatnią populacją, nieznaną populacją i jawnym nadpisaniem pojemności. Rejestrację ADM1 można odwrócić, by sprawdzić determinizm.

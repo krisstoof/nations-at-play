@@ -50,9 +50,15 @@ func _run() -> void:
 	var panel = main._save_panel
 	var region_id: String = main.simulation_engine.get_active_region_ids()[0]
 	_check(main.simulation_engine.execute_command({"type": "start_infrastructure_investment", "region_id": region_id, "scale": "SMALL"}).success, "start report load fixture")
+	var finances_before: Dictionary = main.simulation_engine.get_current_month_finances("T")
+	var top = main.get_node("TopBar")
+	var summary_before: Array = [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text]
 	_check(panel._save("slot_02", false).success, "save active campaign")
 	for i in 30:
 		main.simulation_engine.step()
+	var continuous_finances: Dictionary = main.simulation_engine.get_current_month_finances("T")
+	var continuous_last: Dictionary = main.simulation_engine.get_last_month_finances("T")
+	var continuous_summary: Array = [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text]
 	_check(panel._save("slot_03", false).success, "save campaign with report")
 	main._investment_report_panel.show()
 	panel.open_menu()
@@ -60,6 +66,9 @@ func _run() -> void:
 	panel._confirm.get_ok_button().pressed.emit()
 	_check(main._investment_report_panel.get_reports().is_empty() and not main.get_node("TopBar")._investment_reports_button.visible
 		and not main._investment_report_panel.visible, "actual load clears stale report")
+	_check(main.simulation_engine.get_current_month_finances("T") == finances_before
+		and [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text] == summary_before,
+		"load during month restores finance ledger and displayed amounts")
 	panel.open_menu()
 	panel._slot_rows["slot_03"].load.pressed.emit()
 	panel._confirm.get_ok_button().pressed.emit()
@@ -72,6 +81,10 @@ func _run() -> void:
 		main.simulation_engine.step()
 	_check(main._investment_report_panel.get_reports().size() == 1,
 		"completing again after actual load does not duplicate report")
+	_check(main.simulation_engine.get_current_month_finances("T") == continuous_finances
+		and main.simulation_engine.get_last_month_finances("T") == continuous_last
+		and [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text] == continuous_summary,
+		"resumed month matches uninterrupted finances and HUD")
 	panel._line_edit.text = "Rzeczywista scena"
 	panel._slot_rows["slot_01"].save.pressed.emit()
 	_check(FileAccess.file_exists(ProjectSettings.globalize_path(panel._service.repository.slot_path("slot_01"))),

@@ -8,6 +8,8 @@ Krok silnika wycenia dzień ze stanów na początku dnia, następnie przygotowuj
 
 Reader udostępnia prognozę dzienną osobno od ksiąg okresu oraz zwraca kopie słowników. Agregacja państwa przechodzi wyłącznie po aktywnych regionach, których ID WorldState już nie dopuszcza do równoczesnej aktywacji rodzica i potomka. Niekompletne regiony nie generują fikcyjnego dochodu.
 
+Interfejs finansów odczytuje saldo i księgi z readera oraz pokazuje osobno prognozę dzienną. Czytnik zwraca przy prognozie stan obliczenia oraz liczbę regionów znanych i nieznanych; brak danych nie jest zerem. UI nie księguje podatków ani nie zmienia kolejności kroku. Po wydatku w pauzie odświeżenie następuje po zdarzeniu rozpoczęcia inwestycji, a po kroku po zdarzeniu gospodarki. Format i zawartość zapisów nie zmieniły się.
+
 Okres finansowy obejmuje dni rozliczone przez kroki symulacji. Saldo zamknięcia odzwierciedla saldo początkowe plus wpływy minus wydatki. Przechowywane jest tylko bieżące i ostatnie zamknięte podsumowanie.
 
 ## Konfiguracja, źródła i ograniczenia

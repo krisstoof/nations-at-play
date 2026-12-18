@@ -1,5 +1,11 @@
 # Gospodarka i ludność
 
+## Finanse państwa
+
+Górny pasek rozróżnia środki dostępne na nowe inwestycje, wynik netto od początku miesiąca oraz prognozowany dzienny wpływ. Prognoza nie jest zaksięgowanym przychodem i może się zmienić. Gwiazdka oznacza niepełne dane regionalne. Brak danych nie jest zerem.
+
+Panel pokazuje stan otwarcia, przekazane środki, wydatki, stan bieżący i poprzednie rozliczenie. Dostępne środki to stan otwarcia plus przekazany wkład minus wydatki. Całkowity podatek jest informacyjny; do budżetu inwestycyjnego trafia jego część. Koszt projektu jest pobierany przy zatwierdzeniu, także podczas pauzy.
+
 ## Raport ukończenia inwestycji
 
 Po zastosowaniu efektu infrastruktury silnik zapisuje niezmienny raport projektu. Raport porównuje istniejącym kalkulatorem gospodarki stan regionu bezpośrednio przed zmianą i stan po niej, przy tej samej populacji oraz konfiguracji. Nie księguje ponownie produkcji, podatków ani wpływów. Dzienny model gospodarki korzysta z nowego poziomu infrastruktury od następnego kroku; migracja i zmiana populacji nie są przypisywane efektowi projektu.

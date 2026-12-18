@@ -6,6 +6,7 @@ signal step_requested
 signal game_menu_requested
 signal investment_reports_requested
 
+const Money = preload("res://scripts/ui/finance_format.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 
 var _country := Label.new()
@@ -14,7 +15,10 @@ var _finance_button := Button.new()
 var _investment_reports_button := Button.new()
 var _game_menu := Button.new()
 var _finance_panel := PopupPanel.new()
-var _finance_text := Label.new()
+var _finance_values: Array[Label] = []
+var _finance_hints: Array[Label] = []
+var _finance_rows: Dictionary = {}
+var _finance_content := VBoxContainer.new()
 var _finance_reader
 var _finance_country := ""
 var _pause := Button.new()
@@ -26,6 +30,7 @@ var _paused := true
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
 	add_child(row)
 	var globe := TextureRect.new()
 	globe.texture = preload("res://assets/ui/globe.svg")
@@ -50,18 +55,9 @@ func _ready() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
-	_finance_button.text = "Finanse"
-	_finance_button.pressed.connect(_toggle_finance_panel)
-	_finance_button.tooltip_text = "Otwórz finanse państwa"
-	row.add_child(_finance_button)
 	_date.tooltip_text = "Data scenariusza"
 	_date.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.add_child(_date)
-	_finance_panel.size = Vector2i(360, 340)
-	_finance_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_finance_text.custom_minimum_size = Vector2(336, 300)
-	_finance_panel.add_child(_finance_text)
-	add_child(_finance_panel)
 	_pause.text = "Pauza"
 	_pause.toggle_mode = true
 	_pause.pressed.connect(func() -> void:
@@ -87,9 +83,49 @@ func _ready() -> void:
 		)
 		_speeds[speed] = button
 		row.add_child(button)
+	_finance_button.custom_minimum_size = Vector2(310, 46)
+	_finance_button.pressed.connect(_toggle_finance_panel)
+	row.add_child(_finance_button)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 4)
+	columns.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	columns.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_finance_button.add_child(columns)
+	columns.position = Vector2(6, 0)
+	for title_text in ["Dostępne", "Wynik miesiąca", "Prognoza"]:
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL | Control.SIZE_SHRINK_BEGIN
+		column.mouse_filter = Control.MOUSE_FILTER_PASS
+		columns.add_child(column)
+		var caption := Label.new()
+		caption.text = title_text
+		caption.add_theme_font_size_override("font_size", 11)
+		caption.mouse_filter = Control.MOUSE_FILTER_PASS
+		column.add_child(caption)
+		var value := Label.new()
+		value.text = "—"
+		value.mouse_filter = Control.MOUSE_FILTER_PASS
+		column.add_child(value)
+		_finance_hints.append(caption)
+		_finance_values.append(value)
+	columns.minimum_size_changed.connect(func() -> void:
+		_finance_button.custom_minimum_size.x = maxf(
+			310.0,
+			columns.get_combined_minimum_size().x + 12.0
+		)
+	)
+	_finance_panel.size = Vector2i(500, 600)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_finance_panel.add_child(scroll)
+	_finance_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_finance_content)
+	_build_finance_panel()
+	add_child(_finance_panel)
 	set_paused(true)
 	set_speed(1)
 	set_time_controls_enabled(false)
+	get_viewport().size_changed.connect(_resize_finance_popup)
 
 
 func set_country(country_name: String) -> void:
@@ -98,13 +134,6 @@ func set_country(country_name: String) -> void:
 
 func set_investment_reports_visible(visible: bool) -> void:
 	_investment_reports_button.visible = visible
-
-
-func set_investment_budget(_country_id: String, amount: int) -> void:
-	_finance_button.text = "Inwestycje %s zł" % _short_money(amount)
-	_finance_button.tooltip_text = "Saldo: %s zł" % DateFormat.format_population(amount)
-	if _finance_reader != null:
-		_refresh_finances()
 
 
 func configure_finances(reader, country_id: String) -> void:
@@ -117,8 +146,79 @@ func _toggle_finance_panel() -> void:
 	if _finance_panel.visible:
 		_finance_panel.hide()
 	else:
+		_resize_finance_popup()
 		_finance_panel.popup(Rect2i(Vector2i(16, 68), _finance_panel.size))
 	_refresh_finances()
+
+
+func _resize_finance_popup() -> void:
+	var viewport_size := get_viewport_rect().size
+	_finance_panel.size = Vector2i(mini(500, int(viewport_size.x) - 32), mini(600, int(viewport_size.y) - 70))
+
+
+func _build_finance_panel() -> void:
+	var heading := HBoxContainer.new()
+	_finance_content.add_child(heading)
+	var title := Label.new()
+	title.text = "FINANSE PAŃSTWA"
+	title.theme_type_variation = &"Heading"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(title)
+	var close := Button.new()
+	close.text = "Zamknij"
+	close.pressed.connect(close_finances)
+	heading.add_child(close)
+	_add_section("Podsumowanie")
+	for key in ["Kraj i okres", "Dostępne środki", "Wynik miesiąca", "Prognoza dzienna"]:
+		_add_finance_row(key)
+	_add_section("Bieżący miesiąc")
+	for key in ["Stan początkowy", "Środki na inwestycje", "Wydatki inwestycyjne", "Wynik netto", "Stan bieżący", "Rozliczone dni", "Rozliczenie"]:
+		_add_finance_row(key)
+	_add_section("Dochody państwa")
+	for key in ["Wpływy podatkowe", "Przekazano na inwestycje", "Prognoza na dzień", "Kompletność danych"]:
+		_add_finance_row(key)
+	var explanation := Label.new()
+	explanation.text = "Do budżetu inwestycyjnego trafia część podatków. Prognoza nie jest zaksięgowanym wpływem."
+	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_finance_content.add_child(explanation)
+	_add_section("Poprzedni miesiąc")
+	for key in ["Okres", "Poprzedni stan początkowy", "Poprzednie wpływy", "Poprzednie wydatki", "Poprzedni wynik", "Poprzedni stan końcowy", "Poprzednie podatki", "Poprzednie dni", "Poprzednia kompletność"]:
+		_add_finance_row(key)
+
+
+func _add_section(title: String) -> void:
+	_finance_content.add_child(HSeparator.new())
+	var label := Label.new()
+	label.text = title
+	label.theme_type_variation = &"Heading"
+	_finance_content.add_child(label)
+
+
+func _add_finance_row(key: String) -> void:
+	var row := HBoxContainer.new()
+	_finance_content.add_child(row)
+	var label := Label.new()
+	label.text = key
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	var value := Label.new()
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if key == "Dostępne środki":
+		value.add_theme_font_size_override("font_size", 19)
+	if key == "Kompletność danych":
+		value.custom_minimum_size.x = 200
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(value)
+	_finance_rows[key] = value
+
+
+func _row(key: String, value: String) -> void:
+	_finance_rows[key].text = value
+
+
+func _amount(data: Dictionary, key: String, signed: bool = false) -> String:
+	return Money.exact(data[key], signed) if data.has(key) else "Brak danych"
 
 
 func _refresh_finances() -> void:
@@ -127,38 +227,53 @@ func _refresh_finances() -> void:
 	var current: Dictionary = _finance_reader.get_current_month_finances(_finance_country)
 	var last: Dictionary = _finance_reader.get_last_month_finances(_finance_country)
 	var state: Dictionary = _finance_reader.get_country_finances(_finance_country)
+	var forecast_available: bool = state.get("forecast_success", false) and (state.get("known_regions", 0) > 0 or state.get("forecast_complete", false))
+	var partial: bool = forecast_available and not state.get("forecast_complete", false)
 	var forecast: int = state.get("daily_investment_forecast_pln", 0)
-	_finance_button.text = "Inwestycje %s zł · +%s/d" % [
-		_short_money(state.get("investment_budget_pln", 0)), _short_money(forecast)]
-	_finance_button.tooltip_text = "Saldo: %s zł\nPrognozowany wpływ: %s zł / dzień" % [
-		DateFormat.format_population(state.get("investment_budget_pln", 0)), DateFormat.format_population(forecast)]
-	var summary := "FINANSE PAŃSTWA\nBieżący miesiąc (%d dni):\nSaldo otwarcia: %s zł\nWpływy podatkowe: %s zł\nNa inwestycje: %s zł\nWydatki inwestycyjne: %s zł\nZmiana netto: %s zł\nSaldo aktualne: %s zł" % [current.get("days", 0),
-		DateFormat.format_population(current.get("opening_balance_pln", 0)),
-		DateFormat.format_population(current.get("tax_revenue_pln", 0)),
-		DateFormat.format_population(current.get("investment_income_pln", 0)),
-		DateFormat.format_population(current.get("investment_expenses_pln", 0)),
-		DateFormat.format_population(current.get("net_change_pln", 0)),
-		DateFormat.format_population(current.get("closing_balance_pln", 0))]
-	if last.is_empty():
-		summary += "\n\nOstatni zakończony miesiąc: brak podsumowania."
-	else:
-		summary += "\n\nOstatni miesiąc (%d dni):\nWpływy podatkowe: %s zł\nNa inwestycje: %s zł · Wydatki: %s zł\nZmiana netto: %s zł\nSaldo: %s → %s zł\nDane: %s" % [
-			last.get("days", 0), DateFormat.format_population(last.get("tax_revenue_pln", 0)),
-			DateFormat.format_population(last.get("investment_income_pln", 0)),
-			DateFormat.format_population(last.get("investment_expenses_pln", 0)),
-			DateFormat.format_population(last.get("net_change_pln", 0)),
-			DateFormat.format_population(last.get("opening_balance_pln", 0)),
-			DateFormat.format_population(last.get("closing_balance_pln", 0)),
-			"kompletne" if last.get("complete", false) else "niekompletne"]
-	_finance_text.text = summary
-
-
-func _short_money(amount: int) -> String:
-	if amount >= 1_000_000_000:
-		return "%.1f mld" % (float(amount) / 1_000_000_000.0)
-	if amount >= 1_000_000:
-		return "%.1f mln" % (float(amount) / 1_000_000.0)
-	return DateFormat.format_population(amount)
+	var budget: Variant = state.get("investment_budget_pln")
+	var net: Variant = current.get("net_change_pln")
+	_finance_values[0].text = Money.short(budget) if budget != null else "—"
+	_finance_values[1].text = Money.short(net, true) if net != null else "—"
+	_finance_values[2].text = (Money.short(forecast, true) + "/d" + ("*" if partial else "")) if forecast_available else "—"
+	for i in [1, 2]:
+		var number: Variant = net if i == 1 else (forecast if forecast_available else null)
+		var color := Color("a0a9b5") if number == null else (Color("80c99b") if number > 0 else (Color("ed8585") if number < 0 else Color("e4e6eb")))
+		_finance_values[i].add_theme_color_override("font_color", color)
+	var coverage := "Dane kompletne" if state.get("forecast_complete", false) else "Prognoza częściowa – dostępne dane dla %d z %d regionów." % [state.get("known_regions", 0), state.get("known_regions", 0) + state.get("unknown_regions", 0)]
+	if not forecast_available:
+		coverage = "Brak możliwości wyliczenia prognozy."
+	var hints := [
+		"Kwota, którą możesz obecnie przeznaczyć na nowe inwestycje.\n%s" % _amount(state, "investment_budget_pln"),
+		"Różnica między środkami przekazanymi na inwestycje a wydatkami od początku miesiąca.\n%s" % _amount(current, "net_change_pln", true),
+		"Przewidywana kwota przekazywana na inwestycje w ciągu jednego dnia przy obecnym stanie gospodarki. Może się zmienić.\n%s\n%s" % [Money.exact(forecast, true) if forecast_available else "Brak danych", coverage]]
+	_finance_button.tooltip_text = "\n".join(hints)
+	for i in 3:
+		_finance_hints[i].tooltip_text = hints[i]
+		_finance_values[i].tooltip_text = hints[i]
+	_finance_values[0].add_theme_color_override("font_color", Color("a0a9b5") if budget == null else Color("e4e6eb"))
+	var current_period := "Brak danych"
+	if current.has("month") and current.has("year"):
+		current_period = "%s \u00b7 %02d.%04d" % [_country.text, current.month, current.year]
+	_row("Kraj i okres", current_period)
+	_row("Dostępne środki", _amount(state, "investment_budget_pln"))
+	_row("Wynik miesiąca", _amount(current, "net_change_pln", true))
+	_row("Prognoza dzienna", Money.exact(forecast, true) + "/d" if forecast_available else "Brak danych")
+	_row("Stan początkowy", _amount(current, "opening_balance_pln"))
+	_row("Środki na inwestycje", _amount(current, "investment_income_pln"))
+	_row("Wydatki inwestycyjne", _amount(current, "investment_expenses_pln"))
+	_row("Wynik netto", _amount(current, "net_change_pln", true))
+	_row("Stan bieżący", _amount(state, "investment_budget_pln"))
+	_row("Rozliczone dni", str(current.get("days", "—")))
+	_row("Rozliczenie", ("kompletne" if current.get("complete", false) else "niekompletne") if not current.is_empty() else "Brak danych")
+	_row("Wpływy podatkowe", _amount(current, "tax_revenue_pln"))
+	_row("Przekazano na inwestycje", _amount(current, "investment_income_pln"))
+	_row("Prognoza na dzień", Money.exact(forecast, true) + "/d" if forecast_available else "Brak danych")
+	_row("Kompletność danych", coverage)
+	_row("Okres", "%02d.%04d" % [last.month, last.year] if not last.is_empty() else "Brak zakończonego miesiąca.")
+	for pair in [["Poprzedni stan początkowy", "opening_balance_pln"], ["Poprzednie wpływy", "investment_income_pln"], ["Poprzednie wydatki", "investment_expenses_pln"], ["Poprzedni wynik", "net_change_pln"], ["Poprzedni stan końcowy", "closing_balance_pln"], ["Poprzednie podatki", "tax_revenue_pln"]]:
+		_row(pair[0], _amount(last, pair[1], pair[1] == "net_change_pln"))
+	_row("Poprzednie dni", str(last.get("days", "—")))
+	_row("Poprzednia kompletność", ("kompletne" if last.get("complete", false) else "niekompletne") if not last.is_empty() else "—")
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
