@@ -6,7 +6,11 @@ Po odświeżeniu `origin/main` i utworzeniu czystej gałęzi podaj jej planowan�
 
 Domyślnie sprawdza także Pythona, import bibliotek GIS i Godota 4.8 zgodnego z eksportem Windows. Przy pracy na lokalnych danych dodaj `--real`, aby wymagać czytelnego katalogu regionów i geometrii PRG. Do samej dokumentacji służy `--git-only`. Kod wyjścia 1 oznacza niespełniony warunek. Weryfikuj dane właściwymi testami.
 
-W PR do main zadanie **PR validation** uruchamia zestawy offline na tymczasowym środowisku z zależnościami GIS. Wymaga kodu 0 oraz podsumowania runnera bez błędów i pominiętych zestawów. Wynik nie obejmuje danych lokalnych, benchmarków ani ręcznej oceny gry. W opisie PR podaj także ograniczenia poszczególnych testów.
+W PR do `main` zadanie **PR validation / offline** porównuje wynik scalenia z bazą PR. Jeśli zmiany dotyczą wyłącznie `README.md`, `AGENTS.md` i plików Markdown w `docs/`, sprawdza je przez `git diff --check` i podaje zakres zmian. Przeniesienie kodu do dokumentacji, zmiana konfiguracji lub brak potwierdzenia zakresu uruchamia pełną walidację.
+
+Pełny przebieg odtwarza mapę z weryfikowanych archiwów PRG i Natural Earth, sprawdza stolice, uruchamia testy z wygenerowanymi danymi i sprawdza wyeksportowany PCK. Wymaga kodu 0 oraz podsumowania runnera bez błędów i pominiętych zestawów. Wynik nie obejmuje danych lokalnych, benchmarków ani ręcznej oceny gry. W opisie PR podaj także ograniczenia poszczególnych testów.
+
+GitHub Actions przechowuje archiwa źródłowe, archiwa Godota i paczki pip. Po zmianie workflow lub wskazanych w nim źródeł na `main` pełny przebieg zasila wspólny cache. Można go też odtworzyć przez **Run workflow** na `main`. Brak pliku powoduje pobranie ze źródła. Błędna suma SHA-256 zatrzymuje walidację. W razie uszkodzenia usuń wadliwy wpis cache i ponów przebieg. Przy zmianie wydania Godota zaktualizuj klucz, adresy i sumy kontrolne.
 
 ## Uruchamianie
 
