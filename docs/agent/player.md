@@ -1,0 +1,10 @@
+# Player feedback and UI
+
+- Verify zoom, pan, focus, selection, legend and time controls at 1600×900 and 1920×1080 when affected. Distinguish headless tests, screenshots and observed player sessions. Only a player can confirm the 30-minute engagement criterion.
+
+## Player feedback after M2
+- For every consequential player decision, map five observations to acceptance criteria before implementation. Cover forecast (cost, timing, uncertainty), visible progress, completion or failure, before/after with units and period, and a causal explanation that helps the next decision. For immediate actions mark progress as not applicable with a reason. For tooling, data-only and unrelated changes explain scope briefly instead of adding UI.
+- Reuse domain events and stable IDs. Capture effects at the moment of change. Separate project effects from concurrent migration, taxes and other orders. Keep forecast distinct from actuals, available funds distinct from net monthly change and production distinct from public income. Never invent causal data. Explain unavailable comparisons.
+- Check completion while viewing another region at maximum speed. A player must be able to find the affected region and outcome again after the toast expires without scanning all panels. Preserve camera, selection and pause unless explicitly requested. Test concurrent outcomes and a save/load mid-order against an uninterrupted run. Check exact costs, dates and outcomes for omissions or duplicates.
+- Record evidence per applicable observation. If a separate issue owns missing UI, link it and state the gap rather than expanding the current PR or claiming end-to-end success. Reproduce reported defects on disposable saves before diagnosing them. Keep proposed speed settings and example amounts as test hypotheses.
+- At each milestone compare the owner's playtest with the previous session. Report whether the player noticed, understood and wanted to act again after 30 minutes. Use “not observed” without a human report. Separate bugs, usability and future features. Propose scoped follow-ups with priorities and dependencies. Keep release and closure decisions with the owner.
