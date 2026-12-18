@@ -2,7 +2,7 @@
 
 ## Zakres
 
-`MapModeController` koordynuje dwa jawnie identyfikowane tryby: `ADMINISTRATIVE` i `POPULATION`. Na starcie działa tryb administracyjny. Zmiana trybu przygotowuje kolory dla wszystkich istniejących regionów, sprawdza kompletność wyniku, a dopiero potem aktualizuje bazowe kolory `RegionMapView`. Nie buduje ponownie geometrii, siatek ani obrysów. Ponowne wybranie bieżącego trybu nie emituje sygnału i nie przemalowuje mapy.
+`MapModeController` koordynuje tryby `ADMINISTRATIVE = 0`, `POPULATION = 1` i `POPULATION_CHANGE = 2`. Na starcie działa tryb administracyjny. Zmiana trybu przygotowuje kolory dla wszystkich istniejących regionów, sprawdza kompletność wyniku, a dopiero potem aktualizuje bazowe kolory `RegionMapView`. Ponowne wybranie bieżącego trybu nie emituje sygnału i nie przemalowuje mapy.
 
 Przepływ danych ludnościowych:
 
@@ -39,9 +39,23 @@ Przy brakujących rekordach legenda pokazuje pokrycie (np. 15 z 16 województw),
 
 Suma Polski powstaje wyłącznie z kompletnego zbioru województw `PL`, poziomu ADM1. Dodatkowe regiony, takie jak powiaty ADM2, mogą otrzymać kolor na podstawie własnej migawki, ale nie są doliczane do sumy ADM1.
 
+## Zmiana ludności
+
+`PopulationChangeMapMode` odejmuje liczebność na otwarciu od liczebności na zamknięciu ostatniego okresu. W obecnym modelu różnica jest równa saldu migracji w regionie. Legenda podaje nazwę miesiąca, rok i pierwszą oraz ostatnią datę faktycznie rozliczonego okresu. Przy pierwszym okresie rozpoczętym po pierwszym dniu miesiąca data początkowa odpowiada startowi scenariusza. Przed pierwszym zamknięciem legenda informuje o braku porównania.
+
+Pomarańcz oznacza spadek (▼), błękit i niebieski wzrost (▲), jasna barwa zero (=), a szarość brak danych (—). Progi są stałe i symetryczne. Bezwzględna zmiana 1–99 osób jest mała, 100–999 umiarkowana, od 1 000 duża. W próbnej kampanii z dwoma małymi projektami styczniowe salda migracji sięgały od −1 101 do +3 264 osób, z wieloma spadkami o kilkaset osób. Stałe progi zachowują czytelną skalę również przy jednym wyniku odstającym i pozwalają porównywać kolejne miesiące.
+
+Aktywny tryb przelicza prezentację po `month_closed`, także przy zerowych zmianach, oraz po wczytaniu. Włączenie warstwy odczytuje ostatni zapisany okres. `MapChangeOverlay` używa stałej wielkości etykiet na ekranie i mechanizmu unikania kolizji z etykiet mapy. Przy oddaleniu część etykiet ustępuje miejsca sąsiadom i większe wartości pokazuje w tysiącach osób. Po przybliżeniu pojawia się więcej dokładnych wartości z jednostką.
+
+## Wyróżnienia inwestycji
+
+`MapChangeOverlay` tworzy `MapChangeMarker` z raportu, używając jego identyfikatora oraz różnicy między zapisanymi indeksami infrastruktury. Wyróżnienie korzysta z punktu etykiety, jeżeli trafia on w region, a w pozostałych przypadkach ze środka trójkąta gotowej siatki. Obrys współdzieli siatkę z mechanizmem zaznaczenia i pozostaje wizualnie niezależny od złotej obwódki zaznaczenia.
+
+Efekt trwa 6 sekund rzeczywistego czasu. Przycisk **Animacje** przełącza łagodne pojawianie i wygaszanie na statyczną prezentację o tym samym czasie trwania. Po kliknięciu **Pokaż region** z mapą synchronizowany jest wybrany raport, również gdy dla regionu istnieją nowsze wyniki. Automatyczny efekt nie zmienia widoku ani czasu symulacji.
+
 ## UI i integracja
 
-Przełącznik i legenda znajdują się w nieruchomej przestrzeni UI po lewej stronie. Ich kontrolki przechwytują własne kliknięcia i przewijanie, więc gesty nie trafiają do kamery ani hit testera. Legenda pojawia się wyłącznie w trybie ludnościowym; wysokość przełącznika dopasowuje się do widocznych elementów, a zmiana nie zmienia rozmiaru `MapArea`. Ukryte elementy legendy nie przechwytują myszy. Podczas odsłaniania zaznaczonego punktu kamera otrzymuje prostokąty UI wyłączone z bezpiecznego obszaru, przeliczone do lokalnych współrzędnych `MapArea`; zachowuje minimalne przesunięcie, zoom i ograniczenia widoku. Tytuł atlasu jest aktualizowany przez sygnał kontrolera. Pozostałe dekoracje atlasu, panel regionu, kamera, podziałka i atrybucja zachowują własne warstwy.
+Przełącznik i zwijana legenda dla obu trybów ludnościowych znajdują się po lewej stronie. Ich kontrolki obsługują własne kliknięcia i przewijanie, a oznaczenia bezpośrednio na mapie przepuszczają kliknięcia. Podczas odsłaniania zaznaczonego punktu kamera otrzymuje prostokąty osłonięte przez HUD, przeliczone do lokalnych współrzędnych `MapArea`.
 
 API dla przyszłych trybów może dodać nową wartość enum i osobny moduł przygotowujący mapę `region_id` na kolor oraz opcjonalny model legendy. Zbiór powinien być przygotowany przed modyfikacją widoków. Nowy tryb nie powinien tworzyć kolejnej kopii geometrii ani sterować jej transformacją.
 

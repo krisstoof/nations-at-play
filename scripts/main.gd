@@ -5,6 +5,7 @@ const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const MapLabelData = preload("res://scripts/data/map_label_data_loader.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const MapLabelLayerScript = preload("res://scripts/map/map_label_layer.gd")
+const MapChangeOverlay = preload("res://scripts/map/map_change_overlay.gd")
 const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
 const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
 const RegionInfoControllerScript = preload("res://scripts/ui/region_info_controller.gd")
@@ -32,6 +33,7 @@ var selection_controller: SelectionController
 var region_info_controller: RegionInfoControllerScript
 var map_mode_controller: MapModeControllerScript
 var map_label_layer: MapLabelLayerScript
+var map_change_overlay: MapChangeOverlay
 var simulation_engine: SimulationEngine
 var simulation_runner: SimulationRunner
 var data_directory := DEFAULT_DATA_DIRECTORY
@@ -158,6 +160,18 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 			camera.restore_view(center_screen - poland_bounds.get_center()
 				* camera.camera_state.base_scale * initial_zoom, initial_zoom)
 	camera.user_interaction_started.connect(_on_camera_user_interaction)
+	selection_controller = SelectionController.new()
+	selection_controller.name = "RegionSelectionController"
+	add_child(selection_controller)
+	if selection_controller.configure(data, camera, renderer) != OK:
+		return ERR_INVALID_DATA
+	map_change_overlay = MapChangeOverlay.new()
+	map_change_overlay.name = "MapChangeOverlay"
+	camera.add_child(map_change_overlay)
+	map_change_overlay.configure(camera, renderer, selection_controller.get_hit_tester(),
+		label_definitions, _get_change_exclusions)
+	# Geographic labels handle camera transforms after change markers so
+	# their layout sees the current marker rectangles in the same frame.
 	if not label_definitions.is_empty():
 		map_label_layer = MapLabelLayerScript.new()
 		map_label_layer.name = "MapLabelLayer"
@@ -165,13 +179,11 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		map_label_layer.z_index = 5
 		camera.add_child(map_label_layer)
 		if map_label_layer.configure(label_definitions, data.get_catalog(), camera,
-				Callable(self, "get_map_exclusion_rects")) != OK:
+				_get_label_exclusions) != OK:
 			return ERR_INVALID_DATA
-	selection_controller = SelectionController.new()
-	selection_controller.name = "RegionSelectionController"
-	add_child(selection_controller)
-	if selection_controller.configure(data, camera, renderer) != OK:
-		return ERR_INVALID_DATA
+		map_change_overlay.layout_changed.connect(map_label_layer.refresh_layout)
+	map_mode_selector.change_animations_toggled.connect(func(enabled: bool):
+		map_change_overlay.animations_enabled = enabled)
 	region_info_controller = RegionInfoControllerScript.new()
 	region_info_controller.name = "RegionInfoController"
 	add_child(region_info_controller)
@@ -229,6 +241,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine.investment_report_created.connect(func(report):
 		_investment_report_panel.add_report(report)
 		$TopBar.set_investment_reports_visible(true)
+		map_change_overlay.show_report(report)
 	)
 	_sync_investment_reports()
 	for active_id in simulation_engine.get_active_region_ids():
@@ -238,6 +251,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
 	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.refresh_selected_state())
+	simulation_engine.month_closed.connect(func(_summary): _refresh_population_change())
 	map_mode_controller.mode_changed.connect(_on_map_mode_changed)
 	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
 	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
@@ -308,7 +322,16 @@ func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
 	_schedule_layout_reveal()
 	map_mode_selector.set_active_mode(current_mode)
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
+	map_change_overlay.set_population_labels(map_mode_controller.get_change_labels())
 	_refresh_labels_after_layout()
+
+
+func _refresh_population_change() -> void:
+	if map_mode_controller.get_current_mode() != MapModeControllerScript.Mode.POPULATION_CHANGE:
+		return
+	if map_mode_controller.refresh() == OK:
+		map_mode_selector.set_legend(map_mode_controller.get_legend())
+		map_change_overlay.set_population_labels(map_mode_controller.get_change_labels())
 
 
 func _schedule_layout_reveal() -> void:
@@ -355,6 +378,20 @@ func get_camera_fit_rect() -> Rect2:
 			fit_rect.position.x = left_edge
 			fit_rect.size.x = camera.size.x - left_edge
 	return fit_rect
+
+
+func _get_change_exclusions() -> Array[Rect2]:
+	var result := get_map_exclusion_rects()
+	if is_instance_valid(_investment_notice_scroll) and _investment_notice_scroll.visible:
+		result.append(camera.get_global_transform().affine_inverse() * _investment_notice_scroll.get_global_rect())
+	return result
+
+
+func _get_label_exclusions() -> Array[Rect2]:
+	var result := get_map_exclusion_rects()
+	if map_change_overlay != null:
+		result.append_array(map_change_overlay.get_label_rects())
+	return result
 
 
 func _is_map_point_visible(map_point: Vector2, exclusions: Array[Rect2]) -> bool:
@@ -451,6 +488,7 @@ func _layout_investment_notices() -> void:
 		return
 	_investment_notice_scroll.visible = _investment_notice.get_child_count() > 0
 	if not _investment_notice_scroll.visible:
+		_refresh_labels_after_layout()
 		return
 	var margin := 12.0
 	var left := map_mode_selector.position.x + map_mode_selector.size.x + margin
@@ -464,6 +502,7 @@ func _layout_investment_notices() -> void:
 	var available := maxf(0.0, size.y - $BottomBar.size.y - margin - y)
 	_investment_notice_scroll.position = Vector2(x, y)
 	_investment_notice_scroll.size = Vector2(width, minf(available, maxf(32.0, _investment_notice.get_combined_minimum_size().y)))
+	_refresh_labels_after_layout()
 
 
 func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
@@ -498,11 +537,13 @@ func _open_investment_report(report_id: String) -> void:
 	_investment_report_panel.move_to_front()
 
 
-func _show_investment_report_region(region_id: String) -> void:
+func _show_investment_report_region(report: Dictionary) -> void:
 	if selection_controller == null:
 		return
+	var region_id: String = report.region_id
 	_investment_report_panel.hide()
 	selection_controller.get_selection_state().select(region_id)
+	map_change_overlay.show_report(report, true)
 	if region_info_controller != null:
 		region_info_controller.refresh_selected_state()
 		_reveal_generation += 1
@@ -518,8 +559,23 @@ func _center_report_region(region_id: String, generation: int) -> void:
 	var bounds := selection_controller.get_selected_region_bounds()
 	if not bounds.has_area():
 		return
-	var target := camera.camera_state.fit_rect.get_center()
-	camera.pan_by(target - camera.map_to_screen(bounds.get_center()))
+	var state := camera.camera_state
+	var target := state.fit_rect.get_center()
+	var anchor := map_change_overlay.get_region_anchor(region_id)
+	var center := bounds.get_center()
+	var anchor_offset := (anchor - center).abs() * state.base_scale
+	var safe_half_size := (state.fit_rect.size * 0.5 - Vector2.ONE * REGION_SAFE_MARGIN).max(Vector2.ONE)
+	var zoom := minf(state.zoom, 1.0 / maxf(anchor_offset.x / safe_half_size.x,
+		maxf(anchor_offset.y / safe_half_size.y, 1.0 / state.max_zoom)))
+	# Keep the established centered view. Reduce zoom only if this would
+	# otherwise place the interior label point outside the usable map.
+	if zoom < state.zoom:
+		zoom = maxf(zoom, state.min_zoom)
+		camera.restore_view(target - center * state.base_scale * zoom, zoom)
+	else:
+		camera.pan_by(target - camera.map_to_screen(center))
+	if not _is_map_point_visible(anchor, get_map_exclusion_rects()):
+		camera.keep_map_point_in_safe_view(anchor, REGION_SAFE_MARGIN, get_map_exclusion_rects())
 
 
 func _on_camera_user_interaction() -> void:
@@ -559,6 +615,8 @@ func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 
 
 func _refresh_labels_after_layout() -> void:
+	if map_change_overlay != null:
+		map_change_overlay.refresh_layout.call_deferred()
 	if map_label_layer != null:
 		map_label_layer.call_deferred("set_exclusions_changed")
 
@@ -574,6 +632,7 @@ func _capture_view_state() -> Dictionary:
 
 func _restore_view_state(view: Dictionary) -> void:
 	_sync_investment_reports()
+	map_change_overlay.clear_reports()
 	if view.get("camera_x") is float and view.get("camera_y") is float and view.get("zoom") is float:
 		if view.get("map_crs", "") == _map_projected_crs:
 			camera.restore_view(Vector2(view.camera_x, view.camera_y), view.zoom)
@@ -590,6 +649,7 @@ func _restore_view_state(view: Dictionary) -> void:
 	if mode is int and map_mode_controller.set_mode(mode) == OK:
 		map_mode_selector.set_active_mode(mode)
 		map_mode_selector.set_legend(map_mode_controller.get_legend())
+		_refresh_population_change()
 	var selected: Variant = view.get("selected_region_id")
 	if selected is String and not selected.is_empty() and simulation_engine.get_active_region_ids().has(selected):
 		selection_controller.get_selection_state().select(selected)

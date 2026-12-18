@@ -104,3 +104,9 @@ func get_last_region_migration(region_id: String) -> Dictionary:
 func get_last_country_migration(country_id: String) -> Dictionary:
 	var engine = _engine.get_ref()
 	return engine.get_last_country_migration(country_id).duplicate(true) if engine != null else {}
+
+
+## Uses the saved close date and elapsed days, including a partial first month.
+func get_last_population_period() -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_last_population_period() if engine != null else {}

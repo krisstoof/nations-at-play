@@ -3,6 +3,8 @@ extends SceneTree
 const MainScene = preload("res://scenes/main.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const Repository = preload("res://scripts/save/save_game_repository.gd")
+const Mode = preload("res://scripts/map/modes/map_mode_controller.gd").Mode
+const SaveValidator = preload("res://scripts/save/save_game_validator.gd")
 
 var _passed := 0
 var _failed := 0
@@ -48,6 +50,7 @@ func _run() -> void:
 		and main._save_compatibility.dataset_schema_version == 1,
 		"main normalizes loader schema version for compatibility")
 	var panel = main._save_panel
+	var changes = main.map_change_overlay
 	var region_id: String = main.simulation_engine.get_active_region_ids()[0]
 	_check(main.simulation_engine.execute_command({"type": "start_infrastructure_investment", "region_id": region_id, "scale": "SMALL"}).success, "start report load fixture")
 	var finances_before: Dictionary = main.simulation_engine.get_current_month_finances("T")
@@ -56,6 +59,13 @@ func _run() -> void:
 	_check(panel._save("slot_02", false).success, "save active campaign")
 	for i in 30:
 		main.simulation_engine.step()
+	_check(changes._effects.size() == 1, "an actual completion creates one map marker")
+	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
+	var report_id: String = first_report.report_id
+	_check(changes._effects[report_id].marker.text.begins_with("+2 pkt"),
+		"map marker shows the actual infrastructure change")
+	changes.show_report(first_report)
+	_check(changes._effects.size() == 1, "repeated report event does not duplicate its marker")
 	var continuous_finances: Dictionary = main.simulation_engine.get_current_month_finances("T")
 	var continuous_last: Dictionary = main.simulation_engine.get_last_month_finances("T")
 	var continuous_summary: Array = [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text]
@@ -66,6 +76,7 @@ func _run() -> void:
 	panel._confirm.get_ok_button().pressed.emit()
 	_check(main._investment_report_panel.get_reports().is_empty() and not main.get_node("TopBar")._investment_reports_button.visible
 		and not main._investment_report_panel.visible, "actual load clears stale report")
+	_check(changes._effects.is_empty() and changes._outlines.is_empty(), "load removes markers and outlines")
 	_check(main.simulation_engine.get_current_month_finances("T") == finances_before
 		and [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text] == summary_before,
 		"load during month restores finance ledger and displayed amounts")
@@ -74,6 +85,7 @@ func _run() -> void:
 	panel._confirm.get_ok_button().pressed.emit()
 	_check(main._investment_report_panel.get_reports().size() == 1 and main.get_node("TopBar")._investment_reports_button.visible,
 		"actual load restores completed reports")
+	_check(changes._effects.is_empty(), "loading report history does not replay its map effect")
 	panel.open_menu()
 	panel._slot_rows["slot_02"].load.pressed.emit()
 	panel._confirm.get_ok_button().pressed.emit()
@@ -85,11 +97,69 @@ func _run() -> void:
 		and main.simulation_engine.get_last_month_finances("T") == continuous_last
 		and [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text] == continuous_summary,
 		"resumed month matches uninterrupted finances and HUD")
+	var selector = main.map_mode_selector
+	selector.get_mode_button(Mode.POPULATION_CHANGE).pressed.emit()
+	var legend = selector.get_legend_panel()
+	_check(legend._period_label.text == "Brak zamkniętego miesiąca do porównania.",
+		"new layer shows a lack of comparison before the first close")
+	main.simulation_engine.step()
+	_check(legend._period_label.text == "Styczeń 2025\n01.01.2025 – 31.01.2025"
+		and legend._unit_label.text == "Jednostka: osoby",
+		"layer refreshes on close even without changed population")
+	main.selection_controller.get_selection_state().select(region_id)
+	selector._animations.toggled.emit(false)
+	# Replay from history while the clock is paused and a different layer is active.
+	top._investment_reports_button.pressed.emit()
+	main._investment_report_panel.select_report(report_id)
+	main._investment_report_panel._show_region_button.pressed.emit()
+	_check(changes._effects[report_id].marker.modulate.a == 1.0 and panel._clock.is_paused(),
+		"history plays the effect statically with animation disabled and clock paused")
+	var second_report := first_report.duplicate(true)
+	second_report.report_id = "second-test-report"
+	second_report.order_id = second_report.report_id
+	second_report.infrastructure_after += 3
+	changes.show_report(second_report)
+	_check(changes._effects.size() == 2 and changes._outlines.size() == 1
+		and changes._effects[second_report.report_id].marker.text.begins_with("+5 pkt"),
+		"different reports for one region use distinct values and share the outline")
+	selector.get_mode_button(Mode.ADMINISTRATIVE).pressed.emit()
+	_check(changes._effects.size() == 2, "changing modes during an effect preserves it")
+	var expiry: float = changes._effects[second_report.report_id].started + changes.LIFETIME_SECONDS
+	changes._update_effects(expiry)
+	_check(changes._effects.is_empty() and changes._outlines.is_empty()
+		and main.renderer.get_region(region_id).is_selected(), "expiry preserves the selected region")
+	_check(top._investment_reports_button.visible, "expired marker remains accessible via report history")
+	top._investment_reports_button.pressed.emit()
+	main._investment_report_panel.select_report(report_id)
+	main._investment_report_panel.add_report(second_report)
+	main._investment_report_panel._show_region_button.pressed.emit()
+	_check(changes._effects.has(report_id) and not changes._effects.has(second_report.report_id),
+		"a new report for the same region does not replace the historical report being viewed")
+	var connections_before: int = main.camera.transform_changed.get_connections().size()
+	var cached_before: int = main.renderer.get_selection_overlay().get_cached_region_count()
+	for cycle in 5:
+		changes.show_report(first_report, true)
+		changes.clear_reports()
+	await process_frame
+	_check(changes.get_child_count() == 0 and changes._outlines.is_empty() and not changes.is_processing()
+		and main.camera.transform_changed.get_connections().size() == connections_before
+		and main.renderer.get_selection_overlay().get_cached_region_count() == cached_before,
+		"repeated replay and cleanup leave no accumulating markers, outline meshes or connections")
+	await _test_zoom_label_layout(main, changes, region_id)
+	await _test_zoom_collision_layout(main, changes, region_id)
+	selector.get_mode_button(Mode.POPULATION_CHANGE).pressed.emit()
 	panel._line_edit.text = "Rzeczywista scena"
 	panel._slot_rows["slot_01"].save.pressed.emit()
 	_check(FileAccess.file_exists(ProjectSettings.globalize_path(panel._service.repository.slot_path("slot_01"))),
 		"manual save button writes from main.tscn service")
 	var saved_step: int = main.simulation_engine.get_step_index()
+	var saved_document: Dictionary = panel._service.repository.load_document("slot_01",
+		main._save_compatibility).document
+	_check(saved_document.payload.view.map_mode == Mode.POPULATION_CHANGE, "save records the new mode ID")
+	var invalid_view := saved_document.duplicate(true)
+	invalid_view.payload.view.map_mode = 3
+	_check(SaveValidator.validate_document(invalid_view).error == "INVALID_VIEW_STATE", "unknown mode ID is rejected")
+	selector.get_mode_button(Mode.ADMINISTRATIVE).pressed.emit()
 	main.simulation_engine.step()
 	panel.open_menu()
 	panel._slot_rows["slot_01"].load.pressed.emit()
@@ -97,6 +167,9 @@ func _run() -> void:
 	panel._confirm.get_ok_button().pressed.emit()
 	_check(main.simulation_engine.get_step_index() == saved_step,
 		"manual load restores the saved campaign")
+	_check(main.map_mode_controller.get_current_mode() == Mode.POPULATION_CHANGE
+			and legend._period_label.text == "Styczeń 2025\n01.01.2025 – 31.01.2025"
+		and changes._effects.is_empty(), "load restores the saved comparison, without report effects")
 	main.simulation_engine.step()
 	_check(panel._save("slot_01", false).success, "manual second save creates previous-state backup")
 	var invalid_main: Dictionary = panel._service.repository.load_document("slot_01",
@@ -196,3 +269,122 @@ func _run() -> void:
 			DirAccess.remove_absolute(absolute_test_dir.path_join(filename))
 		DirAccess.remove_absolute(absolute_test_dir)
 	quit(0 if _failed == 0 else 1)
+
+
+func _test_zoom_label_layout(main, changes, region_id: String) -> void:
+	changes.clear_reports()
+	var previous_position: Vector2 = main.camera.camera_state.position
+	var previous_zoom: float = main.camera.camera_state.zoom
+	var panel_was_visible: bool = main.region_info_panel.visible
+	main.region_info_panel.hide()
+	changes.set_population_labels({region_id: {
+		"text": "▲ +3 255 os.", "compact_text": "▲ +3,3 tys.", "priority": 2}})
+	var marker: Label = changes._population[region_id].marker
+	var anchor: Vector2 = changes.get_region_anchor(region_id)
+	for zoom in [2.9, 3.0, 2.99, 3.1, 2.8, 3.2, 2.999, 3.0]:
+		var zoom_value := float(zoom)
+		var state = main.camera.camera_state
+		var target: Vector2 = state.fit_rect.get_center()
+		main.camera.restore_view(target - anchor * state.base_scale * zoom_value, zoom_value)
+		await process_frame
+		await process_frame
+		var detailed := zoom_value >= 3.0
+		var expected_text := "▲ +3 255 os." if detailed else "▲ +3,3 tys."
+		_check(marker.text == expected_text, "overlay switches detail at zoom %.3f" % zoom_value)
+		var rects: Array[Rect2] = changes.get_label_rects()
+		var size: Vector2 = marker.get_combined_minimum_size()
+		_check(rects.size() == 1 and rects[0].size.is_equal_approx(size)
+			and marker.size.is_equal_approx(size)
+			and rects[0].position.is_equal_approx(marker.position),
+			"overlay recomputes label size and collision rect at zoom %.3f" % zoom_value)
+		_check(marker.text == expected_text,
+			"full exact value is preserved after zoom transition at %.3f" % zoom_value)
+	main.camera.restore_view(previous_position, previous_zoom)
+	main.region_info_panel.visible = panel_was_visible
+	main.map_mode_controller.refresh()
+	changes.set_population_labels(main.map_mode_controller.get_change_labels())
+
+
+func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
+	var second_region_id := region_id + "-collision-test"
+	var first_anchor: Vector2 = changes.get_region_anchor(region_id)
+	var had_second_anchor: bool = changes._anchors.has(second_region_id)
+	var second_anchor: Vector2 = changes._anchors.get(second_region_id, Vector2.ZERO)
+	var previous_position: Vector2 = main.camera.camera_state.position
+	var previous_zoom: float = main.camera.camera_state.zoom
+	var panel_was_visible: bool = main.region_info_panel.visible
+	main.region_info_panel.hide()
+	var state = main.camera.camera_state
+	var center_map: Vector2 = main.camera.screen_to_map(state.fit_rect.get_center())
+	main.camera.restore_view(state.fit_rect.get_center() - center_map * state.base_scale * 2.9, 2.9)
+	changes.set_population_labels({
+		region_id: {"text": "Population increased by +3,255 people", "compact_text": "+3.3k", "priority": 2},
+		second_region_id: {"text": "Population decreased by -3,264 people", "compact_text": "-3.3k", "priority": 2},
+	})
+	var markers: Array[Label] = [changes._population[region_id].marker,
+		changes._population[second_region_id].marker]
+	var compact_total := 0.0
+	var detailed_total := 0.0
+	for marker: Label in markers:
+		marker.set_detail_zoom(false)
+		compact_total += marker.get_combined_minimum_size().x
+		marker.set_detail_zoom(true)
+		detailed_total += marker.get_combined_minimum_size().x
+		marker.set_detail_zoom(false)
+	var compact_clearance := compact_total * 0.5 + 3.0
+	var detailed_overlap := detailed_total * 0.5 + 3.0
+	_check(compact_clearance < detailed_overlap,
+		"detailed strings expand the horizontal collision boundary")
+	var anchor_distance := (compact_clearance + detailed_overlap) * 0.5
+	var screen_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
+	for zoom in [2.9, 3.0, 2.99, 3.1, 2.8, 3.2, 2.999, 3.0]:
+		var zoom_value := float(zoom)
+		state = main.camera.camera_state
+		center_map = main.camera.screen_to_map(screen_center)
+		main.camera.restore_view(screen_center - center_map * state.base_scale * zoom_value,
+			zoom_value)
+		var first_test_anchor: Vector2 = main.camera.screen_to_map(
+			screen_center - Vector2(anchor_distance * 0.5, 0.0))
+		var second_test_anchor: Vector2 = main.camera.screen_to_map(
+			screen_center + Vector2(anchor_distance * 0.5, 0.0))
+		changes._anchors[region_id] = first_test_anchor
+		changes._anchors[second_region_id] = second_test_anchor
+		changes._population[region_id].anchor = first_test_anchor
+		changes._population[second_region_id].anchor = second_test_anchor
+		changes.refresh_layout()
+		await process_frame
+		await process_frame
+		var detailed := zoom_value >= 3.0
+		var expected_texts := ["Population increased by +3,255 people", "Population decreased by -3,264 people"] \
+			if detailed else ["+3.3k", "-3.3k"]
+		for i in markers.size():
+			_check(markers[i].text == expected_texts[i],
+				"collision fixture text changes at zoom %.3f" % zoom_value)
+		var rects: Array[Rect2] = changes.get_label_rects()
+		var expected_visible_count := 2 if not detailed else 1
+		var visible_count := 0
+		for marker: Label in markers:
+			if not marker.visible:
+				continue
+			visible_count += 1
+			var marker_rect := Rect2(marker.position, marker.size)
+			var found_rect := false
+			for rect: Rect2 in rects:
+				found_rect = found_rect or rect.is_equal_approx(marker_rect)
+			_check(found_rect and marker.size.is_equal_approx(marker.get_combined_minimum_size()),
+				"collision bounds match current text at zoom %.3f" % zoom_value)
+		_check(rects.size() == expected_visible_count and visible_count == expected_visible_count,
+			"collision solver shows %d labels at zoom %.3f" % [expected_visible_count, zoom_value])
+		for i in rects.size():
+			for j in range(i + 1, rects.size()):
+				_check(not rects[i].intersects(rects[j]),
+					"collision rectangles do not overlap at zoom %.3f" % zoom_value)
+	main.camera.restore_view(previous_position, previous_zoom)
+	changes._anchors[region_id] = first_anchor
+	if had_second_anchor:
+		changes._anchors[second_region_id] = second_anchor
+	else:
+		changes._anchors.erase(second_region_id)
+	main.region_info_panel.visible = panel_was_visible
+	main.map_mode_controller.refresh()
+	changes.set_population_labels(main.map_mode_controller.get_change_labels())

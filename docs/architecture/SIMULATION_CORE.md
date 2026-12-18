@@ -31,3 +31,5 @@ Przykładowy pomiar headless Godot 4.8 na lokalnym komputerze, w mikrosekundach:
 Są to pojedyncze pomiary syntetyczne. Neutralny krok nie reprezentuje kosztu przyszłych systemów gospodarczych ani demograficznych.
 
 Monthly regional migration is prepared from the candidate state after infrastructure completions, then validated with all other step effects before one atomic world-state replacement. See [REGIONAL_MIGRATION.md](REGIONAL_MIGRATION.md).
+
+Warstwa **Zmiana ludności** korzysta z istniejących danych zamknięcia miesiąca. `WorldStateReader.get_last_population_period()` udostępnia daty porównania na podstawie daty końcowej i liczby rozliczonych dni, a `get_last_region_migration()` udostępnia liczebność na otwarciu i zamknięciu. Prezentacja aktualizuje się na `month_closed` również przy zerowym saldzie migracji i nie tworzy drugiej historii populacji.

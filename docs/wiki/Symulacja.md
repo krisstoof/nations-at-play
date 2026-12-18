@@ -32,7 +32,11 @@ Prognoza zmienia jeden parametr, infrastrukturę. Rozliczenie używa stanu z poc
 
 ## Jak odczytać migrację
 
+Wybierz **Zmiana ludności**, aby porównać otwarcie i zamknięcie ostatniego rozliczonego miesiąca. Strzałki ▲ i ▼ oznaczają wzrost i spadek, = oznacza zero, a kreska oznacza brak danych. Daty w legendzie obejmują faktyczne dni porównania. Na początku kampanii porównanie pojawi się po pierwszym zamknięciu miesiąca.
+
 Na granicy miesiąca mieszkańcy mogą przenieść się do atrakcyjniejszego regionu z wolnymi mieszkaniami. Przeniesienie 100 osób pomiędzy regionami daje zmiany −100 i +100. Suma krajowa pozostaje taka sama. Historyczny pomiar GUS pozostaje punktem odniesienia. Powiatów nie dodajemy do sumy ich województwa. Brak danych nie oznacza zera.
+
+Przez około 6 sekund po ukończeniu inwestycji mapa pokazuje wyróżniony obrys i wzrost infrastruktury w punktach. W ustawieniu **Animacje** można wyłączyć płynne przejścia. Po wygaśnięciu otwórz **Wyniki inwestycji**, wybierz raport i kliknij **Pokaż region**, aby ponownie zobaczyć jego efekt. Automatyczne wyróżnienie zostawia kamerę, wybór i zegar tam, gdzie były.
 
 [Inwestycje](https://github.com/krisstoof/nations-at-play/blob/main/docs/architecture/INFRASTRUCTURE_INVESTMENTS.md) · [Wzory i jednostki](https://github.com/krisstoof/nations-at-play/blob/main/docs/architecture/REGIONAL_ECONOMY.md) · [Migracje](https://github.com/krisstoof/nations-at-play/blob/main/docs/architecture/REGIONAL_MIGRATION.md)
 

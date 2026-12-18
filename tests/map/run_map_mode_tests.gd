@@ -8,6 +8,7 @@ const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const PopulationLoader = preload("res://scripts/data/population_data_loader.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
+const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
 const ModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const RegionView = preload("res://scripts/map/region_map_view.gd")
@@ -41,6 +42,20 @@ class FakeRenderer extends Node:
 		views[id] = view
 		return view
 
+
+class ChangeReader extends RefCounted:
+	var period := {}
+	var rows := {}
+
+	func get_last_population_period() -> Dictionary:
+		return period
+
+	func get_active_region_ids() -> Array[String]:
+		return ["A", "B", "C", "D"]
+
+	func get_last_region_migration(id: String) -> Dictionary:
+		return rows.get(id, {})
+
 var passed := 0
 var failed := 0
 var mode_changed_count := 0
@@ -49,6 +64,7 @@ var scene_selection_event_count := 0
 
 func _initialize() -> void:
 	classification_tests()
+	population_change_tests()
 	var catalog := _production_catalog()
 	var renderer := _renderer_for_catalog(catalog)
 	production_data_tests(catalog, renderer)
@@ -85,6 +101,51 @@ func classification_tests() -> void:
 		contiguous = contiguous and classes[index].upper_bound_exclusive == classes[index + 1].lower_bound_inclusive
 	check(contiguous and classes.back().upper_bound_exclusive == null, "fixed classes have no gaps and last class is unbounded")
 	check(PopulationScale.color_for(null) == Color("687582"), "missing value uses the legend no-data swatch")
+
+
+func population_change_tests() -> void:
+	var renderer := FakeRenderer.new()
+	for id in ["A", "B", "C", "D", "E"]:
+		renderer.add_region(id, Color.WHITE)
+	var reader := ChangeReader.new()
+	var mode := PopulationChange.new()
+	var pending := mode.prepare(renderer, reader)
+	check(pending.legend.period.is_empty() and pending.labels.A.text == "— brak porównania"
+		and not pending.labels.has("E"),
+		"before the first close active regions show no comparison without labeling unsimulated map regions")
+	reader.period = {"start_date": "2025-12-15", "end_date": "2025-12-31"}
+	reader.rows = {"A": {"opening_population": 10, "closing_population": 1255},
+		"B": {"opening_population": 1000, "closing_population": 318},
+		"C": {"opening_population": 0, "closing_population": 0}}
+	var source := reader.rows.duplicate(true)
+	pending = mode.prepare(renderer, reader)
+	check(pending.labels.A.text.replace(" ", "").replace("\u00a0", "").replace("\u202f", "") == "▲+1245os."
+		and pending.labels.B.text == "▼ −682 os."
+		and pending.labels.C.text == "= 0 os."
+		and pending.labels.D.text == "— brak danych", "signs, values and units distinguish four states")
+	check(pending.colors.D == pending.colors.E and pending.colors.D != pending.colors.C,
+		"missing simulated and unsimulated regions use gray distinct from zero")
+	check(not pending.labels.has("E"),
+		"an unsimulated map region keeps its no-data color without a redundant caption")
+	check(reader.rows == source and pending.legend.period == reader.period, "presentation preserves source and dates")
+	check(PopulationChange.compact_change(3255) == "▲ +3,3 tys."
+		and PopulationChange.compact_change(-682) == "▼ −682 os."
+		and PopulationChange.compact_change(null) == "—",
+		"overview labels shorten large values and retain sign, unit and missing state")
+	var classes: Array = pending.legend.classes
+	for pair in [[-1000, 0], [-999, 1], [-100, 1], [-99, 2], [-1, 2], [0, 3],
+			[1, 4], [99, 4], [100, 5], [999, 5], [1000, 6], [null, 7]]:
+		check(PopulationChange.color_for(pair[0]) == classes[pair[1]].color,
+			"color matches legend at %s" % str(pair[0]))
+	reader.rows.A.closing_population = 10_000_000
+	check(mode.prepare(renderer, reader).colors == pending.colors, "one outlier preserves the other classes")
+	for delta in [17, 0]:
+		for id in reader.get_active_region_ids():
+			reader.rows[id] = {"opening_population": 100, "closing_population": 100 + delta}
+		pending = mode.prepare(renderer, reader)
+		check(pending.colors.A == pending.colors.D and pending.colors.A == PopulationChange.color_for(delta),
+			"equal changes remain classified, including an all zero month")
+	renderer.free()
 
 
 func _production_catalog(include_county := false) -> WorldCatalog:
