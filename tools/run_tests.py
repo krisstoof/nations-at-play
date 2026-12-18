@@ -21,12 +21,14 @@ REAL_GODOT_TESTS = (
     "tests/map/run_map_render_tests.gd",
     "tests/map/run_region_selection_tests.gd",
     "tests/ui/run_game_hud_tests.gd",
+    "tests/ui/run_long_campaign_ui_tests.gd",
 )
 BENCHMARKS = (
     "tests/simulation/benchmark_economy.gd",
     "tests/simulation/benchmark_migration.gd",
     "tests/simulation/benchmark_save_game.gd",
     "tests/simulation/benchmark_simulation_speed.gd",
+    "tests/simulation/benchmark_investment_report_ui.gd",
 )
 LARGE_SIMULATION_BENCHMARK = "tests/simulation/run_simulation_tests.gd"
 GODOT_CANDIDATES = ("godot", "godot4", "godot_console.exe", "godot.exe")
@@ -113,6 +115,8 @@ def copy_project(destination: Path, include_generated: bool) -> None:
     def ignore(directory: str, names: list[str]) -> set[str]:
         relative = Path(directory).resolve().relative_to(ROOT)
         ignored: set[str] = set()
+        if relative == Path("."):
+            ignored.update(name for name in names if name.startswith(".task-"))
         for name in names:
             if name in excluded:
                 ignored.add(name)

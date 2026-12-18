@@ -12,6 +12,7 @@ const EXPANDED_WIDTH := 256.0
 var _buttons: Dictionary = {}
 var _button_group := ButtonGroup.new()
 var _legend: LegendPanel
+var _legend_refresh_count := 0
 var _scroll := ScrollContainer.new()
 var _heading := Label.new()
 var _collapse := Button.new()
@@ -88,6 +89,7 @@ func set_available_height(height: float) -> void:
 
 
 func set_legend(value: Dictionary) -> void:
+	_legend_refresh_count += 1
 	_legend.set_legend(value)
 	_queue_fit()
 

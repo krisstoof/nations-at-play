@@ -23,6 +23,7 @@ var _finance_rows: Dictionary = {}
 var _finance_content := VBoxContainer.new()
 var _finance_reader
 var _finance_country := ""
+var _finance_refresh_count := 0
 var _pause := Button.new()
 var _speeds: Dictionary = {}
 var _step := Button.new()
@@ -34,7 +35,7 @@ var _event_active := false
 var _event_available := false
 var _event_target: Dictionary = {}
 var _event_region_name := ""
-var _event_status_generation := 0
+var _event_status_timer := Timer.new()
 
 
 func _ready() -> void:
@@ -145,6 +146,9 @@ func _ready() -> void:
 	scroll.add_child(_finance_content)
 	_build_finance_panel()
 	add_child(_finance_panel)
+	_event_status_timer.one_shot = true
+	_event_status_timer.timeout.connect(_hide_event_status)
+	add_child(_event_status_timer)
 	set_paused(true)
 	set_speed(1)
 	set_time_controls_enabled(false)
@@ -247,6 +251,7 @@ func _amount(data: Dictionary, key: String, signed: bool = false) -> String:
 func _refresh_finances() -> void:
 	if _finance_reader == null:
 		return
+	_finance_refresh_count += 1
 	var current: Dictionary = _finance_reader.get_current_month_finances(_finance_country)
 	var last: Dictionary = _finance_reader.get_last_month_finances(_finance_country)
 	var state: Dictionary = _finance_reader.get_country_finances(_finance_country)
@@ -341,10 +346,10 @@ func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String
 		message: String = "") -> void:
 	_event_active = active
 	if active:
+		_event_status_timer.stop()
 		_event_target = target.duplicate(true)
 		_event_region_name = region_name
 		_event_available = bool(target.get("available", false))
-		_event_status_generation += 1
 		_sync_event_button()
 		_event_status.text = _event_description(target, region_name, true)
 		_event_status.tooltip_text = _event_description(target, region_name)
@@ -352,25 +357,24 @@ func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String
 		return
 	_sync_event_button()
 	if not message.is_empty():
-		_event_status_generation += 1
-		var generation := _event_status_generation
 		_event_status.text = message
 		_event_status.tooltip_text = message
 		_event_status.show()
-		if is_inside_tree():
-			get_tree().create_timer(4.0).timeout.connect(func() -> void:
-				if generation == _event_status_generation and not _event_active \
-						and is_instance_valid(_event_status):
-					_event_status.hide())
+		_event_status_timer.start(4.0)
 	else:
 		clear_event_status()
 
 
 func clear_event_status() -> void:
-	_event_status_generation += 1
+	_event_status_timer.stop()
 	_event_status.text = ""
 	_event_status.tooltip_text = ""
 	_event_status.hide()
+
+
+func _hide_event_status() -> void:
+	if not _event_active and is_instance_valid(_event_status):
+		_event_status.hide()
 
 
 func _event_description(target: Dictionary, region_name: String, compact: bool = false) -> String:

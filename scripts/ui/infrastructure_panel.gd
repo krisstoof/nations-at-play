@@ -6,6 +6,8 @@ var _engine
 var _region_id := ""
 var _region_name := ""
 var _form_open := false
+var _refresh_queued := false
+var _refresh_count := 0
 var _heading := Label.new()
 var _index := Label.new()
 var _level := ProgressBar.new()
@@ -54,23 +56,39 @@ func configure(engine) -> void:
 	_engine.investment_completed.connect(_on_investment_changed)
 	_engine.investment_budget_changed.connect(func(_country, _budget):
 		if _form_open and is_visible_in_tree():
-			refresh())
+			_queue_refresh())
 	_engine.date_changed.connect(func(_date):
 		if _form_open and is_visible_in_tree():
-			refresh())
+			_queue_refresh())
 
 
 func _on_investment_changed(order: Dictionary) -> void:
 	if order.region_id == _region_id and is_visible_in_tree():
+		_queue_refresh()
+
+
+func _queue_refresh() -> void:
+	if _refresh_queued or not is_inside_tree():
+		return
+	_refresh_queued = true
+	call_deferred("_flush_queued_refresh")
+
+
+func _flush_queued_refresh() -> void:
+	_refresh_queued = false
+	if is_inside_tree() and is_visible_in_tree():
 		refresh()
 
 
-func set_region(id: String, region_name: String) -> void:
+
+func set_region(id: String, region_name: String, force_refresh := true) -> void:
+	var changed := id != _region_id or region_name != _region_name
 	if id != _region_id:
 		_form_open = false
 	_region_id = id
 	_region_name = region_name
-	refresh()
+	if force_refresh or changed:
+		refresh()
 
 
 func is_form_open() -> bool:
@@ -101,6 +119,7 @@ func _submit() -> void:
 func refresh() -> void:
 	if not is_node_ready():
 		return
+	_refresh_count += 1
 	var reader = _engine.get_reader() if _engine != null else null
 	var value = reader.get_infrastructure_index(_region_id) if reader != null else null
 	visible = value != null

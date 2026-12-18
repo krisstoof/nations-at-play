@@ -47,6 +47,15 @@ var _population_cache := {}
 var _investment_notice: VBoxContainer
 var _investment_notice_scroll: ScrollContainer
 var _investment_report_panel: InvestmentReportPanel
+var _pending_investment_reports: Array[Dictionary] = []
+var _investment_report_batch_queued := false
+var _finance_refresh_queued := false
+var _population_mode_refresh_queued := false
+var _notice_layout_queued := false
+var _label_layout_queued := false
+var _report_batch_count := 0
+var _notice_layout_count := 0
+var _label_layout_flush_count := 0
 var _save_service: SaveGameService
 var _save_panel: SaveGamePanel
 var _save_compatibility := {}
@@ -194,8 +203,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	var country := data.get_catalog().get_country(country_id)
 	$TopBar.set_country(country.name if country != null else country_id)
 	$TopBar.configure_finances(simulation_engine.get_reader(), country_id)
-	simulation_engine.investment_started.connect(func(_order): $TopBar.call("_refresh_finances"))
-	simulation_engine.economy_changed.connect(func(_country_id): $TopBar.call("_refresh_finances"))
+	simulation_engine.investment_started.connect(_queue_finance_refresh)
+	simulation_engine.economy_changed.connect(_queue_finance_refresh)
 	_investment_notice_scroll = ScrollContainer.new()
 	_investment_notice_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_investment_notice_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -217,11 +226,11 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_investment_report_panel.position = Vector2(-280, -230)
 	_investment_report_panel.z_index = 30
 	add_child(_investment_report_panel)
-	_investment_report_panel.configure(simulation_engine._catalog, simulation_engine.get_investment_completion_reports())
 	_investment_report_panel.show_region_requested.connect(_show_investment_report_region)
 	simulation_engine.investment_completed.connect(func(order):
 		var definition = data.get_catalog().get_region(order.region_id)
 		var notice := Label.new()
+		notice.add_to_group("investment_completion_notifications")
 		notice.mouse_filter = Control.MOUSE_FILTER_STOP
 		notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		notice.text = "%s: inwestycja ukończona · otwórz raport" % definition.name
@@ -233,16 +242,14 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		)
 		_investment_notice.add_child(notice)
 		_queue_investment_notice_layout()
-		get_tree().create_timer(4.0).timeout.connect(func():
-			if is_instance_valid(notice):
-				notice.queue_free()
-				_queue_investment_notice_layout())
+		var expiry := Timer.new()
+		expiry.one_shot = true
+		expiry.wait_time = 4.0
+		expiry.timeout.connect(_expire_investment_notice.bind(notice), CONNECT_ONE_SHOT)
+		notice.add_child(expiry)
+		expiry.start()
 	)
-	simulation_engine.investment_report_created.connect(func(report):
-		_investment_report_panel.add_report(report)
-		$TopBar.set_investment_reports_visible(true)
-		map_change_overlay.show_report(report)
-	)
+	simulation_engine.investment_report_created.connect(_queue_investment_report_batch)
 	_sync_investment_reports()
 	for active_id in simulation_engine.get_active_region_ids():
 		_population_cache[active_id] = simulation_engine.get_reader().get_region_population(active_id)
@@ -250,7 +257,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if map_mode_controller.configure(data.get_catalog(), renderer, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
-	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.refresh_selected_state())
+	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.queue_refresh_selected_state())
 	simulation_engine.month_closed.connect(func(_summary): _refresh_population_change())
 	map_mode_controller.mode_changed.connect(_on_map_mode_changed)
 	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
@@ -294,8 +301,62 @@ func _on_simulation_regions_changed(region_ids: Array[String]) -> void:
 			population_changed = true
 			_population_cache[id] = population
 	if population_changed and map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION:
-		if map_mode_controller.refresh() == OK:
-			map_mode_selector.set_legend(map_mode_controller.get_legend())
+		_queue_population_mode_refresh()
+
+
+func _queue_finance_refresh(_source = null) -> void:
+	if _finance_refresh_queued or not is_inside_tree():
+		return
+	_finance_refresh_queued = true
+	call_deferred("_flush_finance_refresh")
+
+
+func _flush_finance_refresh() -> void:
+	_finance_refresh_queued = false
+	if is_inside_tree() and is_instance_valid($TopBar):
+		$TopBar.call("_refresh_finances")
+
+
+func _queue_investment_report_batch(report: Dictionary) -> void:
+	_pending_investment_reports.append(report.duplicate(true))
+	if _investment_report_batch_queued or not is_inside_tree():
+		return
+	_investment_report_batch_queued = true
+	call_deferred("_flush_investment_report_batch")
+
+
+func _flush_investment_report_batch() -> void:
+	_investment_report_batch_queued = false
+	if _pending_investment_reports.is_empty() or not is_inside_tree():
+		_pending_investment_reports.clear()
+		return
+	var reports := _pending_investment_reports
+	_pending_investment_reports = []
+	_report_batch_count += 1
+	_investment_report_panel.add_reports(reports)
+	$TopBar.set_investment_reports_visible(_investment_report_panel.has_reports())
+	map_change_overlay.show_reports(reports)
+
+
+func _expire_investment_notice(notice: Control) -> void:
+	if is_instance_valid(notice):
+		notice.queue_free()
+		_queue_investment_notice_layout()
+
+
+func _queue_population_mode_refresh() -> void:
+	if _population_mode_refresh_queued or not is_inside_tree():
+		return
+	_population_mode_refresh_queued = true
+	call_deferred("_flush_population_mode_refresh")
+
+
+func _flush_population_mode_refresh() -> void:
+	_population_mode_refresh_queued = false
+	if map_mode_controller == null or map_mode_controller.get_current_mode() != MapModeControllerScript.Mode.POPULATION:
+		return
+	if map_mode_controller.refresh() == OK:
+		map_mode_selector.set_legend(map_mode_controller.get_legend())
 
 
 func _on_camera_view_changed(effective_scale: float) -> void:
@@ -481,12 +542,16 @@ func _on_map_area_resized() -> void:
 func _queue_investment_notice_layout() -> void:
 	if _investment_notice_scroll != null:
 		_investment_notice_scroll.visible = _investment_notice.get_child_count() > 0
-		call_deferred("_layout_investment_notices")
+		if not _notice_layout_queued:
+			_notice_layout_queued = true
+			call_deferred("_layout_investment_notices")
 
 
 func _layout_investment_notices() -> void:
+	_notice_layout_queued = false
 	if _investment_notice_scroll == null or not is_inside_tree():
 		return
+	_notice_layout_count += 1
 	_investment_notice_scroll.visible = _investment_notice.get_child_count() > 0
 	if not _investment_notice_scroll.visible:
 		_refresh_labels_after_layout()
@@ -515,7 +580,7 @@ func _on_region_selection_changed(_previous_region_id: String, current_region_id
 
 
 func _open_investment_reports() -> void:
-	if _investment_report_panel != null and not _investment_report_panel.get_reports().is_empty():
+	if _investment_report_panel != null and _investment_report_panel.has_reports():
 		_investment_report_panel.show()
 		_investment_report_panel.move_to_front()
 
@@ -523,9 +588,10 @@ func _open_investment_reports() -> void:
 func _sync_investment_reports() -> void:
 	if _investment_report_panel == null:
 		return
-	_investment_report_panel.configure(simulation_engine._catalog, simulation_engine.get_investment_completion_reports())
+	var reports: Array[Dictionary] = simulation_engine.get_investment_completion_reports()
+	_investment_report_panel.configure(simulation_engine._catalog, reports)
 	_investment_report_panel.hide()
-	$TopBar.set_investment_reports_visible(not simulation_engine.get_investment_completion_reports().is_empty())
+	$TopBar.set_investment_reports_visible(not reports.is_empty())
 	for child in _investment_notice.get_children():
 		child.queue_free()
 
@@ -545,10 +611,8 @@ func _show_investment_report_region(report: Dictionary) -> void:
 	_investment_report_panel.hide()
 	selection_controller.get_selection_state().select(region_id)
 	map_change_overlay.show_report(report, true)
-	if region_info_controller != null:
-		region_info_controller.refresh_selected_state()
-		_reveal_generation += 1
-		call_deferred("_center_report_region", region_id, _reveal_generation)
+	_reveal_generation += 1
+	call_deferred("_center_report_region", region_id, _reveal_generation)
 
 
 func _center_report_region(region_id: String, generation: int) -> void:
@@ -616,10 +680,21 @@ func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 
 
 func _refresh_labels_after_layout() -> void:
+	if _label_layout_queued or not is_inside_tree():
+		return
+	_label_layout_queued = true
+	call_deferred("_flush_label_layout_refresh")
+
+
+func _flush_label_layout_refresh() -> void:
+	_label_layout_queued = false
+	if not is_inside_tree():
+		return
+	_label_layout_flush_count += 1
 	if map_change_overlay != null:
-		map_change_overlay.refresh_layout.call_deferred()
+		map_change_overlay.refresh_layout()
 	if map_label_layer != null:
-		map_label_layer.call_deferred("set_exclusions_changed")
+		map_label_layer.set_exclusions_changed()
 
 
 func _capture_view_state() -> Dictionary:
@@ -632,6 +707,7 @@ func _capture_view_state() -> Dictionary:
 
 
 func _restore_view_state(view: Dictionary) -> void:
+	var selected_before := selection_controller.get_selected_region_id()
 	_sync_investment_reports()
 	map_change_overlay.clear_reports()
 	if view.get("camera_x") is float and view.get("camera_y") is float and view.get("zoom") is float:
@@ -654,13 +730,16 @@ func _restore_view_state(view: Dictionary) -> void:
 	var selected: Variant = view.get("selected_region_id")
 	if selected is String and not selected.is_empty() and simulation_engine.get_active_region_ids().has(selected):
 		selection_controller.get_selection_state().select(selected)
-		region_info_controller.refresh_selected_state()
 	else:
 		selection_controller.get_selection_state().clear()
 	map_mode_selector.set_collapsed(not bool(view.get("legend_expanded", false)))
 	$TopBar.set_game_date(simulation_engine.get_current_date())
 	$TopBar.call("_refresh_finances")
 	_on_simulation_regions_changed(simulation_engine.get_active_region_ids())
+	if selection_controller.get_selected_region_id() == selected_before:
+		region_info_controller.refresh_selected_state()
+	else:
+		region_info_controller.cancel_queued_state_refresh()
 
 
 func _toggle_save_menu() -> void:

@@ -75,11 +75,13 @@ func _run() -> void:
 	_check(panel._save("slot_02", false).success, "save campaign with active investment")
 	runner.clock.set_paused(false)
 	runner._process(1.0)
+	await process_frame
 	_check(main.simulation_engine.get_step_index() == 1
 		and top._event_button.tooltip_text.contains("29 dni"),
 		"normal time passage refreshes the event countdown after one day")
 	runner.clock.set_paused(true)
 	runner._step()
+	await process_frame
 	_check(main.simulation_engine.get_step_index() == 2
 		and top._event_button.tooltip_text.contains("28 dni"),
 		"manual day step refreshes the event countdown")
@@ -190,6 +192,7 @@ func _run() -> void:
 	_check(panel._save("slot_02", false).success, "save active campaign")
 	for i in 30:
 		main.simulation_engine.step()
+	await process_frame
 	_check(changes._effects.size() == 1, "an actual completion creates one map marker")
 	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
 	var report_id: String = first_report.report_id
@@ -222,6 +225,7 @@ func _run() -> void:
 	panel._confirm.get_ok_button().pressed.emit()
 	for i in 30:
 		main.simulation_engine.step()
+	await process_frame
 	_check(main._investment_report_panel.get_reports().size() == 1,
 		"completing again after actual load does not duplicate report")
 	_check(main.simulation_engine.get_current_month_finances("T") == continuous_finances

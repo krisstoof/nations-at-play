@@ -88,6 +88,28 @@ Test podaje syntetyczne delty 1/FPS do headless zegara przez jedną sekundę, tr
 
 Najdłuższy zmierzony batch przewijania dwóch ukończeń zajął 0,549 ms przy budżecie 5 ms. Test sprawdza poprawną liczbę dni, dwa raporty i brak dodatkowego kroku. W tym headless benchmarku nie mierzy wejścia myszy, widoczności mapy ani faktycznego opóźnienia klatki.
 
+## Długa kampania i historia raportów ukończeń
+
+Panel sprawdzono przy historii 16, 32, 48, 64 i 80 wcześniejszych raportów oraz 16 jednoczesnych ukończeniach. Każdy punkt ma trzy przebiegi. Bazą jest PR `#100` przed optymalizacją panelu (`6847505`); bieżąca wersja zachowuje tę samą historię i ścieżkę `SimulationRunner`. Pomiar klatki kończącej raporty nie czeka na VSync. Ścieżka wydarzenia mierzy czas od rozpoczęcia przewijania do zatrzymania, łącznie z krokami runnera i batchami interfejsu.
+
+| Raporty przed batch’em | Klatka ukończeń przed → po (mediana ms) | Ścieżka wydarzenia przed → po (mediana ms) | Komórki tabeli przed → po |
+|---:|---:|---:|---:|
+| 16 | 37,350 → 2,721 | 186,900 → 148,077 | 660 → 20 |
+| 32 | 39,305 → 1,618 | 188,334 → 150,162 | 660 → 20 |
+| 48 | 38,529 → 1,572 | 187,671 → 150,284 | 660 → 20 |
+| 64 | 36,375 → 2,278 | 184,418 → 150,335 | 660 → 20 |
+| 80 | 37,503 → 1,652 | 185,571 → 150,043 | 660 → 20 |
+
+Koszt klatki z 16 ukończeniami spadł o 92,7–95,9% w tych próbach. Panel zachował pełną listę (do 96 pozycji po ostatnim batch’u benchmarku), przebudował listę tylko raz przy konfiguracji i nie tworzył szczegółów, gdy pozostawał ukryty. Reużywa stałe 20 komórek tabeli; liczba węzłów benchmarku wróciła do wartości bazowej po jego zwolnieniu. Czas całego syntetycznego przewijania nadal wynosi około 148–150 ms; to pomiar bez VSync i nie jest opóźnieniem widzialnej klatki gry.
+
+Osobny 20-letni test wykonuje 7 305 dziennych kroków na 16 regionach i pięciu dużych projektach na region (80 raportów), zapisuje rzeczywisty plik w połowie kampanii z 80 raportami oraz aktywną inwestycją na 90. dniu, a następnie porównuje każdy wznowiony krok i końcowy zapis z ciągłą kampanią. Wynik: data `2045-01-01`, 81 raportów, 10 zamknięć roku po odczycie, brak duplikatów, zgodny stan migracji i budżetów. Przy zwykłym budżecie 5 mld PLN test przyjmuje dokładnie 10 dużych projektów i odrzuca 6 kolejnych bez zmiany aktywnego zestawu; stresowy budżet 45 mld PLN jest osobny i nie zmienia balansu gry.
+
+Próba HUD na rzeczywistych danych PRG z 16 regionami wykonała 80 ukończeń w pięciu batchach, z pierwszym batch’em podzielonym na dwie daty i pozostałymi jednoczesnymi. Zarejestrowano po każdym batch’u liczbę kroków, koszt kroku silnika i całej klatki, czas GPU, pamięć, węzły, orphany, markery, obrysy, powiadomienia i wiersze raportów. W Godot 4.8 na Windows, renderer OpenGL/NVIDIA, największa klatka przewijania wyniosła 4,980 ms, maksymalny krok silnika 4,188 µs, a zwykła klatka maksymalnie 0,523 ms. Liczba komórek tabeli pozostała 20, a liczba węzłów wróciła z 1 406 do bazowych 1 134 po wygaśnięciu efektów; orphanów było 0. Przy otwartym panelu województwa 23 klatki przewijania powodowały 24 odświeżenia panelu infrastruktury, a odświeżenia szczegółów regionu były ograniczone do jednej na klatkę. Odczyt GPU raportował 48,7 MB na początku, około 78,6 MB w trakcie i 83,5 MB po wygaśnięciu. Sterownik zachował część przydzielonych zasobów; ta wartość nie mierzy wyłącznie żywych kontrolek. Headless nie udostępniał tego licznika.
+
+Przed zmianami `run_game_hud_tests.gd --real` odtworzył awarię Windows z kodem procesu `3221225477` / sygnałem 11, po komunikatach „Object was deleted while awaiting a callback”. Zachowany log nie zawierał diagnostyki przepełnienia kolejki ani informacji o konkretnym błędnym obiekcie, więc nie dowodzi dokładnej przyczyny. Po zmianach ten sam test rzeczywistego HUD zaliczył 6 226 sprawdzeń, a osobny rzeczywisty test 80 raportów zakończył się bez awarii zarówno headless, jak i z rendererem NVIDIA. To potwierdza, że objaw nie odtworzył się po zmianie; nie stanowi dowodu, że jego pierwotna przyczyna została jednoznacznie ustalona.
+
+Zrzuty z testu 80 raportów przy 1600×900 i 1920×1080 zapisano w `artifacts/pr-80-simulation-speed/long-campaign-reports-*.png`. Obejmują szczegóły ostatniego raportu i mapę administracyjną; tymczasowe powiadomienia pominięto w samym kadrze, aby nie zasłaniały widoku.
+
 ## Powtórzenie
 
 Pełny zestaw benchmarków uruchamia:

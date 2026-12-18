@@ -248,6 +248,26 @@ func _initialize() -> void:
 	old = maximum._world.get_region_state("R01")
 	maximum._world.replace_region_state(RegionState.new("R01", old.territorial_control, 99, old.population))
 	check(maximum.quote_infrastructure_investment(other).reason == "effect_exceeds_maximum", "overflow rejected")
+	var report_atomic = fixture.make_engine()
+	check(report_atomic.execute_command(command).success, "report atomicity history order starts")
+	for i in 30:
+		report_atomic.step()
+	var prior_history: Array[Dictionary] = report_atomic.get_investment_completion_reports()
+	check(prior_history.size() == 1, "report atomicity fixture has prior history")
+	var next_region = report_atomic._world.get_region_state("R01")
+	check(report_atomic.execute_command(other).success, "report atomicity completion order starts")
+	for i in 29:
+		report_atomic.step()
+	next_region = report_atomic._world.get_region_state("R01")
+	check(report_atomic._world.replace_region_state(RegionState.new("R01",
+		next_region.territorial_control, 99, next_region.population,
+		next_region.active_order_ids)) == OK, "invalid completion fixture preserves its active order")
+	var atomic_date: String = report_atomic.get_current_date()
+	var rejected_completion: Dictionary = report_atomic.step()
+	check(not rejected_completion.success and rejected_completion.error == ERR_INVALID_DATA
+		and report_atomic.get_current_date() == atomic_date
+		and report_atomic.get_investment_completion_reports() == prior_history,
+		"failed completion with existing history leaves reports and date unchanged")
 	for speed in [1, 2, 3, 4, 5]:
 		var timed = fixture.make_engine("2024-02-20")
 		var clock := Clock.new()

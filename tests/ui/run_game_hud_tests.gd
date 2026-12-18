@@ -63,6 +63,7 @@ func _run() -> void:
 		printerr("HUD fixture did not initialize")
 		quit(1)
 		return
+	_diag("main-ready", main)
 
 	var top: PanelContainer = main.get_node("TopBar")
 	var bottom: PanelContainer = main.get_node("BottomBar")
@@ -151,6 +152,7 @@ func _run() -> void:
 							await _settle()
 
 	await _verify_legend_scroll(viewport, main)
+	_diag("legend-and-layout-checks", main)
 	selection.select(region_id)
 	await _settle()
 	var count: Label = territory.get_node(DETAILS + "CountyCount")
@@ -168,6 +170,7 @@ func _run() -> void:
 		_check(main.simulation_engine._world.update_population(region_id, PopulationState.new(5000000)) == OK,
 			"test fixture changes one simulation state")
 		main.simulation_engine.regions_changed.emit(changed_ids)
+		await process_frame
 		_check(population.text == ViewModel.format_population(5000000), "selected panel refreshes")
 		_check(territory.get_node(DETAILS + "PopulationStatus").text == "Stan symulacji", "changed value is labeled")
 		_check(reader.aggregate_population("PL").total_population == old_total - old_population + 5000000,
@@ -183,6 +186,7 @@ func _run() -> void:
 		_check(main.simulation_engine._world.update_population(region_id, PopulationState.new(old_population)) == OK,
 			"restore test population")
 		main.simulation_engine.regions_changed.emit(changed_ids)
+		await process_frame
 		_check(territory.get_node(DETAILS + "Area").text.ends_with("km²"), "projected area from PRG")
 		_check(territory.get_node(DETAILS + "Density").text.ends_with("os./km²"), "derived population density")
 		_check(territory.get_node(DETAILS + "PopulationShare").visible, "complete population share")
@@ -215,6 +219,7 @@ func _run() -> void:
 	var budget_country := "PL" if real else "T"
 	var expected_balance: int = main.simulation_engine.get_reader().get_investment_budget(budget_country) - 50_000_000
 	investment._confirm.pressed.emit()
+	await process_frame
 	var before_completion: Dictionary = main.simulation_engine.export_save_state()
 	_check(main.simulation_engine.get_reader().get_investment_budget(budget_country) == expected_balance, "investment budget reflected in engine")
 	_check(investment._progress.visible and top._finance_button.visible \
@@ -268,6 +273,7 @@ func _run() -> void:
 			"pre-completion gameplay screenshot")
 	for i in 30:
 		main.simulation_engine.step()
+	await process_frame
 	_check(investment._index.text == "27 / 100" and investment._open.visible, "investment completion updates panel")
 	investment._open.pressed.emit()
 	main._input(escape)
@@ -284,6 +290,7 @@ func _run() -> void:
 	await _verify_investment_notice_mouse(viewport, main)
 	_check(top._investment_reports_button.visible and main._investment_report_panel.get_reports().size() == 1,
 		"completed investment has persistent report access after notification")
+	_diag("first-completion", main)
 	var parallel_report_panel := InvestmentReportPanel.new()
 	main.add_child(parallel_report_panel)
 	parallel_report_panel.configure(main.simulation_engine._catalog, [])
@@ -304,6 +311,7 @@ func _run() -> void:
 	main._restore_view_state({})
 	for i in 30:
 		main.simulation_engine.step()
+	await process_frame
 	_check(main._investment_report_panel.get_reports().size() == 1
 		and main.simulation_engine.get_investment_completion_reports().size() == 1,
 		"completion after restoring active campaign creates one fresh report")
@@ -314,6 +322,35 @@ func _run() -> void:
 	parallel_report_panel.add_report(second_report)
 	_check(parallel_report_panel.get_reports().size() == 2,
 		"completion report list retains multiple same-day projects")
+	var rebuild_count: int = parallel_report_panel._list_rebuild_count
+	var render_count: int = parallel_report_panel._detail_render_count
+	var report_batch: Array[Dictionary] = []
+	for index in 16:
+		var report: Dictionary = first_report.duplicate(true)
+		report.report_id = "investment-batch-ui-%02d" % index
+		report.order_id = report.report_id
+		report_batch.append(report)
+	parallel_report_panel.add_reports(report_batch)
+	_check(parallel_report_panel.get_reports().size() == 18
+		and parallel_report_panel._list.get_item_count() == 18,
+		"batched report arrivals append every item without replacing history")
+	_check(parallel_report_panel._table.get_child_count() == 20
+		and parallel_report_panel._table_cell_creation_count == 20
+		and parallel_report_panel._list_rebuild_count == rebuild_count
+		and parallel_report_panel._detail_render_count == render_count,
+		"hidden report panel reuses table cells and skips unnecessary detail renders")
+	parallel_report_panel.select_report(first_report.report_id)
+	parallel_report_panel.show()
+	await process_frame
+	var selected_report_id: String = parallel_report_panel._selected_report_id
+	var renders_after_open: int = parallel_report_panel._detail_render_count
+	var newest_report: Dictionary = first_report.duplicate(true)
+	newest_report.report_id = "investment-newest-ui-test"
+	newest_report.order_id = newest_report.report_id
+	parallel_report_panel.add_reports([newest_report])
+	_check(parallel_report_panel._selected_report_id == selected_report_id
+		and parallel_report_panel._detail_render_count == renders_after_open,
+		"visible report selection persists and an unchanged selection is not rendered twice")
 	parallel_report_panel.free()
 	top._investment_reports_button.pressed.emit()
 	await _settle()
@@ -390,13 +427,31 @@ func _run() -> void:
 	main._investment_report_panel.hide()
 	await _test_investment_quote_layout(viewport, main, territory, selection, region_id)
 	if real:
+		_diag("before-parallel-refresh", main)
 		await _test_parallel_investment_refresh(main, selection, region_id, other_id)
+		_diag("after-parallel-refresh", main)
+	_diag("before-viewport-teardown", main)
 	viewport.queue_free()
-	await process_frame
+	for _frame in 4:
+		await process_frame
+	_diag("after-viewport-teardown", null)
 	if not real:
 		fixture.cleanup()
 	print("HUD tests: %d passed, %d failed" % [_checks - _errors, _errors])
 	quit(0 if _errors == 0 else 1)
+
+
+func _diag(stage: String, main) -> void:
+	if OS.get_environment("NATIONS_CAMPAIGN_DIAGNOSTICS") != "1":
+		return
+	if main == null:
+		print("HUD_DIAG stage=%s" % stage)
+		return
+	print("HUD_DIAG stage=%s date=%s step=%d reports=%d notices=%d markers=%d table_cells=%d" % [
+		stage, main.simulation_engine.get_current_date(), main.simulation_engine.get_step_index(),
+		main._investment_report_panel.get_reports().size(),
+		main._investment_notice.get_child_count(),
+		main.map_change_overlay._effects.size(), main._investment_report_panel._table.get_child_count()])
 
 
 func _test_investment_quote_layout(viewport: SubViewport, main, territory, selection, region_id: String) -> void:
@@ -419,6 +474,7 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 		panel._scale.select(1)
 		panel._scale.item_selected.emit(1)
 		engine.step()
+		await process_frame
 		_check(panel._scale.selected == 1 and panel._quote.text.contains("02.04.2025"), "%s selected scale survives date change" % resolution)
 		panel._scale.select(0)
 		panel._scale.item_selected.emit(0)
@@ -453,6 +509,7 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 	spy._open.pressed.emit()
 	_check(not spy._confirm.disabled, "near-limit investment initially available")
 	engine.step()
+	await process_frame
 	_check(spy._confirm.disabled and spy._quote.text.contains("data poza zakresem"), "date refresh updates availability")
 	spy._form.get_child(3).pressed.emit()
 	var quotes_before: int = engine.quote_calls
@@ -471,6 +528,8 @@ func _test_parallel_investment_refresh(main, selection, first: String, second: S
 	_check(spy.configure(previous._catalog, main.renderer, engine.get_reader()) == OK, "map spy configured")
 	_check(spy.set_mode(Modes.Mode.POPULATION) == OK, "map spy population mode")
 	main.map_mode_controller = spy
+	await process_frame
+	var map_refreshes_before := spy.refresh_calls
 	selection.select(first)
 	var panel = main.region_info_controller._infrastructure_panel
 	var first_command := {"type": "start_infrastructure_investment", "region_id": first, "scale": "SMALL"}
@@ -479,7 +538,11 @@ func _test_parallel_investment_refresh(main, selection, first: String, second: S
 	var notices_before: int = main._investment_notice.get_child_count()
 	for i in 30:
 		engine.step()
-	_check(spy.refresh_calls == 0, "investment events do not refresh population map")
+	await process_frame
+	# The 30-day run crosses one month close, which refreshes changed population data.
+	# The completion reports must not add another population-map refresh.
+	_check(spy.refresh_calls == map_refreshes_before + 1,
+		"investment events add no population-map refresh beyond the month close")
 	_check(main._investment_notice.get_child_count() == notices_before + 2, "simultaneous completion displays both notices")
 	_check(panel._index.text == "29 / 100", "selected region completion reflected")
 	main.map_mode_controller = previous

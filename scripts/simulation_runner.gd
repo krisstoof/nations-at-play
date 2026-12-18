@@ -15,6 +15,7 @@ var _event_target: Dictionary = {}
 var _event_target_region_name := ""
 var _event_target_dirty := true
 var _target_refresh_queued := false
+var _event_countdown_refresh_queued := false
 
 
 func configure(engine, top_bar) -> Error:
@@ -330,6 +331,14 @@ func _count_word(count: int, singular: String, few: String, many: String) -> Str
 
 func _on_date_changed(date: String) -> void:
 	_top_bar.set_game_date(date)
+	if _event_countdown_refresh_queued:
+		return
+	_event_countdown_refresh_queued = true
+	call_deferred("_flush_event_countdown_refresh")
+
+
+func _flush_event_countdown_refresh() -> void:
+	_event_countdown_refresh_queued = false
 	_update_event_target_countdown()
 
 

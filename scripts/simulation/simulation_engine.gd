@@ -50,6 +50,10 @@ var _migration_config := {}
 var _demography_states := {}
 var _last_region_migration := {}
 var _last_country_migration := {}
+var _performance_diagnostics_enabled := false
+var _diagnostic_step_count := 0
+var _diagnostic_step_total_usec := 0
+var _diagnostic_step_max_usec := 0
 
 
 func initialize(catalog, config: Dictionary) -> Error:
@@ -119,6 +123,25 @@ func get_reader():
 
 func get_step_index() -> int:
 	return _step_index
+
+
+## Opt-in timing for controlled profiling; disabled in normal play.
+func set_performance_diagnostics_enabled(enabled: bool) -> void:
+	_performance_diagnostics_enabled = enabled
+
+
+func reset_performance_diagnostics() -> void:
+	_diagnostic_step_count = 0
+	_diagnostic_step_total_usec = 0
+	_diagnostic_step_max_usec = 0
+
+
+func get_performance_diagnostics() -> Dictionary:
+	return {"step_count": _diagnostic_step_count,
+		"total_step_usec": _diagnostic_step_total_usec,
+		"mean_step_usec": float(_diagnostic_step_total_usec) / _diagnostic_step_count \
+			if _diagnostic_step_count > 0 else 0.0,
+		"max_step_usec": _diagnostic_step_max_usec}
 
 
 func get_active_region_ids() -> Array[String]:
@@ -1074,7 +1097,6 @@ func execute_command(command: Dictionary) -> Dictionary:
 	var progressed: Array = []
 	var completed: Array = []
 	var completed_reports: Array[InvestmentReport] = []
-	var candidate_report_history: Array[InvestmentReport] = _investment_completion_reports.duplicate()
 	var candidate_states := {}
 	for active_id in _world.get_active_region_ids():
 		candidate_states[active_id] = _world.get_region_state(active_id)
@@ -1137,11 +1159,14 @@ func execute_command(command: Dictionary) -> Dictionary:
 		candidate_states = migration.candidate_states
 		migration_plan = migration.plan
 	var replacements: Array[RegionState] = []
-	for report in completed_reports:
-		if not InvestmentReport.is_valid(report.to_dictionary()):
-			result.error = ERR_INVALID_DATA
-			return result
-		candidate_report_history.append(report)
+	var candidate_report_history: Array[InvestmentReport] = []
+	if not completed_reports.is_empty():
+		for report in completed_reports:
+			if not InvestmentReport.is_valid(report.to_dictionary()):
+				result.error = ERR_INVALID_DATA
+				return result
+		candidate_report_history = _investment_completion_reports.duplicate()
+		candidate_report_history.append_array(completed_reports)
 	for id in candidate_states:
 		var replacement: RegionState = candidate_states[id]
 		var original: RegionState = _world.get_region_state(id)
@@ -1153,7 +1178,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 	for replacement in replacements:
 		changed_region_ids.append(replacement.region_id)
 	_orders = next_orders
-	_investment_completion_reports = candidate_report_history
+	if not completed_reports.is_empty():
+		_investment_completion_reports = candidate_report_history
 	_current_date = next
 	_month_finances = candidate_period
 	_budget = candidate_budget.value
@@ -1201,4 +1227,11 @@ func execute_command(command: Dictionary) -> Dictionary:
 
 
 func step() -> Dictionary:
-	return execute_command({"type": "step"})
+	var started_usec := Time.get_ticks_usec() if _performance_diagnostics_enabled else 0
+	var result: Dictionary = execute_command({"type": "step"})
+	if _performance_diagnostics_enabled:
+		var elapsed_usec: int = Time.get_ticks_usec() - started_usec
+		_diagnostic_step_count += 1
+		_diagnostic_step_total_usec += elapsed_usec
+		_diagnostic_step_max_usec = maxi(_diagnostic_step_max_usec, elapsed_usec)
+	return result

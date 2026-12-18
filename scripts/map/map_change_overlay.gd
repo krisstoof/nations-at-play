@@ -22,6 +22,7 @@ var _effects := {}
 var _population := {}
 var _outlines := {}
 var _label_rects: Array[Rect2] = []
+var _layout_refresh_count := 0
 
 
 func configure(camera: CameraController, renderer: Renderer, hit_tester: HitTester,
@@ -64,33 +65,44 @@ func set_population_labels(labels: Dictionary) -> void:
 
 
 func show_report(report: Dictionary, replay := false) -> void:
-	var id: String = report.report_id
-	var region_id: String = report.region_id
-	if _renderer.get_region(region_id) == null:
-		return
-	if _effects.has(id):
-		if replay:
-			_effects[id].started = _now()
-			_update_effects(_now())
-		return
-	var marker := _create_marker("+%d pkt\nInfrastruktura" % [
-		report.infrastructure_after - report.infrastructure_before], true)
-	_effects[id] = {"marker": marker, "region_id": region_id, "priority": 2,
-		"anchor": get_region_anchor(region_id), "started": _now()}
-	if not _outlines.has(region_id):
-		var cache := _renderer.get_selection_overlay()
-		var rings: Array[PackedVector2Array] = []
-		if not cache.has_cached_region(region_id):
-			rings = _hit_tester.get_region_rings(region_id)
-		var outline := Outline.new()
-		_renderer.add_child(outline)
-		outline.z_index = 1
-		outline.show_outline(cache.get_outline_mesh(region_id, rings),
-			_camera.get_effective_scale(), Marker.INVESTMENT_COLOR, 5.0)
-		_outlines[region_id] = outline
-	_update_effects(_now())
-	_refresh_layout()
-	set_process(true)
+	show_reports([report], replay)
+
+
+## Add all completion markers from one simulation batch, then solve collisions once.
+func show_reports(reports: Array[Dictionary], replay := false) -> void:
+	var now := _now()
+	var changed := false
+	for report in reports:
+		var id := str(report.get("report_id", ""))
+		var region_id := str(report.get("region_id", ""))
+		if id.is_empty() or _renderer.get_region(region_id) == null:
+			continue
+		if _effects.has(id):
+			if replay:
+				_effects[id].started = now
+				changed = true
+			continue
+		var marker := _create_marker("+%d pkt\nInfrastruktura" % [
+			report.get("infrastructure_after", 0) - report.get("infrastructure_before", 0)], true)
+		_effects[id] = {"marker": marker, "region_id": region_id, "priority": 2,
+			"anchor": get_region_anchor(region_id), "started": now}
+		if not _outlines.has(region_id):
+			var cache := _renderer.get_selection_overlay()
+			var rings: Array[PackedVector2Array] = []
+			if not cache.has_cached_region(region_id):
+				rings = _hit_tester.get_region_rings(region_id)
+			var outline := Outline.new()
+			outline.add_to_group("map_change_outlines")
+			_renderer.add_child(outline)
+			outline.z_index = 1
+			outline.show_outline(cache.get_outline_mesh(region_id, rings),
+				_camera.get_effective_scale(), Marker.INVESTMENT_COLOR, 5.0)
+			_outlines[region_id] = outline
+		changed = true
+	if changed:
+		_update_effects(now)
+		_refresh_layout()
+		set_process(true)
 
 
 func clear_reports() -> void:
@@ -144,6 +156,7 @@ func _update_effects(now: float) -> void:
 func _refresh_layout(camera_scale := 0.0) -> void:
 	if _camera == null:
 		return
+	_layout_refresh_count += 1
 	if _effects.is_empty() and _population.is_empty() and _label_rects.is_empty():
 		return
 	for outline: Outline in _outlines.values():
@@ -195,6 +208,7 @@ func _add_layout_item(items: Array[Dictionary], markers: Dictionary, id: String,
 
 func _create_marker(caption: String, investment: bool, compact_caption := "") -> Marker:
 	var marker := Marker.new()
+	marker.add_to_group("investment_completion_markers" if investment else "population_change_markers")
 	marker.configure(caption, investment, compact_caption)
 	add_child(marker)
 	return marker

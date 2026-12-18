@@ -16,6 +16,7 @@ var _camera: CameraController
 var _catalog: Variant
 var _exclusion_provider: Callable
 var _font: Font
+var _layout_refresh_count := 0
 
 
 func _ready() -> void:
@@ -67,6 +68,7 @@ func set_exclusions_changed() -> void:
 func refresh_layout(_scale: float = 0.0) -> void:
 	if _camera == null or not is_instance_valid(_camera) or _definitions.is_empty():
 		return
+	_layout_refresh_count += 1
 	var zoom := 1.0
 	if _camera.camera_state.base_scale > 0.0:
 		zoom = _camera.get_effective_scale() / _camera.camera_state.base_scale

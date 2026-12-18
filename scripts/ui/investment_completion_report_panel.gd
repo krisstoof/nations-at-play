@@ -13,7 +13,15 @@ var _impact := Label.new()
 var _list := ItemList.new()
 var _show_region_button := Button.new()
 var _reports: Array[Dictionary] = []
+var _report_indices := {}
+var _selected_report_id := ""
+var _rendered_report_id := ""
+var _table_cells: Array[Label] = []
 var _catalog
+var _list_rebuild_count := 0
+var _detail_render_count := 0
+var _table_cell_creation_count := 0
+var _last_batch_update_usec := 0
 
 
 func _ready() -> void:
@@ -29,12 +37,14 @@ func _ready() -> void:
 	_list.custom_minimum_size.y = 90
 	_list.item_selected.connect(_on_report_selected)
 	column.add_child(_list)
+	visibility_changed.connect(_on_visibility_changed)
 	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_details)
 	_table.columns = 4
 	_table.add_theme_constant_override("h_separation", 10)
 	_table.add_theme_constant_override("v_separation", 6)
 	column.add_child(_table)
+	_build_table_cells()
 	_impact.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_impact.theme_type_variation = &"Secondary"
 	column.add_child(_impact)
@@ -49,63 +59,92 @@ func _ready() -> void:
 	column.add_child(buttons)
 	add_child(margin)
 	hide()
+	_refresh_list()
 
 
 func configure(catalog, reports: Array[Dictionary] = []) -> void:
 	_catalog = catalog
-	_reports = reports.duplicate(true)
+	var previous_selection := _selected_report_id
+	_reports.clear()
+	_report_indices.clear()
+	_list.clear()
+	for report in reports:
+		if not Report.is_valid(report):
+			continue
+		_append_report(report)
 	_title.text = ""
 	_details.text = ""
 	_impact.text = ""
-	for child in _table.get_children():
-		child.queue_free()
-	_refresh_list()
+	_rendered_report_id = ""
+	_selected_report_id = previous_selection if _report_indices.has(previous_selection) else ""
+	if _selected_report_id.is_empty() and not _reports.is_empty():
+		_selected_report_id = _reports.back().report_id
+	_select_visible_report()
 
 
 func add_report(report: Dictionary) -> void:
-	if not Report.is_valid(report):
+	var reports: Array[Dictionary] = [report]
+	add_reports(reports)
+
+
+## Add a completed simulation batch with one list update and at most one detail render.
+func add_reports(reports: Array[Dictionary]) -> void:
+	var started_usec := Time.get_ticks_usec()
+	var selection_before := _selected_report_id
+	var added := false
+	for report in reports:
+		if not Report.is_valid(report):
+			continue
+		added = _append_report(report) or added
+	if not added:
+		_last_batch_update_usec = Time.get_ticks_usec() - started_usec
 		return
-	for existing in _reports:
-		if existing.report_id == report.report_id:
-			return
-	var selected := _list.get_selected_items()
-	var report_to_display: String = _reports[selected[0]].report_id \
-		if visible and not selected.is_empty() else report.report_id
-	_reports.append(report.duplicate(true))
-	_refresh_list()
-	select_report(report_to_display)
+	if _selected_report_id.is_empty() or not _report_indices.has(_selected_report_id):
+		_selected_report_id = _reports.back().report_id
+	elif selection_before.is_empty() and not visible:
+		_selected_report_id = _reports.back().report_id
+	_select_visible_report()
+	_last_batch_update_usec = Time.get_ticks_usec() - started_usec
 
 
 func select_report(report_id: String) -> void:
-	for index in _reports.size():
-		if _reports[index].report_id == report_id:
-			_list.select(index)
-			_render_report(_reports[index])
-			return
+	if not _report_indices.has(report_id):
+		return
+	_selected_report_id = report_id
+	_select_visible_report()
 
 
 func get_reports() -> Array[Dictionary]:
 	return _reports.duplicate(true)
 
 
+func has_reports() -> bool:
+	return not _reports.is_empty()
+
+
 func _refresh_list() -> void:
 	if not is_node_ready():
 		return
+	_list_rebuild_count += 1
 	_list.clear()
+	_report_indices.clear()
 	for report in _reports:
-		var definition = _catalog.get_region(report.region_id) if _catalog != null else null
-		var region_name: String = definition.name if definition != null else report.region_id
-		_list.add_item("%s · %s" % [Formatter.format_date(report.completion_date), region_name])
-	if not _reports.is_empty() and _list.get_selected_items().is_empty():
-		select_report(_reports[_reports.size() - 1].report_id)
+		_append_list_item(report)
+	if not _reports.is_empty() and _selected_report_id.is_empty():
+		_selected_report_id = _reports.back().report_id
+	_select_visible_report()
 
 
 func _on_report_selected(index: int) -> void:
 	if index >= 0 and index < _reports.size():
-		_render_report(_reports[index])
+		_selected_report_id = _reports[index].report_id
+		_render_selected_report()
 
 
 func _render_report(report: Dictionary) -> void:
+	if not is_visible_in_tree() or _rendered_report_id == report.report_id:
+		return
+	_detail_render_count += 1
 	var definition = _catalog.get_region(report.region_id) if _catalog != null else null
 	var region_name: String = definition.name if definition != null else report.region_id
 	_title.text = "Ukończono inwestycję · %s" % region_name
@@ -137,25 +176,70 @@ func _render_report(report: Dictionary) -> void:
 		_impact.text = "Zmiana wynika z poziomu infrastruktury przy niezmienionej populacji. Produkcja: %s zł/d; wkład do budżetu inwestycyjnego: %s zł/d. To wpływ modelowy, nie gwarantowany przyszły dochód. Rozliczenie zaczyna się następnego dnia.\n%s" % [
 			_signed(production_delta), _signed(contribution_delta), explanation]
 	_fill_table(rows)
+	_rendered_report_id = report.report_id
 
 
 func _fill_table(rows: Array[Array]) -> void:
-	for child in _table.get_children():
-		child.queue_free()
 	for row_index in rows.size():
 		for column_index in 4:
-			var cell := Label.new()
+			var cell: Label = _table_cells[row_index * 4 + column_index]
 			cell.text = rows[row_index][column_index]
-			if row_index == 0:
-				cell.theme_type_variation = &"Secondary"
-			elif column_index == 3:
+			cell.theme_type_variation = &"Secondary" if row_index == 0 else &""
+			cell.remove_theme_color_override("font_color")
+			if row_index > 0 and column_index == 3:
 				var change_text: String = rows[row_index][3]
 				var is_nonzero: bool = change_text.begins_with("+") or change_text.begins_with("−") or change_text.begins_with("-")
 				if is_nonzero:
 					cell.add_theme_color_override("font_color", Color("7bc49a") if change_text.begins_with("+") else Color("e07a78"))
 				else:
 					cell.add_theme_color_override("font_color", Color("aab2bd"))
+
+
+func _build_table_cells() -> void:
+	for row_index in 5:
+		for column_index in 4:
+			var cell := Label.new()
+			cell.theme_type_variation = &"Secondary" if row_index == 0 else &""
 			_table.add_child(cell)
+			_table_cells.append(cell)
+			_table_cell_creation_count += 1
+
+
+func _append_report(report: Dictionary) -> bool:
+	if _report_indices.has(report.report_id):
+		return false
+	var copy := report.duplicate(true)
+	var index := _reports.size()
+	_reports.append(copy)
+	_report_indices[copy.report_id] = index
+	if is_node_ready():
+		_append_list_item(copy)
+	return true
+
+
+func _append_list_item(report: Dictionary) -> void:
+	var definition = _catalog.get_region(report.region_id) if _catalog != null else null
+	var region_name: String = definition.name if definition != null else report.region_id
+	var index := _list.add_item("%s · %s" % [Formatter.format_date(report.completion_date), region_name])
+	_report_indices[report.report_id] = index
+
+
+func _select_visible_report() -> void:
+	if _selected_report_id.is_empty() or not _report_indices.has(_selected_report_id):
+		return
+	_list.select(_report_indices[_selected_report_id])
+	_render_selected_report()
+
+
+func _render_selected_report() -> void:
+	if not is_visible_in_tree() or not _report_indices.has(_selected_report_id):
+		return
+	_render_report(_reports[_report_indices[_selected_report_id]])
+
+
+func _on_visibility_changed() -> void:
+	if visible and is_inside_tree():
+		_render_selected_report()
 
 
 func _signed(value: int) -> String:
