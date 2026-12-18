@@ -144,6 +144,14 @@ func get_last_month_summary() -> Dictionary:
 	return _last_month_summary.duplicate(true)
 
 
+func get_last_population_period() -> Dictionary:
+	if _last_month_summary.is_empty():
+		return {}
+	var end_date: String = _last_month_summary.end_date
+	var start_day: int = end_date.substr(8, 2).to_int() - int(_last_month_summary.days) + 1
+	return {"start_date": "%s-%02d" % [end_date.substr(0, 7), start_day], "end_date": end_date}
+
+
 func get_investment_completion_reports() -> Array[Dictionary]:
 	var reports: Array[Dictionary] = []
 	for report in _investment_completion_reports:

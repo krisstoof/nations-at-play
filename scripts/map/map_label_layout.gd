@@ -70,6 +70,13 @@ static func _candidate_positions(item: Dictionary) -> Array[Vector2]:
 		return [anchor - size * 0.5]
 	var gap := CITY_MARKER_SIZE * 0.5 + CITY_GAP
 	var half := size * 0.5
+	if item.kind == "investment":
+		return [
+			anchor + Vector2(-half.x, gap),
+			anchor - Vector2(half.x, gap + size.y),
+			anchor + Vector2(gap, -half.y),
+			anchor - Vector2(gap + size.x, half.y),
+		]
 	return [
 		anchor + Vector2(gap, -half.y),
 		anchor - Vector2(gap + size.x, half.y),

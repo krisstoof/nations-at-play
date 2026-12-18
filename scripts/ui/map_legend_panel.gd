@@ -2,9 +2,15 @@ extends VBoxContainer
 class_name MapLegendPanel
 
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
+const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
 const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
+const MONTH_NAMES := ["", "Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec",
+	"Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień"]
 
 var _rows: Array[Dictionary] = []
+var _change_rows: Array[Dictionary] = []
+var _heading: Label
+var _period_label: Label
 var _unit_label: Label
 var _coverage_label: Label
 var _foreign_label: Label
@@ -17,15 +23,20 @@ var _status_label: Label
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var heading := _label("LUDNOŚĆ", &"Heading")
-	add_child(heading)
+	_heading = _label("LUDNOŚĆ", &"Heading")
+	add_child(_heading)
 	_unit_label = _label("Liczba mieszkańców · osoby", &"Secondary")
 	add_child(_unit_label)
+	_period_label = _label("", &"Secondary")
+	_period_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_period_label)
 	var divider := HSeparator.new()
 	add_child(divider)
 	for definition in PopulationScale.get_classes():
 		_add_row(definition.label, definition.color)
 	_add_row(PopulationScale.NO_DATA_LABEL, PopulationScale.NO_DATA_COLOR)
+	for definition in PopulationChange.legend_classes():
+		_add_row(definition.label, definition.color, true)
 	_coverage_label = _label("", &"Secondary")
 	_foreign_label = _label("", &"Secondary")
 	_total_caption = _label("", &"Secondary")
@@ -41,6 +52,26 @@ func _ready() -> void:
 
 func set_legend(value: Dictionary) -> void:
 	if not is_node_ready():
+		return
+	var change_mode: bool = value.get("population_change", false)
+	_heading.text = "ZMIANA LUDNOŚCI" if change_mode else "LUDNOŚĆ"
+	_unit_label.text = "Jednostka: osoby" if change_mode else "Liczba mieszkańców · osoby"
+	_period_label.visible = change_mode
+	var period: Dictionary = value.get("period", {})
+	for entry in _rows:
+		entry.row.visible = not change_mode
+	for entry in _change_rows:
+		entry.row.visible = change_mode and (not period.is_empty() or entry == _change_rows.back())
+	if change_mode:
+		_period_label.text = "Brak zamkniętego miesiąca do porównania." if period.is_empty() else \
+			"%s %s\n%s – %s" % [
+				MONTH_NAMES[str(period.end_date).substr(5, 2).to_int()],
+				str(period.end_date).substr(0, 4),
+				RegionInfoViewModel.format_date(period.start_date),
+				RegionInfoViewModel.format_date(period.end_date)]
+		for label in [_coverage_label, _foreign_label, _total_caption, _total_label, _date_label, _source_label, _status_label]:
+			label.text = ""
+			label.hide()
 		return
 	var has_data: bool = value.get("has_data", false)
 	var complete: bool = value.get("is_complete", false)
@@ -85,7 +116,7 @@ func get_foreign_data_text() -> String:
 	return _foreign_label.text if _foreign_label != null else ""
 
 
-func _add_row(text: String, color: Color) -> void:
+func _add_row(text: String, color: Color, change := false) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 9)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -98,7 +129,8 @@ func _add_row(text: String, color: Color) -> void:
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(label)
-	_rows.append({"color": color, "swatch": swatch, "label": label})
+	var entries := _change_rows if change else _rows
+	entries.append({"row": row, "color": color, "swatch": swatch, "label": label})
 	add_child(row)
 
 

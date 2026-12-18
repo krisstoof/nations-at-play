@@ -2,6 +2,10 @@
 
 Daty przeglądów i zależności utrzymujemy w [planie #52](https://github.com/krisstoof/nations-at-play/issues/52). [Milestones](https://github.com/krisstoof/nations-at-play/milestones) pokazują postęp zadań, a [Releases](https://github.com/krisstoof/nations-at-play/releases) udostępnione wersje.
 
+## M2.1 · zmiany w grze po pierwszej sesji
+
+- [#79](https://github.com/krisstoof/nations-at-play/issues/79) dodaje oznaczenia ukończonych inwestycji na mapie i warstwę zmian ludności za ostatni zamknięty miesiąc.
+
 ## M3 · od Polski do Europy
 
 1. [#22](https://github.com/krisstoof/nations-at-play/issues/22) i [#28](https://github.com/krisstoof/nations-at-play/issues/28) — załadować kraje europejskie, sprawdzić zoom, pomiar czasu kroku, FPS i RAM. Brak ADM1 nie może blokować wyboru państwa.

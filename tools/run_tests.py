@@ -290,6 +290,16 @@ def main() -> int:
                     print("SKIP --real Godot suites (data/generated/prg-pl-2025 is absent)")
                     skipped += len(REAL_GODOT_TESTS)
                 else:
+                    # The selection check compares hit-testing against an
+                    # independent Shapely reference for this exact geometry.
+                    log = temp_root / "region-selection-reference.log"
+                    _, ok = run_process("Generate real selection reference", [
+                        python, "tests/gis/generate_region_selection_reference.py",
+                        "data/generated/prg-pl-2025/map_geometry.json",
+                        ".godot/region_selection_reference.json",
+                    ], project, log)
+                    passed += int(ok)
+                    failed += int(not ok)
                     for relative in REAL_GODOT_TESTS:
                         if not (project / relative).is_file():
                             print(f"SKIP {relative} (not present)")

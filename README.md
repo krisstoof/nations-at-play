@@ -22,8 +22,8 @@ Pełna [specyfikacja MVP 0.1](docs/MVP.md) opisuje scenariusz, pętlę rozgrywki
 1. Uruchamialny projekt **Godot 4**.
 2. Mapa Polski z prawdziwymi granicami województw (w kolejnym kroku powiaty).
 3. Przesuwanie mapy, zoom, wybór jednostki administracyjnej.
-4. Panel wybranego obszaru z ludnością; podstawowa warstwa tematyczna.
-5. Prosty kalendarz symulacji i jedna decyzja z widocznym efektem (np. inwestycja infrastrukturalna).
+4. Panel regionu oraz warstwy **Ludność** i **Zmiana ludności**. Druga pokazuje saldo w osobach za ostatni zamknięty okres, z datami w legendzie.
+5. Kalendarz symulacji i inwestycje infrastrukturalne. Ukończony projekt wyróżnia region na mapie, a szczegóły pozostają w wynikach inwestycji.
 6. Zapis i odczyt stanu rozgrywki.
 
 **Poza MVP:** cały świat w wysokiej szczegółowości, zaawansowana wojna, wybory, rozbudowana AI państw, symulacja jednostkowych ludzi.

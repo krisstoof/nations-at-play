@@ -3,6 +3,7 @@ class_name MapModeSelector
 
 signal mode_requested(mode: int)
 signal collapse_changing
+signal change_animations_toggled(enabled: bool)
 
 const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 const LegendPanel = preload("res://scripts/ui/map_legend_panel.gd")
@@ -15,6 +16,7 @@ var _scroll := ScrollContainer.new()
 var _heading := Label.new()
 var _collapse := Button.new()
 var _divider := HSeparator.new()
+var _animations := Button.new()
 var _active_mode := MapMode.Mode.ADMINISTRATIVE
 var _collapsed := true
 var _available_height := 620.0
@@ -30,10 +32,17 @@ func _ready() -> void:
 	_heading.theme_type_variation = &"Heading"
 	_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_heading)
+	_animations.text = "Animacje"
+	_animations.tooltip_text = "Animacje ukończonych inwestycji na mapie"
+	_animations.toggle_mode = true
+	_animations.set_pressed_no_signal(true)
+	_animations.toggled.connect(func(enabled: bool) -> void: change_animations_toggled.emit(enabled))
+	header.add_child(_animations)
 	_collapse.pressed.connect(func() -> void: set_collapsed(not _collapsed))
 	header.add_child(_collapse)
 	_add_button(content, MapMode.Mode.ADMINISTRATIVE, "Administracyjna", preload("res://assets/ui/administrative.svg"))
 	_add_button(content, MapMode.Mode.POPULATION, "Ludność", preload("res://assets/ui/population.svg"))
+	_add_button(content, MapMode.Mode.POPULATION_CHANGE, "Zmiana ludności", preload("res://assets/ui/population_change.svg"))
 	content.add_child(_divider)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.mouse_force_pass_scroll_events = false
@@ -60,6 +69,7 @@ func set_collapsed(collapsed: bool) -> void:
 	collapse_changing.emit()
 	_collapsed = collapsed
 	_heading.visible = not collapsed
+	_animations.visible = not collapsed
 	_collapse.icon = preload("res://assets/ui/expand.svg") if collapsed else preload("res://assets/ui/collapse.svg")
 	_collapse.tooltip_text = "Rozwiń tryby mapy" if collapsed else "Zwiń tryby mapy"
 	for button: Button in _buttons.values():
@@ -91,7 +101,7 @@ func get_legend_panel() -> LegendPanel:
 
 
 func _update_legend_visibility() -> void:
-	_scroll.visible = not _collapsed and _active_mode == MapMode.Mode.POPULATION
+	_scroll.visible = not _collapsed and _active_mode != MapMode.Mode.ADMINISTRATIVE
 	_legend.visible = _scroll.visible
 	_divider.visible = _scroll.visible
 	_queue_fit()

@@ -38,6 +38,8 @@ Zegar przechowuje pauzę z migawki, prędkość, mikrosekundy długości dnia, a
 
 Pozycja i przybliżenie kamery, tryb mapy, wybrany aktywny region i stan legendy są osobną częścią `payload.view`. Węzły, animacje, tooltipy, tymczasowe powiadomienia i formularze nie są odtwarzane.
 
+Format v1 akceptuje dodatkowo `map_mode: 2` dla warstwy **Zmiana ludności**. Starsze zapisy z trybem 0 lub 1 pozostają zgodne. Po odczycie legenda i kolory wynikają z zapisanego zamknięcia miesiąca oraz raportów migracji. Tymczasowe znaczniki inwestycji z poprzedniej sesji są czyszczone. Historyczny efekt można przywrócić z wybranego raportu. Wersje sprzed #79 nie rozpoznają trybu 2.
+
 ## Bezpieczny zapis i kopie
 
 Sloty znajdują się w `user://saves/`: `slot_01`, `slot_02`, `slot_03` i `quicksave`, każdy z najwyżej jedną kopią `.bak`. Nazwa kampanii jest wyłącznie metadaną i nigdy nie tworzy ścieżki.

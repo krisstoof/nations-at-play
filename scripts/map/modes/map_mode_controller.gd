@@ -3,10 +3,11 @@ class_name MapModeController
 
 signal mode_changed(previous_mode: int, current_mode: int)
 
-enum Mode { ADMINISTRATIVE, POPULATION }
+enum Mode { ADMINISTRATIVE = 0, POPULATION = 1, POPULATION_CHANGE = 2 }
 
 const AdministrativeMode = preload("res://scripts/map/modes/administrative_map_mode.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
+const PopulationChangeMode = preload("res://scripts/map/modes/population_change_map_mode.gd")
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 
 var _catalog: WorldCatalog
@@ -15,7 +16,9 @@ var _current_mode := Mode.ADMINISTRATIVE
 var _configured := false
 var _administrative := AdministrativeMode.new()
 var _population := PopulationMode.new()
+var _population_change := PopulationChangeMode.new()
 var _legend: Dictionary = {}
+var _labels: Dictionary = {}
 var _reader
 
 
@@ -34,23 +37,46 @@ func get_current_mode() -> int:
 
 
 func get_available_modes() -> Array[int]:
-	return [Mode.ADMINISTRATIVE, Mode.POPULATION]
+	return [Mode.ADMINISTRATIVE, Mode.POPULATION, Mode.POPULATION_CHANGE]
 
 
 func get_legend() -> Dictionary:
 	return _legend.duplicate(true)
 
 
+func get_change_labels() -> Dictionary:
+	return _labels.duplicate(true)
+
+
 func set_mode(mode: int) -> Error:
-	if not _configured or mode not in [Mode.ADMINISTRATIVE, Mode.POPULATION]:
+	if not _configured or mode not in get_available_modes():
 		return ERR_INVALID_PARAMETER
 	if mode == _current_mode:
 		return OK
+	var status := _apply_mode(mode)
+	if status != OK:
+		return status
+	var previous := _current_mode
+	_current_mode = mode
+	mode_changed.emit(previous, _current_mode)
+	return OK
+
+
+func refresh() -> Error:
+	if not _configured:
+		return ERR_UNCONFIGURED
+	return _apply_mode(_current_mode)
+
+
+func _apply_mode(mode: int) -> Error:
 	var pending: Dictionary
-	if mode == Mode.ADMINISTRATIVE:
-		pending = _administrative.prepare(_renderer)
-	else:
-		pending = _population.prepare(_catalog, _renderer, _reader)
+	match mode:
+		Mode.ADMINISTRATIVE:
+			pending = _administrative.prepare(_renderer)
+		Mode.POPULATION:
+			pending = _population.prepare(_catalog, _renderer, _reader)
+		Mode.POPULATION_CHANGE:
+			pending = _population_change.prepare(_renderer, _reader)
 	if not pending.get("ok", false):
 		return ERR_INVALID_DATA
 	var colors: Dictionary = pending.colors
@@ -60,36 +86,10 @@ func set_mode(mode: int) -> Error:
 	for region_id in region_ids:
 		if not colors.has(region_id) or _renderer.get_region(region_id) == null:
 			return ERR_INVALID_DATA
-	# Prepare the entire mode before touching any live RegionMapView.
 	for region_id in region_ids:
 		var view = _renderer.get_region(region_id)
-		view.set_selection_tint_strength(0.06 if mode == Mode.POPULATION else 0.22)
-		view.set_fill_color(colors[region_id])
-	var previous := _current_mode
-	_current_mode = mode
-	_legend = pending.get("legend", {})
-	mode_changed.emit(previous, _current_mode)
-	return OK
-
-
-func refresh() -> Error:
-	if not _configured:
-		return ERR_UNCONFIGURED
-	var pending: Dictionary
-	if _current_mode == Mode.ADMINISTRATIVE:
-		pending = _administrative.prepare(_renderer)
-	else:
-		pending = _population.prepare(_catalog, _renderer, _reader)
-	if not pending.get("ok", false):
-		return ERR_INVALID_DATA
-	var colors: Dictionary = pending.colors
-	var region_ids: Array[String] = _renderer.get_region_ids()
-	for region_id in region_ids:
-		if not colors.has(region_id) or _renderer.get_region(region_id) == null:
-			return ERR_INVALID_DATA
-	for region_id in region_ids:
-		var view = _renderer.get_region(region_id)
-		view.set_selection_tint_strength(0.06 if _current_mode == Mode.POPULATION else 0.22)
+		view.set_selection_tint_strength(0.22 if mode == Mode.ADMINISTRATIVE else 0.06)
 		view.set_fill_color(colors[region_id])
 	_legend = pending.get("legend", {})
+	_labels = pending.get("labels", {})
 	return OK

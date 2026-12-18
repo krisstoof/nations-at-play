@@ -52,7 +52,7 @@ static func validate_document(document: Dictionary, expected_compatibility: Dict
 	if view.size() > 16 or not view.get("camera_x") is float or not view.get("camera_y") is float \
 			or not view.get("zoom") is float or not is_finite(view.camera_x) or not is_finite(view.camera_y) \
 			or view.zoom < 1.0 or view.zoom > 16.0 or not view.get("map_mode") is int \
-			or view.map_mode not in [0, 1] or not view.get("selected_region_id") is String \
+			or view.map_mode not in [0, 1, 2] or not view.get("selected_region_id") is String \
 			or not view.get("legend_expanded") is bool:
 		return {"success": false, "error": "INVALID_VIEW_STATE"}
 	var metadata: Dictionary = document.metadata

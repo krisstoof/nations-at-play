@@ -74,6 +74,10 @@ func test_reference_flow() -> void:
 	check(result.migration_summary.country.total_internal_migrants == 500, "country summary counts unique migrants")
 	check(result.migration_summary.regions.R0.net_migration == -500
 		and result.migration_summary.regions.R1.net_migration == 500, "regional net migration is reported")
+	for id in engine.get_active_region_ids():
+		var row: Dictionary = reader.get_last_region_migration(id)
+		check(row.closing_population - row.opening_population == row.net_migration,
+			"regional opening to closing population delta is the net migration")
 	check(changed == ["R0", "R1"], "migration emits unique sorted changed region IDs")
 	var updated_panel: RegionInfoViewModel = RegionInfoViewModel.new(engine._catalog, "R0", reader)
 	check(updated_panel.migration_text.contains("Odpływ: -500")
@@ -94,6 +98,20 @@ func test_capacity_partial_month_and_zero_population() -> void:
 	var partial := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30}, "2025-01-15")
 	var result := close_month(partial)
 	check(result.success and result.month_summary.days == 17, "first partial month records elapsed days")
+	check(partial.get_reader().get_last_population_period() == {
+		"start_date": "2025-01-15", "end_date": "2025-01-31"},
+		"population comparison starts on the actual first day of a partial scenario month")
+	var december := make_engine([100], {}, "2025-12-31")
+	check(december.get_reader().get_last_population_period().is_empty(), "no previous period on a new campaign")
+	close_month(december)
+	check(december.get_current_date() == "2026-01-01"
+		and december.get_reader().get_last_population_period() == {
+			"start_date": "2025-12-31", "end_date": "2025-12-31"},
+		"January reports the previous year's last day as the closed December period")
+	close_month(december)
+	check(december.get_reader().get_last_population_period() == {
+		"start_date": "2026-01-01", "end_date": "2026-01-31"},
+		"the next zero-change close advances the comparison period")
 	check(partial.get_reader().get_region_population("R0") == 999_800, "first partial month prorates outflow")
 	var zero_receiver := make_engine([0, 1_000_000], {"R0": 35, "R1": 30}, "2025-01-01",
 		{"R0": 1_000})

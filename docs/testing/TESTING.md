@@ -63,14 +63,20 @@ Wersja zweryfikowana w tym repozytorium: Godot 4.8 oraz Python 3.12.13.
 
 W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `godot --headless --path . --script res://tests/ui/check_finance_real.gd`. Test rozpoczyna dwie inwestycje w pauzie, ogląda trzeci region, uruchamia czas 4× i porównuje przebieg ciągły z odczytem w połowie budowy. Sprawdza koszt, dwa raporty dostępne po wygaśnięciu powiadomień, przycisk raportów, kamerę i zaznaczenie. Tymczasowy zapis trafia wyłącznie do odrębnego katalogu w `.godot`. To test automatyczny, a nie sesja gracza ani pełny zestaw `--real`.
 
-## Observed `--real` limitations (Godot 4.8 Windows)
+## Local production-data checks
 
-On the locally regenerated PRG products used for PR #93, the full `python tools/run_tests.py --real` run completed with PASS 31, FAIL 2, SKIP 0. The failures are outside the finance change:
+`python tools/run_tests.py --real` builds an independent Shapely reference file in its temporary project before the real-region selection suite. With the verified PRG and TERC archives and regenerated Europe map, the 18 offline and GIS suites and 4 of 5 production-data Godot suites pass. The fifth suite, `tests/ui/run_game_hud_tests.gd --real`, crashes Godot 4.8 Windows during teardown with exit code 3221225477 and repeated `Object was deleted while awaiting a callback` diagnostics. The same issue was previously reproduced on the unmodified main branch. All synthetic HUD checks pass. This environment-specific crash is tracked in the result and does not affect the required offline PR validation.
 
-- `tests/map/run_region_selection_tests.gd --real` reported 127 passed and one missing Shapely reference. The runner intentionally excludes `.godot`, while this optional test expects `.godot/region_selection_reference.json`. Running `python tests/gis/generate_region_selection_reference.py data/generated/prg-pl-2025/map_geometry.json .godot/region_selection_reference.json` first, then rerunning the test directly, passed all 253 checks. Follow-up: make the runner provision the ignored reference in its temporary project when `--real` is enabled.
-- `tests/ui/run_game_hud_tests.gd --real` crashed Godot 4.8 with exit code 3221225477 after map loading and repeated `Object was deleted while awaiting a callback` diagnostics. It reproduces on the unmodified `main` baseline with the same engine and generated inputs. The synthetic HUD suite passes. Follow-up: isolate the real-map HUD teardown/callback lifetime crash in a separate engine/UI task; do not broaden issue #78 or alter GIS geometry to mask it.
+## Odbiór mapy po ukończeniu inwestycji
 
-The focused real-map finance scenario and the real-map selection test pass when their local prerequisites are prepared. These observations do not certify every PRG/TERC product or graphical behavior.
+Próba odbiorowa mapy dla #79 używa wygenerowanej mapy Europy i sceny kampanii. W Godot z aktywnym rendererem (bez `--headless`) uruchom:
+
+```sh
+godot --path . --script res://tests/ui/check_map_changes_real.gd -- --capture --1600
+godot --path . --script res://tests/ui/check_map_changes_real.gd -- --capture --1920
+```
+
+Skrypt zapisuje zrzuty do `artifacts/pr-79-map-changes`. Sprawdza ukończenie dwóch inwestycji przy 4× podczas oglądania trzeciego regionu, zachowanie kamery i fokusu, wygaśnięcie w pauzie, zmianę warstwy, powrót z raportu, zoom i przesunięcie oraz porównanie ciągłego przebiegu z odczytem w połowie budowy. Testy `run_map_mode_tests.gd`, `run_migration_tests.gd` i `run_save_game_integration_tests.gd` pokrywają progi, brak danych, zero, niepełny miesiąc, granicę roku i kompatybilność zapisów. Zrzuty dokumentują interfejs. Samodzielna sesja gracza jest osobnym sprawdzeniem.
 
 ## Fixture'y offline
 

@@ -19,21 +19,31 @@ func _ready() -> void:
 
 
 func show_region(region_id: String, rings: Array[PackedVector2Array], effective_scale: float) -> void:
+	show_outline(get_outline_mesh(region_id, rings), effective_scale)
+	if _mesh_instance.visible:
+		name = "Selection_%s" % region_id
+
+
+func show_outline(mesh: ArrayMesh, effective_scale: float, color: Color = GOLD,
+		width: float = OUTLINE_WIDTH) -> void:
 	_ensure_mesh_instance()
+	_mesh_instance.mesh = mesh
+	_mesh_instance.visible = mesh != null
+	_mesh_instance.modulate = color
+	_material.set_shader_parameter("half_width", width * 0.5)
+	set_effective_scale(effective_scale)
+
+
+func get_outline_mesh(region_id: String, rings: Array[PackedVector2Array] = []) -> ArrayMesh:
 	if not _mesh_cache.has(region_id):
 		var mesh := _build_outline_mesh(rings)
 		if mesh == null:
-			_mesh_instance.mesh = null
-			_mesh_instance.hide()
-			return
+			return null
 		_mesh_cache[region_id] = mesh
 		_ring_count_cache[region_id] = rings.size()
 		_build_count += 1
 		_built_vertex_count += mesh.surface_get_array_len(0)
-	name = "Selection_%s" % region_id
-	_mesh_instance.mesh = _mesh_cache[region_id]
-	_mesh_instance.show()
-	set_effective_scale(effective_scale)
+	return _mesh_cache[region_id]
 
 
 func clear_selection() -> void:

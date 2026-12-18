@@ -4,7 +4,7 @@ class_name InvestmentCompletionReportPanel
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
 
-signal show_region_requested(region_id: String)
+signal show_region_requested(report: Dictionary)
 
 var _title := Label.new()
 var _details := Label.new()
@@ -68,9 +68,12 @@ func add_report(report: Dictionary) -> void:
 	for existing in _reports:
 		if existing.report_id == report.report_id:
 			return
+	var selected := _list.get_selected_items()
+	var report_to_display: String = _reports[selected[0]].report_id \
+		if visible and not selected.is_empty() else report.report_id
 	_reports.append(report.duplicate(true))
 	_refresh_list()
-	select_report(report.report_id)
+	select_report(report_to_display)
 
 
 func select_report(report_id: String) -> void:
@@ -163,4 +166,4 @@ func _show_region() -> void:
 	var selected := _list.get_selected_items()
 	if selected.is_empty() or selected[0] >= _reports.size():
 		return
-	show_region_requested.emit(_reports[selected[0]].region_id)
+	show_region_requested.emit(_reports[selected[0]].duplicate(true))

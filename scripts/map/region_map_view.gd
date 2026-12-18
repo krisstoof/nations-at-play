@@ -6,6 +6,7 @@ var _base_color := Color.WHITE
 var _administrative_color := Color.WHITE
 var _selected := false
 var _selection_tint_strength := 0.22
+var _interior_anchor: Variant = null
 
 const SELECTION_TINT := Color("fff1c8")
 
@@ -45,6 +46,27 @@ func is_selected() -> bool:
 
 func get_base_fill_color() -> Color:
 	return _base_color
+
+
+## Fallback for maps without label points. Use a rendered triangle, which
+## cannot fall in a hole or between disconnected components.
+func get_interior_anchor() -> Vector2:
+	if _interior_anchor != null:
+		return _interior_anchor
+	var largest_area := -1.0
+	for fill in _fills:
+		var arrays := fill.mesh.surface_get_arrays(0)
+		var vertices: PackedVector2Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in range(0, indices.size(), 3):
+			var a := vertices[indices[i]]
+			var b := vertices[indices[i + 1]]
+			var c := vertices[indices[i + 2]]
+			var area := absf((b - a).cross(c - a))
+			if area > largest_area:
+				largest_area = area
+				_interior_anchor = (a + b + c) / 3.0 + fill.position
+	return _interior_anchor
 
 
 func _apply_fill_color() -> void:
