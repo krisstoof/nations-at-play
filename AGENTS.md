@@ -1,10 +1,10 @@
-# AGENTS.md — Nations at Play · v3.1
+# AGENTS.md — Nations at Play · v3.2
 
 Nations at Play is a PC grand-strategy game on a real-world 2D administrative map. Follow the owner's request and issue acceptance criteria. For analysis, planning or review alone, return findings without changing files or publishing work. For implementation, fixes and PR revisions, continue through the requested delivery in the same turn.
 
 ## 1. Establish the starting point
 
-- Start on a local task branch. Implement and verify changes locally, review the diff and commit before the first push. Only then create or update the PR. Never pre-create a remote branch or draft PR to reserve work. A remote branch or PR alone proves neither completion nor a blocker. Compare its contents with the local checkout and finish any missing work locally.
+- For every new task, fetch and verify the latest `origin/main`, then create a fresh local branch directly from that commit. Never branch from the previous task, a PR head or a stale local `main`. Reuse a branch only when continuing the same unfinished task or revising its open PR. Implement and verify changes locally, review the diff and commit before the first push. Only then create or update the PR. Never pre-create a remote branch or draft PR to reserve work. A remote branch or PR alone proves neither completion nor a blocker. Compare its contents with the local checkout and finish any missing work locally.
 - Inspect the working directory, branch, status, base, open PRs and existing edits. For resumed work locate the actual checkout containing the changes, including any previous worktree or temporary clone. Check outstanding feedback. Reuse evidence for unchanged inputs and resume at the first unmet requirement. Repeat a baseline only if its inputs changed or the result is unreliable.
 - Follow [setup and delivery](docs/agent/delivery.md) for branch isolation, preflight and baseline. For all implementations, including fixes, apply [design and engineering](docs/agent/design.md). Read the applicable guides below once per task, revisiting only changed or newly relevant sections. Map each criterion to a test or observation in a short progress update, then act immediately.
 
@@ -18,7 +18,7 @@ Nations at Play is a PC grand-strategy game on a real-world 2D administrative ma
 ## 2. Implement and protect the work
 
 - Make the smallest complete change. Add regression coverage for fixes. Resolve routine details independently. Ask before irreversible changes or material product or architecture decisions. Continue independent work while awaiting input.
-- Prefer the existing task checkout. Preserve user files, locks and unrelated edits. Never reset, auto-stash, rewrite history or force-push. Check the push destination before publishing, especially in local clones.
+- When resuming the same task, prefer its existing checkout. Preserve user files, locks and unrelated edits. Never reset, auto-stash, rewrite history or force-push. Check the push destination before publishing, especially in local clones.
 - Keep recoverable progress at coherent milestones and before switching checkouts. For authorized PR work, commit reviewed task files on the dedicated branch. If commits are unavailable or outside scope, retain the edits in a persistent task workspace. Never leave the only copy in a temporary directory. If necessary, save a scoped patch including new files outside the temporary tree in an authorized location and verify it against the base. Exclude secrets and unrelated work.
 
 ## 3. Verify and repair
