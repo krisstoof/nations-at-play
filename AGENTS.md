@@ -4,6 +4,8 @@ Nations at Play is a PC grand-strategy game on a real-world 2D administrative ma
 
 For an implementation issue, the default workflow is **switch to a fresh branch in this folder → implement → test → commit → push → open a PR linked to the issue → verify the link and CI**. Carry it through without waiting for confirmation between steps.
 
+During an active implementation, a correction to the branch, folder or method changes how to proceed. Keep the original issue and all outstanding deliverables unless the owner explicitly pauses, cancels or replaces them. After a successful switch, verify the path and branch, report progress briefly and resume the first unfinished implementation step in the same turn. Apply this across follow-up messages even after a premature final reply.
+
 ## 1. Establish the starting point
 
 - Work in the owner's primary project folder throughout the task. Record its absolute path before starting. Never create or switch to another worktree, clone, temporary project or remote editor for implementation. Test runners may use disposable fixtures.
