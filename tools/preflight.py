@@ -17,7 +17,12 @@ def git(root, *args):
                           check=True, text=True, capture_output=True).stdout.strip()
 
 
-def check_git(root, expected, base):
+def check_git(root, expected, base, *, preserve_local_changes=False):
+    git_dir = Path(git(root, "rev-parse", "--absolute-git-dir"))
+    common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    if not git_dir.samefile(common):
+        raise ValueError("linked worktree detected. Return to the primary project folder.")
+    print("Project", root.resolve())
     current = git(root, "branch", "--show-current")
     if not current or current == "main" or current != expected:
         raise ValueError(f"expected a task branch {expected}, found {current or 'detached HEAD'}")
@@ -25,14 +30,21 @@ def check_git(root, expected, base):
     upstream = git(root, "rev-parse", "--verify", "--end-of-options", base + "^{commit}")
     print(f"Git {current} {head} / local {base} {upstream}")
     git(root, "merge-base", "--is-ancestor", upstream, head)
+    if head != upstream:
+        raise ValueError("new task must start exactly at the verified main commit")
     index = root / git(root, "rev-parse", "--git-path", "index")
     if os.path.lexists(str(index) + ".lock"):
         raise ValueError("index.lock exists. Check for active Git processes. Never delete automatically.")
     # Probe the actual worktree index directory without locking or modifying Git state.
     with tempfile.NamedTemporaryFile(dir=index.parent, prefix="nap-probe-"):
         pass
-    if git(root, "status", "--porcelain"):
-        raise ValueError("working tree has existing changes. Inspect and isolate before starting.")
+    if git(root, "ls-files", "--unmerged"):
+        raise ValueError("unresolved conflicts. Preserve the index and inspect git status.")
+    changes = git(root, "status", "--porcelain", "--untracked-files=all")
+    if changes:
+        if not preserve_local_changes:
+            raise ValueError("inspect git status here. For unrelated changes rerun with --preserve-local-changes.")
+        print("WARN existing edits must stay out of task commits:", changes, sep="\n")
 
 
 def check_runtime(root, real):
@@ -68,12 +80,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--branch", required=True, help="intended task branch")
     parser.add_argument("--base", default="origin/main", help="already fetched base ref")
+    parser.add_argument("--preserve-local-changes", action="store_true",
+                        help="allow reviewed unrelated edits in the primary checkout")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--real", action="store_true", help="require readable PRG inputs")
     mode.add_argument("--git-only", action="store_true", help="documentation-only changes")
     args = parser.parse_args()
     try:
-        check_git(run_tests.ROOT, args.branch, args.base)
+        check_git(run_tests.ROOT, args.branch, args.base, preserve_local_changes=args.preserve_local_changes)
         if not args.git_only:
             check_runtime(run_tests.ROOT, args.real)
     except subprocess.CalledProcessError as error:

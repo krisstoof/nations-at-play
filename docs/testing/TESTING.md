@@ -2,7 +2,9 @@
 
 ## Przed rozpoczęciem zadania
 
-Po odświeżeniu `origin/main` i utworzeniu czystej gałęzi podaj jej planowaną nazwę, np. `python tools/preflight.py --branch feat/22-europe`. Opcja `--base` wskazuje lokalnie dostępny punkt odniesienia. Skrypt nie pobiera zmian. Sprawdza gałąź, historię, blokadę indeksu, możliwość zapisu pliku tymczasowego obok indeksu i stan katalogu. Nie usuwa blokad. W razie błędu sprawdź komunikat i zachowaj cudze zmiany.
+W głównym katalogu projektu wykonaj `git fetch origin` i `git switch --no-track -c feat/22-europe origin/main` z nową nazwą gałęzi. Następnie uruchom `python tools/preflight.py --branch feat/22-europe` z tą samą nazwą. Skrypt sprawdza główny katalog roboczy Git, gałąź, zgodność HEAD z bazą, blokadę i dostęp do indeksu oraz lokalne zmiany. Opcja `--base` wskazuje lokalną bazę. Skrypt nie pobiera zmian.
+
+Po sprawdzeniu, że istniejące zmiany dotyczą innych plików, dodaj `--preserve-local-changes`. Skrypt wypisze ostrzeżenie i pozostawi je na miejscu. Opcja nie omija kontroli konfliktów, blokady ani gałęzi. Do commita włącz tylko pliki zadania. Nie twórz dodatkowej kopii projektu.
 
 Domyślnie sprawdza także Pythona, import bibliotek GIS i Godota 4.8 zgodnego z eksportem Windows. Przy pracy na lokalnych danych dodaj `--real`, aby wymagać czytelnego katalogu regionów i geometrii PRG. Do samej dokumentacji służy `--git-only`. Kod wyjścia 1 oznacza niespełniony warunek. Weryfikuj dane właściwymi testami.
 
