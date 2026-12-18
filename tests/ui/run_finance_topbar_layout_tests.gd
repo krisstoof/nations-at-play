@@ -1,0 +1,87 @@
+extends SceneTree
+
+class FinanceReader:
+	extends RefCounted
+	var state := {"investment_budget_pln": 107970000, "daily_investment_forecast_pln": 3370000, "forecast_success": true, "forecast_complete": true, "known_regions": 16, "unknown_regions": 0}
+	var current := {"year": 2025, "month": 2, "net_change_pln": -496630000}
+	func get_country_finances(_id: String) -> Dictionary: return state
+	func get_current_month_finances(_id: String) -> Dictionary: return current
+	func get_last_month_finances(_id: String) -> Dictionary: return {}
+
+const SIZES := [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440)]
+var checks := 0
+var failures := 0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _check(ok: bool, message: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		printerr("FAIL: ", message)
+
+func _settle() -> void:
+	for _frame in 5:
+		await process_frame
+
+func _run() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = SIZES[0]
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
+	var top = load("res://scripts/ui/top_bar.gd").new()
+	top.anchor_right = 1.0
+	top.offset_bottom = 64.0
+	viewport.add_child(top)
+	top.set_country("Polska")
+	top.set_game_date("2025-02-01")
+	top.set_investment_reports_visible(true)
+	top.set_time_controls_enabled(true)
+	top.configure_finances(FinanceReader.new(), "PL")
+	await _settle()
+	_check(top._finance_button.custom_minimum_size.x > 310.0, "long finance values expand button")
+	_check(top._finance_button.custom_minimum_size.y == 46.0, "finance button preserves its minimum height")
+	_check(top._investment_reports_button.visible, "investment reports button remains visible")
+	for size in SIZES:
+		viewport.size = size
+		await _settle()
+		var button_rect: Rect2 = top._finance_button.get_global_rect()
+		_check(viewport.get_visible_rect().encloses(button_rect), "finance button accessible at %s" % size)
+		if "--capture-finance-topbar" in OS.get_cmdline_user_args():
+			var image := viewport.get_texture().get_image()
+			var image_path := "res://artifacts/pr-78-finances/long-values-%dx%d.png" % [size.x, size.y]
+			_check(image.save_png(image_path) == OK, "finance screenshot at %s" % size)
+		for label in top._finance_hints + top._finance_values:
+			_check(button_rect.encloses(label.get_global_rect()), "finance label contained at %s: %s" % [size, label.text])
+		_check(not button_rect.intersects(top._date.get_global_rect()), "finance values do not overlap date at %s" % size)
+		for control in [top._pause, top._step] + top._speeds.values():
+			_check(viewport.get_visible_rect().encloses(control.get_global_rect()), "time control accessible at %s" % size)
+	var edge: Vector2 = top._finance_values[2].get_global_rect().end - Vector2(2, 2)
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.button_mask = MOUSE_BUTTON_MASK_LEFT
+	down.position = edge
+	down.global_position = edge
+	viewport.push_input(down, true)
+	await _settle()
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.position = edge
+	up.global_position = edge
+	viewport.push_input(up, true)
+	await _settle()
+	_check(top._finance_panel.visible, "right edge of forecast opens panel by mouse input")
+	top._finance_panel.hide()
+	var expanded_width: float = top._finance_button.custom_minimum_size.x
+	var reader := FinanceReader.new()
+	reader.state.investment_budget_pln = 0
+	reader.current.net_change_pln = 0
+	reader.state.daily_investment_forecast_pln = 0
+	top.configure_finances(reader, "PL")
+	await _settle()
+	_check(top._finance_button.custom_minimum_size.x < expanded_width, "shorter amounts update button width")
+	_check(top._finance_button.custom_minimum_size.x >= 310.0, "button preserves minimum width")
+	print("Finance TopBar layout: %d checks, %d failed" % [checks, failures])
+	quit(1 if failures else 0)

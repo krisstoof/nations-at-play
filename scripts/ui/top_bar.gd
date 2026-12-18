@@ -30,6 +30,7 @@ var _paused := true
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
 	add_child(row)
 	var globe := TextureRect.new()
 	globe.texture = preload("res://assets/ui/globe.svg")
@@ -54,42 +55,9 @@ func _ready() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
-	_finance_button.custom_minimum_size = Vector2(310, 46)
-	_finance_button.pressed.connect(_toggle_finance_panel)
-	row.add_child(_finance_button)
-	var columns := HBoxContainer.new()
-	columns.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_finance_button.add_child(columns)
-	columns.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	columns.offset_left = 6
-	columns.offset_right = -6
-	for title_text in ["Dostępne", "Wynik miesiąca", "Prognoza"]:
-		var column := VBoxContainer.new()
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		column.mouse_filter = Control.MOUSE_FILTER_PASS
-		columns.add_child(column)
-		var caption := Label.new()
-		caption.text = title_text
-		caption.add_theme_font_size_override("font_size", 11)
-		caption.mouse_filter = Control.MOUSE_FILTER_PASS
-		column.add_child(caption)
-		var value := Label.new()
-		value.text = "—"
-		value.mouse_filter = Control.MOUSE_FILTER_PASS
-		column.add_child(value)
-		_finance_hints.append(caption)
-		_finance_values.append(value)
 	_date.tooltip_text = "Data scenariusza"
 	_date.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.add_child(_date)
-	_finance_panel.size = Vector2i(500, 600)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_finance_panel.add_child(scroll)
-	_finance_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_finance_content)
-	_build_finance_panel()
-	add_child(_finance_panel)
 	_pause.text = "Pauza"
 	_pause.toggle_mode = true
 	_pause.pressed.connect(func() -> void:
@@ -115,6 +83,45 @@ func _ready() -> void:
 		)
 		_speeds[speed] = button
 		row.add_child(button)
+	_finance_button.custom_minimum_size = Vector2(310, 46)
+	_finance_button.pressed.connect(_toggle_finance_panel)
+	row.add_child(_finance_button)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 4)
+	columns.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	columns.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_finance_button.add_child(columns)
+	columns.position = Vector2(6, 0)
+	for title_text in ["Dostępne", "Wynik miesiąca", "Prognoza"]:
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL | Control.SIZE_SHRINK_BEGIN
+		column.mouse_filter = Control.MOUSE_FILTER_PASS
+		columns.add_child(column)
+		var caption := Label.new()
+		caption.text = title_text
+		caption.add_theme_font_size_override("font_size", 11)
+		caption.mouse_filter = Control.MOUSE_FILTER_PASS
+		column.add_child(caption)
+		var value := Label.new()
+		value.text = "—"
+		value.mouse_filter = Control.MOUSE_FILTER_PASS
+		column.add_child(value)
+		_finance_hints.append(caption)
+		_finance_values.append(value)
+	columns.minimum_size_changed.connect(func() -> void:
+		_finance_button.custom_minimum_size.x = maxf(
+			310.0,
+			columns.get_combined_minimum_size().x + 12.0
+		)
+	)
+	_finance_panel.size = Vector2i(500, 600)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_finance_panel.add_child(scroll)
+	_finance_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_finance_content)
+	_build_finance_panel()
+	add_child(_finance_panel)
 	set_paused(true)
 	set_speed(1)
 	set_time_controls_enabled(false)
@@ -244,7 +251,10 @@ func _refresh_finances() -> void:
 		_finance_hints[i].tooltip_text = hints[i]
 		_finance_values[i].tooltip_text = hints[i]
 	_finance_values[0].add_theme_color_override("font_color", Color("a0a9b5") if budget == null else Color("e4e6eb"))
-	_row("Kraj i okres", "%s · %02d.%04d" % [_country.text, current.get("month", 0), current.get("year", 0)])
+	var current_period := "Brak danych"
+	if current.has("month") and current.has("year"):
+		current_period = "%s \u00b7 %02d.%04d" % [_country.text, current.month, current.year]
+	_row("Kraj i okres", current_period)
 	_row("Dostępne środki", _amount(state, "investment_budget_pln"))
 	_row("Wynik miesiąca", _amount(current, "net_change_pln", true))
 	_row("Prognoza dzienna", Money.exact(forecast, true) + "/d" if forecast_available else "Brak danych")
