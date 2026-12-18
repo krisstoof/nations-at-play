@@ -96,6 +96,7 @@ func _run() -> void:
 	_check(overlay._effects.is_empty() and not main._investment_notice_scroll.visible
 		and top._investment_reports_button.visible, "effects expire in pause and history stays accessible")
 	await _capture("05-population-month")
+	await _capture_zoom_label_threshold(main, overlay, main.map_mode_controller.get_change_labels())
 	if reports.size() == 2:
 		top._investment_reports_button.pressed.emit()
 		main._investment_report_panel.select_report(reports[0].report_id)
@@ -179,3 +180,45 @@ func _check(condition: bool, message: String) -> void:
 	if not condition:
 		_failed += 1
 		printerr("FAIL: ", message)
+
+
+func _capture_zoom_label_threshold(main, overlay, labels: Dictionary) -> void:
+	var target_id := ""
+	var largest_width_change := 0
+	for id: String in labels:
+		var value_change: Dictionary = labels[id]
+		var width_change: int = value_change.text.length() - value_change.compact_text.length()
+		if width_change > largest_width_change:
+			target_id = id
+			largest_width_change = width_change
+	_check(not target_id.is_empty(), "real data has a value whose detailed label differs from compact text")
+	if target_id.is_empty():
+		return
+	var previous_position: Vector2 = main.camera.camera_state.position
+	var previous_zoom: float = main.camera.camera_state.zoom
+	var panel_was_visible: bool = main.region_info_panel.visible
+	main.region_info_panel.hide()
+	var anchor: Vector2 = overlay.get_region_anchor(target_id)
+	overlay.set_population_labels({target_id: labels[target_id]})
+	for zoom in [2.99, 3.0]:
+		var zoom_value := float(zoom)
+		var center: Vector2 = main.camera.camera_state.fit_rect.get_center()
+		var state = main.camera.camera_state
+		main.camera.restore_view(center - anchor * state.base_scale * zoom_value, zoom_value)
+		await _settle()
+		var detailed: bool = zoom_value >= 3.0
+		var expected_text: String = labels[target_id].text if detailed else labels[target_id].compact_text
+		var marker: Label = overlay._population[target_id].marker
+		_check(marker.text == expected_text, "real map uses expected label at zoom %.2f" % zoom_value)
+		var marker_rect := Rect2(marker.position, marker.size)
+		var rect_found := false
+		for rect: Rect2 in overlay.get_label_rects():
+			rect_found = rect_found or marker_rect.is_equal_approx(rect)
+		_check(marker.visible and rect_found
+			and marker.size.is_equal_approx(marker.get_combined_minimum_size()),
+			"real map recalculates visible label bounds at zoom %.2f" % zoom_value)
+		await _capture("09-population-compact-zoom" if not detailed else "10-population-detailed-zoom")
+	main.camera.restore_view(previous_position, previous_zoom)
+	main.region_info_panel.visible = panel_was_visible
+	overlay.set_population_labels(labels)
+	await _settle()

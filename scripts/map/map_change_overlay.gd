@@ -148,15 +148,15 @@ func _refresh_layout(camera_scale := 0.0) -> void:
 		return
 	for outline: Outline in _outlines.values():
 		outline.set_effective_scale(_camera.get_effective_scale())
+	var detailed_values := _camera.camera_state.zoom >= 3.0
+	for entry: Dictionary in _population.values():
+		(entry.marker as Marker).set_detail_zoom(detailed_values)
 	var items: Array[Dictionary] = []
 	var markers := {}
 	for id: String in _effects:
 		_add_layout_item(items, markers, "report:" + id, _effects[id], "investment")
 	for id: String in _population:
 		_add_layout_item(items, markers, "population:" + id, _population[id], "region")
-	var detailed_values := _camera.camera_state.zoom >= 3.0
-	for entry: Dictionary in _population.values():
-		(entry.marker as Marker).set_detail_zoom(detailed_values)
 	var next_rects: Array[Rect2] = []
 	var exclusions: Array[Rect2] = _exclusions.call()
 	for result in Layout.solve(items, size, exclusions):

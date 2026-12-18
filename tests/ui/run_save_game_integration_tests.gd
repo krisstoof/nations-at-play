@@ -145,6 +145,8 @@ func _run() -> void:
 		and main.camera.transform_changed.get_connections().size() == connections_before
 		and main.renderer.get_selection_overlay().get_cached_region_count() == cached_before,
 		"repeated replay and cleanup leave no accumulating markers, outline meshes or connections")
+	await _test_zoom_label_layout(main, changes, region_id)
+	await _test_zoom_collision_layout(main, changes, region_id)
 	selector.get_mode_button(Mode.POPULATION_CHANGE).pressed.emit()
 	panel._line_edit.text = "Rzeczywista scena"
 	panel._slot_rows["slot_01"].save.pressed.emit()
@@ -267,3 +269,122 @@ func _run() -> void:
 			DirAccess.remove_absolute(absolute_test_dir.path_join(filename))
 		DirAccess.remove_absolute(absolute_test_dir)
 	quit(0 if _failed == 0 else 1)
+
+
+func _test_zoom_label_layout(main, changes, region_id: String) -> void:
+	changes.clear_reports()
+	var previous_position: Vector2 = main.camera.camera_state.position
+	var previous_zoom: float = main.camera.camera_state.zoom
+	var panel_was_visible: bool = main.region_info_panel.visible
+	main.region_info_panel.hide()
+	changes.set_population_labels({region_id: {
+		"text": "▲ +3 255 os.", "compact_text": "▲ +3,3 tys.", "priority": 2}})
+	var marker: Label = changes._population[region_id].marker
+	var anchor: Vector2 = changes.get_region_anchor(region_id)
+	for zoom in [2.9, 3.0, 2.99, 3.1, 2.8, 3.2, 2.999, 3.0]:
+		var zoom_value := float(zoom)
+		var state = main.camera.camera_state
+		var target: Vector2 = state.fit_rect.get_center()
+		main.camera.restore_view(target - anchor * state.base_scale * zoom_value, zoom_value)
+		await process_frame
+		await process_frame
+		var detailed := zoom_value >= 3.0
+		var expected_text := "▲ +3 255 os." if detailed else "▲ +3,3 tys."
+		_check(marker.text == expected_text, "overlay switches detail at zoom %.3f" % zoom_value)
+		var rects: Array[Rect2] = changes.get_label_rects()
+		var size: Vector2 = marker.get_combined_minimum_size()
+		_check(rects.size() == 1 and rects[0].size.is_equal_approx(size)
+			and marker.size.is_equal_approx(size)
+			and rects[0].position.is_equal_approx(marker.position),
+			"overlay recomputes label size and collision rect at zoom %.3f" % zoom_value)
+		_check(marker.text == expected_text,
+			"full exact value is preserved after zoom transition at %.3f" % zoom_value)
+	main.camera.restore_view(previous_position, previous_zoom)
+	main.region_info_panel.visible = panel_was_visible
+	main.map_mode_controller.refresh()
+	changes.set_population_labels(main.map_mode_controller.get_change_labels())
+
+
+func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
+	var second_region_id := region_id + "-collision-test"
+	var first_anchor: Vector2 = changes.get_region_anchor(region_id)
+	var had_second_anchor: bool = changes._anchors.has(second_region_id)
+	var second_anchor: Vector2 = changes._anchors.get(second_region_id, Vector2.ZERO)
+	var previous_position: Vector2 = main.camera.camera_state.position
+	var previous_zoom: float = main.camera.camera_state.zoom
+	var panel_was_visible: bool = main.region_info_panel.visible
+	main.region_info_panel.hide()
+	var state = main.camera.camera_state
+	var center_map: Vector2 = main.camera.screen_to_map(state.fit_rect.get_center())
+	main.camera.restore_view(state.fit_rect.get_center() - center_map * state.base_scale * 2.9, 2.9)
+	changes.set_population_labels({
+		region_id: {"text": "Population increased by +3,255 people", "compact_text": "+3.3k", "priority": 2},
+		second_region_id: {"text": "Population decreased by -3,264 people", "compact_text": "-3.3k", "priority": 2},
+	})
+	var markers: Array[Label] = [changes._population[region_id].marker,
+		changes._population[second_region_id].marker]
+	var compact_total := 0.0
+	var detailed_total := 0.0
+	for marker: Label in markers:
+		marker.set_detail_zoom(false)
+		compact_total += marker.get_combined_minimum_size().x
+		marker.set_detail_zoom(true)
+		detailed_total += marker.get_combined_minimum_size().x
+		marker.set_detail_zoom(false)
+	var compact_clearance := compact_total * 0.5 + 3.0
+	var detailed_overlap := detailed_total * 0.5 + 3.0
+	_check(compact_clearance < detailed_overlap,
+		"detailed strings expand the horizontal collision boundary")
+	var anchor_distance := (compact_clearance + detailed_overlap) * 0.5
+	var screen_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
+	for zoom in [2.9, 3.0, 2.99, 3.1, 2.8, 3.2, 2.999, 3.0]:
+		var zoom_value := float(zoom)
+		state = main.camera.camera_state
+		center_map = main.camera.screen_to_map(screen_center)
+		main.camera.restore_view(screen_center - center_map * state.base_scale * zoom_value,
+			zoom_value)
+		var first_test_anchor: Vector2 = main.camera.screen_to_map(
+			screen_center - Vector2(anchor_distance * 0.5, 0.0))
+		var second_test_anchor: Vector2 = main.camera.screen_to_map(
+			screen_center + Vector2(anchor_distance * 0.5, 0.0))
+		changes._anchors[region_id] = first_test_anchor
+		changes._anchors[second_region_id] = second_test_anchor
+		changes._population[region_id].anchor = first_test_anchor
+		changes._population[second_region_id].anchor = second_test_anchor
+		changes.refresh_layout()
+		await process_frame
+		await process_frame
+		var detailed := zoom_value >= 3.0
+		var expected_texts := ["Population increased by +3,255 people", "Population decreased by -3,264 people"] \
+			if detailed else ["+3.3k", "-3.3k"]
+		for i in markers.size():
+			_check(markers[i].text == expected_texts[i],
+				"collision fixture text changes at zoom %.3f" % zoom_value)
+		var rects: Array[Rect2] = changes.get_label_rects()
+		var expected_visible_count := 2 if not detailed else 1
+		var visible_count := 0
+		for marker: Label in markers:
+			if not marker.visible:
+				continue
+			visible_count += 1
+			var marker_rect := Rect2(marker.position, marker.size)
+			var found_rect := false
+			for rect: Rect2 in rects:
+				found_rect = found_rect or rect.is_equal_approx(marker_rect)
+			_check(found_rect and marker.size.is_equal_approx(marker.get_combined_minimum_size()),
+				"collision bounds match current text at zoom %.3f" % zoom_value)
+		_check(rects.size() == expected_visible_count and visible_count == expected_visible_count,
+			"collision solver shows %d labels at zoom %.3f" % [expected_visible_count, zoom_value])
+		for i in rects.size():
+			for j in range(i + 1, rects.size()):
+				_check(not rects[i].intersects(rects[j]),
+					"collision rectangles do not overlap at zoom %.3f" % zoom_value)
+	main.camera.restore_view(previous_position, previous_zoom)
+	changes._anchors[region_id] = first_anchor
+	if had_second_anchor:
+		changes._anchors[second_region_id] = second_anchor
+	else:
+		changes._anchors.erase(second_region_id)
+	main.region_info_panel.visible = panel_was_visible
+	main.map_mode_controller.refresh()
+	changes.set_population_labels(main.map_mode_controller.get_change_labels())

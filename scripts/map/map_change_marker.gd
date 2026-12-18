@@ -4,11 +4,13 @@ const INVESTMENT_COLOR := Color("9ff3df")
 
 var _pin := Vector2.ZERO
 var _show_pin := false
+var _detailed_text := ""
 var _compact_text := ""
 
 
 func configure(caption: String, investment: bool, compact_caption := "") -> void:
-	text = caption
+	_detailed_text = caption
+	text = _detailed_text
 	_compact_text = compact_caption
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
@@ -29,7 +31,7 @@ func configure(caption: String, investment: bool, compact_caption := "") -> void
 
 func set_detail_zoom(is_detailed: bool) -> void:
 	if not _compact_text.is_empty():
-		text = text if is_detailed else _compact_text
+		text = _detailed_text if is_detailed else _compact_text
 
 
 func set_pin(point: Vector2, pin_visible: bool) -> void:
