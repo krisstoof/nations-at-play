@@ -1,9 +1,10 @@
-# AGENTS.md — Nations at Play · v3.0
+# AGENTS.md — Nations at Play · v3.1
 
 Nations at Play is a PC grand-strategy game on a real-world 2D administrative map. Follow the owner's request and issue acceptance criteria. For analysis, planning or review alone, return findings without changing files or publishing work. For implementation, fixes and PR revisions, continue through the requested delivery in the same turn.
 
 ## 1. Establish the starting point
 
+- Start on a local task branch. Implement and verify changes locally, review the diff and commit before the first push. Only then create or update the PR. Never pre-create a remote branch or draft PR to reserve work. A remote branch or PR alone proves neither completion nor a blocker. Compare its contents with the local checkout and finish any missing work locally.
 - Inspect the working directory, branch, status, base, open PRs and existing edits. For resumed work locate the actual checkout containing the changes, including any previous worktree or temporary clone. Check outstanding feedback. Reuse evidence for unchanged inputs and resume at the first unmet requirement. Repeat a baseline only if its inputs changed or the result is unreliable.
 - Follow [setup and delivery](docs/agent/delivery.md) for branch isolation, preflight and baseline. For all implementations, including fixes, apply [design and engineering](docs/agent/design.md). Read the applicable guides below once per task, revisiting only changed or newly relevant sections. Map each criterion to a test or observation in a short progress update, then act immediately.
 
@@ -27,7 +28,7 @@ Nations at Play is a PC grand-strategy game on a real-world 2D administrative ma
 
 ## 4. Deliver and decide whether to stop
 
-- For PR delivery, push scoped commits, create or update the focused PR, refresh evidence and verify the remote SHA and CI. Keep incomplete work in draft and keep working. Never merge PRs or publish releases. Leave issue closure to the owner.
+- For PR delivery, push scoped commits, create or update the focused PR, refresh evidence and verify the remote SHA and CI. If an existing PR is incomplete, keep it in draft and continue locally. Never merge PRs or publish releases. Leave issue closure to the owner.
 - Before replying finally, check every requested outcome against the final revision. If another authorized action would advance the task, do it now. Plans, partial edits, a failed test and lists of remaining work belong in progress updates.
 - Stop early only when asked or when every remaining path requires unavailable access, a necessary owner decision or an external dependency. Report the exact obstacle, remedies tried, results, pending criteria, where work is saved locally and remotely, and the minimum needed to resume. Never bypass approvals.
 
