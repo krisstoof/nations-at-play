@@ -44,6 +44,22 @@ func _initialize() -> void:
 	check(reader.get_active_investment("R00").completed_days == 0, "reader copy")
 	var other := {"type": "start_infrastructure_investment", "region_id": "R01", "scale": "SMALL"}
 	check(engine.execute_command(other).success, "parallel order")
+	var paired_ledger: Dictionary = reader.get_current_month_finances("PL")
+	check(paired_ledger.investment_expenses_pln == 100_000_000 and paired_ledger.net_change_pln == -100_000_000
+		and paired_ledger.closing_balance_pln == 4_900_000_000, "two same-day orders deduct both costs immediately")
+	var reference_engine: SimulationEngine = fixture.make_engine()
+	reference_engine._budget = 5_052_000_000
+	reference_engine._month_finances.investment_income_pln = 102_000_000
+	reference_engine._month_finances.investment_expenses_pln = 50_000_000
+	reference_engine._month_finances.tax_revenue_pln = 10_200_000_000
+	reference_engine._month_finances.net_change_pln = 52_000_000
+	reference_engine._month_finances.closing_balance_pln = 5_052_000_000
+	check(reference_engine.execute_command(command).success and reference_engine.execute_command(other).success, "reference two orders")
+	var reference_ledger: Dictionary = reference_engine.get_current_month_finances("PL")
+	check(reference_ledger.net_change_pln == -48_000_000 and reference_ledger.closing_balance_pln == 4_952_000_000
+		and reference_engine.get_investment_budget("PL") == 4_952_000_000
+		and reference_ledger.tax_revenue_pln == 10_200_000_000,
+		"reference ledger reconciles without adding total tax a second time")
 	var events: Array[String] = []
 	engine.investment_completed.connect(func(order): events.append(order.region_id))
 	var original_control = reader.get_region_state("R00").territorial_control

@@ -3,6 +3,7 @@ extends SceneTree
 const MainScene = preload("res://scenes/main.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const Modes = preload("res://scripts/map/modes/map_mode_controller.gd")
+const Money = preload("res://scripts/ui/finance_format.gd")
 const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
@@ -217,11 +218,34 @@ func _run() -> void:
 	var before_completion: Dictionary = main.simulation_engine.export_save_state()
 	_check(main.simulation_engine.get_reader().get_investment_budget(budget_country) == expected_balance, "investment budget reflected in engine")
 	_check(investment._progress.visible and top._finance_button.visible \
-		and top._finance_button.tooltip_text.contains(ViewModel.format_population(expected_balance)), "investment progress and visible finance balance tooltip")
-	top._finance_button.pressed.emit()
-	await _settle()
-	_check(top._finance_panel.visible and top._finance_text.text.contains("Wydatki inwestycyjne: 50 000 000 zł"),
+		and top._finance_button.tooltip_text.contains(Money.exact(expected_balance)), "investment progress and visible finance balance tooltip")
+	for target in top._finance_hints + top._finance_values:
+		var finance_point: Vector2 = target.get_global_rect().get_center()
+		for down in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = down
+			click.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+			click.position = finance_point
+			click.global_position = finance_point
+			viewport.push_input(click, true)
+			await _settle()
+		_check(top._finance_panel.visible, "finance caption and value respond to mouse")
+		if target != top._finance_values.back():
+			top._finance_panel.hide()
+			await _settle()
+	_check(top._finance_panel.visible and top._finance_rows["Wydatki inwestycyjne"].text == "50 000 000 zł",
 		"finance panel shows investment expense")
+	if "--finance-capture" in OS.get_cmdline_user_args():
+		for size in SIZES:
+			viewport.size = size
+			await _settle()
+			await RenderingServer.frame_post_draw
+			var path := "res://.godot/finance-%dx%d.png" % [size.x, size.y]
+			_check(viewport.get_texture().get_image().save_png(path) == OK, "finance screenshot")
+			var panel_path := "res://.godot/finance-panel-%dx%d.png" % [size.x, size.y]
+			_check(top._finance_panel.get_texture().get_image().save_png(panel_path) == OK, "finance panel screenshot")
+
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
@@ -245,9 +269,9 @@ func _run() -> void:
 		"Escape closes investment form before region panel")
 	main.simulation_engine.step()
 	top._finance_button.pressed.emit()
-	var completeness := "Dane: kompletne" if real else "Dane: niekompletne"
-	_check(top._finance_panel.visible and top._finance_text.text.contains("Wpływy podatkowe:") \
-		and top._finance_text.text.contains("Zmiana netto:") and top._finance_text.text.contains(completeness),
+	var completeness := "kompletne" if real else "niekompletne"
+	_check(top._finance_panel.visible and top._finance_rows["Poprzednie podatki"].text.ends_with("zł") \
+		and top._finance_rows["Poprzedni wynik"].text.ends_with("zł") and top._finance_rows["Poprzednia kompletność"].text == completeness,
 		"last month finance summary includes taxes, net change and completeness")
 	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
@@ -472,6 +496,8 @@ func _verify_legend_scroll(viewport: SubViewport, main: Control) -> void:
 	await _settle()
 	_check(scroll.scroll_vertical > 0, "wheel scrolls the legend")
 	_check(is_equal_approx(main.camera.camera_state.target_zoom, 1.0), "legend wheel does not zoom map")
+	wheel.pressed = false
+	viewport.push_input(wheel, true)
 	viewport.size = previous_size
 	await _settle()
 
