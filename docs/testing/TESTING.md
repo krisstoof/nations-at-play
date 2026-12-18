@@ -45,6 +45,10 @@ Testy Python GIS wymagają Python 3 oraz pakietów `numpy`, `pyproj`, `pyshp` i 
 
 Wersja zweryfikowana w tym repozytorium: Godot 4.8 oraz Python 3.12.13.
 
+## Przykład finansów na lokalnej mapie
+
+W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `godot --headless --path . --script res://tests/ui/check_finance_real.gd`. Test rozpoczyna dwie inwestycje w pauzie, ogląda trzeci region, uruchamia czas 4× i porównuje przebieg ciągły z odczytem w połowie budowy. Sprawdza koszt, dwa raporty dostępne po wygaśnięciu powiadomień, przycisk raportów, kamerę i zaznaczenie. Tymczasowy zapis trafia wyłącznie do odrębnego katalogu w `.godot`. To test automatyczny, a nie sesja gracza ani pełny zestaw `--real`.
+
 ## Fixture'y offline
 
 - `tests/fixtures/m2_loop_fixture.gd` tworzy deterministyczne państwo testowe z trzema aktywnymi regionami ADM1, jednostką ADM2, różną infrastrukturą, znanym zerem, znaną dodatnią populacją, nieznaną populacją i jawnym nadpisaniem pojemności. Rejestrację ADM1 można odwrócić, by sprawdzić determinizm.
