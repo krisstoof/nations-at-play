@@ -132,6 +132,10 @@ func get_scenario_id() -> String:
 	return _scenario_id
 
 
+func get_country_id() -> String:
+	return _country_id
+
+
 func get_start_date() -> String:
 	return _start_date
 

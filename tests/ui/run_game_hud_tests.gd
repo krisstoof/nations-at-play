@@ -76,7 +76,7 @@ func _run() -> void:
 	_check(top._date.text == "01.01.2025" and not top._pause.disabled and not top._speeds[4].disabled, "scenario date and enabled clock")
 	top._step.pressed.emit()
 	_check(top._date.text == "02.01.2025" and main.simulation_engine.get_step_index() == 1, "manual day updates date")
-	for speed in [1, 2, 4]:
+	for speed in [1, 2, 3, 4, 5]:
 		top._speeds[speed].pressed.emit()
 		_check(main.simulation_runner.clock.get_speed() == speed and not main.simulation_runner.clock.is_paused(), "speed starts clock")
 	top._pause.pressed.emit()
@@ -375,6 +375,8 @@ func _run() -> void:
 		_check(top.get_global_rect().encloses(report_rect), "reports button inside top bar %s" % resolution)
 		for control in [top._game_menu, top._finance_button, top._date, top._pause, top._step] + top._speeds.values():
 			_check(not report_rect.intersects(control.get_global_rect()), "reports button does not overlap %s at %s" % [control.name, resolution])
+			if not viewport.get_visible_rect().encloses(control.get_global_rect()):
+				print("OUT OF BOUNDS %s %s" % [control.name, str(control.get_global_rect())])
 			_check(viewport.get_visible_rect().encloses(control.get_global_rect()), "top bar control accessible at %s" % resolution)
 		_check(viewport.get_visible_rect().encloses(main._investment_report_panel.get_global_rect()),
 			"investment report fits %s" % resolution)
@@ -609,7 +611,7 @@ func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: S
 	var before: int = main.simulation_engine.get_step_index()
 	_send_key(viewport, KEY_N)
 	_check(main.simulation_engine.get_step_index() == before + 1 and top._date.text == "03.01.2025", "keyboard N updates HUD")
-	for pair in [[KEY_1, 1], [KEY_2, 2], [KEY_3, 4]]:
+	for pair in [[KEY_1, 1], [KEY_2, 2], [KEY_3, 3], [KEY_4, 4], [KEY_5, 5]]:
 		_send_key(viewport, pair[0])
 		_check(runner.clock.get_speed() == pair[1] and not runner.clock.is_paused(), "keyboard speed %d" % pair[1])
 	_send_key(viewport, KEY_N)
@@ -630,9 +632,9 @@ func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: S
 	main.add_child(multiline)
 	multiline.grab_focus()
 	_send_key(viewport, KEY_1)
-	_check(runner.clock.get_speed() == 4, "multiline text focus suppresses shortcuts")
+	_check(runner.clock.get_speed() == 5, "multiline text focus suppresses shortcuts")
 	multiline.queue_free()
-	runner.clock.advance(2.0)
+	runner.clock.advance(2.0 / 15.0)
 	_check(main.simulation_engine.get_step_index() == before + 5 and top._date.text == "07.01.2025", "running clock updates HUD in population mode")
 	runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(runner.clock.is_paused(), "window focus loss pauses")

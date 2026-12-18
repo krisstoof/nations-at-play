@@ -113,7 +113,7 @@ func _test_round_trip_and_atomic_rejection() -> void:
 		engine.step()
 	clock.set_speed(4)
 	clock.set_paused(false)
-	clock.advance(0.25)
+	clock.advance(0.5 / float(clock.get_days_per_second()))
 	clock.advance(0.0000003)
 	clock.set_paused(true)
 	var compatibility := Service.build_compatibility(engine, engine._catalog,

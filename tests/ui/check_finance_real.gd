@@ -33,13 +33,13 @@ func _run() -> void:
 	clock.set_speed(4)
 	clock.set_paused(false)
 	for day in 15:
-		if not clock.advance(0.5).success: fail("first half"); return
+		if not clock.advance(1.0 / float(clock.get_days_per_second())).success: fail("first half"); return
 	var repo = load("res://scripts/save/save_game_repository.gd").new("res://.godot/finance-real-saves-%d" % Time.get_ticks_usec())
 	main._save_service.repository = repo
 	if not main._save_service.save("slot_01",engine,clock,"Finance test",main._save_compatibility).success:
 		fail("save"); return
 	for day in 15:
-		if not clock.advance(0.5).success: fail("second half"); return
+		if not clock.advance(1.0 / float(clock.get_days_per_second())).success: fail("second half"); return
 	var continuous: Dictionary = engine.export_save_state()
 	var reports: Array = engine.get_investment_completion_reports()
 	if reports.size() != 2 or main._investment_report_panel.get_reports().size() != 2 or not main.get_node("TopBar")._investment_reports_button.visible or selection.get_selected_region_id() != ids[2] or not main.camera.camera_state.position.is_equal_approx(camera_before):
@@ -52,7 +52,7 @@ func _run() -> void:
 		fail("restore"); return
 	clock.set_paused(false)
 	for day in 15:
-		if not clock.advance(0.5).success: fail("resumed half"); return
+		if not clock.advance(1.0 / float(clock.get_days_per_second())).success: fail("resumed half"); return
 	if engine.export_save_state() != continuous or engine.get_investment_completion_reports().size() != 2:
 		fail("resumed run differs"); return
 	print("PASS real: two projects, 4x, other region, camera, mid-order save/load and exact continuation")

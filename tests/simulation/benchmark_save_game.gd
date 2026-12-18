@@ -47,7 +47,7 @@ func _run_benchmark(count: int) -> void:
 	assert(clock.configure(engine) == OK)
 	clock.set_speed(2)
 	clock.set_paused(false)
-	clock.advance(0.5)
+	clock.advance(1.0 / float(clock.get_days_per_second()))
 	clock.set_paused(true)
 	var compatibility := Service.build_compatibility(engine, catalog,
 		{"dataset_id": "synthetic", "schema_version": 1,

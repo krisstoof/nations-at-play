@@ -248,7 +248,7 @@ func _initialize() -> void:
 	old = maximum._world.get_region_state("R01")
 	maximum._world.replace_region_state(RegionState.new("R01", old.territorial_control, 99, old.population))
 	check(maximum.quote_infrastructure_investment(other).reason == "effect_exceeds_maximum", "overflow rejected")
-	for speed in [1, 2, 4]:
+	for speed in [1, 2, 3, 4, 5]:
 		var timed = fixture.make_engine("2024-02-20")
 		var clock := Clock.new()
 		clock.configure(timed)
@@ -259,7 +259,7 @@ func _initialize() -> void:
 		clock.set_speed(speed)
 		clock.set_paused(false)
 		for i in 29:
-			clock.advance(2.0 / speed)
+			clock.advance(1.0 / float(clock.get_days_per_second()))
 		check(timed.get_current_date() == "2024-03-21" and timed.get_reader().get_infrastructure_index("R00") == 27, "speed and leap day")
 	var synthetic = SimulationTests.new()
 	var catalog = synthetic.make_catalog(2)

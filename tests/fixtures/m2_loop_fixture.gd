@@ -43,7 +43,7 @@ static func make_catalog(reverse_registration := false) -> RefCounted:
 	return catalog
 
 
-static func make_engine(reverse_registration := false) -> SimulationEngine:
+static func make_engine(reverse_registration := false, start_date := "2025-01-01") -> SimulationEngine:
 	var catalog = make_catalog(reverse_registration)
 	if catalog == null:
 		return null
@@ -51,7 +51,7 @@ static func make_engine(reverse_registration := false) -> SimulationEngine:
 	var result: Error = engine.initialize(catalog, {
 		"scenario_id": "m2-deterministic-fixture",
 		"country_id": COUNTRY_ID,
-		"start_date": "2025-01-01",
+		"start_date": start_date,
 		"admin_level": 1,
 		"infrastructure_index": 25,
 		"expected_region_count": 3,

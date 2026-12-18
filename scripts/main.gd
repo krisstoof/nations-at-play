@@ -668,6 +668,8 @@ func _toggle_save_menu() -> void:
 	if _save_panel.visible:
 		_save_panel.hide_menu()
 	else:
+		if simulation_runner != null:
+			simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed otwarciem menu zapisu.")
 		_save_panel.open_menu()
 
 
@@ -694,6 +696,7 @@ func _input(event: InputEvent) -> void:
 			"Zapis szybkiej gry.")
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_F9:
+		simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed wczytaniem gry.")
 		_save_panel.quick_load()
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ESCAPE:
@@ -724,6 +727,8 @@ func _notification(what: int) -> void:
 
 
 func _on_save_menu_visibility_changed(is_open: bool) -> void:
+	if is_open and simulation_runner != null:
+		simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed otwarciem menu zapisu.")
 	$TopBar.set_time_controls_enabled(not is_open)
 	if simulation_runner != null:
 		simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))

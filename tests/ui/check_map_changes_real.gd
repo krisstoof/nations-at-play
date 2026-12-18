@@ -152,7 +152,7 @@ func _run() -> void:
 
 func _advance(clock, days: int) -> void:
 	for day in days:
-		var result: Dictionary = clock.advance(0.5)
+		var result: Dictionary = clock.advance(1.0 / float(clock.get_days_per_second()))
 		_check(result.success and result.steps == 1, "one simulation day at 4x")
 
 
