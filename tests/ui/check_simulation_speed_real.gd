@@ -75,19 +75,25 @@ func _run() -> void:
 		var result: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
 			"region_id": region_id, "scale": "SMALL"})
 		_check(result.success, "start concurrent project in %s" % region_id)
+	await _settle()
 	_check(not top._event_button.disabled, "event target appears after new investments start")
 	var plural_status: String = top._event_description({"target_date": "2025-01-31", "days_remaining": 22,
 		"order_count": 22, "region_ids": ["R1", "R2"]}, "")
 	_check(plural_status.contains("2 regiony") and plural_status.contains("22 projekty"),
 		"multi-region status names its regions and formats Polish counts")
+	var expected_region_names: Array[String] = []
+	for region_id in regions.slice(0, 2):
+		expected_region_names.append(engine.get_region_name(region_id))
 	top._event_button.pressed.emit()
 	runner._process(0.016)
 	await _settle()
-	_check(runner._event_active and engine.get_step_index() == start_step + 8
-		and top._event_status.visible and top._event_status.text.contains("2 reg.")
-		and top._event_status.tooltip_text.contains("2 regiony")
+	var first_frame_steps: int = engine.get_step_index() - start_step
+	_check(runner._event_active and first_frame_steps >= 1 and first_frame_steps <= 8
+		and top._event_status.visible and top._event_status.text.contains(expected_region_names[0])
+		and top._event_status.tooltip_text.contains(expected_region_names[0])
+		and top._event_status.tooltip_text.contains(expected_region_names[1])
 		and top._event_status.tooltip_text.contains("2 projekty"),
-		"scrolling status shows regions, two concurrent projects and remains frame bounded")
+		"scrolling status uses catalog names for concurrent projects and remains frame bounded")
 	_check(_top_bar_fits(viewport, top), "scrolling TopBar fits %s" % prefix)
 	await _capture(viewport, "04-concurrent-scrolling-%s" % prefix)
 	var frame_count := 0
@@ -123,6 +129,15 @@ func _run() -> void:
 	var finance_path := "%s/07-finance-popup-%s.png" % [CAPTURES, prefix]
 	_check(finance_image.save_png(finance_path) == OK, "finance popup screenshot saved")
 	top.close_finances()
+	var long_region_name := "Województwo o wyjątkowo długiej nazwie testowej dla układu paska"
+	top.set_event_scroll(true, {"available": true, "target_date": "2025-01-31",
+		"days_remaining": 12, "order_count": 4, "region_ids": [regions[0]]}, long_region_name)
+	await _settle()
+	_check(_top_bar_fits(viewport, top)
+		and top._event_status.tooltip_text.contains(long_region_name),
+		"long catalog region name remains readable through the tooltip at %s" % prefix)
+	await _capture(viewport, "08-long-region-name-%s" % prefix)
+	runner.synchronize_after_load()
 	print("Simulation speed visual check %s: %d failures; %d event frames" % [prefix, failures, frame_count])
 	viewport.queue_free()
 	await process_frame

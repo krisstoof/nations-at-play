@@ -12,6 +12,9 @@ var _country_id := ""
 var _input_blocker: Callable
 var _event_active := false
 var _event_target: Dictionary = {}
+var _event_target_region_name := ""
+var _event_target_dirty := true
+var _target_refresh_queued := false
 
 
 func configure(engine, top_bar) -> Error:
@@ -32,7 +35,7 @@ func configure(engine, top_bar) -> Error:
 	_engine = engine
 	_country_id = engine.get_country_id()
 	_top_bar = top_bar
-	engine.date_changed.connect(_top_bar.set_game_date)
+	engine.date_changed.connect(_on_date_changed)
 	engine.investment_started.connect(_on_investment_started)
 	engine.investment_completed.connect(_on_investment_completed)
 	engine.investment_report_created.connect(_on_investment_report_created)
@@ -46,7 +49,8 @@ func configure(engine, top_bar) -> Error:
 	_top_bar.set_paused(clock.is_paused())
 	_top_bar.set_speed(clock.get_speed())
 	_top_bar.set_time_controls_enabled(true)
-	_refresh_event_target()
+	_event_target_dirty = true
+	_refresh_event_target(true)
 	return OK
 
 
@@ -57,6 +61,31 @@ func set_input_blocker(blocker: Callable) -> void:
 func interrupt_event_scroll(message: String = "Przewijanie zatrzymano.") -> void:
 	if _event_active:
 		_stop_event_scroll(message)
+
+
+## Stop event scrolling from Escape when no higher-priority UI needs to close.
+func handle_escape() -> bool:
+	if not _event_active:
+		return false
+	_stop_event_scroll("Przewijanie zatrzymano.")
+	return true
+
+
+## Rebuild time and event controls after a successful campaign restore.
+func synchronize_after_load() -> void:
+	if clock == null or _engine == null or _top_bar == null:
+		return
+	_event_active = false
+	_event_target.clear()
+	_event_target_region_name = ""
+	_event_target_dirty = true
+	_target_refresh_queued = false
+	_top_bar.set_event_scroll(false)
+	if _top_bar.has_method("clear_event_status"):
+		_top_bar.clear_event_status()
+	_top_bar.set_game_date(_engine.get_current_date())
+	_top_bar.set_paused(clock.is_paused())
+	_refresh_event_target(true)
 
 
 func _is_input_blocked() -> bool:
@@ -78,6 +107,8 @@ func _process(delta: float) -> void:
 	var result: Dictionary = clock.advance(delta)
 	if not result.success:
 		push_error("Simulation clock error: %s" % result.error)
+		return
+	_refresh_event_target()
 
 
 func _notification(what: int) -> void:
@@ -120,7 +151,7 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _event_active and event is InputEventKey and event.pressed and not event.echo \
 			and event.keycode == KEY_ESCAPE:
-		_stop_event_scroll("Przewijanie zatrzymano.")
+		handle_escape()
 		var viewport := get_viewport()
 		if viewport != null:
 			viewport.set_input_as_handled()
@@ -150,6 +181,8 @@ func _step() -> void:
 		var result: Dictionary = clock.advance_one_day()
 		if not result.success:
 			push_error("Simulation step error: %s" % result.error)
+			return
+		_refresh_event_target()
 
 
 func _toggle_event_scroll() -> void:
@@ -158,23 +191,22 @@ func _toggle_event_scroll() -> void:
 	if _event_active:
 		_stop_event_scroll("Przewijanie zatrzymano.")
 		return
-	var target: Dictionary = EventResolver.resolve(_engine, _country_id)
-	if not target.get("available", false):
+	_refresh_event_target(true)
+	if not _event_target.get("available", false):
 		_top_bar.set_event_scroll(false, {}, "", "Brak aktywnych inwestycji do ukończenia.")
-		_refresh_event_target()
+		_refresh_event_target(true)
 		return
 	_event_active = true
-	_event_target = target
 	clock.set_paused(false)
 	_update_event_status()
 
 
 func _advance_event_scroll() -> void:
-	var refreshed: Dictionary = EventResolver.resolve(_engine, _country_id)
-	if not refreshed.get("available", false):
+	if _event_target_dirty:
+		_refresh_event_target(true)
+	if not _event_target.get("available", false):
 		_stop_event_scroll("Nie znaleziono oczekującej inwestycji.")
 		return
-	_event_target = refreshed
 	var current_date: String = _engine.get_current_date()
 	var target_date: String = _event_target.target_date
 	var days_remaining := EventResolver.days_between(current_date, target_date)
@@ -195,47 +227,98 @@ func _advance_event_scroll() -> void:
 		else:
 			_stop_event_scroll("Oczekiwana data minęła bez raportu inwestycji.")
 		return
-	# A newly started earlier investment can retarget the next frame. The loop is
-	# intentionally frame bounded so map input and cancellation remain responsive.
-	var next_target: Dictionary = EventResolver.resolve(_engine, _country_id)
-	if not next_target.get("available", false):
-		_stop_event_scroll("Nie znaleziono oczekującej inwestycji.")
+	if _event_target_dirty:
+		_refresh_event_target(true)
 	else:
-		_event_target = next_target
+		_event_target.days_remaining = EventResolver.days_between(_engine.get_current_date(), target_date)
 		_update_event_status()
 
 
 func _has_all_target_reports(target: Dictionary) -> bool:
-	var reported: Dictionary = {}
-	for report in _engine.get_investment_completion_reports():
-		if report.get("completion_date") == target.target_date:
-			reported[report.get("order_id", "")] = true
+	if _engine.has_method("has_all_investment_completion_reports"):
+		return _engine.has_all_investment_completion_reports(target.order_ids, target.target_date)
+	if target.get("order_ids", []).is_empty():
+		return false
+	var required: Dictionary = {}
 	for order_id in target.order_ids:
-		if not reported.has(order_id):
-			return false
-	return true
+		required[order_id] = true
+	for report in _engine.get_investment_completion_reports():
+		if report.get("completion_date") == target.target_date and required.has(report.get("order_id", "")):
+			required.erase(report.order_id)
+			if required.is_empty():
+				return true
+	return required.is_empty()
 
 
 func _stop_event_scroll(message: String) -> void:
 	if not _event_active:
 		return
 	_event_active = false
-	_event_target.clear()
+	_event_target_dirty = true
 	clock.set_paused(true)
 	_top_bar.set_event_scroll(false, {}, "", message)
-	_refresh_event_target()
+	_refresh_event_target(true)
 
 
 func _update_event_status() -> void:
-	var region_name := str(_event_target.get("region_id", ""))
-	_top_bar.set_event_scroll(true, _event_target, region_name)
+	_event_target_region_name = _region_names_for_target(_event_target)
+	_top_bar.set_event_scroll(true, _event_target, _event_target_region_name)
 
 
-func _refresh_event_target() -> void:
-	if _event_active or _top_bar == null:
+func _region_names_for_target(target: Dictionary) -> String:
+	var names: Array[String] = []
+	for region_id in target.get("region_ids", []):
+		var name := ""
+		if _engine.has_method("get_region_name"):
+			name = str(_engine.get_region_name(region_id)).strip_edges()
+		if name.is_empty():
+			name = str(region_id)
+		names.append(name)
+	if names.is_empty():
+		var fallback := str(target.get("region_id", ""))
+		return fallback
+	return ", ".join(names)
+
+
+func _refresh_event_target(force: bool = false) -> void:
+	if _top_bar == null or (not force and not _event_target_dirty):
 		return
-	var target: Dictionary = EventResolver.resolve(_engine, _country_id)
-	_top_bar.set_event_target(target, str(target.get("region_id", "")))
+	if _event_active and not force:
+		return
+	_event_target_dirty = false
+	_event_target = EventResolver.resolve(_engine, _country_id)
+	_event_target_region_name = _region_names_for_target(_event_target)
+	if _event_active:
+		if not _event_target.get("available", false):
+			_stop_event_scroll("Nie znaleziono oczekującej inwestycji.")
+		else:
+			_update_event_status()
+	else:
+		_top_bar.set_event_target(_event_target, _event_target_region_name)
+
+
+func _update_event_target_countdown() -> void:
+	if _event_active or not _event_target.get("available", false):
+		return
+	var days_remaining := EventResolver.days_between(_engine.get_current_date(),
+		str(_event_target.get("target_date", "")))
+	if days_remaining < 1:
+		return
+	_event_target.days_remaining = days_remaining
+	_top_bar.set_event_target(_event_target, _event_target_region_name)
+
+
+func _queue_event_target_refresh() -> void:
+	_event_target_dirty = true
+	if _event_active or _target_refresh_queued or not is_inside_tree():
+		return
+	_target_refresh_queued = true
+	call_deferred("_refresh_queued_event_target")
+
+
+func _refresh_queued_event_target() -> void:
+	_target_refresh_queued = false
+	_refresh_event_target()
 
 
 func _count_word(count: int, singular: String, few: String, many: String) -> String:
@@ -245,13 +328,18 @@ func _count_word(count: int, singular: String, few: String, many: String) -> Str
 	return few if posmod(count, 10) in [2, 3, 4] and last_two_digits not in [12, 13, 14] else many
 
 
+func _on_date_changed(date: String) -> void:
+	_top_bar.set_game_date(date)
+	_update_event_target_countdown()
+
+
 func _on_investment_started(_order: Dictionary) -> void:
-	_refresh_event_target()
+	_queue_event_target_refresh()
 
 
 func _on_investment_completed(_order: Dictionary) -> void:
-	_refresh_event_target()
+	_queue_event_target_refresh()
 
 
 func _on_investment_report_created(_report: Dictionary) -> void:
-	_refresh_event_target()
+	_queue_event_target_refresh()

@@ -1,6 +1,5 @@
 extends RefCounted
 
-const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 const MAX_DAYS_TO_EVENT := 3_652_058
@@ -42,11 +41,12 @@ static func resolve(engine, country_id: String) -> Dictionary:
 		if not target_region_ids.has(order.region_id):
 			target_region_ids.append(order.region_id)
 	target_region_ids.sort()
-	var days_remaining := days_between(current_date, target_date)
-	if days_remaining <= 0:
+	var calendar_days_remaining := days_between(current_date, target_date)
+	var days_remaining: int = orders[0].duration_days - orders[0].completed_days
+	if days_remaining <= 0 or days_remaining != calendar_days_remaining:
 		return {"available": false, "reason": "invalid_target", "invalid_order_ids": invalid_ids}
 	return {"available": true, "reason": "", "target_date": target_date,
-		"days_remaining": days_remaining, "orders": orders.duplicate(true),
+		"days_remaining": days_remaining,
 		"order_ids": target_order_ids, "region_ids": target_region_ids,
 		"region_id": target_region_ids[0] if target_region_ids.size() == 1 else "",
 		"order_count": orders.size()}
@@ -66,22 +66,17 @@ static func _is_valid_investment(investment: Variant, current_date: String) -> b
 		return false
 	if investment.end_date <= current_date or investment.start_date > current_date:
 		return false
-	var expected_end: String = investment.start_date
-	for _day in investment.duration_days:
-		expected_end = Calendar.next_day(expected_end)
-		if expected_end.is_empty():
-			return false
-	return expected_end == investment.end_date
+	var start_ordinal := DomainDate.ordinal_day(investment.start_date)
+	var current_ordinal := DomainDate.ordinal_day(current_date)
+	var end_ordinal := DomainDate.ordinal_day(investment.end_date)
+	return start_ordinal >= 0 and current_ordinal >= start_ordinal and end_ordinal > current_ordinal \
+		and end_ordinal - start_ordinal == investment.duration_days \
+		and current_ordinal - start_ordinal == investment.completed_days \
+		and end_ordinal - current_ordinal == investment.duration_days - investment.completed_days
 
 
 static func days_between(start_date: String, end_date: String) -> int:
 	if not DomainDate.is_valid(start_date) or not DomainDate.is_valid(end_date) or end_date < start_date:
 		return -1
-	var date := start_date
-	var days := 0
-	while date < end_date and days < MAX_DAYS_TO_EVENT:
-		date = Calendar.next_day(date)
-		if date.is_empty():
-			return -1
-		days += 1
-	return days if date == end_date else -1
+	var days := DomainDate.ordinal_day(end_date) - DomainDate.ordinal_day(start_date)
+	return days if days >= 0 and days <= MAX_DAYS_TO_EVENT else -1

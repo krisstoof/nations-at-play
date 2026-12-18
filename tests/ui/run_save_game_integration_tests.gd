@@ -52,9 +52,140 @@ func _run() -> void:
 	var panel = main._save_panel
 	var changes = main.map_change_overlay
 	var region_id: String = main.simulation_engine.get_active_region_ids()[0]
-	_check(main.simulation_engine.execute_command({"type": "start_infrastructure_investment", "region_id": region_id, "scale": "SMALL"}).success, "start report load fixture")
-	var finances_before: Dictionary = main.simulation_engine.get_current_month_finances("T")
 	var top = main.get_node("TopBar")
+	_check(panel._save("slot_03", false).success, "save campaign without investment")
+	_check(main.simulation_engine.execute_command({"type": "start_infrastructure_investment", "region_id": region_id, "scale": "SMALL"}).success, "start report load fixture")
+	await process_frame
+	var runner = main.simulation_runner
+	_check(not top._event_button.disabled and top._event_button.tooltip_text.contains("30 dni")
+		and top._event_button.tooltip_text.contains("(E)"),
+		"actual TopBar resolves the event date, 30-day countdown and E shortcut")
+	_check(top._speeds[1].text == "I" and top._speeds[5].text == "V"
+		and top._speeds[5].tooltip_text.contains("30 dni/s")
+		and top._speeds[5].tooltip_text.contains("5"),
+		"speed buttons show levels I–V and rate plus shortcut")
+	var region_name: String = main.simulation_engine.get_region_name(region_id)
+	_check(not region_name.is_empty() and not region_name == region_id,
+		"event regions have user-facing names in the catalog")
+	runner._toggle_event_scroll()
+	_check(top._event_status.text.contains(region_name)
+		and not top._event_status.text.contains(region_id),
+		"real event scrolling shows the catalog region name instead of its ID")
+	runner.interrupt_event_scroll("Test status")
+	_check(panel._save("slot_02", false).success, "save campaign with active investment")
+	runner.clock.set_paused(false)
+	runner._process(1.0)
+	_check(main.simulation_engine.get_step_index() == 1
+		and top._event_button.tooltip_text.contains("29 dni"),
+		"normal time passage refreshes the event countdown after one day")
+	runner.clock.set_paused(true)
+	runner._step()
+	_check(main.simulation_engine.get_step_index() == 2
+		and top._event_button.tooltip_text.contains("28 dni"),
+		"manual day step refreshes the event countdown")
+	panel.open_menu()
+	panel._slot_rows["slot_02"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(main.simulation_engine.get_step_index() == 0 and not top._event_button.disabled
+		and top._event_button.tooltip_text.contains("30 dni")
+		and not top._event_button.tooltip_text.contains("Sterowanie czasem niedostępne."),
+		"menu load restores event availability and tooltip from the investment save")
+	_check(not top._event_status.visible and top._event_status.text.is_empty(),
+		"successful menu load clears stale scroll status")
+	panel.open_menu()
+	panel._slot_rows["slot_03"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(main.simulation_engine.get_active_investments("T").is_empty()
+		and top._event_button.disabled
+		and top._event_button.tooltip_text.contains("Brak aktywnych inwestycji"),
+		"menu load disables the event button for a save without investment")
+	panel.open_menu()
+	panel._slot_rows["slot_02"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(not top._event_button.disabled and top._event_button.tooltip_text.contains("30 dni"),
+		"menu load also restores availability in the no-investment to investment direction")
+	_check(panel._save("quicksave", true).success, "prepare quicksave with an investment")
+	# Prepare an empty quicksave and verify F9 removes the active target.
+	panel.open_menu()
+	panel._slot_rows["slot_03"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(panel._save("quicksave", true).success, "prepare quicksave without investment")
+	panel.open_menu()
+	panel._slot_rows["slot_02"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	panel._line_edit.release_focus()
+	var quick_load_without := InputEventKey.new()
+	quick_load_without.keycode = KEY_F9
+	quick_load_without.pressed = true
+	viewport.push_input(quick_load_without)
+	await process_frame
+	_check(panel._confirm.visible, "F9 opens quick-load confirmation for the empty save")
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(main.simulation_engine.get_active_investments("T").is_empty()
+		and top._event_button.disabled,
+		"F9 quick load removes the previously visible investment target")
+	var quick_load_without_release := InputEventKey.new()
+	quick_load_without_release.keycode = KEY_F9
+	quick_load_without_release.pressed = false
+	viewport.push_input(quick_load_without_release)
+	await process_frame
+	# Prepare an investment quicksave, then make the current campaign empty.
+	panel.open_menu()
+	panel._slot_rows["slot_02"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(panel._save("quicksave", true).success, "replace quicksave with an investment")
+	panel.open_menu()
+	panel._slot_rows["slot_03"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	panel._line_edit.release_focus()
+	var quick_load_with := InputEventKey.new()
+	quick_load_with.keycode = KEY_F9
+	quick_load_with.pressed = true
+	viewport.push_input(quick_load_with)
+	await process_frame
+	_check(panel._confirm.visible, "F9 opens quick-load confirmation for empty save")
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(not top._event_button.disabled and top._event_button.tooltip_text.contains("30 dni"),
+		"F9 quick load restores event availability in the reverse direction")
+	_check(not top._event_button.tooltip_text.contains("Sterowanie czasem niedostępne."),
+		"closing quick-load menu restores the event button tooltip")
+	_check(not top._event_status.visible and top._event_status.text.is_empty(),
+		"successful quick load clears stale scroll status")
+
+	runner.set_process(false)
+	runner._toggle_event_scroll()
+	runner._process(0.016)
+	var before_escape_step: int = main.simulation_engine.get_step_index()
+	var escape_event := InputEventKey.new()
+	escape_event.keycode = KEY_ESCAPE
+	escape_event.pressed = true
+	viewport.push_input(escape_event)
+	_check(not runner._event_active and runner.clock.is_paused() and not panel.visible
+		and main.simulation_engine.get_step_index() == before_escape_step,
+		"Escape stops event scrolling without opening the save menu or adding a day")
+	runner.set_process(true)
+	panel.open_menu()
+	panel._slot_rows["slot_02"].load.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	var long_region_name := "Województwo o wyjątkowo długiej nazwie testowej dla układu paska"
+	top.set_event_scroll(true, {"available": true, "target_date": "2025-01-31",
+		"days_remaining": 30, "order_count": 1, "region_ids": [region_id]}, long_region_name)
+	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		await process_frame
+		var status_rect: Rect2 = top._event_status.get_global_rect()
+		_check(top.get_global_rect().encloses(status_rect)
+			and not status_rect.intersects(top._finance_button.get_global_rect()),
+			"long region name fits the TopBar status area at %dx%d" % [resolution.x, resolution.y])
+	_check(top._event_status.text.contains(long_region_name)
+		and top._event_status.tooltip_text.contains(long_region_name),
+		"scroll status and tooltip use the full catalog region name")
+	top.set_event_scroll(false)
+	runner.synchronize_after_load()
+	viewport.size = Vector2i(1280, 720)
+	await process_frame
+
+	var finances_before: Dictionary = main.simulation_engine.get_current_month_finances("T")
 	var summary_before: Array = [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text]
 	_check(panel._save("slot_02", false).success, "save active campaign")
 	for i in 30:
@@ -212,7 +343,6 @@ func _run() -> void:
 	panel._confirm.get_ok_button().pressed.emit()
 	_check(main.simulation_engine.get_step_index() == quick_step and panel._clock.is_paused(),
 		"F9 restores quicksave and keeps the clock paused")
-	var runner = main.simulation_runner
 	var starting_step: int = main.simulation_engine.get_step_index()
 	runner.clock.set_paused(false)
 	panel.open_menu()

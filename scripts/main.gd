@@ -275,6 +275,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_save_panel.configure(_save_service, simulation_engine, simulation_runner.clock,
 		_save_compatibility, Callable(self, "_capture_view_state"), Callable(self, "_restore_view_state"))
 	_save_panel.menu_visibility_changed.connect(_on_save_menu_visibility_changed)
+	_save_panel.game_loaded.connect(_on_game_loaded)
 	simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))
 	$TopBar.game_menu_requested.connect(_toggle_save_menu)
 	status.hide()
@@ -717,6 +718,9 @@ func _input(event: InputEvent) -> void:
 			selection_controller.get_selection_state().clear()
 			get_viewport().set_input_as_handled()
 			return
+		if simulation_runner != null and simulation_runner.handle_escape():
+			get_viewport().set_input_as_handled()
+			return
 		_save_panel.open_menu()
 		get_viewport().set_input_as_handled()
 
@@ -734,3 +738,8 @@ func _on_save_menu_visibility_changed(is_open: bool) -> void:
 		simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))
 	if camera != null:
 		camera.set_input_locked(is_open)
+
+
+func _on_game_loaded() -> void:
+	if simulation_runner != null:
+		simulation_runner.synchronize_after_load()

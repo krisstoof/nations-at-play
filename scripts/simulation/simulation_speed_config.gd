@@ -17,6 +17,7 @@ static func days_per_second(level: int) -> int:
 	return int(SPEEDS.get(level, 0))
 
 
-static func tooltip(level: int) -> String:
+static func tooltip(level: int, shortcut: String = "") -> String:
 	var rate := days_per_second(level)
-	return "%d× prędkość · %d %s/s" % [level, rate, "dzień" if rate == 1 else "dni"]
+	var shortcut_text := " · klawisz %s" % shortcut if not shortcut.is_empty() else ""
+	return "Poziom %d · %d %s/s%s" % [level, rate, "dzień" if rate == 1 else "dni", shortcut_text]

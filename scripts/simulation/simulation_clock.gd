@@ -164,11 +164,13 @@ func advance_event_days(max_days: int) -> Dictionary:
 		var result: Dictionary = _engine.step()
 		if not result.success:
 			set_paused(true)
-			return {"success": false, "error": result.error, "steps": steps}
+			return {"success": false, "error": result.error, "steps": steps,
+				"elapsed_usec": Time.get_ticks_usec() - started_usec}
 		steps += 1
 		if Time.get_ticks_usec() - started_usec >= _frame_budget_usec:
 			break
-	return {"success": true, "error": OK, "steps": steps}
+	return {"success": true, "error": OK, "steps": steps,
+		"elapsed_usec": Time.get_ticks_usec() - started_usec}
 
 
 func _advance_accumulated_steps() -> Dictionary:

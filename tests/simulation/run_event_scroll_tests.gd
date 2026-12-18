@@ -17,6 +17,7 @@ class TestTopBar:
 	var event_active := false
 	var event_status := ""
 	var enabled := false
+	var target_days_remaining := 0
 	func set_game_date(_date: String) -> void: pass
 	func set_paused(value: bool) -> void: paused = value
 	func set_speed(value: int) -> void: speed = value
@@ -25,6 +26,9 @@ class TestTopBar:
 	func set_event_scroll(active: bool, _target: Dictionary = {}, _region_name: String = "", message: String = "") -> void:
 		event_active = active
 		event_status = message
+		if active:
+			target_days_remaining = int(_target.get("days_remaining", 0))
+	func clear_event_status() -> void: event_status = ""
 
 
 class TestEngine:
@@ -37,14 +41,19 @@ class TestEngine:
 	var orders: Array = []
 	var reports: Array[Dictionary] = []
 	var step_fails := false
+	var active_investment_reads := 0
+	var step_count := 0
 	func is_initialized() -> bool: return true
 	func get_country_id() -> String: return "T"
 	func get_current_date() -> String: return current_date
-	func get_active_investments(_country_id: String) -> Array: return orders.duplicate(true)
+	func get_active_investments(_country_id: String) -> Array:
+		active_investment_reads += 1
+		return orders.duplicate(true)
 	func get_investment_completion_reports() -> Array[Dictionary]: return reports.duplicate(true)
 	func step() -> Dictionary:
 		if step_fails:
 			return {"success": false, "error": ERR_INVALID_DATA}
+		step_count += 1
 		current_date = "2025-01-02"
 		orders.clear()
 		date_changed.emit(current_date)
@@ -55,6 +64,8 @@ var failures := 0
 
 func _initialize() -> void:
 	_test_empty_and_single_event()
+	_test_resolver_progress_and_determinism()
+	_test_runner_avoids_repeated_event_search()
 	_test_atomic_same_day_reports()
 	_test_interrupt_restart_and_speed()
 	_test_event_scroll_preserves_clock_backlog()
@@ -147,6 +158,57 @@ func _test_atomic_same_day_reports() -> void:
 	pair.top_bar.queue_free()
 
 
+func _test_resolver_progress_and_determinism() -> void:
+	var progressed_engine := TestEngine.new()
+	progressed_engine.current_date = "2025-01-03"
+	progressed_engine.orders = [{"order_id": "investment-00000001", "region_id": "R01",
+		"start_date": "2025-01-01", "end_date": "2025-01-31",
+		"duration_days": 30, "completed_days": 2}]
+	var progressed: Dictionary = Resolver.resolve(progressed_engine, "T")
+	check(progressed.get("available", false) and progressed.days_remaining == 28,
+		"resolver derives remaining days from completed project progress")
+	progressed_engine.orders[0].completed_days = 1
+	var inconsistent: Dictionary = Resolver.resolve(progressed_engine, "T")
+	check(not inconsistent.get("available", false) and inconsistent.reason == "invalid_target",
+		"resolver rejects inconsistent progress and date data")
+	var tied_engine = Fixture.make_engine()
+	check(_start_investment(tied_engine, Fixture.ZERO_REGION)
+		and _start_investment(tied_engine, Fixture.INVESTMENT_REGION),
+		"determinism fixture starts same-date investments")
+	var first: Dictionary = Resolver.resolve(tied_engine, Fixture.COUNTRY_ID)
+	var repeat_result: Dictionary = Resolver.resolve(tied_engine, Fixture.COUNTRY_ID)
+	check(first.available and first.target_date == repeat_result.target_date
+		and first.order_ids == repeat_result.order_ids and first.region_ids == repeat_result.region_ids,
+		"optimized resolver returns deterministic same-date target ordering")
+
+
+func _test_runner_avoids_repeated_event_search() -> void:
+	var engine := TestEngine.new()
+	engine.orders = [{"order_id": "investment-00000001", "region_id": "R01",
+		"start_date": "2025-01-01", "end_date": "2025-01-31",
+		"duration_days": 30, "completed_days": 0}]
+	var pair: Dictionary = make_runner(engine)
+	var runner: Runner = pair.runner
+	var top_bar: TestTopBar = pair.top_bar
+	var reads_before: int = engine.active_investment_reads
+	runner._process(0.016)
+	check(engine.active_investment_reads == reads_before,
+		"paused rendering does not rerun the investment target resolver")
+	runner._toggle_event_scroll()
+	reads_before = engine.active_investment_reads
+	runner._process(0.016)
+	check(engine.active_investment_reads == reads_before and runner._event_active
+		and top_bar.target_days_remaining == 29,
+		"event frame updates the countdown without repeating a full investment search")
+	var stopped_step: int = engine.step_count
+	runner.interrupt_event_scroll()
+	runner._process(0.016)
+	check(engine.step_count == stopped_step and runner.clock.is_paused(),
+		"stopping the event scroll does not advance another day")
+	runner.queue_free()
+	top_bar.queue_free()
+
+
 func _test_interrupt_restart_and_speed() -> void:
 	var engine = Fixture.make_engine()
 	_start_investment(engine, Fixture.INVESTMENT_REGION, "MEDIUM")
@@ -203,9 +265,11 @@ func _test_interrupt_restart_and_speed() -> void:
 	var escape_key := InputEventKey.new()
 	escape_key.keycode = KEY_ESCAPE
 	escape_key.pressed = true
+	var step_before_escape: int = shortcuts_engine.get_step_index()
 	shortcuts_runner._unhandled_input(escape_key)
-	check(not shortcuts_runner._event_active and shortcuts_runner.clock.is_paused(),
-		"unhandled Escape interrupts and pauses event scrolling")
+	check(not shortcuts_runner._event_active and shortcuts_runner.clock.is_paused()
+		and shortcuts_engine.get_step_index() == step_before_escape,
+		"unhandled Escape interrupts without adding a day and pauses event scrolling")
 	var focus_engine = Fixture.make_engine()
 	_start_investment(focus_engine, Fixture.INVESTMENT_REGION)
 	var focus_pair: Dictionary = make_runner(focus_engine)
@@ -358,6 +422,8 @@ func _test_lost_target_and_focus() -> void:
 	var runner: Runner = pair.runner
 	runner._toggle_event_scroll()
 	check(engine.restore_save_state(clean_state) == OK, "load removes the active target atomically")
+	runner.clock.set_paused(true)
+	runner.synchronize_after_load()
 	runner._process(0.016)
 	check(not runner._event_active and runner.clock.is_paused() and engine.get_step_index() == 0,
 		"lost target stops without advancing an unrelated date")

@@ -1,6 +1,7 @@
 extends PopupPanel
 
 signal menu_visibility_changed(is_open: bool)
+signal game_loaded
 
 const Service = preload("res://scripts/save/save_game_service.gd")
 const SLOTS := ["slot_01", "slot_02", "slot_03", "quicksave"]
@@ -169,6 +170,7 @@ func _request_load(slot: String) -> void:
 func _confirm_pending() -> void:
 	var action := _pending_action
 	_pending_action = ""
+	_confirm.hide()
 	if action == "save":
 		_save(_pending_slot, false)
 	elif action in ["load", "recover"]:
@@ -179,6 +181,7 @@ func _confirm_pending() -> void:
 			return
 		if not _restore_view.is_null():
 			_restore_view.call(result.view)
+		game_loaded.emit()
 		_successful_load = true
 		_status.text = "Gra została wczytana z kopii bezpieczeństwa." if result.get("recovered_from_backup", false) else "Gra została wczytana."
 		_refresh_slots()

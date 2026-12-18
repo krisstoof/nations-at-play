@@ -9,8 +9,30 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const Snapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const SimulationRunner = preload("res://scripts/simulation_runner.gd")
+
+class BenchmarkTopBar:
+	extends Node
+	signal pause_requested
+	signal speed_requested(speed: int)
+	signal step_requested
+	signal event_requested
+	var status_updates := 0
+	var event_available := false
+	var event_active := false
+	func set_game_date(_date: String) -> void: pass
+	func set_paused(_paused: bool) -> void: pass
+	func set_speed(_speed: int) -> void: pass
+	func set_time_controls_enabled(_enabled: bool) -> void: pass
+	func set_event_target(target: Dictionary, _region_name: String = "") -> void:
+		event_available = bool(target.get("available", false))
+	func set_event_scroll(active: bool, _target: Dictionary = {}, _region_name: String = "",
+			_message: String = "") -> void:
+		status_updates += 1
+		event_active = active
 
 const RUNS := 3
+const EVENT_SCROLL_RUNS := 5
 const REAL_TIMEOUT_SECONDS := 20.0
 
 var failures := 0
@@ -30,6 +52,7 @@ func _initialize() -> void:
 
 func _run_benchmarks() -> void:
 	print("BENCHMARK NOTE: CPU timings are headless; FPS values are synthetic delta schedules, not rendered FPS.")
+	print("BENCHMARK EVENT_SCROLL_PHASE: after")
 	for region_count in [16, 380, 1000]:
 		_measure("ordinary_day", region_count, func(engine): return engine.step())
 		_measure("month_end", region_count, func(engine): return engine.step(), "2025-01-31")
@@ -39,6 +62,7 @@ func _run_benchmarks() -> void:
 	_measure_investment_completion(false)
 	_measure_investment_completion(true)
 	_measure_event_scroll()
+	_measure_full_event_scroll()
 	_measure_rate_profiles()
 
 
@@ -154,6 +178,126 @@ func _measure_event_scroll() -> void:
 		samples.append(float(Time.get_ticks_usec() - started))
 	_print_summary("event_scroll_two_reports", 3, samples)
 	print("BENCH event_frame_batch_max_ms=%.3f frame_budget_ms=%.3f" % [max_batch_ms, float(Clock.DEFAULT_FRAME_BUDGET_USEC) / 1000.0])
+
+
+func _measure_full_event_scroll() -> void:
+	for duration in [30, 90, 180]:
+		var scale: String = {30: "SMALL", 90: "MEDIUM", 180: "LARGE"}[duration]
+		for project_count in [1, 4, 8, 16]:
+			var total_samples: Array[float] = []
+			var clock_samples: Array[float] = []
+			var frame_samples: Array[float] = []
+			for _run in EVENT_SCROLL_RUNS:
+				var clock_engine = _event_engine(project_count, scale)
+				var clock := Clock.new()
+				if clock_engine == null or clock.configure(clock_engine) != OK:
+					_fail("clock-only event benchmark setup")
+					return
+				clock.set_paused(false)
+				var clock_usec := 0
+				var clock_days := 0
+				while clock_days < duration:
+					var clock_call_started := Time.get_ticks_usec()
+					var clock_result: Dictionary = clock.advance_event_days(duration - clock_days)
+					var clock_call_elapsed := Time.get_ticks_usec() - clock_call_started
+					if not clock_result.success or clock_result.steps < 1:
+						_fail("clock-only event benchmark stalled")
+						return
+					clock_days += clock_result.steps
+					clock_usec += int(clock_result.get("elapsed_usec", clock_call_elapsed))
+				if clock_engine.get_investment_completion_reports().size() != project_count:
+					_fail("clock-only event benchmark report count mismatch")
+					return
+
+				var engine = _event_engine(project_count, scale)
+				var top_bar := BenchmarkTopBar.new()
+				var runner := SimulationRunner.new()
+				root.add_child(top_bar)
+				root.add_child(runner)
+				if engine == null or runner.configure(engine, top_bar) != OK:
+					_fail("full event scroll benchmark setup")
+					runner.free()
+					top_bar.free()
+					return
+				var total_usec := 0
+				var activation_started := Time.get_ticks_usec()
+				runner._toggle_event_scroll()
+				total_usec += Time.get_ticks_usec() - activation_started
+				var frames := 0
+				while runner._event_active and frames < 100:
+					var frame_started := Time.get_ticks_usec()
+					runner._process(0.016)
+					total_usec += Time.get_ticks_usec() - frame_started
+					frames += 1
+				if runner._event_active or not runner.clock.is_paused() \
+						or engine.get_step_index() != duration \
+						or engine.get_investment_completion_reports().size() != project_count \
+						or top_bar.status_updates < 2:
+					_fail("full event scroll benchmark failed to stop on its target")
+					runner.free()
+					top_bar.free()
+					return
+				total_samples.append(float(total_usec))
+				clock_samples.append(float(clock_usec))
+				frame_samples.append(float(frames))
+				runner.free()
+				top_bar.free()
+			var total_summary := _summaries(total_samples)
+			var clock_summary := _summaries(clock_samples)
+			var frame_summary := _summaries(frame_samples)
+			print("BENCH event_scroll_after projects=%d duration_days=%d runs=%d median_total_path_us=%.0f median_clock_us=%.0f median_frames=%.0f range_total_path_us=%.0f..%.0f" % [
+				project_count, duration, EVENT_SCROLL_RUNS, total_summary.median, clock_summary.median,
+				frame_summary.median, total_summary.minimum, total_summary.maximum])
+	_measure_event_scroll_interrupt()
+
+
+func _event_engine(project_count: int, scale: String):
+	var engine = _new_engine(project_count, "2025-01-15")
+	if engine == null:
+		return null
+	var cost: int = {"SMALL": 50_000_000, "MEDIUM": 200_000_000, "LARGE": 500_000_000}[scale]
+	var required_budget := cost * project_count
+	if engine.get_investment_budget("PL") < required_budget:
+		var extra: int = required_budget - engine.get_investment_budget("PL")
+		engine._budget += extra
+		engine._month_finances.opening_balance_pln += extra
+		engine._month_finances.closing_balance_pln += extra
+	for index in project_count:
+		var result: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": "R%04d" % index, "scale": scale})
+		if not result.success:
+			_fail("synthetic event project setup: %s" % str(result.error))
+			return null
+	return engine
+
+
+func _measure_event_scroll_interrupt() -> void:
+	var samples: Array[float] = []
+	for _run in EVENT_SCROLL_RUNS:
+		var engine = _event_engine(16, "LARGE")
+		var top_bar := BenchmarkTopBar.new()
+		var runner := SimulationRunner.new()
+		root.add_child(top_bar)
+		root.add_child(runner)
+		if engine == null or runner.configure(engine, top_bar) != OK:
+			_fail("event interruption benchmark setup")
+			runner.free()
+			top_bar.free()
+			return
+		runner._toggle_event_scroll()
+		runner._process(0.016)
+		var step_before_interrupt: int = engine.get_step_index()
+		var started := Time.get_ticks_usec()
+		runner.interrupt_event_scroll("Benchmark interrupt")
+		samples.append(float(Time.get_ticks_usec() - started))
+		if runner._event_active or not runner.clock.is_paused() \
+				or engine.get_step_index() != step_before_interrupt:
+			_fail("interrupt added a day or failed to pause")
+		runner.free()
+		top_bar.free()
+	var summary := _summaries(samples)
+	print("BENCH event_scroll_interrupt_after projects=16 duration_days=180 runs=%d median_reaction_us=%.0f range_us=%.0f..%.0f" % [
+		samples.size(), summary.median, summary.minimum, summary.maximum])
 
 
 func _measure_rate_profiles() -> void:

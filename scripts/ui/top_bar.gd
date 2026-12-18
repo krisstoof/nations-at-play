@@ -32,6 +32,9 @@ var _enabled := false
 var _paused := true
 var _event_active := false
 var _event_available := false
+var _event_target: Dictionary = {}
+var _event_region_name := ""
+var _event_status_generation := 0
 
 
 func _ready() -> void:
@@ -80,9 +83,11 @@ func _ready() -> void:
 			step_requested.emit()
 	)
 	row.add_child(_step)
+	var level_labels := {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}
 	for speed in SpeedConfig.levels():
 		var button := Button.new()
-		button.text = "%d×" % speed
+		button.text = level_labels[speed]
+		button.tooltip_text = SpeedConfig.tooltip(speed, str(speed))
 		button.pressed.connect(func() -> void:
 			if _enabled:
 				speed_requested.emit(speed)
@@ -326,40 +331,46 @@ func set_speed(speed: int) -> void:
 
 
 func set_event_target(target: Dictionary, region_name: String = "") -> void:
-	if _event_active:
-		return
-	var available := bool(target.get("available", false))
-	_event_available = available
-	_event_button.disabled = not _enabled or not available
-	_event_button.text = "Do wydarzenia"
-	if available:
-		var description := _event_description(target, region_name)
-		_event_button.tooltip_text = "Przewiń do najbliższego ukończenia: %s" % description
-	else:
-		_event_button.tooltip_text = "Brak aktywnych inwestycji do ukończenia."
+	_event_target = target.duplicate(true)
+	_event_region_name = region_name
+	_event_available = bool(target.get("available", false))
+	_sync_event_button()
 
 
 func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String = "",
 		message: String = "") -> void:
 	_event_active = active
 	if active:
-		_event_available = true
-		_event_button.disabled = not _enabled
-		_event_button.text = "Zatrzymaj"
-		_event_button.tooltip_text = "Zatrzymaj przewijanie do wydarzenia (E)"
+		_event_target = target.duplicate(true)
+		_event_region_name = region_name
+		_event_available = bool(target.get("available", false))
+		_event_status_generation += 1
+		_sync_event_button()
 		_event_status.text = _event_description(target, region_name, true)
 		_event_status.tooltip_text = _event_description(target, region_name)
 		_event_status.show()
 		return
-	_event_button.text = "Do wydarzenia"
-	_event_status.hide()
+	_sync_event_button()
 	if not message.is_empty():
+		_event_status_generation += 1
+		var generation := _event_status_generation
 		_event_status.text = message
 		_event_status.tooltip_text = message
 		_event_status.show()
-		get_tree().create_timer(4.0).timeout.connect(func() -> void:
-			if not _event_active and is_instance_valid(_event_status):
-				_event_status.hide())
+		if is_inside_tree():
+			get_tree().create_timer(4.0).timeout.connect(func() -> void:
+				if generation == _event_status_generation and not _event_active \
+						and is_instance_valid(_event_status):
+					_event_status.hide())
+	else:
+		clear_event_status()
+
+
+func clear_event_status() -> void:
+	_event_status_generation += 1
+	_event_status.text = ""
+	_event_status.tooltip_text = ""
+	_event_status.hide()
 
 
 func _event_description(target: Dictionary, region_name: String, compact: bool = false) -> String:
@@ -397,7 +408,20 @@ func set_time_controls_enabled(enabled: bool) -> void:
 	for button: Button in _speeds.values():
 		button.disabled = not enabled
 		var speed: int = _speeds.find_key(button)
-		button.tooltip_text = SpeedConfig.tooltip(speed) if enabled else tooltip
-	_event_button.disabled = not enabled or not (_event_available or _event_active)
-	if not enabled:
-		_event_button.tooltip_text = tooltip
+		button.tooltip_text = SpeedConfig.tooltip(speed, str(speed)) if enabled else tooltip
+	_sync_event_button()
+
+
+func _sync_event_button() -> void:
+	_event_button.disabled = not _enabled or not (_event_available or _event_active)
+	if _event_active:
+		_event_button.text = "Zatrzymaj"
+		_event_button.tooltip_text = "Zatrzymaj przewijanie do wydarzenia (E lub Escape)"
+	elif _event_available:
+		_event_button.text = "Do wydarzenia"
+		_event_button.tooltip_text = "Przewiń do najbliższego ukończenia (E): %s" % \
+			_event_description(_event_target, _event_region_name)
+	else:
+		_event_button.text = "Do wydarzenia"
+		_event_button.tooltip_text = "Brak aktywnych inwestycji do ukończenia (E)." if _enabled \
+			else "Sterowanie czasem niedostępne."

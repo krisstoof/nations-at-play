@@ -136,6 +136,13 @@ func get_country_id() -> String:
 	return _country_id
 
 
+func get_region_name(region_id: String) -> String:
+	if _catalog == null:
+		return ""
+	var definition = _catalog.get_region(region_id)
+	return definition.name if definition != null else ""
+
+
 func get_start_date() -> String:
 	return _start_date
 
@@ -161,6 +168,22 @@ func get_investment_completion_reports() -> Array[Dictionary]:
 	for report in _investment_completion_reports:
 		reports.append(report.to_dictionary())
 	return reports
+
+
+func has_all_investment_completion_reports(order_ids: Array, completion_date: String) -> bool:
+	if order_ids.is_empty() or not DomainDate.is_valid(completion_date):
+		return false
+	var missing: Dictionary = {}
+	for order_id in order_ids:
+		if not order_id is String or order_id.is_empty():
+			return false
+		missing[order_id] = true
+	for report: InvestmentReport in _investment_completion_reports:
+		if report.completion_date == completion_date and missing.has(report.order_id):
+			missing.erase(report.order_id)
+			if missing.is_empty():
+				return true
+	return false
 
 
 ## Returns a detached, data-only representation of the mutable campaign state.
