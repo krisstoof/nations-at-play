@@ -1,5 +1,11 @@
 # Gospodarka i ludność
 
+## Tempo i wydarzenia
+
+Kampania zaczyna się na pauzie. Pięć poziomów szybkości wykonuje odpowiednio 1, 3, 7, 15 lub 30 pełnych dni na sekundę. Zmiana poziomu zachowuje datę i ułamek aktualnego dnia. Zegar nie pomija kroków.
+
+Wybierz **Do wydarzenia** albo naciśnij E, aby przewinąć do najbliższego ukończenia inwestycji. Status pokazuje region (jeżeli wszystkie projekty dotyczą tego samego regionu), datę, pozostałe dni i liczbę projektów. Wszystkie zlecenia kończące się tego dnia są rozliczane razem, a przewijanie zatrzymuje się po utworzeniu raportów. Space, ponowne E, **Zatrzymaj**, wybór zwykłej szybkości, menu zapisu, wczytanie gry i utrata fokusu zatrzymują przewijanie. Każdy wykonany dzień pozostaje w stanie kampanii.
+
 ## Finanse państwa
 
 Górny pasek rozróżnia środki dostępne na nowe inwestycje, wynik netto od początku miesiąca oraz prognozowany dzienny wpływ. Prognoza nie jest zaksięgowanym przychodem i może się zmienić. Gwiazdka oznacza niepełne dane regionalne. Brak danych nie jest zerem.

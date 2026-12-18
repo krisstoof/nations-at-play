@@ -45,6 +45,20 @@ class TestRunnerDiagnostics(unittest.TestCase):
 
 
 class TestRunnerPathsAndSkips(unittest.TestCase):
+    def test_project_copy_ignores_task_checkouts_and_preserves_project_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as destination:
+            source_root = Path(source)
+            (source_root / "project.godot").write_text('config/name="Test"\n', encoding="utf-8")
+            (source_root / ".task-79" / "tests").mkdir(parents=True)
+            (source_root / ".task-79" / "tests" / "run_old_tests.gd").write_text("", encoding="utf-8")
+            (source_root / "tests").mkdir()
+            (source_root / "tests" / "run_current_tests.gd").write_text("", encoding="utf-8")
+            copied = Path(destination) / "project"
+            with mock.patch.object(run_tests, "ROOT", source_root):
+                run_tests.copy_project(copied, include_generated=False)
+            self.assertFalse((copied / ".task-79").exists())
+            self.assertTrue((copied / "tests" / "run_current_tests.gd").is_file())
+
     def test_include_generated_data_does_not_enable_optional_real_suites(self) -> None:
         self.assertTrue(run_tests.should_include_generated_data(
             real_tests=False, copy_generated=True, data_available=True))

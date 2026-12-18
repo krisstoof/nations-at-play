@@ -73,7 +73,7 @@ Wskaźnik infrastruktury musi pozostać w zakresie 0–100 po każdej zmianie. K
 
 ## Czas i powtarzalność
 
-Pauza zatrzymuje datę i postęp. Prędkości 1×, 2× i 4× określają tempo wykonywania kroków względem 1×. Każdy krok przesuwa datę o jeden dzień i aktualizuje zlecenia w ustalonej kolejności. Przyspieszenie nie pomija dni.
+Pauza zatrzymuje datę i postęp. Pięć poziomów zegara wykonuje 1, 3, 7, 15 lub 30 dni na sekundę. Każdy krok przesuwa datę o jeden dzień i aktualizuje zlecenia w ustalonej kolejności. Przyspieszenie nie pomija dni.
 
 Przy jednakowym stanie początkowym, tych samych poleceniach w tych samych krokach i tej samej liczbie kroków reguły deterministyczne muszą dać identyczny wynik niezależnie od liczby klatek na sekundę i wybranej prędkości.
 

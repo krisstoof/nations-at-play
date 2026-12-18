@@ -21,6 +21,9 @@ var _panel: RegionInfoPanelScript
 var _configured := false
 var _reader
 var _infrastructure_panel
+var _state_refresh_count := 0
+var _pending_state_refresh_id := ""
+var _state_refresh_queued := false
 
 
 func configure_investments(engine) -> void:
@@ -57,9 +60,11 @@ func close_infrastructure_form() -> bool:
 	return _infrastructure_panel.close_form() if _infrastructure_panel != null else false
 
 
-func _on_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
+func _on_selection_changed(_previous_region_id: String, current_region_id: String,
+		refresh_infrastructure := true) -> void:
 	if not _configured:
 		return
+	_state_refresh_count += 1
 	if current_region_id.is_empty():
 		if _infrastructure_panel != null:
 			_infrastructure_panel.set_region("", "")
@@ -73,7 +78,7 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 		return
 	var region := _catalog.get_region(current_region_id)
 	if _infrastructure_panel != null:
-		_infrastructure_panel.set_region(current_region_id, region.name)
+		_infrastructure_panel.set_region(current_region_id, region.name, refresh_infrastructure)
 	var country_summary := PopulationMode.country_summary(_catalog, region.country_id, _reader)
 	var area := _map_data.get_projected_area_m2(current_region_id) if _map_data != null else 0.0
 	view_model.set_derived_statistics(_catalog, area, country_summary)
@@ -84,7 +89,13 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 func refresh_state(changed_ids: Array[String]) -> void:
 	var selected := _selection_controller.get_selected_region_id()
 	if selected in changed_ids:
-		_on_selection_changed("", selected)
+		_queue_selected_state_refresh(selected)
+
+
+func queue_refresh_selected_state() -> void:
+	if _selection_controller == null:
+		return
+	_queue_selected_state_refresh(_selection_controller.get_selected_region_id())
 
 
 func refresh_selected_state() -> void:
@@ -92,7 +103,31 @@ func refresh_selected_state() -> void:
 		return
 	var selected := _selection_controller.get_selected_region_id()
 	if not selected.is_empty():
+		_pending_state_refresh_id = ""
 		_on_selection_changed("", selected)
+
+
+func cancel_queued_state_refresh() -> void:
+	_pending_state_refresh_id = ""
+
+
+func _queue_selected_state_refresh(region_id: String) -> void:
+	if region_id.is_empty() or not is_inside_tree():
+		return
+	_pending_state_refresh_id = region_id
+	if _state_refresh_queued:
+		return
+	_state_refresh_queued = true
+	call_deferred("_flush_selected_state_refresh")
+
+
+func _flush_selected_state_refresh() -> void:
+	_state_refresh_queued = false
+	var region_id := _pending_state_refresh_id
+	_pending_state_refresh_id = ""
+	if region_id.is_empty() or _selection_controller.get_selected_region_id() != region_id:
+		return
+	_on_selection_changed("", region_id, false)
 
 
 func _on_close_requested() -> void:

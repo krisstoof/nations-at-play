@@ -71,6 +71,12 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 - Klawisz Home przywraca widok całej Polski.
 - Escape anuluje aktywne przeciąganie; przy bezczynnej kamerze czyści zaznaczenie.
 
+### Sterowanie symulacją
+
+- Kampania zaczyna się na pauzie. Space wznawia lub zatrzymuje czas; N wykonuje jeden dzień, gdy gra jest zapauzowana.
+- Klawisze 1–5 wybierają szybkości 1, 3, 7, 15 lub 30 dni na sekundę i wznawiają kampanię. Podpowiedź przy przycisku pokazuje tempo.
+- E lub **Do wydarzenia** przewija do najbliższego ukończenia inwestycji. Status pokazuje region, datę, dni do końca i liczbę projektów. Space, E, **Zatrzymaj**, wybór szybkości, menu zapisu, wczytanie gry albo utrata fokusu przerywają przewijanie; ukończone dni pozostają w kampanii.
+
 Szczegóły kamery, konwersji współrzędnych i testów opisuje [architektura kamery mapy](docs/architecture/MAP_CAMERA.md).
 Szczegóły hit testingu i wyróżnienia regionów opisuje [architektura wyboru regionu](docs/architecture/REGION_SELECTION.md).
 Szczegóły panelu i obsługi opcjonalnych pomiarów ludności opisuje [architektura panelu regionu](docs/architecture/REGION_INFO_PANEL.md).

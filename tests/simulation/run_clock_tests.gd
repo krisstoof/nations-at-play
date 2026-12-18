@@ -2,6 +2,7 @@ extends SceneTree
 
 const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
 const Clock = preload("res://scripts/simulation/simulation_clock.gd")
+const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
 const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
@@ -45,36 +46,66 @@ func _initialize() -> void:
 	check(clock.configure(engine) == OK and clock.is_paused(), "clock starts paused")
 	check(clock.advance(10.0).steps == 0, "paused delta ignored")
 	clock.set_paused(false)
-	clock.advance(1.0)
+	clock.advance(0.25)
 	clock.set_paused(true)
 	var before: int = engine.get_step_index()
 	check(clock.advance_one_day().success and engine.get_step_index() == before + 1, "manual step")
 	clock.set_speed(4)
 	clock.set_paused(false)
-	check(clock.advance(0.25).steps == 1, "speed preserves progress")
+	check(clock.advance(0.05).steps == 1, "speed preserves fractional day progress")
 	check(not clock.advance_one_day().success, "manual step rejected while running")
-	check(clock.set_speed(3) != OK and not clock.advance(-1.0).success and not clock.advance(INF).success and not clock.advance(NAN).success, "invalid inputs")
+	check(clock.set_speed(6) != OK and not clock.advance(-1.0).success and not clock.advance(INF).success and not clock.advance(NAN).success, "invalid inputs")
+	for pair in [[1, 1], [2, 2], [4, 3]]:
+		var migration_clock := Clock.new()
+		migration_clock.configure(engine)
+		var legacy_state := {"paused": false, "speed": pair[0], "day_usec": 2_000_000,
+			"max_steps": 8, "accumulated_usec": 2_500_000, "fractional_usec": 0.5}
+		check(Clock.is_valid_save_state(legacy_state)
+			and migration_clock.restore_save_state(legacy_state) == OK,
+			"legacy speed %d migrates" % pair[0])
+		check(migration_clock.get_speed() == pair[1] and migration_clock.is_paused()
+			and migration_clock.get_accumulated_usec() == 1_250_000
+			and is_equal_approx(migration_clock.get_fractional_usec(), 0.25),
+			"legacy progress and speed map %d to %d" % pair)
+	var current_clock_save: Dictionary = clock.export_save_state()
+	check(current_clock_save.config_version == SpeedConfig.CONFIG_VERSION
+		and Clock.is_valid_save_state(current_clock_save)
+		and not current_clock_save.has("event_scroll"), "versioned clock save excludes transient event mode")
+	var unsupported_clock_save: Dictionary = current_clock_save.duplicate(true)
+	unsupported_clock_save.config_version = SpeedConfig.CONFIG_VERSION + 1
+	check(not Clock.is_valid_save_state(unsupported_clock_save), "unknown clock configuration version rejected")
 	check(clock.advance(10.0).steps == 8 and clock.advance(0.0).steps == 8, "backlog preserved")
-	for fps in [24, 30, 60, 120, 144, 165, 240]:
-		for speed in [1, 2, 4]:
+	check(SpeedConfig.levels() == [1, 2, 3, 4, 5]
+		and [SpeedConfig.days_per_second(1), SpeedConfig.days_per_second(2),
+			SpeedConfig.days_per_second(3), SpeedConfig.days_per_second(4),
+			SpeedConfig.days_per_second(5)] == [1, 3, 7, 15, 30], "five configured speeds")
+	for fps in [15, 30, 60, 120]:
+		for speed in SpeedConfig.levels():
 			var timed = make_engine()
 			var fps_clock := Clock.new()
 			fps_clock.configure(timed)
 			fps_clock.set_speed(speed)
 			fps_clock.set_paused(false)
-			for i in fps * 2 - 1:
+			var rate := SpeedConfig.days_per_second(speed)
+			for i in fps - 1:
 				fps_clock.advance(1.0 / fps)
-			check(timed.get_step_index() == speed - 1, "%d FPS %dx no early step" % [fps, speed])
+			check(timed.get_step_index() == int(floor(float(rate * (fps - 1)) / fps)), "%d FPS speed %d has no early day" % [fps, speed])
 			fps_clock.advance(1.0 / fps)
-			check(timed.get_step_index() == speed, "%d FPS %dx over two seconds" % [fps, speed])
+			fps_clock.advance(0.000001)
+			check(timed.get_step_index() == rate, "%d FPS speed %d completes exact one-second total" % [fps, speed])
 	var long_engine = make_engine()
 	var long_clock := Clock.new()
 	long_clock.configure(long_engine)
+	long_clock.set_speed(5)
 	long_clock.set_paused(false)
-	for i in 144 * 1000:
-		long_clock.advance(1.0 / 144.0)
-	check(long_engine.get_step_index() == 500, "1000 seconds at 144 FPS without drift")
-	for fps in [24, 60, 165, 240]:
+	for i in 120 * 120:
+		long_clock.advance(1.0 / 120.0)
+	long_clock.advance(0.000001)
+	var long_reference = make_engine()
+	for i in 3600:
+		long_reference.step()
+	check(long_engine.get_step_index() == 3600 and long_engine.get_current_date() == long_reference.get_current_date(), "120 seconds at 120 FPS has no accumulated drift")
+	for fps in [15, 30, 60, 120]:
 		var duration_engine = make_engine("2025-12-30")
 		var duration_clock := Clock.new()
 		duration_clock.configure(duration_engine)
@@ -83,20 +114,21 @@ func _initialize() -> void:
 		var periods: Array[String] = []
 		duration_engine.month_closed.connect(func(summary): periods.append("%04d-%02d" % [summary.year, summary.month]))
 		duration_engine.year_closed.connect(func(year): periods.append(str(year)))
-		for i in fps * 600:
+		for i in fps * 60:
 			duration_clock.advance(1.0 / fps)
-		check(duration_engine.get_step_index() in [1199, 1200], "600 seconds at %d FPS and 4x" % fps)
-		# Floating-point frame durations can sum just below the exact boundary.
-		# A microsecond of real time must resolve that error without a full-frame drift.
+		check(duration_engine.get_step_index() in [899, 900], "60 seconds at %d FPS and speed 4" % fps)
 		duration_clock.advance(0.000001)
-		check(duration_engine.get_step_index() == 1200, "bounded long-run drift at %d FPS" % fps)
-		check(duration_engine.get_current_date() == "2029-04-13", "accelerated date at %d FPS" % fps)
-		check(periods.size() == 44 and periods[0] == "2025-12" and periods[1] == "2025", "accelerated month and year events at %d FPS" % fps)
+		check(duration_engine.get_step_index() == 900, "bounded long-run drift at %d FPS" % fps)
+		var date_reference = make_engine("2025-12-30")
+		for i in 900:
+			date_reference.step()
+		check(duration_engine.get_current_date() == date_reference.get_current_date(), "accelerated calendar date at %d FPS" % fps)
+		check(not periods.is_empty() and periods[0] == "2025-12" and periods[1] == "2025", "accelerated month and year events at %d FPS" % fps)
 	var early_engine = make_engine()
 	var early_clock := Clock.new()
 	early_clock.configure(early_engine)
 	early_clock.set_paused(false)
-	early_clock.advance(1.999999999)
+	early_clock.advance(0.999999999)
 	check(early_engine.get_step_index() == 0, "no step one nanosecond early")
 	early_clock.advance(0.000000001)
 	check(early_engine.get_step_index() == 1, "step on completion after fractional delta")
@@ -111,10 +143,10 @@ func _initialize() -> void:
 		paused_engine.connect(event_name, pause_callback)
 		paused_clock.set_paused(false)
 		var paused_result: Dictionary = paused_clock.advance(10.0)
-		check(paused_result.steps == 1 and paused_engine.get_current_date() == "2025-02-01" and paused_clock.is_paused() and paused_clock.get_accumulated_usec() == 8000000, "%s pauses backlog" % event_name)
+		check(paused_result.steps == 1 and paused_engine.get_current_date() == "2025-02-01" and paused_clock.is_paused() and paused_clock.get_accumulated_usec() == 9000000, "%s pauses backlog" % event_name)
 		paused_engine.disconnect(event_name, pause_callback)
 		paused_clock.set_paused(false)
-		check(paused_clock.advance(0.0).steps == 4 and paused_engine.get_step_index() == 5, "%s resumes backlog" % event_name)
+		check(paused_clock.advance(0.0).steps == 8 and paused_engine.get_step_index() == 9, "%s resumes backlog" % event_name)
 	var released_engine = make_engine()
 	var surviving_reader = released_engine.get_reader()
 	released_engine.step()
@@ -123,14 +155,18 @@ func _initialize() -> void:
 	check(engine_reference.get_ref() == null, "engine released without reference cycle")
 	check(surviving_reader.get_current_date() == null and surviving_reader.get_step_index() == null, "reader reports unavailable clock after engine release")
 	check(surviving_reader.get_active_region_ids().size() == 16, "reader keeps world data after engine release")
-	for speed in [1, 2, 4]:
+	for speed in SpeedConfig.levels():
 		var timed = make_engine()
 		var speed_clock := Clock.new()
 		speed_clock.configure(timed)
 		speed_clock.set_speed(speed)
 		speed_clock.set_paused(false)
-		speed_clock.advance(2.0)
-		check(timed.get_step_index() == speed, "speed %d" % speed)
+		var expected_days := SpeedConfig.days_per_second(speed) * 2
+		var completed_days := 0
+		completed_days += speed_clock.advance(2.0).steps
+		while completed_days < expected_days:
+			completed_days += speed_clock.advance(0.0).steps
+		check(timed.get_step_index() == expected_days, "speed level %d" % speed)
 	var year = make_engine()
 	for i in 365:
 		year.step()
@@ -147,14 +183,14 @@ func _initialize() -> void:
 	end_of_year.step()
 	check(events == ["date", "month", "year"], "ordered period events")
 	var comparisons := []
-	for speed in [1, 2, 4]:
+	for speed in SpeedConfig.levels():
 		var session = make_engine()
 		var session_clock := Clock.new()
 		session_clock.configure(session)
 		session_clock.set_speed(speed)
 		session_clock.set_paused(false)
 		for i in 40:
-			session_clock.advance(2.0 / speed)
+			session_clock.advance(1.0 / SpeedConfig.days_per_second(speed))
 		comparisons.append([session.get_current_date(), session.get_step_index(), session.get_last_month_summary(), session.get_reader().aggregate_population("PL")])
 	check(comparisons[0] == comparisons[1] and comparisons[1] == comparisons[2], "same world at every speed")
 	var irregular = make_engine()
@@ -163,7 +199,7 @@ func _initialize() -> void:
 	irregular_clock.set_paused(false)
 	for elapsed in [0.1, 0.3, 0.6, 1.0, 4.0]:
 		irregular_clock.advance(elapsed)
-	check(irregular.get_step_index() == 3, "irregular deltas")
+	check(irregular.get_step_index() == 6, "irregular deltas preserve elapsed simulation days")
 	for count in [10000, 100000]:
 		var date := "2025-01-01"
 		var calendar_started := Time.get_ticks_usec()

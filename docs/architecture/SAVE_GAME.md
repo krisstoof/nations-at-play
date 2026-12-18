@@ -34,7 +34,7 @@ Aktywne inwestycje odtwarzane są jako zapisane zlecenia. Odczyt nie wykonuje ko
 
 Finanse walidują saldo otwarcia plus zmianę netto równe saldu zamknięcia oraz wpływy inwestycyjne minus wydatki równe zmianie netto. Zamknięte dni nie są księgowane przy odczycie. Pochodne prognozy ekonomiczne wylicza istniejący kalkulator.
 
-Zegar przechowuje pauzę z migawki, prędkość, mikrosekundy długości dnia, akumulator, signed fractional remainder i limit kroków. Po wczytaniu jest zatrzymany; ręczne wznowienie kontynuuje zachowany akumulator. Nie nalicza czasu poza aplikacją.
+Zegar przechowuje wersję konfiguracji, pauzę z migawki, poziom prędkości, mikrosekundy długości dnia, akumulator, signed fractional remainder i limit kroków. Konfiguracja zegara v2 używa stałego dnia o długości 1 000 000 mikrosekund oraz poziomów 1–5. Starsze migawki zegara bez pola `config_version` są jawnie migrowane: dawny poziom 1→1, 2→2, a 4→3. Akumulator i reszta zachowują ten sam ułamek dnia. Po wczytaniu zegar jest zatrzymany; ręczne wznowienie kontynuuje zachowany akumulator. Przewijanie do wydarzenia jest stanem tymczasowego sterownika i nie trafia do zapisu.
 
 Pozycja i przybliżenie kamery, tryb mapy, wybrany aktywny region i stan legendy są osobną częścią `payload.view`. Węzły, animacje, tooltipy, tymczasowe powiadomienia i formularze nie są odtwarzane.
 

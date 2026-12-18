@@ -20,6 +20,7 @@ var _population_change := PopulationChangeMode.new()
 var _legend: Dictionary = {}
 var _labels: Dictionary = {}
 var _reader
+var _mode_refresh_count := 0
 
 
 func configure(catalog: WorldCatalog, renderer: Node, reader = null) -> Error:
@@ -90,6 +91,7 @@ func _apply_mode(mode: int) -> Error:
 		var view = _renderer.get_region(region_id)
 		view.set_selection_tint_strength(0.22 if mode == Mode.ADMINISTRATIVE else 0.06)
 		view.set_fill_color(colors[region_id])
+	_mode_refresh_count += 1
 	_legend = pending.get("legend", {})
 	_labels = pending.get("labels", {})
 	return OK

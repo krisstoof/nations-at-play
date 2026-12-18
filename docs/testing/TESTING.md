@@ -53,7 +53,7 @@ python tools/run_tests.py --real
 python tools/run_tests.py --benchmarks
 ```
 
-`--real` używa wyłącznie lokalnego `data/generated/prg-pl-2025`; nie pobiera danych. Gdy pakietu nie ma lub nie można go odczytać, testy rzeczywistych danych otrzymują status SKIP. `--benchmarks` uruchamia pełne, kosztowne przebiegi dla 380 i 1000 regionów oraz dedykowane benchmarki gospodarki, migracji i save/load. Domyślne testy zachowują lekkie sprawdzenia poprawności katalogów 380 i 1000 regionów, wykonując dla nich po jednym kroku symulacji.
+`--real` używa wyłącznie lokalnego `data/generated/prg-pl-2025`; nie pobiera danych. Gdy pakietu nie ma lub nie można go odczytać, testy rzeczywistych danych otrzymują status SKIP. `--benchmarks` uruchamia pełne, kosztowne przebiegi dla 380 i 1000 regionów oraz dedykowane benchmarki gospodarki, migracji, save/load i szybkości symulacji. Benchmark zegara porównuje pięć poziomów tempa i zdarzenia inwestycyjne; jego zakres, mediany i ograniczenia opisuje [raport szybkości](SIMULATION_SPEED_BENCHMARK.md). Domyślne testy zachowują lekkie sprawdzenia poprawności katalogów 380 i 1000 regionów, wykonując dla nich po jednym kroku symulacji.
 
 Testy Python GIS wymagają Python 3 oraz pakietów `numpy`, `pyproj`, `pyshp` i `shapely`; wskazówki instalacji znajdują się w [tools/gis/README.md](../../tools/gis/README.md). Jeżeli interpreter lub pakiety GIS są niedostępne, runner raportuje SKIP tej opcjonalnej części. Testy runnera używają wyłącznie biblioteki standardowej Pythona.
 
@@ -77,6 +77,24 @@ godot --path . --script res://tests/ui/check_map_changes_real.gd -- --capture --
 ```
 
 Skrypt zapisuje zrzuty do `artifacts/pr-79-map-changes`. Sprawdza ukończenie dwóch inwestycji przy 4× podczas oglądania trzeciego regionu, zachowanie kamery i fokusu, wygaśnięcie w pauzie, zmianę warstwy, powrót z raportu, zoom i przesunięcie oraz porównanie ciągłego przebiegu z odczytem w połowie budowy. Testy `run_map_mode_tests.gd`, `run_migration_tests.gd` i `run_save_game_integration_tests.gd` pokrywają progi, brak danych, zero, niepełny miesiąc, granicę roku i kompatybilność zapisów; `run_map_change_marker_tests.gd` sprawdza odzyskiwanie pełnej dokładności, wartości dodatnie i ujemne, zero, brak danych oraz wielokrotne przejścia przez próg zoomu. Graficzny E2E zapisuje też widok tej samej rzeczywistej wartości przy 2,99× (etykieta kompaktowa) i 3,00× (pełna wartość z jednostką), we wszystkich wymaganych rozdzielczościach. Zrzuty dokumentują interfejs. Samodzielna sesja gracza jest osobnym sprawdzeniem.
+
+## Tempo symulacji i przejście do wydarzenia (#80)
+
+`tests/simulation/run_clock_tests.gd` sprawdza tempa 1, 3, 7, 15 i 30 dni/s przy 15, 30, 60 i 120 klatkach/s, zachowanie ułamka i zaległych dni, jitter, pauzę, pojedynczy krok oraz migrację starszego zapisu. `tests/simulation/run_event_scroll_tests.gd` porównuje wynik przewijania z ręcznym wykonaniem każdego dnia; obejmuje wspólne i rozdzielone daty ukończenia, koniec miesiąca/roku, rok przestępny, przerwanie, wznowienie, zapis/odczyt, zmianę celu, brak raportu, błąd kroku i zachowanie niezależnego akumulatora zwykłego tempa.
+
+Test graficzny rzeczywistej mapy uruchom w Godot 4.8 z rendererem:
+
+```powershell
+$env:GODOT_BIN = "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe"
+& $env:GODOT_BIN --path . --script res://tests/ui/check_simulation_speed_real.gd -- --1600
+& $env:GODOT_BIN --path . --script res://tests/ui/check_simulation_speed_real.gd -- --1920
+```
+
+Skrypt zapisuje stany pauzy i braku celu, poziomów 1 i 5, równoczesnego przewijania, zatrzymania po dwóch raportach oraz panelu regionu do `artifacts/pr-80-simulation-speed/`. Oddzielne obrazy `07-finance-popup-1600x900.png` i `07-finance-popup-1920x1080.png` pokazują treść okna finansów. Weryfikuje położenie i kolizje kontrolek TopBar, zatrzymanie bez dodatkowego dnia oraz zachowanie mapy, kamery, panelu i zaznaczenia. Przebiegi 1600×900 i 1920×1080 zakończyły się bez błędów; widoki po zmianie są dostępne w katalogu zrzutów.
+
+`python tools/run_tests.py --real` przechodzi testy produkcyjnej mapy, etykiet, renderowania i selekcji; 93 testy GIS również przechodzą. Jedynym niezaliczonym zestawem jest `tests/ui/run_game_hud_tests.gd --real`: Godot 4.8 Windows kończy się kodem 3221225477/sygnałem 11, wypisując `Object was deleted while awaiting a callback`. Ten sam crash odtworzono na dokładnym bazowym `main` brancha #80 (`170accc9087aff9db9fedf4c991e390398cf5f60`). Syntezowane testy HUD przechodzą (1217/1217), więc awaria produkcyjnego testu teardownu nie zależy od zmian zegara.
+
+Czas rzeczywistego oczekiwania na 30-dniowe ukończenie inwestycji oraz syntetyczne koszty kroków i klatek podano w [raporcie szybkości symulacji](SIMULATION_SPEED_BENCHMARK.md). Benchmark headless mierzy czas CPU; wartości 15/30/60/120 FPS są harmonogramami delt testowych, nie pomiarem renderowania.
 
 ## Fixture'y offline
 

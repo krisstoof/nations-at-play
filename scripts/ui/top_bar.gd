@@ -3,11 +3,13 @@ extends PanelContainer
 signal pause_requested
 signal speed_requested(speed: int)
 signal step_requested
+signal event_requested
 signal game_menu_requested
 signal investment_reports_requested
 
 const Money = preload("res://scripts/ui/finance_format.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
+const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
 
 var _country := Label.new()
 var _date := Label.new()
@@ -21,16 +23,24 @@ var _finance_rows: Dictionary = {}
 var _finance_content := VBoxContainer.new()
 var _finance_reader
 var _finance_country := ""
+var _finance_refresh_count := 0
 var _pause := Button.new()
 var _speeds: Dictionary = {}
 var _step := Button.new()
+var _event_button := Button.new()
+var _event_status := Label.new()
 var _enabled := false
 var _paused := true
+var _event_active := false
+var _event_available := false
+var _event_target: Dictionary = {}
+var _event_region_name := ""
+var _event_status_timer := Timer.new()
 
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 3)
 	add_child(row)
 	var globe := TextureRect.new()
 	globe.texture = preload("res://assets/ui/globe.svg")
@@ -74,15 +84,29 @@ func _ready() -> void:
 			step_requested.emit()
 	)
 	row.add_child(_step)
-	for speed in [1, 2, 4]:
+	var level_labels := {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}
+	for speed in SpeedConfig.levels():
 		var button := Button.new()
-		button.text = "%d×" % speed
+		button.text = level_labels[speed]
+		button.tooltip_text = SpeedConfig.tooltip(speed, str(speed))
 		button.pressed.connect(func() -> void:
 			if _enabled:
 				speed_requested.emit(speed)
 		)
 		_speeds[speed] = button
 		row.add_child(button)
+	_event_button.text = "Do wydarzenia"
+	_event_button.pressed.connect(func() -> void:
+		if _enabled:
+			event_requested.emit()
+	)
+	row.add_child(_event_button)
+	_event_status.custom_minimum_size.x = 220
+	_event_status.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_event_status.clip_text = true
+	_event_status.add_theme_font_size_override("font_size", 12)
+	_event_status.hide()
+	row.add_child(_event_status)
 	_finance_button.custom_minimum_size = Vector2(310, 46)
 	_finance_button.pressed.connect(_toggle_finance_panel)
 	row.add_child(_finance_button)
@@ -122,6 +146,9 @@ func _ready() -> void:
 	scroll.add_child(_finance_content)
 	_build_finance_panel()
 	add_child(_finance_panel)
+	_event_status_timer.one_shot = true
+	_event_status_timer.timeout.connect(_hide_event_status)
+	add_child(_event_status_timer)
 	set_paused(true)
 	set_speed(1)
 	set_time_controls_enabled(false)
@@ -224,6 +251,7 @@ func _amount(data: Dictionary, key: String, signed: bool = false) -> String:
 func _refresh_finances() -> void:
 	if _finance_reader == null:
 		return
+	_finance_refresh_count += 1
 	var current: Dictionary = _finance_reader.get_current_month_finances(_finance_country)
 	var last: Dictionary = _finance_reader.get_last_month_finances(_finance_country)
 	var state: Dictionary = _finance_reader.get_country_finances(_finance_country)
@@ -307,6 +335,73 @@ func set_speed(speed: int) -> void:
 		_speeds[candidate].theme_type_variation = &"SelectedButton" if candidate == speed else &""
 
 
+func set_event_target(target: Dictionary, region_name: String = "") -> void:
+	_event_target = target.duplicate(true)
+	_event_region_name = region_name
+	_event_available = bool(target.get("available", false))
+	_sync_event_button()
+
+
+func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String = "",
+		message: String = "") -> void:
+	_event_active = active
+	if active:
+		_event_status_timer.stop()
+		_event_target = target.duplicate(true)
+		_event_region_name = region_name
+		_event_available = bool(target.get("available", false))
+		_sync_event_button()
+		_event_status.text = _event_description(target, region_name, true)
+		_event_status.tooltip_text = _event_description(target, region_name)
+		_event_status.show()
+		return
+	_sync_event_button()
+	if not message.is_empty():
+		_event_status.text = message
+		_event_status.tooltip_text = message
+		_event_status.show()
+		_event_status_timer.start(4.0)
+	else:
+		clear_event_status()
+
+
+func clear_event_status() -> void:
+	_event_status_timer.stop()
+	_event_status.text = ""
+	_event_status.tooltip_text = ""
+	_event_status.hide()
+
+
+func _hide_event_status() -> void:
+	if not _event_active and is_instance_valid(_event_status):
+		_event_status.hide()
+
+
+func _event_description(target: Dictionary, region_name: String, compact: bool = false) -> String:
+	var region := region_name if not region_name.is_empty() else str(target.get("region_id", ""))
+	var region_ids: Array = target.get("region_ids", [])
+	if region.is_empty():
+		if region_ids.size() == 1:
+			region = str(region_ids[0])
+		elif region_ids.size() > 1:
+			var region_word := "reg." if compact else _count_word(region_ids.size(), "region", "regiony", "regionów")
+			region = "%d %s" % [region_ids.size(), region_word]
+	var date: String = DateFormat.format_date(str(target.get("target_date", "")))
+	var days := int(target.get("days_remaining", 0))
+	var count := int(target.get("order_count", 0))
+	var project_text := "proj." if compact else _count_word(count, "projekt", "projekty", "projektów")
+	var days_text := "%d d." % days if compact else "%d dni" % days
+	var location := "%s · " % region if not region.is_empty() else ""
+	return "%s%s · %s · %d %s" % [location, date, days_text, count, project_text]
+
+
+func _count_word(count: int, singular: String, few: String, many: String) -> String:
+	if count == 1:
+		return singular
+	var last_two_digits := posmod(count, 100)
+	return few if posmod(count, 10) in [2, 3, 4] and last_two_digits not in [12, 13, 14] else many
+
+
 func set_time_controls_enabled(enabled: bool) -> void:
 	_enabled = enabled
 	var tooltip := "" if enabled else "Sterowanie czasem niedostępne."
@@ -316,4 +411,21 @@ func set_time_controls_enabled(enabled: bool) -> void:
 	_step.tooltip_text = "Następny dzień (N)" if enabled else tooltip
 	for button: Button in _speeds.values():
 		button.disabled = not enabled
-		button.tooltip_text = "Prędkość (1, 2, 3)" if enabled else tooltip
+		var speed: int = _speeds.find_key(button)
+		button.tooltip_text = SpeedConfig.tooltip(speed, str(speed)) if enabled else tooltip
+	_sync_event_button()
+
+
+func _sync_event_button() -> void:
+	_event_button.disabled = not _enabled or not (_event_available or _event_active)
+	if _event_active:
+		_event_button.text = "Zatrzymaj"
+		_event_button.tooltip_text = "Zatrzymaj przewijanie do wydarzenia (E lub Escape)"
+	elif _event_available:
+		_event_button.text = "Do wydarzenia"
+		_event_button.tooltip_text = "Przewiń do najbliższego ukończenia (E): %s" % \
+			_event_description(_event_target, _event_region_name)
+	else:
+		_event_button.text = "Do wydarzenia"
+		_event_button.tooltip_text = "Brak aktywnych inwestycji do ukończenia (E)." if _enabled \
+			else "Sterowanie czasem niedostępne."
