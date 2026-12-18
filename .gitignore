@@ -32,3 +32,6 @@ Thumbs.db
 # Offline GIS tooling
 /.venv/
 __pycache__/
+
+# Old Godot sidecars next to review screenshots
+/artifacts/**/*.png.import
