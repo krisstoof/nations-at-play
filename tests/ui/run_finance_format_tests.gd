@@ -29,6 +29,14 @@ func _run() -> void:
 	await process_frame
 	var reader := FinanceReader.new()
 	top.configure_finances(reader, "PL")
+	var complete_current: Dictionary = reader.current.duplicate(true)
+	reader.current = {}
+	top._refresh_finances()
+	if top._finance_rows["Kraj i okres"].text != "Brak danych":
+		printerr("FAIL: empty finances should show missing period")
+		errors += 1
+	reader.current = complete_current
+	top._refresh_finances()
 	if top._finance_values[0].text != "5,05 mld zł" or top._finance_values[1].text != "+52 mln zł" or top._finance_values[2].text != "+3,4 mln zł/d":
 		printerr("FAIL: reference finance summary")
 		errors += 1
