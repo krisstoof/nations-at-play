@@ -2,6 +2,15 @@ name: PR validation
 on:
   pull_request:
     branches: [main]
+  # Populate the shared default-branch cache when its inputs change.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pr-validation.yml
+      - data/manifests/prg-pl-2025.json
+      - data/manifests/natural-earth-europe-5.1.1.json
+      - tools/gis/export_europe_capitals.py
+      - tools/gis/requirements.txt
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,41 +25,97 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Check documentation-only changes
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compare the synthetic merge to its first parent, including both sides of renames.
+          if [[ "$(git rev-parse HEAD^1)" == "$BASE" ]] &&
+             git diff --quiet --no-renames "$BASE" HEAD -- . \
+               ':(exclude)README.md' ':(exclude)AGENTS.md' ':(exclude,glob)docs/**/*.md'; then
+            git diff --check "$BASE" HEAD
+            git diff --stat "$BASE" HEAD
+            echo "docs=true" >> "$GITHUB_OUTPUT"
+            echo "Markdown only — git diff --check passed. Game validation skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/setup-python@v5
+        if: steps.scope.outputs.docs != 'true'
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/gis/requirements.txt
       - name: Install GIS dependencies
+        if: steps.scope.outputs.docs != 'true'
         run: python -m pip install -r tools/gis/requirements.txt
+      - name: Cache PRG source
+        if: steps.scope.outputs.docs != 'true'
+        uses: actions/cache@v5
+        with:
+          path: data/raw/prg-pl-2025.zip
+          key: prg-v1-${{ hashFiles('data/manifests/prg-pl-2025.json') }}
+      - name: Cache Natural Earth sources
+        if: steps.scope.outputs.docs != 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            data/raw/ne_10m_admin_0_countries.zip
+            data/raw/ne_10m_populated_places.zip
+          key: ne-v1-${{ hashFiles('data/manifests/natural-earth-europe-5.1.1.json', 'tools/gis/export_europe_capitals.py') }}
       - name: Build verified Poland and Europe game map
+        if: steps.scope.outputs.docs != 'true'
         run: |
           python tools/gis/import_prg.py --download --adm1-only
-          python tools/gis/import_europe.py --download
-          curl -fsSL --retry 3 https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip -o "$RUNNER_TEMP/ne_10m_populated_places.zip"
-          python tools/gis/export_europe_capitals.py "$RUNNER_TEMP/ne_10m_populated_places.zip" --output "$RUNNER_TEMP/national_capitals.json"
+          countries=data/raw/ne_10m_admin_0_countries.zip
+          places=data/raw/ne_10m_populated_places.zip
+          if [[ -f "$countries" ]]; then
+            python tools/gis/import_europe.py --archive "$countries"
+          else
+            python tools/gis/import_europe.py --download
+          fi
+          if [[ ! -f "$places" ]]; then
+            curl -fsSL --retry 3 https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip -o "$places"
+          fi
+          python tools/gis/export_europe_capitals.py "$places" --output "$RUNNER_TEMP/national_capitals.json"
           cmp "$RUNNER_TEMP/national_capitals.json" data/europe/national_capitals.json
           python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
           echo "EUROPE_ARCHIVE=$GITHUB_WORKSPACE/data/raw/ne_10m_admin_0_countries.zip" >> "$GITHUB_ENV"
+      - name: Cache Godot archives
+        if: steps.scope.outputs.docs != 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/editor.zip
+            ${{ runner.temp }}/templates.tpz
+          key: godot-4.8-stable-linux-x86_64-v1
       - name: Install verified Godot 4.8
+        if: steps.scope.outputs.docs != 'true'
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o editor.zip
+          test -f editor.zip || curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o editor.zip
           echo 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  editor.zip' | sha256sum -c
           unzip -q editor.zip
           mkdir -p bin
           install -m755 Godot_v4.8-stable_linux.x86_64 bin/godot
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -o templates.tpz
+          test -f templates.tpz || curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -o templates.tpz
           echo 'b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  templates.tpz' | sha256sum -c
           unzip -q templates.tpz -d "$RUNNER_TEMP"
           mkdir -p "$HOME/.local/share/godot/export_templates"
           mv "$RUNNER_TEMP/templates" "$HOME/.local/share/godot/export_templates/4.8.stable"
       - name: Run offline suites and require complete runner summary
+        if: steps.scope.outputs.docs != 'true'
         shell: bash
         run: |
           set -euo pipefail
           python -u tools/run_tests.py --include-generated | tee "$RUNNER_TEMP/nap-tests.log"
           grep -Ex 'Summary: PASS [1-9][0-9]* \| FAIL 0 \| SKIP 0' "$RUNNER_TEMP/nap-tests.log"
       - name: Export and verify Europe PCK outside the project
+        if: steps.scope.outputs.docs != 'true'
         shell: bash
         run: |
           set -euo pipefail
