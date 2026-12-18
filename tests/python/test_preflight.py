@@ -52,6 +52,42 @@ class PreflightTests(unittest.TestCase):
             self.check()
         self.assertEqual(work.read_text(), "local")
 
+    def test_new_task_rejects_extra_commit(self):
+        self.commit()
+        with self.assertRaisesRegex(ValueError, "exactly"):
+            self.check()
+
+    def test_primary_checkout_preserves_existing_changes(self):
+        staged = self.root / "staged.txt"
+        staged.write_text("staged")
+        p.git(self.root, "add", staged.name)
+        staged.write_text("unstaged")
+        (self.root / "other.txt").write_text("untracked")
+        p.git(self.root, "switch", "--no-track", "-c", "feat/79", "main")
+        before = p.git(self.root, "status", "--porcelain")
+        with patch("builtins.print") as output:
+            p.check_git(self.root, "feat/79", "main", preserve_local_changes=True)
+        self.assertIn("WARN", str(output.call_args))
+        self.assertEqual(p.git(self.root, "status", "--porcelain"), before)
+        self.assertEqual(p.git(self.root, "show", ":staged.txt"), "staged")
+        self.assertEqual(staged.read_text(), "unstaged")
+        self.assertEqual((self.root / "other.txt").read_text(), "untracked")
+
+    def test_linked_worktree_rejected_even_with_local_changes_allowed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            linked = Path(temp) / "linked"
+            p.git(self.root, "worktree", "add", "-b", "feat/79", str(linked), "main")
+            with self.assertRaisesRegex(ValueError, "primary project folder"):
+                p.check_git(linked, "feat/79", "main", preserve_local_changes=True)
+
+    def test_local_changes_option_does_not_allow_unmerged_entries(self):
+        original = p.git
+        with patch.object(p, "git") as commands:
+            commands.side_effect = lambda root, *args: (
+                "conflict" if args == ("ls-files", "--unmerged") else original(root, *args))
+            with self.assertRaisesRegex(ValueError, "unresolved conflicts"):
+                p.check_git(self.root, "feat/22", "main", preserve_local_changes=True)
+
     def test_optional_and_required_data(self):
         with patch.object(p.run_tests, "choose_godot", return_value="godot"), \
              patch.object(p.run_tests, "command_version", return_value=("4.8.stable", None)), \
