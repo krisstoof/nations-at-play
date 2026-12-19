@@ -36,13 +36,13 @@ func _run() -> void:
 	viewport.add_child(top)
 	top.set_country("Polska")
 	top.set_game_date("2025-02-01")
-	top.set_investment_reports_visible(true)
 	top.set_time_controls_enabled(true)
 	top.configure_finances(FinanceReader.new(), "PL")
 	await _settle()
 	_check(top._finance_button.custom_minimum_size.x > 310.0, "long finance values expand button")
 	_check(top._finance_button.custom_minimum_size.y == 46.0, "finance button preserves its minimum height")
-	_check(top._investment_reports_button.visible, "investment reports button remains visible")
+	_check(top._event_journal_button.visible and top._event_journal_button.text == "Dziennik",
+		"empty event journal remains available in the TopBar")
 	for size in SIZES:
 		viewport.size = size
 		await _settle()

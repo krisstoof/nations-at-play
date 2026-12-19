@@ -5,6 +5,7 @@ const Fixture = preload("res://tests/map/map_fixture.gd")
 const Repository = preload("res://scripts/save/save_game_repository.gd")
 const Mode = preload("res://scripts/map/modes/map_mode_controller.gd").Mode
 const SaveValidator = preload("res://scripts/save/save_game_validator.gd")
+const EventJournalFilter = preload("res://scripts/ui/event_journal_filter.gd")
 
 var _passed := 0
 var _failed := 0
@@ -205,8 +206,8 @@ func _run() -> void:
 	_check(main.simulation_engine.get_investment_completion_reports().is_empty()
 		and main._pending_investment_reports.is_empty() and main._investment_report_batch_queued,
 		"loading the earlier save clears stale reports but preserves the outstanding callback flag")
-	_check(main._investment_report_panel.get_reports().is_empty()
-		and not top._investment_reports_button.visible and not main._investment_report_panel.visible
+	_check(main._event_journal_panel.get_reports().is_empty()
+		and top._event_journal_button.visible and not main._event_journal_panel.visible
 		and changes._effects.is_empty() and changes._outlines.is_empty()
 		and not changes._effects.has(abandoned_report_id),
 		"loading before the deferred callback leaves no stale report UI or markers")
@@ -214,8 +215,8 @@ func _run() -> void:
 	_check(not main._investment_report_batch_queued and main._pending_investment_reports.is_empty()
 		and main._report_batch_count == report_batches_before_race
 		and main.simulation_engine.get_investment_completion_reports().is_empty()
-		and main._investment_report_panel.get_reports().is_empty()
-		and not top._investment_reports_button.visible
+		and main._event_journal_panel.get_reports().is_empty()
+		and top._event_journal_button.visible
 		and changes._effects.is_empty() and changes._outlines.is_empty()
 		and not changes._effects.has(abandoned_report_id)
 		and get_nodes_in_group("investment_completion_notifications").is_empty(),
@@ -234,8 +235,8 @@ func _run() -> void:
 	await process_frame
 	_check(main._report_batch_count == report_batches_before_new_project + 1
 		and main.simulation_engine.get_investment_completion_reports().size() == 1
-		and main._investment_report_panel.get_reports().size() == 1
-		and top._investment_reports_button.visible
+		and main._event_journal_panel.get_reports().size() == 1
+		and top._event_journal_button.visible
 		and changes._effects.size() == 1 and changes._outlines.size() == 1
 		and get_nodes_in_group("investment_completion_notifications").size() == 1,
 		"the next investment produces exactly one report batch, marker and notice")
@@ -267,24 +268,36 @@ func _run() -> void:
 		and main.simulation_engine.get_investment_completion_reports()[0].report_id == report_id
 		and main._pending_investment_reports.is_empty() and main._investment_report_batch_queued,
 		"loading a different report history discards the pending completion")
-	_check(main._investment_report_panel.get_reports().size() == 1
-		and main._investment_report_panel.get_reports()[0].report_id == report_id
-		and top._investment_reports_button.visible and not main._investment_report_panel.visible,
+	_check(main._event_journal_panel.get_reports().size() == 1
+		and main._event_journal_panel.get_reports()[0].report_id == report_id
+		and top._event_journal_button.visible and not main._event_journal_panel.visible,
 		"the HUD immediately reflects only the report history from the loaded save")
 	await process_frame
 	_check(not main._investment_report_batch_queued and main._pending_investment_reports.is_empty()
 		and main._report_batch_count == report_batches_before_new_project + 1
 		and main.simulation_engine.get_investment_completion_reports().size() == 1
-		and main._investment_report_panel.get_reports().size() == 1
+		and main._event_journal_panel.get_reports().size() == 1
 		and changes._effects.is_empty() and changes._outlines.is_empty()
 		and get_nodes_in_group("investment_completion_notifications").is_empty(),
 		"the stale callback cannot append the abandoned completion to a different history")
-	main._investment_report_panel.show()
+	main._event_journal_panel.open_panel()
+	var report_before_load: Dictionary = main._event_journal_panel.get_reports()[0]
+	var region_before_load = main.simulation_engine._catalog.get_region(str(report_before_load.region_id))
+	var journal_query := str(region_before_load.name).substr(0, 3)
+	main._event_journal_panel._search.text = journal_query
+	main._event_journal_panel._on_search_changed(journal_query)
+	_check(main._event_journal_panel.get_result_count() == 1
+		and main._event_journal_panel._selected_report_id == str(report_before_load.report_id),
+		"selected report and active search remain available before loading another save")
 	panel.open_menu()
 	panel._slot_rows["slot_02"].load.pressed.emit()
 	panel._confirm.get_ok_button().pressed.emit()
-	_check(main._investment_report_panel.get_reports().is_empty() and not main.get_node("TopBar")._investment_reports_button.visible
-		and not main._investment_report_panel.visible, "actual load clears stale report")
+	_check(main._event_journal_panel.get_reports().is_empty() and main.get_node("TopBar")._event_journal_button.visible
+		and not main._event_journal_panel.visible
+		and main._event_journal_panel._selected_report_id.is_empty()
+		and main._event_journal_panel._search.text.is_empty()
+		and main._event_journal_panel.get_filter().period == EventJournalFilter.PERIOD_ALL,
+		"actual load clears stale report selection, filters and search")
 	_check(changes._effects.is_empty() and changes._outlines.is_empty(), "load removes markers and outlines")
 	_check(main.simulation_engine.get_current_month_finances("T") == finances_before
 		and [top._finance_values[0].text, top._finance_values[1].text, top._finance_values[2].text] == summary_before,
@@ -292,7 +305,7 @@ func _run() -> void:
 	panel.open_menu()
 	panel._slot_rows["slot_03"].load.pressed.emit()
 	panel._confirm.get_ok_button().pressed.emit()
-	_check(main._investment_report_panel.get_reports().size() == 1 and main.get_node("TopBar")._investment_reports_button.visible,
+	_check(main._event_journal_panel.get_reports().size() == 1 and main.get_node("TopBar")._event_journal_button.visible,
 		"actual load restores completed reports")
 	_check(changes._effects.is_empty(), "loading report history does not replay its map effect")
 	panel.open_menu()
@@ -301,7 +314,7 @@ func _run() -> void:
 	for i in 30:
 		main.simulation_engine.step()
 	await process_frame
-	_check(main._investment_report_panel.get_reports().size() == 1,
+	_check(main._event_journal_panel.get_reports().size() == 1,
 		"completing again after actual load does not duplicate report")
 	_check(main.simulation_engine.get_current_month_finances("T") == continuous_finances
 		and main.simulation_engine.get_last_month_finances("T") == continuous_last
@@ -319,9 +332,9 @@ func _run() -> void:
 	main.selection_controller.get_selection_state().select(region_id)
 	selector._animations.toggled.emit(false)
 	# Replay from history while the clock is paused and a different layer is active.
-	top._investment_reports_button.pressed.emit()
-	main._investment_report_panel.select_report(report_id)
-	main._investment_report_panel._show_region_button.pressed.emit()
+	top._event_journal_button.pressed.emit()
+	main._event_journal_panel.select_report(report_id)
+	main._event_journal_panel._show_region_button.pressed.emit()
 	_check(changes._effects[report_id].marker.modulate.a == 1.0 and panel._clock.is_paused(),
 		"history plays the effect statically with animation disabled and clock paused")
 	var second_report := first_report.duplicate(true)
@@ -338,11 +351,11 @@ func _run() -> void:
 	changes._update_effects(expiry)
 	_check(changes._effects.is_empty() and changes._outlines.is_empty()
 		and main.renderer.get_region(region_id).is_selected(), "expiry preserves the selected region")
-	_check(top._investment_reports_button.visible, "expired marker remains accessible via report history")
-	top._investment_reports_button.pressed.emit()
-	main._investment_report_panel.select_report(report_id)
-	main._investment_report_panel.add_report(second_report)
-	main._investment_report_panel._show_region_button.pressed.emit()
+	_check(top._event_journal_button.visible, "expired marker remains accessible via report history")
+	top._event_journal_button.pressed.emit()
+	main._event_journal_panel.select_report(report_id)
+	main._event_journal_panel.add_report(second_report)
+	main._event_journal_panel._show_region_button.pressed.emit()
 	_check(changes._effects.has(report_id) and not changes._effects.has(second_report.report_id),
 		"a new report for the same region does not replace the historical report being viewed")
 	var connections_before: int = main.camera.transform_changed.get_connections().size()

@@ -10,6 +10,7 @@ Jeśli masz paczkę Windows, wypakuj całe archiwum. Zostaw pliki EXE i PCK raze
 4. Uruchom czas. Przy poziomie 1 kampania wykonuje jeden dzień na sekundę; poziomy 2–5 wykonują 3, 7, 15 i 30 dni na sekundę. Każdy krok nadal rozlicza pełny dzień.
 5. Zapisz grę w trakcie prac. Wczytaj, sprawdź postęp i wznów zegar. Po 30 dniach realizacji mały projekt podnosi indeks o dwa punkty. Porównaj kolejny dzień rozliczeniowy z prognozą.
 6. Klawisz E lub **Do wydarzenia** przewija do najbliższego ukończenia inwestycji. Sprawdź datę i raporty, a potem wybierz zwykłą szybkość albo zatrzymaj grę.
+7. Po zniknięciu powiadomienia naciśnij J albo wybierz **Dziennik**, aby wrócić do dowolnego ukończonego projektu. Wpisz fragment nazwy regionu, ustaw okres lub skalę, a w szczegółach wybierz **Pokaż region**.
 
 ## Sterowanie
 
@@ -25,6 +26,7 @@ Jeśli masz paczkę Windows, wypakuj całe archiwum. Zostaw pliki EXE i PCK raze
 | Szybkość | Klawisze 1–5: 1, 3, 7, 15 lub 30 dni na sekundę. |
 | Jeden dzień | N wykonuje pełny dzień podczas pauzy. |
 | Następne ukończenie inwestycji | E albo **Do wydarzenia**; ponowne E, Space, **Zatrzymaj**, wybór szybkości, menu zapisu lub utrata fokusu zatrzymuje przewijanie. |
+| Dziennik ukończonych inwestycji | J albo **Dziennik** na górnym pasku. Szukaj po nazwie regionu; Escape zamyka panel. |
 
 Trzy zwykłe sloty i szybki zapis znajdują się w katalogu użytkownika Godota pod `user://saves/`. Przed zmianą wersji zachowaj kopię całego folderu. [Opis formatu zapisu](https://github.com/krisstoof/nations-at-play/blob/main/docs/architecture/SAVE_GAME.md).
 

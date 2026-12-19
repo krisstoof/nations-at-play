@@ -29,6 +29,8 @@ BENCHMARKS = (
     "tests/simulation/benchmark_save_game.gd",
     "tests/simulation/benchmark_simulation_speed.gd",
     "tests/simulation/benchmark_investment_report_ui.gd",
+    "tests/simulation/benchmark_event_journal.gd",
+    "tests/simulation/benchmark_event_journal_time_filter.gd",
 )
 LARGE_SIMULATION_BENCHMARK = "tests/simulation/run_simulation_tests.gd"
 GODOT_CANDIDATES = ("godot", "godot4", "godot_console.exe", "godot.exe")

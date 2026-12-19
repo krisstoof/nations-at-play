@@ -66,7 +66,7 @@ func _run() -> void:
 	print("LONG_UI_DIAG stage=baseline date=%s step=%d static_memory=%d nodes=%d orphans=%d gpu_video_memory=%s" % [
 		engine.get_current_date(), engine.get_step_index(), OS.get_static_memory_usage(), baseline_nodes,
 		baseline_orphans, _gpu_memory_text()])
-	var report_panel = _main._investment_report_panel
+	var report_panel = _main._event_journal_panel
 	var report_id_count_before: int = report_panel.get_reports().size()
 	var map_modes := [Modes.Mode.ADMINISTRATIVE, Modes.Mode.POPULATION,
 		Modes.Mode.POPULATION_CHANGE, Modes.Mode.ADMINISTRATIVE, Modes.Mode.POPULATION]
@@ -281,8 +281,8 @@ func _capture_profile(main) -> Dictionary:
 		"infrastructure_refreshes": main.region_info_controller._infrastructure_panel._refresh_count,
 		"overlay_layouts": main.map_change_overlay._layout_refresh_count,
 		"report_batches": main._report_batch_count,
-		"report_list_rebuilds": main._investment_report_panel._list_rebuild_count,
-		"report_detail_renders": main._investment_report_panel._detail_render_count,
+		"report_list_rebuilds": main._event_journal_panel._list_rebuild_count,
+		"report_detail_renders": main._event_journal_panel._detail_render_count,
 		"legend_refreshes": main.map_mode_selector._legend_refresh_count,
 		"map_refreshes": main.map_mode_controller._mode_refresh_count,
 		"map_label_layouts": main.map_label_layer._layout_refresh_count if main.map_label_layer != null else 0}

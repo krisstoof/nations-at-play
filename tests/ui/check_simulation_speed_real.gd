@@ -148,7 +148,7 @@ func _top_bar_fits(target_viewport: SubViewport, top: Control) -> bool:
 	var bounds: Rect2 = target_viewport.get_visible_rect()
 	if not bounds.encloses(top.get_global_rect()):
 		return false
-	var controls: Array[Control] = [top._game_menu, top._investment_reports_button,
+	var controls: Array[Control] = [top._game_menu, top._event_journal_button,
 		top._date, top._pause, top._step, top._event_button, top._finance_button]
 	for button: Button in top._speeds.values():
 		controls.append(button)
