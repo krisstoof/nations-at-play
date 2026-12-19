@@ -17,6 +17,8 @@ const SimulationRunner = preload("res://scripts/simulation_runner.gd")
 const SaveGameService = preload("res://scripts/save/save_game_service.gd")
 const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
 const EventJournalPanel = preload("res://scripts/ui/event_journal_panel.gd")
+const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
+const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
@@ -47,6 +49,7 @@ var _population_cache := {}
 var _investment_notice: VBoxContainer
 var _investment_notice_scroll: ScrollContainer
 var _event_journal_panel: EventJournalPanel
+var _monthly_country_report_panel: MonthlyCountryReportPanel
 var _pending_investment_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
 var _finance_refresh_queued := false
@@ -226,7 +229,15 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_event_journal_panel.z_index = 30
 	add_child(_event_journal_panel)
 	_event_journal_panel.show_region_requested.connect(_show_investment_report_region)
+	_event_journal_panel.monthly_report_requested.connect(_open_monthly_country_report)
 	_event_journal_panel.layout_in_viewport(size)
+	_monthly_country_report_panel = MonthlyCountryReportPanel.new()
+	_monthly_country_report_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_monthly_country_report_panel.z_index = 31
+	add_child(_monthly_country_report_panel)
+	_monthly_country_report_panel.show_region_requested.connect(_show_monthly_report_region)
+	_monthly_country_report_panel.layout_in_viewport(size)
+	_sync_monthly_country_report()
 	simulation_engine.investment_completed.connect(func(order):
 		var definition = data.get_catalog().get_region(order.region_id)
 		var notice := Label.new()
@@ -262,7 +273,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 			_event_journal_panel.set_current_date(value)
 	)
 	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.queue_refresh_selected_state())
-	simulation_engine.month_closed.connect(func(_summary): _refresh_population_change())
+	simulation_engine.month_closed.connect(_on_month_closed)
 	map_mode_controller.mode_changed.connect(_on_map_mode_changed)
 	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
 	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
@@ -494,6 +505,8 @@ func _panel_width() -> float:
 func _on_main_resized() -> void:
 	if _event_journal_panel != null:
 		_event_journal_panel.layout_in_viewport(size)
+	if _monthly_country_report_panel != null:
+		_monthly_country_report_panel.layout_in_viewport(size)
 	if region_info_panel == null:
 		return
 	_layout_hud()
@@ -585,8 +598,53 @@ func _on_region_selection_changed(_previous_region_id: String, current_region_id
 
 
 func _toggle_event_journal() -> void:
+	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
+		_monthly_country_report_panel.close_panel()
+		_event_journal_panel.open_panel()
+		return
 	if _event_journal_panel != null:
 		_event_journal_panel.toggle_panel()
+
+
+func _open_monthly_country_report() -> void:
+	if _monthly_country_report_panel == null or simulation_engine == null:
+		return
+	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
+	if not MonthlyCountryReport.has_monthly_report(report):
+		return
+	_event_journal_panel.close_panel()
+	_monthly_country_report_panel.configure(report, simulation_engine._catalog)
+	_monthly_country_report_panel.open_panel()
+
+
+func _sync_monthly_country_report() -> void:
+	if _event_journal_panel == null or _monthly_country_report_panel == null \
+			or simulation_engine == null:
+		return
+	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
+	var available := MonthlyCountryReport.has_monthly_report(report)
+	_event_journal_panel.set_monthly_report_available(available)
+	if available:
+		_monthly_country_report_panel.configure(report, simulation_engine._catalog)
+	else:
+		_monthly_country_report_panel.close_panel()
+		_monthly_country_report_panel.configure({}, simulation_engine._catalog)
+
+
+func _on_month_closed(_summary: Dictionary) -> void:
+	_refresh_population_change()
+	_sync_monthly_country_report()
+
+
+func _show_monthly_report_region(region_id: String) -> void:
+	if selection_controller == null or _monthly_country_report_panel == null \
+			or not simulation_engine.get_active_region_ids().has(region_id) \
+			or renderer.get_region(region_id) == null:
+		return
+	_monthly_country_report_panel.close_panel()
+	selection_controller.get_selection_state().select(region_id)
+	_reveal_generation += 1
+	call_deferred("_center_report_region", region_id, _reveal_generation)
 
 
 func _sync_investment_reports() -> void:
@@ -799,6 +857,10 @@ func _input(event: InputEvent) -> void:
 		if _save_panel.handle_escape():
 			get_viewport().set_input_as_handled()
 			return
+		if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
+			_monthly_country_report_panel.close_panel()
+			get_viewport().set_input_as_handled()
+			return
 		if _event_journal_panel != null and _event_journal_panel.visible:
 			_event_journal_panel.close_panel()
 			get_viewport().set_input_as_handled()
@@ -838,3 +900,4 @@ func _on_save_menu_visibility_changed(is_open: bool) -> void:
 func _on_game_loaded() -> void:
 	if simulation_runner != null:
 		simulation_runner.synchronize_after_load()
+	_sync_monthly_country_report()
