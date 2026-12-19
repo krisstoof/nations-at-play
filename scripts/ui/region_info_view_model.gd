@@ -36,7 +36,10 @@ var migration_text := ""
 var migration_net: Variant = null
 var latest_investment_report: Dictionary = {}
 var investment_history_text := "Brak historii inwestycji w tym regionie."
-var investment_deadline_text := "Brak aktywnej budowy."
+var investment_summary_text := "Brak aktywnej inwestycji."
+var infrastructure_index: Variant = null
+var has_infrastructure := false
+var can_manage_investment := false
 
 
 func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> void:
@@ -67,6 +70,10 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 		has_population = true
 		population_text = format_population(current_population)
 	if reader != null:
+		if reader.has_method("get_infrastructure_index"):
+			infrastructure_index = reader.get_infrastructure_index(region.id)
+			has_infrastructure = infrastructure_index is int
+		can_manage_investment = region.admin_level == 1 and has_infrastructure
 		var economy: Dictionary = reader.get_region_economy(region.id)
 		if economy.get("success", false) and economy.get("complete", false):
 			economy_status = "Wartości modelowe"
@@ -137,11 +144,11 @@ func _set_investment_details(reader, selected_region_id: String) -> void:
 	if order.is_empty():
 		return
 	var end_date := format_date(str(order.get("end_date", "")))
-	if end_date.is_empty():
-		investment_deadline_text = "Aktywna budowa · brak daty zakończenia."
-		return
 	var days_remaining := maxi(0, int(order.get("duration_days", 0)) - int(order.get("completed_days", 0)))
-	investment_deadline_text = "Planowane zakończenie: %s · pozostało %d dni" % [end_date, days_remaining]
+	var scale: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}.get(
+		str(order.get("investment_scale", "")), "Inwestycja")
+	var deadline_text := "do %s" % end_date if not end_date.is_empty() else "bez daty zakończenia"
+	investment_summary_text = "Aktywna inwestycja: %s · %s · pozostało %d dni" % [scale, deadline_text, days_remaining]
 
 
 func _investment_report_text(report: Dictionary) -> String:

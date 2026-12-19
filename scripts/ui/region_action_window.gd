@@ -1,0 +1,102 @@
+extends PanelContainer
+class_name RegionActionWindow
+
+signal close_requested
+
+const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
+
+var _region_id := ""
+var _can_manage := false
+var _region_label: Label
+var _details: VBoxContainer
+var _infrastructure_panel
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(420, 230)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_force_pass_scroll_events = false
+	var margin := MarginContainer.new()
+	margin.name = "Padding"
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 12)
+	var column := VBoxContainer.new()
+	column.name = "Content"
+	column.add_theme_constant_override("separation", 8)
+	var header := HBoxContainer.new()
+	header.name = "Header"
+	_region_label = Label.new()
+	_region_label.theme_type_variation = &"Heading"
+	_region_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_region_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_region_label)
+	var close_button := Button.new()
+	close_button.name = "CloseButton"
+	close_button.text = "Zamknij"
+	close_button.pressed.connect(close_window)
+	header.add_child(close_button)
+	column.add_child(header)
+	var scroll := ScrollContainer.new()
+	scroll.name = "ActionDetailsScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.mouse_force_pass_scroll_events = false
+	_details = VBoxContainer.new()
+	_details.name = "ActionDetails"
+	_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_details)
+	column.add_child(scroll)
+	margin.add_child(column)
+	add_child(margin)
+	_infrastructure_panel = InfrastructurePanel.new()
+	_details.add_child(_infrastructure_panel)
+	hide()
+
+
+func configure(engine) -> void:
+	_infrastructure_panel.configure(engine)
+	_infrastructure_panel.set_region(_region_id, _region_label.text)
+
+
+func set_region(region_id: String, region_name: String, can_manage: bool, force_refresh := true) -> void:
+	var changed := _region_id != region_id
+	_region_id = region_id
+	_can_manage = can_manage
+	_region_label.text = region_name if not region_name.is_empty() else "Inwestycje"
+	if changed or not can_manage:
+		_infrastructure_panel.set_region(region_id, region_name)
+	elif force_refresh:
+		_infrastructure_panel.refresh()
+	if not can_manage and visible:
+		close_window()
+
+
+func open_for_region(region_id: String, region_name: String) -> bool:
+	if not _can_manage or region_id.is_empty() or region_id != _region_id:
+		return false
+	_region_label.text = "Inwestycje · %s" % region_name
+	show()
+	_infrastructure_panel.set_region(region_id, region_name)
+	return _infrastructure_panel.open_form()
+
+
+func close_form() -> bool:
+	return _infrastructure_panel.close_form()
+
+
+func is_form_open() -> bool:
+	return _infrastructure_panel.is_form_open()
+
+
+func close_window() -> void:
+	_infrastructure_panel.close_form()
+	hide()
+	close_requested.emit()
+
+
+func get_infrastructure_panel():
+	return _infrastructure_panel
+
+
+func get_region_id() -> String:
+	return _region_id

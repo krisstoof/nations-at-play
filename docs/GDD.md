@@ -216,7 +216,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 4. Domyślnie kolorowa mapa polityczna z osobnym kolorem każdego państwa.
 5. Legenda zajmuje zwijany panel boczny poza powierzchnią mapy.
 6. Wybór grupy przez Shift i kliknięcie, obrys myszą, nazwę albo filtr, np. próg bezrobocia.
-7. Przyciski działań znajdują się w prawym panelu.
+7. Panel regionu oddziela informacje od działań. Szybki przycisk w prawym panelu otwiera osobne okno akcji przy dolnej krawędzi mapy.
 8. Porównanie powiatów łączy tabelę sortowaną po zysku, koszcie i zatrudnieniu z kolorami i podpowiedziami na mapie.
 9. Górny pasek pokazuje datę, dostępny budżet, sterowanie czasem, ludność, saldo budżetu oraz liczbę pilnych decyzji.
 10. Prognoza kopalni od razu pokazuje koszt, czas, roczny zysk, etaty, wpływ na budżet i dostępność surowca.

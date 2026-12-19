@@ -95,6 +95,19 @@ func is_form_open() -> bool:
 	return _form_open and _form.visible and is_visible_in_tree()
 
 
+func open_form() -> bool:
+	if _engine == null or _region_id.is_empty() or not is_visible_in_tree():
+		return false
+	var reader = _engine.get_reader()
+	if not reader.get_active_investment(_region_id).is_empty():
+		_form_open = false
+		refresh()
+		return false
+	_form_open = true
+	refresh()
+	return _form.visible
+
+
 func close_form() -> bool:
 	if not is_form_open():
 		return false
@@ -128,6 +141,9 @@ func refresh() -> void:
 	_index.text = "%d / 100" % value
 	_level.value = value
 	var order: Dictionary = reader.get_active_investment(_region_id)
+	_heading.visible = not _form_open
+	_index.visible = not _form_open
+	_level.visible = not _form_open
 	_open.visible = order.is_empty() and not _form_open
 	_form.visible = order.is_empty() and _form_open
 	_progress.visible = not order.is_empty()
@@ -162,6 +178,9 @@ func refresh() -> void:
 
 
 func _reason(code: String) -> String:
-	return {"insufficient_funds": "brak środków", "investment_in_progress": "inwestycja już trwa",
-		"infrastructure_maximum": "osiągnięto maksimum", "effect_exceeds_maximum": "efekt przekracza maksimum",
-		"not_controlled": "brak kontroli", "date_out_of_range": "data poza zakresem"}.get(code, "nieprawidłowe dane")
+	return {"insufficient_funds": "brak środków na wybraną skalę",
+		"investment_in_progress": "w regionie trwa już inwestycja",
+		"infrastructure_maximum": "region osiągnął limit infrastruktury",
+		"effect_exceeds_maximum": "wybrana skala przekroczyłaby limit infrastruktury",
+		"not_controlled": "państwo nie kontroluje regionu",
+		"date_out_of_range": "termin zakończenia poza zakresem scenariusza"}.get(code, "nieprawidłowe dane")

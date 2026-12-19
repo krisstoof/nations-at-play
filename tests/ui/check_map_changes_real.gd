@@ -53,7 +53,7 @@ func _run() -> void:
 	selection.select(ids[0])
 	await _settle()
 	main.region_info_panel.select_investment_tab()
-	var region_scroll: ScrollContainer = main.region_info_panel.get_node("Padding/Content/Pages/Actions")
+	var region_scroll: ScrollContainer = main.region_action_window.get_node("Padding/Content/ActionDetailsScroll")
 	region_scroll.ensure_control_visible(main.region_info_controller._infrastructure_panel)
 	await _capture("02-before-completion")
 	selection.select(ids[2])
