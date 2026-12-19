@@ -76,7 +76,7 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 - **Raport państwa** w Dzienniku pokazuje zamknięty miesiąc: zmiany produkcji modelowej, przepływy migracji, ukończone projekty i rozliczenie środków. Raport i przejście do regionu nie wymuszają pauzy.
 
 - Kampania zaczyna się na pauzie. Space wznawia lub zatrzymuje czas; N wykonuje jeden dzień, gdy gra jest zapauzowana.
-- Klawisze 1–5 wybierają szybkości 1, 3, 7, 15 lub 30 dni na sekundę i wznawiają kampanię. Podpowiedź przy przycisku pokazuje tempo.
+- Przyciski „−” i „+” zmieniają prędkość między 1, 3 i 7 dniami na sekundę, nie zmieniając stanu pauzy; Space wznawia lub zatrzymuje czas. Klawisze 1–3 wybierają odpowiedni poziom i wznawiają kampanię, a zachowane skróty 4–5 wybierają najszybszy poziom. Podpowiedź pokazuje tempo.
 - E lub **Do wydarzenia** przewija do najbliższego ukończenia inwestycji. Status pokazuje region, datę, dni do końca i liczbę projektów. Space, E, **Zatrzymaj**, wybór szybkości, menu zapisu, wczytanie gry albo utrata fokusu przerywają przewijanie; ukończone dni pozostają w kampanii.
 - **Dziennik** w górnym pasku lub J otwiera historię zakończonych inwestycji. Escape zamyka dziennik; J nie przechwytuje tekstu wpisywanego w wyszukiwarkę.
 

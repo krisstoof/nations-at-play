@@ -46,6 +46,7 @@ func _initialize() -> void:
 	_test_overwrite_preserves_campaigns()
 	_test_semantic_rejections()
 	_test_mistyped_save_rejections()
+	_test_version_two_clock_migration()
 	_test_domain_backup_recovery()
 	_test_month_boundary_investment()
 	_test_deterministic_continuation()
@@ -112,7 +113,7 @@ func _test_round_trip_and_atomic_rejection() -> void:
 		"region_id": "R01", "scale": "SMALL"}).success, "parallel investment started")
 	for _day in 13:
 		engine.step()
-	clock.set_speed(4)
+	clock.set_speed(3)
 	clock.set_paused(false)
 	clock.advance(0.5 / float(clock.get_days_per_second()))
 	clock.advance(0.0000003)
@@ -146,7 +147,7 @@ func _test_round_trip_and_atomic_rejection() -> void:
 	check(second.get_active_investment("R00").completed_days == 13, "investment progress restored")
 	check(second.get_active_investment("R01").completed_days == 13, "parallel investment progress restored")
 	check(second.get_reader().get_region_state("R00").active_order_ids == ["investment-00000001"], "order linkage restored")
-	check(second_clock.is_paused() and second_clock.get_speed() == 4
+	check(second_clock.is_paused() and second_clock.get_speed() == 3
 		and second_clock.get_accumulated_usec() == clock.get_accumulated_usec()
 		and is_equal_approx(second_clock.get_fractional_usec(), clock.get_fractional_usec()),
 		"clock progress and fractional remainder restored paused")
@@ -616,6 +617,51 @@ func _write_checksummed_document(repository: Repository, slot: String,
 	var write_error: Error = file.get_error()
 	file.close()
 	return write_error == OK
+
+
+func _test_version_two_clock_migration() -> void:
+	var source := make_engine()
+	var source_clock := Clock.new()
+	check(source_clock.configure(source) == OK, "v2 clock migration source configures")
+	for _day in 4:
+		source.step()
+	source_clock.set_speed(3)
+	source_clock.set_paused(false)
+	source_clock.advance(0.25 / float(source_clock.get_days_per_second()))
+	var compatibility := Service.build_compatibility(source, source._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+			"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-v2-clock-test-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	var created: Dictionary = service.create_document(source, source_clock, "V2 clock",
+		compatibility)
+	check(created.success, "v2 clock migration fixture captures a valid campaign")
+	var legacy_speeds := [[4, 3], [5, 3]]
+	for index in legacy_speeds.size():
+		var pair: Array = legacy_speeds[index]
+		var document: Dictionary = created.document.duplicate(true)
+		document.payload.clock.config_version = 2
+		document.payload.clock.speed = pair[0]
+		document.payload.clock.accumulated_usec = 250000
+		document.payload.clock.fractional_usec = 0.5
+		document.payload.clock.paused = false
+		var slot := "slot_0%d" % (index + 1)
+		check(_write_checksummed_document(service.repository, slot, document),
+			"old level %d save has a recomputed checksum" % pair[0])
+		var target := make_engine()
+		var target_clock := Clock.new()
+		check(target_clock.configure(target) == OK, "v2 migration target clock configures")
+		var restored: Dictionary = service.restore(slot, target, target_clock, compatibility)
+		check(restored.success and target.get_current_date() == "2025-01-05"
+			and target.get_step_index() == 4,
+			"v2 level %d loads through the existing save procedure without changing the campaign date" % pair[0])
+		check(target_clock.get_speed() == pair[1] and target_clock.is_paused()
+			and target_clock.get_accumulated_usec() == 250000
+			and is_equal_approx(target_clock.get_fractional_usec(), 0.5)
+			and target_clock.export_save_state().day_usec == Clock.DAY_USEC,
+			"v2 level %d clamps to level 3 and preserves day progress in a safe paused load" % pair[0])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
 
 
 func _test_domain_backup_recovery() -> void:

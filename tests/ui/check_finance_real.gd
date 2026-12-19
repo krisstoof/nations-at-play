@@ -30,7 +30,7 @@ func _run() -> void:
 	var finance: Dictionary = engine.get_current_month_finances("PL")
 	if finance.investment_expenses_pln != 100000000 or engine.get_investment_budget("PL") != 4900000000:
 		fail("two costs while paused"); return
-	clock.set_speed(4)
+	clock.set_speed(3)
 	clock.set_paused(false)
 	for day in 15:
 		if not clock.advance(1.0 / float(clock.get_days_per_second())).success: fail("first half"); return

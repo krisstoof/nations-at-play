@@ -50,9 +50,9 @@ func _initialize() -> void:
 	clock.set_paused(true)
 	var before: int = engine.get_step_index()
 	check(clock.advance_one_day().success and engine.get_step_index() == before + 1, "manual step")
-	clock.set_speed(4)
+	clock.set_speed(3)
 	clock.set_paused(false)
-	check(clock.advance(0.05).steps == 1, "speed preserves fractional day progress")
+	check(clock.advance(0.11).steps == 1, "speed preserves fractional day progress")
 	check(not clock.advance_one_day().success, "manual step rejected while running")
 	check(clock.set_speed(6) != OK and not clock.advance(-1.0).success and not clock.advance(INF).success and not clock.advance(NAN).success, "invalid inputs")
 	for pair in [[1, 1], [2, 2], [4, 3]]:
@@ -67,6 +67,19 @@ func _initialize() -> void:
 			and migration_clock.get_accumulated_usec() == 1_250_000
 			and is_equal_approx(migration_clock.get_fractional_usec(), 0.25),
 			"legacy progress and speed map %d to %d" % pair)
+	for pair in [[1, 1], [2, 2], [3, 3], [4, 3], [5, 3]]:
+		var migrated_clock := Clock.new()
+		migrated_clock.configure(engine)
+		var version_two_state := {"config_version": 2, "paused": false, "speed": pair[0],
+			"day_usec": SpeedConfig.DAY_USEC, "max_steps": 8,
+			"accumulated_usec": 250000, "fractional_usec": 0.5}
+		check(Clock.is_valid_save_state(version_two_state)
+			and migrated_clock.restore_save_state(version_two_state) == OK,
+			"v2 speed %d migrates" % pair[0])
+		check(migrated_clock.get_speed() == pair[1] and migrated_clock.is_paused()
+			and migrated_clock.get_accumulated_usec() == 250000
+			and is_equal_approx(migrated_clock.get_fractional_usec(), 0.5),
+			"v2 level caps at level 3 without changing saved day progress")
 	var current_clock_save: Dictionary = clock.export_save_state()
 	check(current_clock_save.config_version == SpeedConfig.CONFIG_VERSION
 		and Clock.is_valid_save_state(current_clock_save)
@@ -75,10 +88,10 @@ func _initialize() -> void:
 	unsupported_clock_save.config_version = SpeedConfig.CONFIG_VERSION + 1
 	check(not Clock.is_valid_save_state(unsupported_clock_save), "unknown clock configuration version rejected")
 	check(clock.advance(10.0).steps == 8 and clock.advance(0.0).steps == 8, "backlog preserved")
-	check(SpeedConfig.levels() == [1, 2, 3, 4, 5]
+	check(SpeedConfig.levels() == [1, 2, 3]
 		and [SpeedConfig.days_per_second(1), SpeedConfig.days_per_second(2),
-			SpeedConfig.days_per_second(3), SpeedConfig.days_per_second(4),
-			SpeedConfig.days_per_second(5)] == [1, 3, 7, 15, 30], "five configured speeds")
+			SpeedConfig.days_per_second(3)] == [1, 3, 7]
+		and not SpeedConfig.is_valid_level(4), "three configured speeds")
 	for fps in [15, 30, 60, 120]:
 		for speed in SpeedConfig.levels():
 			var timed = make_engine()
@@ -96,31 +109,31 @@ func _initialize() -> void:
 	var long_engine = make_engine()
 	var long_clock := Clock.new()
 	long_clock.configure(long_engine)
-	long_clock.set_speed(5)
+	long_clock.set_speed(3)
 	long_clock.set_paused(false)
 	for i in 120 * 120:
 		long_clock.advance(1.0 / 120.0)
 	long_clock.advance(0.000001)
 	var long_reference = make_engine()
-	for i in 3600:
+	for i in 840:
 		long_reference.step()
-	check(long_engine.get_step_index() == 3600 and long_engine.get_current_date() == long_reference.get_current_date(), "120 seconds at 120 FPS has no accumulated drift")
+	check(long_engine.get_step_index() == 840 and long_engine.get_current_date() == long_reference.get_current_date(), "120 seconds at 120 FPS has no accumulated drift")
 	for fps in [15, 30, 60, 120]:
 		var duration_engine = make_engine("2025-12-30")
 		var duration_clock := Clock.new()
 		duration_clock.configure(duration_engine)
-		duration_clock.set_speed(4)
+		duration_clock.set_speed(3)
 		duration_clock.set_paused(false)
 		var periods: Array[String] = []
 		duration_engine.month_closed.connect(func(summary): periods.append("%04d-%02d" % [summary.year, summary.month]))
 		duration_engine.year_closed.connect(func(year): periods.append(str(year)))
 		for i in fps * 60:
 			duration_clock.advance(1.0 / fps)
-		check(duration_engine.get_step_index() in [899, 900], "60 seconds at %d FPS and speed 4" % fps)
+		check(duration_engine.get_step_index() in [419, 420], "60 seconds at %d FPS and speed 3" % fps)
 		duration_clock.advance(0.000001)
-		check(duration_engine.get_step_index() == 900, "bounded long-run drift at %d FPS" % fps)
+		check(duration_engine.get_step_index() == 420, "bounded long-run drift at %d FPS" % fps)
 		var date_reference = make_engine("2025-12-30")
-		for i in 900:
+		for i in 420:
 			date_reference.step()
 		check(duration_engine.get_current_date() == date_reference.get_current_date(), "accelerated calendar date at %d FPS" % fps)
 		check(not periods.is_empty() and periods[0] == "2025-12" and periods[1] == "2025", "accelerated month and year events at %d FPS" % fps)

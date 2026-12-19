@@ -39,11 +39,11 @@ func _run() -> void:
 	top.set_time_controls_enabled(true)
 	top.configure_finances(FinanceReader.new(), "PL")
 	await _settle()
-	_check(top._pause.text == "W PAUZIE" and top._pause.tooltip_text.contains("Wznów"),
-		"paused state and resume action are visible in TopBar")
+	_check(top._pause.text == "▶" and top._pause.tooltip_text.contains("Wznów"),
+		"paused state uses the resume icon and action tooltip")
 	top.set_paused(false)
-	_check(top._pause.text == "W BIEGU" and top._pause.tooltip_text.contains("Wstrzymaj"),
-		"running state and pause action are visible in TopBar")
+	_check(top._pause.text == "||" and top._pause.tooltip_text.contains("Wstrzymaj"),
+		"running state uses the pause icon and action tooltip")
 	top.set_paused(true)
 	_check(top._finance_button.custom_minimum_size.x > 310.0, "long finance values expand button")
 	_check(top._finance_button.custom_minimum_size.y == 46.0, "finance button preserves its minimum height")
@@ -61,8 +61,14 @@ func _run() -> void:
 		for label in top._finance_hints + top._finance_values:
 			_check(button_rect.encloses(label.get_global_rect()), "finance label contained at %s: %s" % [size, label.text])
 		_check(not button_rect.intersects(top._date.get_global_rect()), "finance values do not overlap date at %s" % size)
-		for control in [top._pause, top._step] + top._speeds.values():
+		for control in [top._pause, top._step, top._slower, top._speed_label, top._faster]:
 			_check(viewport.get_visible_rect().encloses(control.get_global_rect()), "time control accessible at %s" % size)
+		_check(top._slower.disabled and not top._faster.disabled and top._speed_label.text == "+1",
+			"slow boundary and current speed label are clear")
+		top.set_speed(3)
+		_check(not top._slower.disabled and top._faster.disabled and top._speed_label.tooltip_text.contains("7 dni/s"),
+			"fast boundary shows the seven-day rate")
+		top.set_speed(1)
 	var edge: Vector2 = top._finance_values[2].get_global_rect().end - Vector2(2, 2)
 	var down := InputEventMouseButton.new()
 	down.button_index = MOUSE_BUTTON_LEFT

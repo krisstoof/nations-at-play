@@ -62,7 +62,8 @@ func _run() -> void:
 	var zoom_before: float = main.camera.camera_state.zoom
 	selector.get_mode_button(Mode.ADMINISTRATIVE).grab_focus()
 	var focus_before := _viewport.gui_get_focus_owner()
-	top._speeds[4].pressed.emit()
+	top._faster.pressed.emit()
+	top._faster.pressed.emit()
 	clock.set_paused(false)
 	_advance(clock, 15)
 	_check(main._save_service.save("slot_01", engine, clock,

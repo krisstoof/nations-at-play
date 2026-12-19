@@ -44,7 +44,7 @@ func configure(engine, top_bar) -> Error:
 	clock.pause_changed.connect(_top_bar.set_paused)
 	clock.speed_changed.connect(_top_bar.set_speed)
 	_top_bar.pause_requested.connect(_toggle_pause)
-	_top_bar.speed_requested.connect(_choose_speed)
+	_top_bar.speed_adjust_requested.connect(_adjust_speed)
 	_top_bar.step_requested.connect(_step)
 	_top_bar.event_requested.connect(_toggle_event_scroll)
 	_top_bar.set_game_date(engine.get_current_date())
@@ -137,9 +137,9 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("time_speed_3"):
 		_choose_speed(3)
 	elif event.is_action_pressed("time_speed_4"):
-		_choose_speed(4)
+		_choose_speed(3)
 	elif event.is_action_pressed("time_speed_5"):
-		_choose_speed(5)
+		_choose_speed(3)
 	elif event.is_action_pressed("time_advance_event"):
 		_toggle_event_scroll()
 	elif event.is_action_pressed("time_step"):
@@ -176,6 +176,16 @@ func _choose_speed(speed: int) -> void:
 	if _event_active:
 		_stop_event_scroll("Przewijanie zatrzymano po wyborze prędkości.")
 	clock.set_paused(false)
+
+
+func _adjust_speed(speed: int) -> void:
+	if _is_input_blocked() or clock.set_speed(speed) != OK:
+		return
+	var remain_paused := clock.is_paused()
+	if _event_active:
+		remain_paused = false
+		_stop_event_scroll("Przewijanie zatrzymano po zmianie zwykłej prędkości.")
+	clock.set_paused(remain_paused)
 
 
 func _step() -> void:

@@ -66,7 +66,7 @@ func can_restore_save_state(state: Dictionary) -> bool:
 
 
 ## Restore the exact day fraction and backlog but default to a safe paused state.
-## Version-1 multiplier values are mapped explicitly to the new five-level scale.
+## Version-1 and version-2 speeds are mapped explicitly to the current three levels.
 func restore_save_state(state: Dictionary) -> Error:
 	if not can_restore_save_state(state):
 		return ERR_INVALID_DATA
@@ -79,6 +79,9 @@ func restore_save_state(state: Dictionary) -> Error:
 		var progress := (float(restored_accumulated) + restored_fraction) * float(DAY_USEC) / float(state.day_usec)
 		restored_accumulated = int(floor(progress))
 		restored_fraction = progress - float(restored_accumulated)
+	elif version == 2:
+		# v2 exposed 1, 3, 7, 15 and 30 days/second; 4× and 5× now cap at 7.
+		target_speed = mini(target_speed, 3)
 	set_speed(target_speed)
 	_day_usec = DAY_USEC
 	_max_steps = state.max_steps
@@ -90,13 +93,19 @@ func restore_save_state(state: Dictionary) -> Error:
 
 static func is_valid_save_state(state: Dictionary) -> bool:
 	var version: Variant = state.get("config_version", 1)
-	if not version is int or version not in [1, CONFIG_VERSION]:
+	if not version is int or version not in [1, 2, CONFIG_VERSION]:
 		return false
-	var allowed_speeds: Array = [1, 2, 4] if version == 1 else SpeedConfig.levels()
+	var allowed_speeds: Array
+	if version == 1:
+		allowed_speeds = [1, 2, 4]
+	elif version == 2:
+		allowed_speeds = [1, 2, 3, 4, 5]
+	else:
+		allowed_speeds = SpeedConfig.levels()
 	if not state.get("paused") is bool or not state.get("speed") is int \
 			or state.speed not in allowed_speeds or not state.get("day_usec") is int \
 			or state.day_usec < 1 or state.day_usec > 1000000000000000 \
-			or (version == CONFIG_VERSION and state.day_usec != DAY_USEC) \
+			or (version >= 2 and state.day_usec != DAY_USEC) \
 			or not state.get("max_steps") is int or state.max_steps < 1 or state.max_steps > 1000 \
 			or not state.get("accumulated_usec") is int or state.accumulated_usec < 0 \
 			or state.accumulated_usec > MAX_ACCUMULATOR \

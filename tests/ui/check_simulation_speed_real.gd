@@ -51,16 +51,18 @@ func _run() -> void:
 	_check(_top_bar_fits(viewport, top), "paused TopBar fits %s" % prefix)
 	await _capture(viewport, "01-paused-no-events-%s" % prefix)
 
-	top._speeds[1].pressed.emit()
+	top._faster.pressed.emit()
 	await _settle()
-	_check(clock.get_speed() == 1 and not clock.is_paused(), "level 1 button starts the clock")
-	await _capture(viewport, "02-speed-1-%s" % prefix)
-	clock.set_paused(true)
-	top._speeds[5].pressed.emit()
+	_check(clock.get_speed() == 2 and clock.is_paused(), "faster control preserves pause")
+	top._faster.pressed.emit()
+	top._pause.pressed.emit()
+	await _settle()
+	_check(clock.get_speed() == 3 and not clock.is_paused(), "level 3 starts the clock at seven days per second")
+	await _capture(viewport, "02-speed-3-%s" % prefix)
 	clock.set_paused(true)
 	await _settle()
-	_check(clock.get_speed() == 5 and clock.is_paused(), "level 5 stays selected while paused")
-	await _capture(viewport, "03-speed-5-%s" % prefix)
+	_check(clock.get_speed() == 3 and clock.is_paused(), "level 3 stays selected while paused")
+	await _capture(viewport, "03-speed-3-%s" % prefix)
 
 	var regions: Array[String] = engine.get_active_region_ids()
 	var selected_region: String = regions[2]
@@ -101,7 +103,7 @@ func _run() -> void:
 		runner._process(0.016)
 		frame_count += 1
 		await process_frame
-	_check(not runner._event_active and clock.is_paused() and clock.get_speed() == 5,
+	_check(not runner._event_active and clock.is_paused() and clock.get_speed() == 3,
 		"auto completion pauses and retains selected normal speed")
 	_check(engine.get_step_index() == start_step + 30 and engine.get_current_date() == "2025-01-31"
 		and engine.get_investment_completion_reports().size() == 2,
@@ -149,9 +151,8 @@ func _top_bar_fits(target_viewport: SubViewport, top: Control) -> bool:
 	if not bounds.encloses(top.get_global_rect()):
 		return false
 	var controls: Array[Control] = [top._game_menu, top._event_journal_button,
-		top._date, top._pause, top._step, top._event_button, top._finance_button]
-	for button: Button in top._speeds.values():
-		controls.append(button)
+		top._date, top._pause, top._step, top._slower,
+		top._speed_label, top._faster, top._event_button, top._finance_button]
 	if top._event_status.visible:
 		controls.append(top._event_status)
 	for control in controls:

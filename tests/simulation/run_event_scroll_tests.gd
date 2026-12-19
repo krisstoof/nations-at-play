@@ -8,7 +8,7 @@ const Resolver = preload("res://scripts/simulation/next_investment_event_resolve
 class TestTopBar:
 	extends Node
 	signal pause_requested
-	signal speed_requested(speed: int)
+	signal speed_adjust_requested(speed: int)
 	signal step_requested
 	signal event_requested
 	var paused := true
@@ -258,9 +258,16 @@ func _test_interrupt_restart_and_speed() -> void:
 	check(not shortcuts_runner._event_active and shortcuts_runner.clock.is_paused()
 		and shortcuts_engine.get_current_date() == paused_date, "Space interrupts and pauses event scrolling")
 	shortcuts_runner._input(event_key)
-	shortcuts_runner._choose_speed(5)
+	shortcuts_runner._choose_speed(3)
 	check(not shortcuts_runner._event_active and not shortcuts_runner.clock.is_paused()
-		and shortcuts_runner.clock.get_speed() == 5, "normal speed selection interrupts and resumes at that speed")
+		and shortcuts_runner.clock.get_speed() == 3, "normal speed selection interrupts and resumes at that speed")
+	shortcuts_runner._input(event_key)
+	var date_before_adjust: String = shortcuts_engine.get_current_date()
+	shortcuts_runner._adjust_speed(2)
+	check(not shortcuts_runner._event_active and not shortcuts_runner.clock.is_paused()
+		and shortcuts_runner.clock.get_speed() == 2
+		and shortcuts_engine.get_current_date() == date_before_adjust,
+		"speed adjustment interrupts event scrolling without an extra day and resumes normal time")
 	shortcuts_runner._input(event_key)
 	var escape_key := InputEventKey.new()
 	escape_key.keycode = KEY_ESCAPE

@@ -38,7 +38,7 @@ Optymalizacja zachowuje te same wyniki modelu i testy funkcjonalne. Ponieważ te
 
 ## Aktywny filtr 30 dni podczas upływu symulacji
 
-`tests/simulation/benchmark_event_journal_time_filter.gd` otwiera dziennik, aktywuje filtr 30 dni i podaje daty przez `SimulationClock` na poziomie V: 30 dni symulacji na sekundę, po dwa kroki klatki przy 60 FPS. Każdy przebieg obejmuje 30 zmian daty. Trzy przebiegi dla każdego przypadku i rozmiaru mierzą medianę czasu filtrowania oraz odświeżenia panelu na dzień; pomiar wyklucza czekanie na klatki i czas silnika symulacji. Wartości przed zmianą zebrano tym samym przebiegiem panelu, gdy `set_current_date()` wykonywał filtrację synchronicznie. Benchmark sprawdza końcowy zbiór wyników.
+`tests/simulation/benchmark_event_journal_time_filter.gd` otwiera dziennik, aktywuje filtr 30 dni i podaje daty przez `SimulationClock` na poziomie 3: 7 dni symulacji na sekundę przy delcie 60 FPS. Dla każdej daty zegar wykonuje synchronicznie najwyżej 12 kroków delty 1/60 s; przy tej prędkości pełny dzień wymaga około dziewięciu. Po zmianie daty scenariusz `new_reports` dodaje raport przed oddaniem sterowania, dzięki czemu zmiana daty i raport trafiają do jednego odroczonego odświeżenia. Benchmark czeka trzy klatki procesu, sprawdza jedno odświeżenie filtra i dopiero wtedy odczytuje czas `_last_date_filter_update_usec`; czas oczekiwania na klatki i czas silnika symulacji nie wchodzą do pomiaru. Każdy przebieg obejmuje 30 zmian daty, a końcowa liczba wyników jest sprawdzana.
 
 Przypadki zaczynają się 01.01.2025. `none_expire` ma raporty z 02.01, które wchodzą do 30-dniowego okna i nie wypadają z niego w ciągu przebiegu. `one_expires` dodaje jeden wpis z 03.12.2024, a `many_expire_same_day` umieszcza 20% historii na tej samej granicy. `new_reports` dodaje jeden nowy raport z każdą datą symulacji. Porównanie lokalnych median w ms/dzień:
 
@@ -58,6 +58,27 @@ Przypadki zaczynają się 01.01.2025. `none_expire` ma raporty z 02.01, które w
 | Nowe raporty | 5 000 | 45,784 | 1,184 | 38,7× |
 
 W przyrostowym scenariuszu nowe raporty aktualizują cache wyników, a nie wymuszają parsowania i sprawdzania całej historii. Wynik należy czytać jako koszt ścieżki dziennika, nie koszt symulacji ani miarę FPS.
+
+### Ponowny pomiar po korekcie kolejności
+
+Ponowny pomiar wykonałem 19.12.2026 w Godot `4.8.stable.steam` (`6b1d9928daae3867beddb1110a99468b4b09cf34`) na lokalnym Windows. Każda komórka to mediana z trzech przebiegów, po 30 zmian daty; zakres pokazuje wartości mediany poszczególnych przebiegów. Raport dodawano przed odroczonym odświeżeniem, a czas mierzono po jego zakończeniu.
+
+| Przypadek | Wpisy | Mediana ms/dzień | Zakres ms/dzień |
+|---|---:|---:|---:|
+| Brak wygaśnięć | 100 | 0,026 | 0,026–0,031 |
+| Jeden wpis wypada | 100 | 0,032 | 0,029–0,035 |
+| Wiele wpisów wypada razem | 100 | 0,026 | 0,024–0,031 |
+| Nowe raporty | 100 | 0,696 | 0,665–0,764 |
+| Brak wygaśnięć | 1 000 | 0,084 | 0,072–0,129 |
+| Jeden wpis wypada | 1 000 | 0,205 | 0,083–0,292 |
+| Wiele wpisów wypada razem | 1 000 | 0,163 | 0,099–0,201 |
+| Nowe raporty | 1 000 | 0,727 | 0,723–0,737 |
+| Brak wygaśnięć | 5 000 | 0,480 | 0,405–0,682 |
+| Jeden wpis wypada | 5 000 | 0,400 | 0,286–0,494 |
+| Wiele wpisów wypada razem | 5 000 | 0,243 | 0,204–0,295 |
+| Nowe raporty | 5 000 | 0,904 | 0,894–0,925 |
+
+Pierwsza tabela zachowuje wcześniejsze porównanie przed/po optymalizacji. Ta tabela pokazuje świeży wynik po przywróceniu kolejności zmiany daty, dodania raportu i odroczonego odświeżenia.
 
 ## Powtórzenie
 

@@ -10,7 +10,7 @@
 
 [ext_resource type="Theme" path="res://themes/nations_at_play.tres" id="8"]
 [ext_resource type="Script" path="res://scripts/ui/top_bar.gd" id="9"]
-[ext_resource type="Script" path="res://scripts/ui/bottom_bar.gd" id="10"]
+[ext_resource type="Script" path="res://scripts/ui/map_scale_overlay.gd" id="10"]
 [ext_resource type="Script" path="res://scripts/ui/status_overlay.gd" id="11"]
 
 [node name="Main" type="Control" unique_id=1560300703]
@@ -61,11 +61,8 @@ offset_bottom = 64.0
 theme_type_variation = &"Bar"
 script = ExtResource("9")
 
-[node name="BottomBar" type="PanelContainer" parent="."]
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_top = -48.0
+[node name="MapScaleOverlay" type="PanelContainer" parent="."]
+z_index = 4
 theme_type_variation = &"Bar"
 script = ExtResource("10")
 

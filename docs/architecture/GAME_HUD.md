@@ -1,8 +1,24 @@
 # Interfejs gry
 
-Scena `main.tscn` składa mapę z osobnymi kontrolkami `TopBar`, `BottomBar`, `MapModeSelector`, `RegionInfoPanel` i `StatusOverlay`. `themes/nations_at_play.tres` definiuje granatowe powierzchnie, złoty stan aktywny, przyciski z obrysem fokusu oraz warianty etykiet. Domyślna czcionka Godota obsługuje polskie znaki i działa offline. Nazwa gry ma 21 px, nazwa regionu 28 px, główny odczyt 24 px, podstawowy tekst 15 px, nagłówki sekcji i informacje pomocnicze 13 px. Ikony SVG w `assets/ui` należą do projektu.
+Scena `main.tscn` składa mapę z kontrolkami `TopBar`, `MapModeSelector`, `RegionInfoPanel`, `MapScaleOverlay` i `StatusOverlay`. `themes/nations_at_play.tres` definiuje granatowe powierzchnie, złoty stan aktywny, przyciski z obrysem fokusu oraz warianty etykiet. Domyślna czcionka Godota obsługuje polskie znaki i działa offline. Nazwa gry ma 21 px, nazwa regionu 28 px, główny odczyt 24 px, podstawowy tekst 15 px, nagłówki sekcji i informacje pomocnicze 13 px. Ikony SVG w `assets/ui` należą do projektu.
 
-Górny pasek pobiera nazwę państwa z katalogu i datę z silnika symulacji. Data scenariusza jest niezależna od dat odniesienia danych. `SimulationRunner` włącza kontrolki po inicjalizacji i przekazuje intencje do [zegara](SIMULATION_CLOCK.md). Panel terytorium nadal korzysta z kontrolera selekcji i modelu prezentacji.
+Górny pasek pobiera nazwę państwa z katalogu i datę z silnika symulacji. Data scenariusza jest niezależna od dat odniesienia danych. `SimulationRunner` włącza kontrolki po inicjalizacji i przekazuje intencje do [zegara](SIMULATION_CLOCK.md). Pasek zachowuje budżet państwa, Dziennik, Menu, datę, ręczny krok i przewijanie do wydarzenia. Panel terytorium nadal korzysta z kontrolera selekcji i modelu prezentacji.
+
+## Układ HUD po #117
+
+```text
+┌ tytuł · państwo · Menu · Dziennik ───── data · || · +1 dzień · − +2 + · wydarzenie · finanse ┐
+│ selektor trybu i legenda │ mapa, kompas, region                    panel województwa                    │
+│ selektor                 │                                         │ informacje / raport                  │
+│                          │ podziałka · zoom · źródła                │                                      │
+└──────────────────────────┴──────────── dolny pas wolny dla #118 ──────────────────────────────────────┘
+```
+
+Przycisk `||` zatrzymuje czas, a `▶` go wznawia; podpowiedź wskazuje bieżącą akcję i skrót Space. `−` i `+` wybierają poziomy +1/+2/+3, czyli 1/3/7 dni na sekundę. Zmiana poziomu zachowuje bieżącą pauzę, a przy granicach skrajny przycisk jest wyłączony. `+1 dzień` nadal wykonuje dokładnie jeden krok po pauzie. Skróty Space, N, E i 1–5 pozostają dostępne; klawisze 4–5 wskazują teraz najszybszy poziom.
+
+Stały dolny pasek usunięto. `MapScaleOverlay` stoi przy lewym dolnym rogu mapy obok selektora, rysuje podziałkę z efektywnej skali kamery i istniejącego przelicznika jednostek projekcji oraz pokazuje zoom. Podziałka odświeża się po zmianie widoku, a podpis krótko wskazuje GUGiK/PRG i GUS/TERYT; pełna atrybucja jest w podpowiedzi. Prostokąt nakładki jest wykluczony z obszaru etykiet. Legenda nadal mieści się w osobnym selektorze poza mapą. Dolny pas pozostaje wolny na przyszłe okno akcji województwa z #118.
+
+Szkic porównawczy powstał przed implementacją. Widoki bazowe i po zmianie zapisano dla [1600×900 przed](../../artifacts/pr-117-hud-redesign/before-1600x900.png), [1600×900 po](../../artifacts/pr-117-hud-redesign/after-1600x900.png), [1920×1080 przed](../../artifacts/pr-117-hud-redesign/before-1920x1080.png) i [1920×1080 po](../../artifacts/pr-117-hud-redesign/after-1920x1080.png); podziałka i elementy TopBar są sprawdzane na obu rozdzielczościach.
 
 Górny pasek pokazuje budżet inwestycyjny państwa. Panel aktywnego województwa udostępnia wycenę i uruchomienie inwestycji oraz postęp zlecenia. Zmiana zaznaczenia zamyka formularz; dane i walidacja pochodzą z silnika, zgodnie z [opisem inwestycji](INFRASTRUCTURE_INVESTMENTS.md).
 
@@ -10,15 +26,17 @@ Przycisk **Dziennik** w górnym pasku i klawisz J otwierają historię ukończon
 
 Menu gry otwierane przyciskiem „Menu” zawiera wznowienie oraz cztery sloty zapisu/odczytu. F5 zapisuje kampanię do szybkiego slotu, F9 otwiera potwierdzenie odczytu, a Escape zamyka kolejno potwierdzenie, okno zapisu, finanse i szczegóły regionu, po czym otwiera menu. Przy otwartym menu zegar, klawisze sterowania czasem, przyciski TopBar i interakcje mapy są zablokowane. Escape przywraca wcześniejszy stan zegara tylko wtedy, gdy aplikacja nie utraciła fokusu; po wczytaniu gra pozostaje w pauzie. Gdy plik główny jest uszkodzony, UI pokazuje metadane backupu i prosi o potwierdzenie odzyskiwania. Zapisy i odświeżanie UI opisuje [architektura zapisów](SAVE_GAME.md).
 
-Wysokości pasków wynikają z bieżącego układu kontrolek i wyznaczają pionowe granice MapArea oraz panelu terytorium. Panel warstw po zwinięciu zachowuje oba tryby i chowa legendę. Legenda zajmuje wysokość treści do limitu dostępnego między paskami, a po osiągnięciu limitu jest przewijana. Aktualna szerokość selektora wyznacza lewą krawędź `get_camera_fit_rect()`. Otwarty panel terytorium zmniejsza szerokość MapArea. Kamera przy zmianie obszaru zachowuje logiczny zoom i punkt widoku w granicach dopuszczalnego przesunięcia. Etykiety uwzględniają prostokąty selektora, kompasu i ostrzeżenia w układzie MapArea. Dolny pasek skaluje linijkę z efektywnej skali kamery i pokazuje osobno jej mnożnik logiczny.
+Panel warstw po zwinięciu zachowuje oba tryby i chowa legendę. Legenda zajmuje wysokość treści do limitu dostępnego między górnym paskiem a dolną krawędzią, a po osiągnięciu limitu jest przewijana. Aktualna szerokość selektora wyznacza lewą krawędź `get_camera_fit_rect()`. Otwarty panel terytorium zmniejsza szerokość MapArea. Kamera przy zmianie obszaru zachowuje logiczny zoom i punkt widoku w granicach dopuszczalnego przesunięcia. Etykiety uwzględniają prostokąty selektora, podziałki, kompasu i ostrzeżenia w układzie MapArea.
 
 Brak opcjonalnych danych pokazuje ostrzeżenie pod nagłówkiem. Szczegóły są dostępne w dymku oraz logu. Przycisk × zwija ostrzeżenie, a przycisk „Ostrzeżenia” rozwija je ponownie. Błąd wymaganej geometrii wskazuje polecenie regeneracji.
 
 ## Stan pauzy i panel regionu
 
-Przycisk zegara w górnym pasku pokazuje bieżący stan „W PAUZIE” albo „W BIEGU”; podpowiedź wskazuje działanie i skrót Space. Wybór prędkości, ręczny krok i przewijanie do wydarzenia aktualizują ten sam stan. Utrata fokusu zatrzymuje zegar.
+Ikona pauzy zmienia się między `▶` i `||`, a podpowiedź wskazuje bieżącą akcję oraz skrót Space. Zmiana szybkości, ręczny krok i przewijanie do wydarzenia aktualizują ikonę. Utrata fokusu zatrzymuje zegar.
 
 Panel regionu rozdziela dane i ostatni raport inwestycji od akcji „Zleć inwestycję”. Raport ma bezpośredni odnośnik do dokładnego wpisu w dzienniku, a aktywna budowa pokazuje datę planowanego zakończenia i pozostałe dni. Zmiana regionu wraca do zakładki informacji. Zamykanie szczegółów Escape nie zmienia stanu zegara ani widoku kamery.
+
+Regional migration is displayed in the region panel alongside the existing population value. The panel distinguishes “Brak zakończonego miesiąca” from missing population data and shows signed inflow, outflow and net balance after a month closes. The map keeps its existing population mode and refreshes it when residents move; migration does not rebuild geometry or reset selection.
 
 ## Weryfikacja
 
@@ -26,13 +44,9 @@ Panel regionu rozdziela dane i ostatni raport inwestycji od akcji „Zleć inwes
 godot --headless --path . --script res://tests/ui/run_game_hud_tests.gd
 godot --headless --path . --script res://tests/ui/run_save_game_integration_tests.gd
 godot --headless --path . --script res://tests/ui/run_game_hud_tests.gd -- --real
-godot --path . --script res://tests/ui/run_game_hud_tests.gd -- --real --capture
+godot --path . --script res://tests/ui/run_game_hud_tests.gd -- --real --capture-117
 ```
 
-Wariant `--capture` zapisuje też stan zakładki informacji i zakładki inwestycji dla 1600×900 i 1920×1080 w `artifacts/pr-84-region-info/`.
+`--capture-117` zapisuje całą planszę kampanii z wybranym regionem jako `after-1600x900.png` i `after-1920x1080.png` w `artifacts/pr-117-hud-redesign/`. Wariant `--real` wymaga lokalnych danych wygenerowanych zgodnie z instrukcją GIS. Automatyczny test geometrii dodatkowo sprawdza widoczność TopBar, etykiety, selektora, panelu regionu i skali przy pięciu rozmiarach okna.
 
-Wariant `--real` wymaga pełnego pakietu PRG z ADM2 i etykietami wygenerowanego zgodnie z instrukcją GIS. Wariant graficzny zapisuje dwanaście zrzutów `.godot/hud-*.png` dla 1600×900 i 1920×1080.
-
-Zmień rozmiar uruchomionego okna. Przełącz tryb mapy przy otwartym panelu terytorium. Zwiń i rozwiń selektor przy 1× oraz przy 8×, użyj Home i sprawdź dopasowanie kraju. Przy opuszczonym zoomie przesuń mapę PPM i ŚPM. W trybie ludności przewiń legendę po zmniejszeniu wysokości okna. Wybierz warmińsko-mazurskie, wybierz kujawsko-pomorskie, zamknij panel przyciskiem × i otwórz go ponownie. Sprawdź Tab, Escape, pauzę, prędkości i ręczny krok. Utrata fokusu powinna zatrzymać zegar.
-
-Regional migration is displayed in the region panel alongside the existing population value. The panel distinguishes “Brak zakończonego miesiąca” from missing population data and shows signed inflow, outflow and net balance after a month closes. The map keeps its existing population mode and refreshes it when residents move; migration does not rebuild geometry or reset selection.
+Zmień rozmiar uruchomionego okna. Przełącz tryb mapy przy otwartym panelu terytorium. Zwiń i rozwiń selektor przy 1× oraz przy 8×, użyj Home i sprawdź dopasowanie kraju. Przy opuszczonym zoomie przesuń mapę PPM i ŚPM. W trybie ludności przewiń legendę po zmniejszeniu wysokości okna. Wybierz warmińsko-mazurskie, wybierz kujawsko-pomorskie, zamknij panel przyciskiem × i otwórz go ponownie. Sprawdź Tab, Escape, pauzę, prędkości, ręczny krok oraz skróty. Utrata fokusu powinna zatrzymać zegar.

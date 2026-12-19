@@ -29,7 +29,7 @@ Przy kliknięciu `RegionSelectionController` zapisuje wynik `camera.screen_to_ma
 
 Odroczone przesunięcie ma token layoutu i ID selekcji. Zamknięcie panelu, kolejny resize lub wybór innego regionu unieważnia poprzednie wywołanie, więc nie przesunie ono kamery do nieaktualnego punktu. Widoczność nie jest wymuszana po panowaniu przez gracza; kamera reaguje tylko na zmianę selekcji lub layoutu.
 
-`AtlasOverlay` otrzymuje szerokość zarezerwowaną przez panel. Przesuwa kompas do obszaru mapy. Podziałka i atrybucje należą do dolnego paska opisanego w [architekturze HUD](GAME_HUD.md). Wymiary i szerokość panelu są wyrażone w logicznych pikselach Godota i respektują `window/stretch/mode = "canvas_items"`.
+`AtlasOverlay` otrzymuje szerokość zarezerwowaną przez panel i przesuwa kompas do obszaru mapy. Podziałka, mnożnik zoomu i skrócone źródła mapy należą do `MapScaleOverlay` opisanego w [architekturze HUD](GAME_HUD.md). Wymiary i szerokość panelu są wyrażone w logicznych pikselach Godota i respektują `window/stretch/mode = "canvas_items"`.
 
 ## Podsumowanie inwestycji i zakładki
 

@@ -16,7 +16,7 @@ const LARGE_COST := 500_000_000
 class BenchmarkTopBar:
 	extends Node
 	signal pause_requested
-	signal speed_requested(speed: int)
+	signal speed_adjust_requested(speed: int)
 	signal step_requested
 	signal event_requested
 	var status_updates := 0

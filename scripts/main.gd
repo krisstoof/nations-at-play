@@ -67,8 +67,9 @@ var _save_compatibility := {}
 func _ready() -> void:
 	$Background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$TopBar.resized.connect(_layout_hud)
-	$BottomBar.resized.connect(_layout_hud)
+	$MapScaleOverlay.resized.connect(_layout_hud)
 	map_mode_selector.resized.connect(_on_map_area_resized)
+	map_mode_selector.resized.connect(_position_scale_overlay)
 	map_mode_selector.collapse_changing.connect(_schedule_layout_reveal)
 	status.exclusions_changed.connect(_refresh_labels_after_layout)
 	status.exclusions_changed.connect(_queue_investment_notice_layout)
@@ -379,7 +380,7 @@ func _on_camera_view_changed(effective_scale: float) -> void:
 		var zoom := camera.camera_state.zoom
 		renderer.set_lod_zoom(zoom)
 		atlas_overlay.set_view_scale(effective_scale)
-		$BottomBar.set_view_scale(effective_scale, _meters_per_map_unit, zoom)
+		$MapScaleOverlay.set_view_scale(effective_scale, _meters_per_map_unit, zoom)
 
 
 func _failed(message: String) -> void:
@@ -437,6 +438,11 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 		var selector_rect := to_map_area * map_mode_selector.get_global_transform() * Rect2(Vector2.ZERO, map_mode_selector.size)
 		if selector_rect.has_area():
 			result.append(selector_rect)
+	var scale_overlay := get_node_or_null("MapScaleOverlay") as Control
+	if is_instance_valid(scale_overlay) and scale_overlay.is_visible_in_tree():
+		var scale_rect := to_map_area * scale_overlay.get_global_transform() * Rect2(Vector2.ZERO, scale_overlay.size)
+		if scale_rect.has_area():
+			result.append(scale_rect)
 	if atlas_overlay != null and atlas_overlay.is_visible_in_tree() and camera.get_effective_scale() > 0.0:
 		var overlay_to_map: Transform2D = to_map_area * atlas_overlay.get_global_transform()
 		var compass_center: Vector2 = overlay_to_map * atlas_overlay.get_compass_center()
@@ -518,13 +524,14 @@ func _on_main_resized() -> void:
 
 func _layout_hud() -> void:
 	var top: float = $TopBar.size.y
-	var bottom: float = $BottomBar.size.y
+	var bottom := 0.0
 	camera.offset_top = top
 	camera.offset_bottom = -bottom
 	region_info_panel.offset_top = top
 	region_info_panel.offset_bottom = -bottom
 	map_mode_selector.position.y = top + CAMERA_LAYOUT_MARGIN
 	map_mode_selector.set_available_height(size.y - top - bottom - CAMERA_LAYOUT_MARGIN * 2.0)
+	_position_scale_overlay()
 	if status.is_warning():
 		status.position = Vector2((size.x - status.MESSAGE_WIDTH) * 0.5, top + 8.0)
 	else:
@@ -532,6 +539,15 @@ func _layout_hud() -> void:
 		status.position = (size - status.size) * 0.5
 	_on_map_area_resized()
 	_queue_investment_notice_layout()
+
+
+func _position_scale_overlay() -> void:
+	if not is_instance_valid(map_mode_selector) or not has_node("MapScaleOverlay"):
+		return
+	var scale_overlay := $MapScaleOverlay as Control
+	scale_overlay.size = scale_overlay.get_combined_minimum_size()
+	scale_overlay.position = Vector2(map_mode_selector.position.x + map_mode_selector.size.x + CAMERA_LAYOUT_MARGIN,
+		size.y - scale_overlay.size.y - CAMERA_LAYOUT_MARGIN)
 
 
 func _on_panel_open_changed(is_open: bool) -> void:
@@ -581,10 +597,11 @@ func _layout_investment_notices() -> void:
 	var width := minf(440.0, maxf(120.0, right - left))
 	var x := left
 	var y: float = $TopBar.size.y + margin
-	var notice_band := Rect2(x, y, width, maxf(0.0, size.y - $BottomBar.size.y - y))
+	var safe_bottom: float = $MapScaleOverlay.position.y - margin
+	var notice_band := Rect2(x, y, width, maxf(0.0, safe_bottom - y))
 	if status.visible and notice_band.intersects(status.get_rect()):
 		y = maxf(y, status.position.y + status.size.y + margin)
-	var available := maxf(0.0, size.y - $BottomBar.size.y - margin - y)
+	var available := maxf(0.0, safe_bottom - margin - y)
 	_investment_notice_scroll.position = Vector2(x, y)
 	_investment_notice_scroll.size = Vector2(width, minf(available, maxf(32.0, _investment_notice.get_combined_minimum_size().y)))
 	_refresh_labels_after_layout()
