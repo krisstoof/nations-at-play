@@ -6,6 +6,8 @@ const SimulationClock = preload("res://scripts/simulation/simulation_clock.gd")
 
 const RUNS := 3
 const DAY_UPDATES := 30
+const CLOCK_FRAME_DELTA := 1.0 / 60.0
+const MAX_DATE_WAIT_ADVANCES := 12
 const HISTORY_SIZES: Array[int] = [100, 1000, 5000]
 const SCENARIOS: Array[String] = ["none_expire", "one_expires", "many_expire_same_day", "new_reports"]
 
@@ -59,12 +61,17 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	print("BENCH note=event_journal_open_30_day_filter; clock=SimulationClock; speed_level=3; days_per_second=7; cadence=60_fps; updates_per_run=%d; runs=%d; reported_unit=ms_per_simulation_day" % [DAY_UPDATES, RUNS])
+	print("BENCH note=event_journal_open_30_day_filter; clock=SimulationClock; speed_level=3; days_per_second=7; cadence=60_fps; max_date_wait_advances=%d; ui_refresh_settle_frames=3; updates_per_run=%d; runs=%d; reported_unit=ms_per_simulation_day" % [MAX_DATE_WAIT_ADVANCES, DAY_UPDATES, RUNS])
 	for history_size in HISTORY_SIZES:
 		for scenario in SCENARIOS:
 			var samples: Array[Dictionary] = []
 			for run_index in RUNS:
-				samples.append(await _measure(history_size, scenario, run_index))
+				var sample := await _measure(history_size, scenario, run_index)
+				if sample.is_empty():
+					print("Event journal temporal filter benchmark: %d failures" % _failures)
+					quit(1)
+					return
+				samples.append(sample)
 			_print_summary(history_size, scenario, samples)
 	print("Event journal temporal filter benchmark: %d failures" % _failures)
 	quit(1 if _failures else 0)
@@ -97,12 +104,27 @@ func _measure(history_size: int, scenario: String, run_index: int) -> Dictionary
 	var timings: Array[float] = []
 	for day_index in DAY_UPDATES:
 		var previous_date: String = engine.current_date
-		while engine.current_date == previous_date:
-			clock.advance(1.0 / 60.0)
-			await process_frame
+		var date_refreshes_before := _property_int(panel, "_date_filter_refresh_count")
+		if not _advance_to_next_date(clock, engine, previous_date):
+			_fail("SimulationClock did not advance a date within %d frame advances for %s/%d" % [
+				MAX_DATE_WAIT_ADVANCES, scenario, history_size])
+			panel.queue_free()
+			viewport.queue_free()
+			await _settle()
+			return {}
 		if scenario == "new_reports":
 			panel.add_report(_make_report("arrive-%02d" % day_index, engine.current_date))
+		await _settle()
+		var date_refresh_count := _property_int(panel, "_date_filter_refresh_count")
+		if date_refresh_count != date_refreshes_before + 1:
+			_fail("date change and report update produced %d filter refreshes; expected one" % [
+				date_refresh_count - date_refreshes_before])
 		var measured_usec := panel.get_last_date_filter_update_usec()
+		if measured_usec <= 0:
+			_fail("UI refresh was not measured after date %s for %s/%d" % [
+				engine.current_date, scenario, history_size])
+		if scenario == "new_reports" and panel.get_result_count() != history_size + day_index + 1:
+			_fail("new report was not visible after the queued refresh on day %d" % (day_index + 1))
 		timings.append(float(measured_usec) / 1000.0)
 	var after := panel.get_result_count()
 	var expected := _expected_count(history_size, scenario)
@@ -120,6 +142,16 @@ func _measure(history_size: int, scenario: String, run_index: int) -> Dictionary
 	await _settle()
 	return {"median_ms": timing_summary.median,
 		"minimum_ms": timing_summary.minimum, "maximum_ms": timing_summary.maximum}
+
+
+func _advance_to_next_date(clock, engine, previous_date: String) -> bool:
+	for _attempt in MAX_DATE_WAIT_ADVANCES:
+		var advance_result: Dictionary = clock.advance(CLOCK_FRAME_DELTA)
+		if not advance_result.success:
+			return false
+		if engine.current_date != previous_date:
+			return true
+	return false
 
 
 func _make_history(count: int, scenario: String) -> Array[Dictionary]:
