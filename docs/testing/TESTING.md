@@ -61,7 +61,20 @@ Wersja zweryfikowana w tym repozytorium: Godot 4.8 oraz Python 3.12.13.
 
 ## Przykład finansów na lokalnej mapie
 
-W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `godot --headless --path . --script res://tests/ui/check_finance_real.gd`. Test rozpoczyna dwie inwestycje w pauzie, ogląda trzeci region, uruchamia czas z poziomem 3 i porównuje przebieg ciągły z odczytem w połowie budowy. Sprawdza koszt, dwa raporty dostępne po wygaśnięciu powiadomień, przycisk dziennika, kamerę i zaznaczenie. `tests/ui/run_game_hud_tests.gd` sprawdza też pustą historię, skróty, filtry, wybór i bezpośrednie otwarcie raportu z powiadomienia. Tymczasowy zapis trafia wyłącznie do odrębnego katalogu w `.godot`. To test automatyczny, a nie sesja gracza ani pełny zestaw `--real`.
+W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `godot --headless --path . --script res://tests/ui/check_finance_real.gd`. Test rozpoczyna dwie inwestycje w pauzie, ogląda trzeci region, uruchamia czas z poziomem 3, wykonuje skok zdarzenia i porównuje przebieg ciągły z odczytem w połowie budowy. Sprawdza koszt, dwa raporty o wspólnym terminie, centralną listę przed i po ukończeniu, raporty dostępne po wygaśnięciu powiadomień, przycisk dziennika, kamerę i zaznaczenie. `tests/ui/run_game_hud_tests.gd` sprawdza też pustą historię, skróty, filtry, wybór i bezpośrednie otwarcie raportu z powiadomienia. Tymczasowy zapis trafia wyłącznie do odrębnego katalogu w `.godot`. To test automatyczny, a nie sesja gracza ani pełny zestaw `--real`.
+
+## Centralny panel aktywnych inwestycji (#119)
+
+`tests/ui/run_central_investment_panel_tests.gd` sprawdza czytelny pusty stan, 1 i 16 pozycji, sortowanie po terminie i regionie ze stabilnym ID, tekst skali/kosztu/progresu, rzeczywiste kliknięcie myszy w wiersz oraz układ na 1600×900 i 1920×1080. Integracja z panelem głównym sprawdza dostęp z TopBar, otwarcie właściwego okna akcji bez zmiany kamery lub zaznaczenia, odświeżanie tylko po zdarzeniach/dniach, pauzę, 7 dni/s, skok, ukończenie oraz wymianę pustej i aktywnej kampanii po odczycie. Zapis testowy pozostaje w osobnym katalogu pod `.godot`.
+
+Widoki listy z 16 pozycjami zapisuje jawny przebieg z rendererem:
+
+```powershell
+$env:GODOT_BIN = "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe"
+& $env:GODOT_BIN --path . --script res://tests/ui/run_central_investment_panel_tests.gd -- --capture
+```
+
+Obrazy w `artifacts/pr-119-active-investments/` używają syntetycznych nazw i kwot, więc nie przedstawiają ich jako danych prawdziwych regionów. `tests/ui/check_finance_real.gd` na lokalnych danych sprawdza równoczesne zakończenie dwóch projektów i powrót do istniejącego Dziennika; panel nie utrwala drugiej historii ani dodatkowego stanu kampanii. Ta zmiana UI nie zmienia formatu zapisów.
 
 ## Dziennik zdarzeń (#81)
 
