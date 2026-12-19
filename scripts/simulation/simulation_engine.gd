@@ -1174,6 +1174,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result.error = ERR_INVALID_DATA
 		return result
 	var previous := _current_date
+	var closes_month := previous.substr(0, 7) != next.substr(0, 7)
 	var daily_economy := get_country_economy(_country_id, true)
 	if not daily_economy.success:
 		result.error = ERR_INVALID_DATA
@@ -1266,11 +1267,21 @@ func execute_command(command: Dictionary) -> Dictionary:
 		else:
 			progressed.append(order.duplicate(true))
 	var candidate_month_completed_projects: Array[Dictionary] = _month_completed_projects.duplicate()
+	var candidate_next_period_completed_projects: Array[Dictionary] = []
 	for report in completed_reports:
-		if not InvestmentReport.is_valid(report.to_dictionary()):
+		var project := report.to_dictionary()
+		if not InvestmentReport.is_valid(project):
 			result.error = ERR_INVALID_DATA
 			return result
-		candidate_month_completed_projects.append(report.to_dictionary())
+		var completion_month: String = report.completion_date.substr(0, 7)
+		if completion_month == previous.substr(0, 7):
+			candidate_month_completed_projects.append(project)
+		elif closes_month and completion_month == next.substr(0, 7):
+			candidate_next_period_completed_projects.append(project)
+		else:
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "invalid_project_completion_period"
+			return result
 	var candidate_period := _month_finances.duplicate(true)
 	candidate_period.days += 1
 	candidate_period.production_pln = candidate_production.value
@@ -1279,7 +1290,6 @@ func execute_command(command: Dictionary) -> Dictionary:
 	candidate_period.net_change_pln = candidate_net.value
 	candidate_period.closing_balance_pln = candidate_budget.value
 	candidate_period.complete = candidate_period.complete and daily_economy.complete
-	var closes_month := previous.substr(0, 7) != next.substr(0, 7)
 	var migration_plan := {}
 	if closes_month:
 		var expected_close := _checked_add(candidate_period.opening_balance_pln, candidate_period.net_change_pln)
@@ -1385,7 +1395,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 		_month_finances = _new_finance_period(_budget)
 		_month_report_elapsed_days = 0
 		_month_regional_production = {}
-		_month_completed_projects.clear()
+		_month_completed_projects = candidate_next_period_completed_projects
 		_month_report_data_complete = true
 		result.month_summary = _last_month_summary.duplicate(true)
 		result["migration_summary"] = _last_month_summary.migration.duplicate(true)

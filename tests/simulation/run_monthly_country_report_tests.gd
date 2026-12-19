@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_stable_ties()
 	_test_legacy_midmonth_save()
 	await _test_december_save_and_reload()
+	await _test_cross_year_completion_save_and_reload()
 	print("Monthly country report tests: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -251,4 +252,94 @@ func _test_december_save_and_reload() -> void:
 		reopened.monthly_completed_projects.clear()
 	_check(reloaded.get_reader().get_last_month_summary().monthly_completed_projects.size() == 1,
 		"mutating a read result cannot erase the stored closed-period report")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_cross_year_completion_save_and_reload() -> void:
+	var uninterrupted := _make_engine("2025-12-01")
+	var save_source := _make_engine("2025-12-01")
+	if uninterrupted == null or save_source == null:
+		return
+	for raw_engine in [uninterrupted, save_source]:
+		var engine: SimulationEngine = raw_engine
+		var first_day := engine.step()
+		_check(first_day.success and engine.get_current_date() == "2025-12-02",
+			"cross-year fixture reaches the investment start date")
+		_check(engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": "A", "scale": "SMALL"}).success,
+			"investment starts on December 2")
+		var boundary_step := {"success": false}
+		for _day in 30:
+			boundary_step = engine.step()
+			if not boundary_step.success:
+				break
+		var december: Dictionary = engine.get_reader().get_last_month_summary()
+		_check(boundary_step.success and boundary_step.month_closed
+			and engine.get_current_date() == "2026-01-01"
+			and december.get("end_date") == "2025-12-31",
+			"December closes when the investment completes on January 1")
+		_check(engine.get_investment_completion_reports().size() == 1
+			and engine.get_investment_completion_reports()[0].completion_date == "2026-01-01",
+			"completion date remains January 1 in the campaign history")
+		_check(december.get("monthly_completed_projects", []).is_empty(),
+			"January 1 completion is not counted in the December report")
+		var monthly_state: Dictionary = engine.export_save_state().get("monthly_report_state", {})
+		var pending_projects: Array = monthly_state.get("completed_projects", [])
+		_check(pending_projects.size() == 1
+			and pending_projects[0].get("completion_date") == "2026-01-01",
+			"January 1 completion is carried into the January report counters")
+
+	var compatibility := Service.build_compatibility(save_source, save_source._catalog,
+		{"dataset_id": "monthly-report-fixture", "schema_version": 1,
+			"administrative_reference_date": "2025-01-01"}, "monthly-report-population-v1")
+	var test_dir := "res://.godot/cross-year-report-save-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	var save_clock := Clock.new()
+	_check(save_clock.configure(save_source) == OK,
+		"post-close save clock configures at January 1")
+	var save_result := service.save("slot_01", save_source, save_clock,
+		"Cross-year completion", compatibility)
+	_check(save_result.success,
+		"save after December closes with a January 1 completion is valid")
+	if not save_result.success:
+		return
+
+	var reloaded := _make_engine("2025-12-01")
+	if reloaded == null:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+		return
+	var reloaded_clock := Clock.new()
+	_check(reloaded_clock.configure(reloaded) == OK,
+		"reload clock configures after the period close")
+	var restore_result := service.restore("slot_01", reloaded, reloaded_clock, compatibility)
+	_check(restore_result.success,
+		"reload accepts the carried January completion after December closes")
+	if not restore_result.success:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+		return
+	_check(reloaded.export_save_state() == save_source.export_save_state(),
+		"reload preserves the January completion counter exactly")
+
+	var january_uninterrupted := _close_month(uninterrupted)
+	var january_source := _close_month(save_source)
+	var january_reloaded := _close_month(reloaded)
+	var uninterrupted_summary: Dictionary = uninterrupted.get_reader().get_last_month_summary()
+	var source_summary: Dictionary = save_source.get_reader().get_last_month_summary()
+	var reloaded_summary: Dictionary = reloaded.get_reader().get_last_month_summary()
+	_check(january_uninterrupted.success and january_source.success and january_reloaded.success
+		and uninterrupted_summary.get("end_date") == "2026-01-31",
+		"January report closes after the cross-year save checkpoint")
+	for summary in [uninterrupted_summary, source_summary, reloaded_summary]:
+		var project_count := 0
+		for project in summary.get("monthly_completed_projects", []):
+			if project.get("order_id") == "investment-00000001" \
+					and project.get("completion_date") == "2026-01-01":
+				project_count += 1
+		_check(project_count == 1 and summary.monthly_completed_projects.size() == 1,
+			"January report counts the cross-year completion once, without loss or duplication")
+	_check(uninterrupted_summary == source_summary and source_summary == reloaded_summary,
+		"uninterrupted and save/reload runs produce the same January report")
+	_check(reloaded.get_investment_completion_reports().size() == 1,
+		"cross-year investment remains a single campaign completion after reload")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
