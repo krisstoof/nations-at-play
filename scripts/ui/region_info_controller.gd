@@ -28,7 +28,8 @@ var _state_refresh_queued := false
 
 func configure_investments(engine) -> void:
 	_infrastructure_panel = InfrastructurePanel.new()
-	_panel.get_node("Padding/Content/Scroll/Details").add_child(_infrastructure_panel)
+	_panel.get_node("Padding/Content/Pages/Actions/ActionDetails").add_child(_infrastructure_panel)
+	_panel.investment_tab_selected.connect(_infrastructure_panel.refresh)
 	_infrastructure_panel.configure(engine)
 
 

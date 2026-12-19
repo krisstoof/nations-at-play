@@ -78,6 +78,23 @@ func _initialize() -> void:
 	var detached_report: Array[Dictionary] = engine.get_investment_completion_reports()
 	detached_report[0].infrastructure_before = 999
 	check(engine.get_investment_completion_reports()[0].infrastructure_before == 25, "report history returns immutable copies")
+	var latest_fixture = fixture.make_engine()
+	var latest_reader = latest_fixture.get_reader()
+	for completion in 2:
+		check(latest_fixture.execute_command(command).success, "sequential regional order %d starts" % completion)
+		for day in 30:
+			latest_fixture.step()
+	var latest_history: Array[Dictionary] = latest_fixture.get_investment_completion_reports()
+	var latest_region_report: Dictionary = latest_reader.get_latest_investment_completion_report("R00")
+	check(latest_history.size() == 2 and latest_region_report.report_id == latest_history.back().report_id
+		and latest_region_report.completion_date == "2025-03-02",
+		"read-only region query selects the latest report from its history")
+	check(latest_reader.get_latest_investment_completion_report("R01").is_empty()
+		and latest_reader.get_latest_investment_completion_report("").is_empty(),
+		"latest report query isolates regions and handles empty IDs")
+	latest_region_report.infrastructure_before = 999
+	check(latest_reader.get_latest_investment_completion_report("R00").infrastructure_before == 27,
+		"latest report query returns a detached copy")
 	var report_save: Dictionary = engine.export_save_state()
 	var report_restore = fixture.make_engine()
 	check(report_restore.restore_save_state(report_save) == OK and report_restore.get_investment_completion_reports() == reports, "completed reports survive save and load")

@@ -1,5 +1,30 @@
 extends SceneTree
 
+class InvestmentReader:
+	extends RefCounted
+	var reports: Dictionary = {}
+	var active_orders: Dictionary = {}
+
+	func get_region_population(region_id: String):
+		return 1234567 if region_id == "TEST-01" else null
+
+	func get_region_economy(_region_id: String) -> Dictionary:
+		return {}
+
+	func get_region_demography(_region_id: String) -> Dictionary:
+		return {}
+
+	func aggregate_population(_country_id: String) -> Dictionary:
+		return {"complete": false, "total_population": 0}
+
+	func get_latest_investment_completion_report(region_id: String) -> Dictionary:
+		var region_reports: Array = reports.get(region_id, [])
+		return region_reports.back().duplicate(true) if not region_reports.is_empty() else {}
+
+	func get_active_investment(region_id: String) -> Dictionary:
+		return active_orders.get(region_id, {}).duplicate(true)
+
+
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
@@ -143,8 +168,11 @@ func panel_integration_tests() -> void:
 	_host.move_child(_panel, _host.get_child_count() - 1)
 	_info = RegionInfoController.new()
 	_host.add_child(_info)
-	check(_info.configure(_make_fixture_info_catalog(), _selection, _panel) == OK, "info controller configures from the indexed catalog")
+	var catalog := _make_fixture_info_catalog()
+	check(_info.configure(catalog, _selection, _panel) == OK, "info controller configures from the indexed catalog")
 	_info.panel_open_changed.connect(_on_test_panel_open_changed)
+	var report_requests: Array[String] = []
+	_panel.investment_report_requested.connect(func(report_id: String): report_requests.append(report_id))
 	_camera.click_requested.connect(func(_point: Vector2): _event_counts["click"] += 1)
 	_selection.selection_changed.connect(func(_previous: String, _current: String): _event_counts["selection"] += 1)
 	await process_frame
@@ -178,9 +206,9 @@ func panel_integration_tests() -> void:
 		and int(_event_counts["selection"]) == selection_count_before_panel_input,
 		"panel input emits no map click or selection signal")
 	# Region B has no measurement; all old panel values are replaced.
-	var displayed_population: Label = _panel.get_node("Padding/Content/Scroll/Details/PopulationValue")
-	var displayed_date: Label = _panel.get_node("Padding/Content/Scroll/Details/PopulationDate")
-	var displayed_source: Label = _panel.get_node("Padding/Content/Scroll/Details/PopulationSource")
+	var displayed_population: Label = _panel.get_node("Padding/Content/Pages/Information/Details/PopulationValue")
+	var displayed_date: Label = _panel.get_node("Padding/Content/Pages/Information/Details/PopulationDate")
+	var displayed_source: Label = _panel.get_node("Padding/Content/Pages/Information/Details/PopulationSource")
 	check(displayed_population.text == "Brak danych" and not displayed_date.visible and not displayed_source.visible,
 		"panel shows missing population without stale date or source")
 	_selection.get_selection_state().select(REGION_A)
@@ -196,6 +224,43 @@ func panel_integration_tests() -> void:
 		"clicking empty map space while open clears the selection and panel")
 	_selection.get_selection_state().select(REGION_A)
 	check(_panel.get_instance_id() == panel_instance_id, "reselecting the same ID creates no panel instance")
+	var info_reader := InvestmentReader.new()
+	info_reader.reports[REGION_A] = [
+		{"report_id": "report-old", "region_id": REGION_A, "completion_date": "2025-01-31",
+			"cost_pln": 50000000, "infrastructure_before": 25, "infrastructure_after": 27,
+			"economy_before": {}, "economy_after": {}},
+		{"report_id": "report-latest", "region_id": REGION_A, "completion_date": "2025-03-02",
+			"cost_pln": 50000000, "infrastructure_before": 27, "infrastructure_after": 29,
+			"economy_before": {"daily_production_pln": 100, "daily_tax_revenue_pln": 20,
+				"daily_investment_contribution_pln": 5},
+			"economy_after": {"daily_production_pln": 145, "daily_tax_revenue_pln": 26,
+				"daily_investment_contribution_pln": 7}}
+	]
+	info_reader.active_orders[REGION_A] = {"end_date": "2025-03-22", "duration_days": 30, "completed_days": 10}
+	_info._reader = info_reader
+	_selection.get_selection_state().select(REGION_B)
+	_panel.select_investment_tab()
+	_selection.get_selection_state().select(REGION_A)
+	var pages: TabContainer = _panel.get_node("Padding/Content/Pages")
+	var history: Label = _panel.get_node("Padding/Content/Pages/Information/Details/InvestmentHistory")
+	var deadline: Label = _panel.get_node("Padding/Content/Pages/Information/Details/InvestmentDeadline")
+	var report_button: Button = _panel.get_node("Padding/Content/Pages/Information/Details/InvestmentReportButton")
+	check(pages.get_tab_title(0) == "Informacje" and pages.get_tab_title(1) == "Zleć inwestycję",
+		"region facts and investment actions have separate tabs")
+	check(pages.current_tab == 0, "changing region returns the panel to its information tab")
+	check(history.text.contains("Ukończono: 02.03.2025") and history.text.contains("27 → 29")
+		and history.text.contains("Produkcja: +45 zł/dzień") and history.text.contains("Podatki: +6 zł/dzień"),
+		"latest report shows completion date, infrastructure and signed daily economy changes with units")
+	check(deadline.text.contains("22.03.2025") and deadline.text.contains("20 dni"),
+		"active build shows its planned completion date and remaining duration")
+	check(report_button.visible, "exact historical report link is available")
+	report_button.pressed.emit()
+	check(report_requests == ["report-latest"], "report link requests the selected region's latest report ID")
+	_panel.select_investment_tab()
+	_selection.get_selection_state().select(REGION_B)
+	check(pages.current_tab == 0 and history.text == "Brak historii inwestycji w tym regionie."
+		and deadline.text == "Brak aktywnej budowy." and not report_button.visible,
+		"region without history or active build clears stale details and report link")
 	var connection_count := _selection.get_signal_connection_list("selection_changed").size()
 	for index in 100:
 		_selection.get_selection_state().select(REGION_A if index % 2 == 0 else REGION_B)
@@ -221,6 +286,7 @@ func panel_integration_tests() -> void:
 	check(not _panel.visible and _selection.get_selected_region_id().is_empty(), "empty map click leaves panel hidden")
 	# Close button consumes the click before the map can see it.
 	_push_map_click(Vector2(0.5, 2))
+	await process_frame
 	var close_button: Button = _panel.get_node("Padding/Content/Header/CloseButton")
 	var close_point := close_button.get_global_rect().get_center()
 	var clicks_before_close := int(_event_counts["click"])
@@ -266,8 +332,8 @@ func panel_integration_tests() -> void:
 		await process_frame
 		_selection.get_selection_state().select(REGION_A)
 		await process_frame
-		var title: Label = _panel.get_node("Padding/Content/Scroll/Details/Name")
-		var scroll: ScrollContainer = _panel.get_node("Padding/Content/Scroll")
+		var title: Label = _panel.get_node("Padding/Content/Pages/Information/Details/Name")
+		var scroll: ScrollContainer = _panel.get_node("Padding/Content/Pages/Information")
 		check(title.autowrap_mode != TextServer.AUTOWRAP_OFF and close_button.visible,
 			"long region name wraps and close control remains available at %s" % dimensions)
 		check(title.get_global_rect().size.x <= scroll.size.x + 1.0,
