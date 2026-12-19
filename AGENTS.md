@@ -1,4 +1,4 @@
-# AGENTS.md — Nations at Play · v3.3
+# AGENTS.md — Nations at Play · v3.4
 
 Nations at Play is a PC grand-strategy game on a real-world 2D administrative map. Follow the owner's request and issue acceptance criteria. For analysis, planning or review alone, return findings without changing files or publishing work. For implementation, fixes and PR revisions, continue through the requested delivery in the same turn.
 
@@ -19,6 +19,13 @@ During an active implementation, a correction to the branch, folder or method ch
 | Simulation, economics, population, AI or saves | [Simulation](docs/agent/simulation.md) |
 | UI, player decisions or playtests | [Player feedback and UI](docs/agent/player.md) |
 | Code, data, tooling or performance | [Verification](docs/agent/testing.md) |
+
+### Keep context focused
+
+- For “Zrealizuj #N”, use the issue as the specification. Map criteria to checks once, then implement without restating the ticket. Expand only ambiguous or high-risk steps.
+- Locate symbols and headings first. Read relevant sections and direct dependencies. For PRG, GeoJSON, generated data and saves, inspect schemas, counts and small samples before expanding. Capture long test output locally outside the repo, preserve exit status and inspect failures, warnings and skips. Share only relevant excerpts.
+- For follow-up review, verify the last reviewed SHA is an ancestor and the base is unchanged. Inspect the delta, prior findings and affected callers. Review the full PR if evidence is missing, history changed or impact is unclear. Always review the complete task diff before delivery and run required final checks.
+- Put detailed evidence in the PR once. In chat summarize the outcome, checks, unresolved risks and link. For updates report what changed since the previous revision.
 
 ## 2. Implement and protect the work
 
