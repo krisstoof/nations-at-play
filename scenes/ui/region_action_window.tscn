@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/region_action_window.gd" id="1"]
+
+[node name="RegionActionWindow" type="PanelContainer"]
+visible = false
+layout_mode = 1
+anchors_preset = 0
+offset_right = 420.0
+offset_bottom = 260.0
+grow_horizontal = 0
+grow_vertical = 0
+z_index = 20
+mouse_filter = 0
+script = ExtResource("1")

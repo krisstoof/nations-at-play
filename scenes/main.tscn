@@ -12,6 +12,7 @@
 [ext_resource type="Script" path="res://scripts/ui/top_bar.gd" id="9"]
 [ext_resource type="Script" path="res://scripts/ui/map_scale_overlay.gd" id="10"]
 [ext_resource type="Script" path="res://scripts/ui/status_overlay.gd" id="11"]
+[ext_resource type="PackedScene" path="res://scenes/ui/region_action_window.tscn" id="12"]
 
 [node name="Main" type="Control" unique_id=1560300703]
 layout_mode = 3
@@ -54,6 +55,8 @@ offset_right = 24.0
 script = ExtResource("7")
 
 [node name="RegionInfoPanel" parent="." instance=ExtResource("6")]
+
+[node name="RegionActionWindow" parent="." instance=ExtResource("12")]
 
 [node name="TopBar" type="PanelContainer" parent="."]
 anchor_right = 1.0

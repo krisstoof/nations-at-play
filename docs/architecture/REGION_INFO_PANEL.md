@@ -31,11 +31,13 @@ Odroczone przesunięcie ma token layoutu i ID selekcji. Zamknięcie panelu, kole
 
 `AtlasOverlay` otrzymuje szerokość zarezerwowaną przez panel i przesuwa kompas do obszaru mapy. Podziałka, mnożnik zoomu i skrócone źródła mapy należą do `MapScaleOverlay` opisanego w [architekturze HUD](GAME_HUD.md). Wymiary i szerokość panelu są wyrażone w logicznych pikselach Godota i respektują `window/stretch/mode = "canvas_items"`.
 
-## Podsumowanie inwestycji i zakładki
+## Podsumowanie informacji i osobne okno akcji
 
-Panel ma zakładki „Informacje” i „Zleć inwestycję”. Pierwsza pokazuje najnowszy raport ukończonego projektu w regionie: datę, zmianę indeksu infrastruktury, koszt oraz różnice dziennej produkcji, podatków i wkładu na inwestycje wraz z jednostkami. Przycisk otwiera dokładnie ten raport w dzienniku. Osobno panel podaje planowaną datę zakończenia aktywnej budowy i liczbę pozostałych dni; odświeżenia po postępie dotyczą tylko zaznaczonego regionu i są łączone przez odroczony mechanizm kontrolera. Brak historii raportów i brak aktywnej budowy mają niezależne komunikaty. Druga zakładka mieści wycenę, formularz i postęp budowy; po zmianie regionu otwiera się zakładka informacji. Escape zamyka formularz wyłącznie wtedy, gdy jest widoczny w aktywnej zakładce.
+Panel informacji pokazuje nazwę regionu, rodzaj jednostki, kluczowe wskaźniki i aktywną inwestycję. Populacja i migracje, gospodarka, infrastruktura oraz historia inwestycji są w osobnych zwijanych sekcjach. Ich otwarty lub zwinięty stan trwa podczas zmiany zaznaczenia w bieżącej sesji. Skrót w nagłówku celowo powtarza najważniejsze wartości, a sekcje rozwijają je bez duplikowania szczegółów między sekcjami. Zachowane są jednostki, komunikaty o brakach danych i odnośnik do dokładnego raportu w dzienniku. Historia podaje datę, zmianę indeksu infrastruktury, koszt oraz różnice dziennej produkcji, podatków i wkładu na inwestycje. Aktywna inwestycja w podsumowaniu i sekcji infrastruktury pokazuje planowaną datę zakończenia oraz pozostałe dni.
 
-Zamknięcie panelu czyści zaznaczenie bez zmiany zegara. Escape zamyka panel zgodnie z kolejnością pozostałych okien, a utrata fokusu nadal zatrzymuje zegar i pokazuje jego stan tekstem w górnym pasku. Zmiana szerokości mapy przy otwieraniu i zamykaniu panelu zachowuje punkt widoku oraz zoom w granicach ograniczeń kamery.
+Przycisk „Zarządzaj inwestycją” w podsumowaniu otwiera niezależne okno akcji przy dolnej krawędzi mapy. Okno jest kierowane do zaznaczonego, aktywnego województwa ADM1 i używa istniejącej wyceny oraz komendy inwestycji. Formularz pokazuje cel, skalę, koszt, termin i wymagane potwierdzenie. Skalę wybiera się jednym z trzech przycisków; wybór natychmiast odświeża istniejącą wycenę. Zmiana regionu aktualizuje cel i zamyka niezłożony formularz; wybór ADM0, nieaktywnego regionu lub brak wyboru wyłącza akcję. Zamknięcie formularza, okna akcji albo raportu nie zmienia selekcji i położenia kamery. Raport dziennika i raport miesięczny zamykają okno akcji, by nie zasłaniać ich treści.
+
+Escape zamyka otwarte raporty, panel finansów, formularz, okno akcji i szczegóły regionu; dopiero następne użycie otwiera menu. Zamknięcie szczegółów czyści zaznaczenie bez zmiany zegara. Utrata fokusu nadal zatrzymuje zegar. Zmiany dotyczą wyłącznie UI i nie modyfikują formatu ani stanu zapisu kampanii.
 
 ## Testowanie
 
@@ -47,3 +49,5 @@ godot --headless --path . --script res://tests/map/run_region_selection_tests.gd
 ```
 
 Panel korzysta z tych samych read-only definicji domeny. Testy view modelu budują własny katalog syntetyczny przed jego zamknięciem, aby objąć brak, zero, dużą wartość i jawnie oznaczony pomiar testowy. Test integracyjny obejmuje cykl życia, kamerę, wejście viewportu i stabilność węzłów/cache. Druga część runnera uruchamia rzeczywiste `scenes/main.tscn` z syntetycznym katalogiem i siatkami, testuje kliknięcia z czterech krawędzi przy zoomie 1×, 4×, 8× i 16×, wklęsły region, rozłączną część MultiPolygon, fallback selekcji programowej oraz anulowanie opóźnionych przesunięć.
+
+`tests/ui/run_region_info_tests.gd` sprawdza zachowanie stanu sekcji i dostępność szybkiego przycisku dla ADM1, ADM0 i nieaktywnego regionu. `tests/ui/run_game_hud_tests.gd` sprawdza osobne okno, formularz w trzech intencjonalnych krokach, zmianę celu bez wysłania starej komendy, Escape, pauzę, zoom i brak kolizji z legendą, skalą oraz raportami. Test zrzutów zapisuje panel informacji i okno akcji przy 1600×900 oraz 1920×1080 do `artifacts/pr-118-region-actions/`.

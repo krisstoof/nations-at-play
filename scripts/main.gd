@@ -10,6 +10,7 @@ const SelectionController = preload("res://scripts/map/region_selection_controll
 const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
 const RegionInfoControllerScript = preload("res://scripts/ui/region_info_controller.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
+const RegionActionWindowScript = preload("res://scripts/ui/region_action_window.gd")
 const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
 const MapModeSelectorScript = preload("res://scripts/ui/map_mode_selector.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
@@ -30,6 +31,7 @@ const CAMERA_LAYOUT_MARGIN := 24.0
 @onready var camera: CameraController = $MapArea
 @onready var atlas_overlay: Control = $AtlasOverlay
 @onready var region_info_panel: RegionInfoPanelScript = $RegionInfoPanel
+@onready var region_action_window: RegionActionWindowScript = $RegionActionWindow
 @onready var map_mode_selector: MapModeSelectorScript = $MapModeSelector
 var selection_controller: SelectionController
 var region_info_controller: RegionInfoControllerScript
@@ -67,7 +69,9 @@ var _save_compatibility := {}
 func _ready() -> void:
 	$Background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$TopBar.resized.connect(_layout_hud)
+	$TopBar._finance_panel.visibility_changed.connect(_on_finance_panel_visibility_changed)
 	$MapScaleOverlay.resized.connect(_layout_hud)
+	region_action_window.visibility_changed.connect(_on_action_window_visibility_changed)
 	map_mode_selector.resized.connect(_on_map_area_resized)
 	map_mode_selector.resized.connect(_position_scale_overlay)
 	map_mode_selector.collapse_changing.connect(_schedule_layout_reveal)
@@ -203,7 +207,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	region_info_controller.panel_open_changed.connect(_on_panel_open_changed)
 	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel, data, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
-	region_info_controller.configure_investments(simulation_engine)
+	region_info_controller.configure_investments(simulation_engine, region_action_window)
 	var country := data.get_catalog().get_country(country_id)
 	$TopBar.set_country(country.name if country != null else country_id)
 	$TopBar.configure_finances(simulation_engine.get_reader(), country_id)
@@ -229,6 +233,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_event_journal_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_event_journal_panel.z_index = 30
 	add_child(_event_journal_panel)
+	_event_journal_panel.visibility_changed.connect(_queue_investment_notice_layout)
 	region_info_panel.investment_report_requested.connect(_open_investment_report)
 	_event_journal_panel.show_region_requested.connect(_show_investment_report_region)
 	_event_journal_panel.monthly_report_requested.connect(_open_monthly_country_report)
@@ -237,6 +242,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_monthly_country_report_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_monthly_country_report_panel.z_index = 31
 	add_child(_monthly_country_report_panel)
+	_monthly_country_report_panel.visibility_changed.connect(_queue_investment_notice_layout)
 	_monthly_country_report_panel.show_region_requested.connect(_show_monthly_report_region)
 	_monthly_country_report_panel.layout_in_viewport(size)
 	_sync_monthly_country_report()
@@ -443,6 +449,19 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 		var scale_rect := to_map_area * scale_overlay.get_global_transform() * Rect2(Vector2.ZERO, scale_overlay.size)
 		if scale_rect.has_area():
 			result.append(scale_rect)
+	if is_instance_valid(region_action_window) and region_action_window.is_visible_in_tree():
+		var action_rect := to_map_area * region_action_window.get_global_transform() * Rect2(Vector2.ZERO, region_action_window.size)
+		if action_rect.has_area():
+			result.append(action_rect)
+	if is_instance_valid(_investment_notice_scroll) and _investment_notice_scroll.is_visible_in_tree():
+		var notice_rect := to_map_area * _investment_notice_scroll.get_global_transform() * Rect2(Vector2.ZERO, _investment_notice_scroll.size)
+		if notice_rect.has_area():
+			result.append(notice_rect)
+	for overlay in [_event_journal_panel, _monthly_country_report_panel]:
+		if is_instance_valid(overlay) and overlay.is_visible_in_tree():
+			var overlay_rect: Rect2 = to_map_area * overlay.get_global_transform() * Rect2(Vector2.ZERO, overlay.size)
+			if overlay_rect.has_area():
+				result.append(overlay_rect)
 	if atlas_overlay != null and atlas_overlay.is_visible_in_tree() and camera.get_effective_scale() > 0.0:
 		var overlay_to_map: Transform2D = to_map_area * atlas_overlay.get_global_transform()
 		var compass_center: Vector2 = overlay_to_map * atlas_overlay.get_compass_center()
@@ -464,10 +483,7 @@ func get_camera_fit_rect() -> Rect2:
 
 
 func _get_change_exclusions() -> Array[Rect2]:
-	var result := get_map_exclusion_rects()
-	if is_instance_valid(_investment_notice_scroll) and _investment_notice_scroll.visible:
-		result.append(camera.get_global_transform().affine_inverse() * _investment_notice_scroll.get_global_rect())
-	return result
+	return get_map_exclusion_rects()
 
 
 func _get_label_exclusions() -> Array[Rect2]:
@@ -538,7 +554,46 @@ func _layout_hud() -> void:
 		status.size = Vector2(320.0, 0.0)
 		status.position = (size - status.size) * 0.5
 	_on_map_area_resized()
+	_layout_action_window()
 	_queue_investment_notice_layout()
+
+
+func _queue_action_window_layout() -> void:
+	if region_action_window == null or not region_action_window.visible:
+		return
+	call_deferred("_layout_action_window")
+
+
+func _layout_action_window() -> void:
+	if region_action_window == null or not region_action_window.visible \
+			or map_mode_selector == null or not is_inside_tree():
+		return
+	var margin := 16.0
+	var left_edge := map_mode_selector.position.x + map_mode_selector.size.x + margin
+	var right_edge := size.x - margin
+	if region_info_controller != null and region_info_controller.is_open():
+		right_edge -= _panel_width()
+	var available_width := maxf(0.0, right_edge - left_edge)
+	var width := minf(520.0, available_width)
+	var top_edge: float = $TopBar.size.y + margin
+	var max_height := maxf(180.0, size.y - top_edge - margin)
+	var height := minf(480.0, max_height)
+	var x := left_edge + maxf(0.0, (available_width - width) * 0.5)
+	var y := size.y - margin - height
+	var scale_overlay := $MapScaleOverlay as Control
+	var action_rect := Rect2(Vector2(x, y), Vector2(width, height))
+	if action_rect.intersects(scale_overlay.get_global_rect()):
+		y = maxf(top_edge, scale_overlay.position.y - margin - height)
+	region_action_window.position = Vector2(x, y)
+	region_action_window.size = Vector2(width, height)
+	_queue_investment_notice_layout()
+	_refresh_labels_after_layout()
+
+
+func _on_action_window_visibility_changed() -> void:
+	_queue_action_window_layout()
+	_queue_investment_notice_layout()
+	_refresh_labels_after_layout()
 
 
 func _position_scale_overlay() -> void:
@@ -552,7 +607,13 @@ func _position_scale_overlay() -> void:
 
 func _on_panel_open_changed(is_open: bool) -> void:
 	_apply_panel_layout(is_open, is_open)
+	_layout_action_window()
 	_refresh_labels_after_layout()
+
+
+func _on_finance_panel_visibility_changed() -> void:
+	if $TopBar._finance_panel.visible and region_info_controller != null:
+		region_info_controller.close_action_window()
 
 
 func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
@@ -572,6 +633,7 @@ func _on_map_area_resized() -> void:
 		camera.set_fit_rect(get_camera_fit_rect())
 	_refresh_labels_after_layout()
 	_queue_investment_notice_layout()
+	_queue_action_window_layout()
 
 
 func _queue_investment_notice_layout() -> void:
@@ -594,17 +656,65 @@ func _layout_investment_notices() -> void:
 	var margin := 12.0
 	var left := map_mode_selector.position.x + map_mode_selector.size.x + margin
 	var right := size.x - (_panel_width() if region_info_controller != null and region_info_controller.is_open() else 0.0) - margin
-	var width := minf(440.0, maxf(120.0, right - left))
-	var x := left
-	var y: float = $TopBar.size.y + margin
+	var top: float = $TopBar.size.y + margin
 	var safe_bottom: float = $MapScaleOverlay.position.y - margin
-	var notice_band := Rect2(x, y, width, maxf(0.0, safe_bottom - y))
-	if status.visible and notice_band.intersects(status.get_rect()):
-		y = maxf(y, status.position.y + status.size.y + margin)
-	var available := maxf(0.0, safe_bottom - margin - y)
-	_investment_notice_scroll.position = Vector2(x, y)
-	_investment_notice_scroll.size = Vector2(width, minf(available, maxf(32.0, _investment_notice.get_combined_minimum_size().y)))
+	var available_width := maxf(0.0, right - left)
+	var safe_rect := Rect2(left, top, available_width, maxf(0.0, safe_bottom - top))
+	var obstacles: Array[Rect2] = []
+	for control in [status, region_action_window, _event_journal_panel, _monthly_country_report_panel]:
+		if is_instance_valid(control) and control.is_visible_in_tree() and control.size.x > 0.0 and control.size.y > 0.0:
+			obstacles.append(_main_local_rect(control))
+	var notice_rect := _largest_free_notice_rect(safe_rect, obstacles)
+	if notice_rect.size.x < 120.0 or notice_rect.size.y < 32.0:
+		_investment_notice_scroll.hide()
+		_investment_notice_scroll.size = Vector2.ZERO
+		_refresh_labels_after_layout()
+		return
+	_investment_notice_scroll.show()
+	_investment_notice_scroll.position = notice_rect.position
+	var desired_height := maxf(32.0, _investment_notice.get_combined_minimum_size().y)
+	_investment_notice_scroll.size = Vector2(notice_rect.size.x, minf(notice_rect.size.y, desired_height))
 	_refresh_labels_after_layout()
+
+
+func _largest_free_notice_rect(bounds: Rect2, obstacles: Array[Rect2]) -> Rect2:
+	var candidates: Array[Rect2] = []
+	if bounds.has_area():
+		candidates.append(bounds)
+	for obstacle in obstacles:
+		var next_candidates: Array[Rect2] = []
+		for area in candidates:
+			if not area.intersects(obstacle):
+				next_candidates.append(area)
+				continue
+			var overlap := area.intersection(obstacle)
+			if overlap.position.y > area.position.y:
+				next_candidates.append(Rect2(area.position,
+					Vector2(area.size.x, overlap.position.y - area.position.y)))
+			if overlap.end.y < area.end.y:
+				next_candidates.append(Rect2(Vector2(area.position.x, overlap.end.y),
+					Vector2(area.size.x, area.end.y - overlap.end.y)))
+			if overlap.position.x > area.position.x:
+				next_candidates.append(Rect2(area.position,
+					Vector2(overlap.position.x - area.position.x, area.size.y)))
+			if overlap.end.x < area.end.x:
+				next_candidates.append(Rect2(Vector2(overlap.end.x, area.position.y),
+					Vector2(area.end.x - overlap.end.x, area.size.y)))
+		candidates = next_candidates
+	var best := Rect2()
+	var best_area := 0.0
+	for area in candidates:
+		if area.size.x < 120.0 or area.size.y < 32.0:
+			continue
+		var area_size := area.size.x * area.size.y
+		if area_size > best_area:
+			best = area
+			best_area = area_size
+	return best
+
+
+func _main_local_rect(control: Control) -> Rect2:
+	return get_global_transform().affine_inverse() * control.get_global_transform() * Rect2(Vector2.ZERO, control.size)
 
 
 func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
@@ -618,9 +728,12 @@ func _on_region_selection_changed(_previous_region_id: String, current_region_id
 func _toggle_event_journal() -> void:
 	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 		_monthly_country_report_panel.close_panel()
+		region_info_controller.close_action_window()
 		_event_journal_panel.open_panel()
 		return
 	if _event_journal_panel != null:
+		if not _event_journal_panel.visible:
+			region_info_controller.close_action_window()
 		_event_journal_panel.toggle_panel()
 
 
@@ -630,6 +743,7 @@ func _open_monthly_country_report() -> void:
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
 	if not MonthlyCountryReport.has_monthly_report(report):
 		return
+	region_info_controller.close_action_window()
 	_event_journal_panel.close_panel()
 	_monthly_country_report_panel.configure(report, simulation_engine._catalog)
 	_monthly_country_report_panel.open_panel()
@@ -684,6 +798,7 @@ func _open_investment_report(report_id: String) -> void:
 	if _event_journal_panel == null:
 		return
 	if _event_journal_panel.select_report(report_id):
+		region_info_controller.close_action_window()
 		_event_journal_panel.open_panel()
 
 
@@ -887,6 +1002,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if region_info_controller.close_infrastructure_form():
+			get_viewport().set_input_as_handled()
+			return
+		if region_info_controller.close_action_window():
 			get_viewport().set_input_as_handled()
 			return
 		if region_info_controller.is_open():
