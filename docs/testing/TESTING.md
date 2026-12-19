@@ -119,6 +119,12 @@ Czas rzeczywistego oczekiwania na 30-dniowe ukończenie inwestycji oraz syntetyc
 - `tests/map/region_selection_fixture.gd` dostarcza Polygon, dwuczęściowy MultiPolygon, otwór, niepokryty obszar otworu i region położony wewnątrz otworu. Dane są syntetyczne, bez statystyk rzeczywistej ludności.
 - Pozostałe zestawy używają lokalnych fixture'ów syntetycznych. Testy PRG/TERC uruchamiane są wyłącznie przez `--real` i wymagają przygotowanych, lokalnych produktów.
 
+## Wynik zadania #83: nadpisywanie slotów
+
+Na Windows w Godot 4.8 sprawdzono ręczny zapis do zajętego `slot_01`. Przy pustej nazwie pole pokazuje walidację, pozostaje w fokusie i nie zmienia kampanii A. Z podaną nazwą dialog wymienia kampanię A i jej datę. Kliknięcie **Anuluj** lub `Escape` zachowuje A, a `Enter` zapisuje B. Test integracyjny wykonał zapis przy wstrzymanym zegarze, odtworzył B z tą samą datą, budżetem i postępem budowy, oraz potwierdził A w `.bak`. Kontrolowana kolizja pliku `.tmp` zwraca osobny błąd zapisu i pozostawia B oraz kopię A dostępne; `slot_02`, `slot_03` i `quicksave` pozostały bez zmian. Zgłoszony błąd zapisu podczas pauzy nie wystąpił przy podanej nazwie — odtworzono mylący przepływ walidacji pustego pola. Format zapisów i trzy sloty ręczne pozostają bez zmian; rozszerzenie liczby slotów pozostaje zadaniem #86.
+
+Zrzuty widoku gracza: [`menu z fokusem pola`](../../artifacts/pr-83-save-overwrite/save-menu.png), [`potwierdzenie zastąpienia`](../../artifacts/pr-83-save-overwrite/overwrite-confirmation.png) i [`osobny komunikat błędu zapisu`](../../artifacts/pr-83-save-overwrite/write-error.png).
+
 ## Macierz kryteriów issue #21
 
 | Kryterium | Pokrywające testy |
@@ -128,6 +134,7 @@ Czas rzeczywistego oczekiwania na 30-dniowe ukończenie inwestycji oraz syntetyc
 | Koszt i czasy SMALL/MEDIUM/LARGE, jednokrotne obciążenie i efekt, równoległe inwestycje, odrzucanie komend | `tests/simulation/run_investment_tests.gd`; `tests/simulation/run_m2_game_loop_tests.gd` |
 | Pauza, prędkości i pojedynczy krok; miesiąc, rok i rok przestępny | `tests/simulation/run_clock_tests.gd`; `tests/simulation/run_investment_tests.gd`; `tests/simulation/run_migration_tests.gd` |
 | Zapis, odczyt, checksum, odrzucenie bez zmian świata, backup i potwierdzanie odzyskania | `tests/simulation/run_save_game_tests.gd`; `tests/ui/run_save_game_integration_tests.gd` |
+| Nadpisanie slotu: pusta nazwa i fokus, treść potwierdzenia, anulowanie kliknięciem/Escape, zapis Enterem w pauzie, odczyt stanu kampanii, `.bak`, błąd zapisu i niezmienność pozostałych slotów | `tests/simulation/run_save_game_tests.gd` (`_test_overwrite_preserves_campaigns`); `tests/ui/run_save_game_integration_tests.gd` (`_test_save_overwrite_flow`); ręczna weryfikacja Windows |
 | Zgodność pól podsumowania migracji: ID kraju/regionu, typy i relacje pojemności, atrakcyjność, dozwolone `null`, poprawny checksum, atomowość świata i zegara oraz backup | `tests/simulation/run_save_game_tests.gd` (`_test_semantic_rejections`, `_test_mistyped_save_rejections`) |
 | Pętla M2: inicjalizacja, odczyty, selekcja przez istniejący `RegionHitTester`, MEDIUM, 45 dni, zapis/restore do nowego silnika, 135 kolejnych dni i porównanie pełnego stanu po 180 dniach; odwrócona kolejność regionów | `tests/simulation/run_m2_game_loop_tests.gd` |
 | MultiPolygon, obszar otworu, region w otworze, punkt poza mapą, wspólna krawędź, rozstrzyganie deterministyczne i niezależność od kolejności danych | `tests/map/run_region_selection_tests.gd` (`geometry_tests`) |
