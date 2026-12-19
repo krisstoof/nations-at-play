@@ -46,10 +46,10 @@ func _build() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	margin.add_child(column)
-	var title := Label.new()
-	title.text = "MENU GRY"
-	title.theme_type_variation = &"SectionHeader"
-	column.add_child(title)
+	var menu_title := Label.new()
+	menu_title.text = "MENU GRY"
+	menu_title.theme_type_variation = &"SectionHeader"
+	column.add_child(menu_title)
 	var resume := Button.new()
 	resume.text = "Wznów grę"
 	resume.pressed.connect(hide_menu)
@@ -80,7 +80,7 @@ func _build() -> void:
 	column.add_child(close)
 	add_child(_confirm)
 	_confirm.confirmed.connect(_confirm_pending)
-	_confirm.canceled.connect(func(): _pending_action = "")
+	_confirm.canceled.connect(_on_confirmation_canceled)
 
 
 func open_menu() -> void:
@@ -91,6 +91,8 @@ func open_menu() -> void:
 		_clock.set_paused(true)
 	_refresh_slots()
 	popup_centered(size)
+	_line_edit.grab_focus()
+	call_deferred("_focus_save_name")
 	menu_visibility_changed.emit(true)
 
 
@@ -120,6 +122,7 @@ func handle_escape() -> bool:
 	if _confirm.visible:
 		_confirm.hide()
 		_pending_action = ""
+		_focus_save_name()
 		return true
 	if visible:
 		hide_menu()
@@ -139,13 +142,13 @@ func quick_load() -> void:
 func _request_save(slot: String) -> void:
 	if _line_edit.text.strip_edges().is_empty():
 		_status.text = "Wpisz nazwę kampanii."
+		_line_edit.grab_focus()
 		return
 	_pending_slot = slot
 	_pending_action = "save"
 	var existing := _service.repository.slot_metadata(slot)
 	if existing.get("available", false) or existing.get("corrupt", false):
-		_confirm.dialog_text = "Zastąpić istniejący zapis w %s?" % SLOT_NAMES[slot]
-		_confirm.popup_centered()
+		_show_confirmation("Potwierdź nadpisanie", _overwrite_confirmation_text(slot, existing), "Zastąp")
 	else:
 		_confirm_pending()
 
@@ -159,12 +162,47 @@ func _request_load(slot: String) -> void:
 	_pending_action = "recover" if checked.get("recovery_required", false) else "load"
 	if checked.get("recovery_required", false):
 		if checked.get("main_state") == "missing":
-			_confirm.dialog_text = "Brak głównego zapisu. Czy wczytać ostatnią poprawną kopię bezpieczeństwa?"
+			_show_confirmation("Odzyskaj kampanię",
+				"Brak głównego zapisu. Czy wczytać ostatnią poprawną kopię bezpieczeństwa?", "Odzyskaj")
 		else:
-			_confirm.dialog_text = "Główny zapis jest uszkodzony. Czy wczytać ostatnią poprawną kopię bezpieczeństwa?"
+			_show_confirmation("Odzyskaj kampanię",
+				"Główny zapis jest uszkodzony. Czy wczytać ostatnią poprawną kopię bezpieczeństwa?", "Odzyskaj")
 	else:
-		_confirm.dialog_text = "Wczytać kampanię? Bieżąca rozgrywka zostanie zastąpiona."
+		_show_confirmation("Wczytaj kampanię",
+			"Wczytać kampanię? Bieżąca rozgrywka zostanie zastąpiona.", "Wczytaj")
+
+
+func _show_confirmation(window_title: String, message: String, accept_label: String) -> void:
+	_confirm.title = window_title
+	_confirm.dialog_text = message
+	_confirm.get_ok_button().text = accept_label
+	_confirm.get_cancel_button().text = "Anuluj"
 	_confirm.popup_centered()
+	_confirm.get_ok_button().grab_focus()
+
+
+func _overwrite_confirmation_text(slot: String, existing: Dictionary) -> String:
+	var metadata: Dictionary = existing.get("metadata", {})
+	var save_name: String = str(metadata.get("save_name", "")).strip_edges()
+	var save_date: String = str(metadata.get("game_date", "")).strip_edges()
+	var replaced_save := "nieczytelny zapis"
+	if not save_name.is_empty():
+		replaced_save = "„%s”" % save_name
+		if not save_date.is_empty():
+			replaced_save += " z dnia %s" % save_date
+	if existing.get("recovery_available", false):
+		replaced_save += " (z kopii bezpieczeństwa)"
+	return "Zastąpić %s w %s?" % [replaced_save, SLOT_NAMES[slot]]
+
+
+func _on_confirmation_canceled() -> void:
+	_pending_action = ""
+	call_deferred("_focus_save_name")
+
+
+func _focus_save_name() -> void:
+	if visible and not _confirm.visible:
+		_line_edit.grab_focus()
 
 
 func _confirm_pending() -> void:
@@ -173,6 +211,7 @@ func _confirm_pending() -> void:
 	_confirm.hide()
 	if action == "save":
 		_save(_pending_slot, false)
+		_focus_save_name()
 	elif action in ["load", "recover"]:
 		var result: Dictionary = _service.restore(_pending_slot, _engine, _clock,
 			_compatibility, action == "recover")

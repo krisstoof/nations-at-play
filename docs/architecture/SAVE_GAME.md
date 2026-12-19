@@ -52,6 +52,8 @@ Repository zapisuje plik `.tmp` w tym samym katalogu, zamyka go, ponownie parsuj
 
 ## Bezpieczne wczytywanie i błędy
 
+Ręczne nadpisanie istniejącego slotu wymaga niepustej nazwy kampanii. Po otwarciu menu fokus trafia do pola nazwy, a próba zapisu pustej wartości pokazuje walidację i przywraca fokus bez zmiany zapisu. Potwierdzenie wskazuje nazwę i datę kampanii, która zostanie zastąpiona; `Enter` zatwierdza, a `Escape` lub **Anuluj** pozostawia slot bez zmian. Udany zapis tworzy `.bak` z poprzedniej kampanii. Błąd zapisu jest komunikowany osobno i nie usuwa dostępnej kampanii ani jej kopii. Zasady te dotyczą slotów `slot_01`–`slot_03`; ich liczba i format zapisu nie zmieniają się.
+
 Etap przygotowania odczytuje ograniczony plik, sprawdza JSON, checksumę, wersję, metadane, kompatybilność, zegar oraz pełny stan domenowy w odizolowanej instancji silnika. Weryfikowane są wymagane pola, zachowanie znanych populacji, bilans ludności, kalendarz okresu bieżącego i ostatniego, ciągłość sald, migracje, regiony i zlecenia. Silnik buduje wszystkie `RegionState` i zlecenia w pamięci i weryfikuje relacje ID oraz równania księgowe. Dopiero pełny sukces zatwierdza stany jedną operacją świata. Niepoprawny odczyt nie zmienia bieżącej kampanii. Po zatwierdzeniu UI odświeża mapę, legendę, wybór, finanse, inwestycje, datę i zegar; reader zachowuje ten sam obiekt świata i silnika, więc nie dubluje sygnałów.
 
 Warstwy zwracają jawne kody, m.in. `FILE_NOT_FOUND`, `FILE_TOO_LARGE`, `FILE_READ_FAILED`, `FILE_WRITE_FAILED`, `INVALID_JSON`, `INVALID_FORMAT`, `UNSUPPORTED_VERSION`, `CHECKSUM_MISMATCH`, `INCOMPATIBLE_DATASET`, `INVALID_VIEW_STATE`, `INVALID_CLOCK` i `RESTORE_FAILED`. UI wyświetla krótkie komunikaty po polsku, bez stack trace.

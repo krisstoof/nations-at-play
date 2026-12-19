@@ -43,6 +43,7 @@ func _initialize() -> void:
 	_test_codec()
 	_test_round_trip_and_atomic_rejection()
 	_test_backup_recovery()
+	_test_overwrite_preserves_campaigns()
 	_test_semantic_rejections()
 	_test_mistyped_save_rejections()
 	_test_domain_backup_recovery()
@@ -307,6 +308,83 @@ func _test_backup_recovery() -> void:
 	check(not both_corrupt.available and not both_corrupt.recovery_available
 		and both_corrupt.get("backup_state") == "corrupt", "two corrupt copies are unavailable")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_overwrite_preserves_campaigns() -> void:
+	var engine := make_engine()
+	var clock := Clock.new()
+	clock.configure(engine)
+	var target_engine := make_engine()
+	var target_clock := Clock.new()
+	target_clock.configure(target_engine)
+	var compatibility := Service.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-overwrite-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	var repository = service.repository
+	var other_slots := ["slot_02", "slot_03", "quicksave"]
+	var other_metadata := {}
+	for slot: String in other_slots:
+		check(service.save(slot, engine, clock, "Untouched " + slot, compatibility).success,
+			"prepare an independent campaign in " + slot)
+		other_metadata[slot] = repository.slot_metadata(slot)
+	var state_a: Dictionary = engine.export_save_state()
+	var date_a: String = engine.get_current_date()
+	var budget_a: int = engine.get_investment_budget("PL")
+	check(service.save("slot_01", engine, clock, "Campaign A", compatibility).success,
+		"save the original campaign in an occupied slot")
+	var region_id := "R00"
+	check(engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": region_id, "scale": "SMALL"}).success,
+		"prepare a replacement campaign with an active construction")
+	for _day in 3:
+		engine.step()
+	var state_b: Dictionary = engine.export_save_state()
+	var date_b: String = engine.get_current_date()
+	var budget_b: int = engine.get_investment_budget("PL")
+	var investments_b: Array = engine.get_active_investments("PL")
+	check(date_b != date_a and budget_b != budget_a and not investments_b.is_empty(),
+		"replacement campaign has a changed date, budget and active construction")
+	check(service.save("slot_01", engine, clock, "Campaign B", compatibility).success,
+		"replace an occupied slot after advancing the campaign")
+	var candidates: Dictionary = repository.read_slot_candidates("slot_01", compatibility)
+	check(candidates.main.success and candidates.backup.success
+		and candidates.main.document.metadata.save_name == "Campaign B"
+		and candidates.main.document.metadata.game_date == date_b
+		and candidates.main.document.payload.simulation == state_b,
+		"main file contains the replacement campaign state")
+	check(candidates.backup.document.metadata.save_name == "Campaign A"
+		and candidates.backup.document.metadata.game_date == date_a
+		and candidates.backup.document.payload.simulation == state_a,
+		"backup keeps the campaign that was replaced")
+	var temp_path := ProjectSettings.globalize_path(repository.slot_path("slot_01") + ".tmp")
+	check(DirAccess.make_dir_absolute(temp_path) == OK, "prepare a controlled temporary-file write failure")
+	var failed_save: Dictionary = service.save("slot_01", engine, clock,
+		"Campaign C", compatibility)
+	check(not failed_save.success and failed_save.error == "FILE_WRITE_FAILED",
+		"temporary-file failure is reported as a save error")
+	var after_failure: Dictionary = repository.read_slot_candidates("slot_01", compatibility)
+	check(after_failure.main.success and after_failure.backup.success
+		and after_failure.main.document.metadata.save_name == "Campaign B"
+		and after_failure.backup.document.metadata.save_name == "Campaign A",
+		"failed replacement leaves both the previous main save and its backup available")
+	for slot: String in other_slots:
+		var current: Dictionary = repository.slot_metadata(slot)
+		check(current.main_metadata == other_metadata[slot].main_metadata
+			and current.backup_metadata == other_metadata[slot].backup_metadata,
+			"overwriting slot_01 leaves " + slot + " unchanged")
+	DirAccess.remove_absolute(temp_path)
+	check(service.restore("slot_01", target_engine, target_clock, compatibility).success
+		and target_engine.get_current_date() == date_b
+		and target_engine.get_investment_budget("PL") == budget_b
+		and target_engine.get_active_investments("PL") == investments_b,
+		"loading the replacement restores its date, budget and construction progress")
+	var absolute_dir := ProjectSettings.globalize_path(test_dir)
+	for filename in DirAccess.get_files_at(absolute_dir):
+		DirAccess.remove_absolute(absolute_dir.path_join(filename))
+	DirAccess.remove_absolute(absolute_dir)
 
 
 func _test_semantic_rejections() -> void:

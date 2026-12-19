@@ -480,6 +480,7 @@ func _run() -> void:
 	viewport.push_input(escape)
 	_check(not panel.visible and not runner.clock.is_paused(),
 		"Escape restores previous running state when focus was retained")
+	await _test_save_overwrite_flow(panel, main, viewport)
 	_check(_failed == 0, "all main-scene save/load integration assertions pass")
 	print("Save/load main integration: %d passed, %d failed" % [_passed, _failed])
 	viewport.queue_free()
@@ -491,6 +492,161 @@ func _run() -> void:
 			DirAccess.remove_absolute(absolute_test_dir.path_join(filename))
 		DirAccess.remove_absolute(absolute_test_dir)
 	quit(0 if _failed == 0 else 1)
+
+
+func _test_save_overwrite_flow(panel, main, viewport: SubViewport) -> void:
+	var repository = panel._service.repository
+	var engine = main.simulation_engine
+	var clock = panel._clock
+	var compatibility: Dictionary = main._save_compatibility
+	var original_viewport_size: Vector2i = viewport.size
+	var country_id: String = engine.get_country_id()
+	clock.set_paused(true)
+	var other_slots := ["slot_02", "slot_03", "quicksave"]
+	var other_metadata := {}
+	for slot: String in other_slots:
+		_check(panel._service.save(slot, engine, clock, "Untouched " + slot,
+			compatibility).success, "prepare independent campaign in " + slot)
+		other_metadata[slot] = repository.slot_metadata(slot)
+	var state_a: Dictionary = engine.export_save_state()
+	var date_a: String = engine.get_current_date()
+	_check(panel._service.save("slot_01", engine, clock, "Campaign A", compatibility).success,
+		"save the original campaign to the occupied slot fixture")
+	var existing_regions := []
+	for investment: Dictionary in engine.get_active_investments(country_id):
+		existing_regions.append(investment.get("region_id", ""))
+	var investment_region := ""
+	for candidate: String in engine.get_active_region_ids():
+		if candidate not in existing_regions:
+			investment_region = candidate
+			break
+	_check(not investment_region.is_empty(), "replacement fixture has a free region for a new construction")
+	var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": investment_region, "scale": "SMALL"}) if not investment_region.is_empty() else {"success": false}
+	_check(started.get("success", false), "prepare a replacement campaign with active construction")
+	if started.get("success", false):
+		for _day in 3:
+			engine.step()
+	var expected_b_state: Dictionary = engine.export_save_state()
+	var expected_b_date: String = engine.get_current_date()
+	var expected_b_budget: int = engine.get_investment_budget(country_id)
+	var expected_b_investments: Array = engine.get_active_investments(country_id)
+	_check(expected_b_date != date_a and not expected_b_investments.is_empty(),
+		"replacement fixture has a later date and construction progress")
+
+	panel._line_edit.text = ""
+	var escape_release := InputEventKey.new()
+	escape_release.keycode = KEY_ESCAPE
+	escape_release.pressed = false
+	viewport.push_input(escape_release)
+	await process_frame
+	panel.open_menu()
+	await process_frame
+	_check(panel._line_edit.has_focus(), "opening the save menu focuses the campaign name field")
+	viewport.size = Vector2i(1600, 900)
+	await process_frame
+	_capture_overwrite_screenshot(panel, "save-menu.png")
+	panel._slot_rows["slot_01"].save.pressed.emit()
+	_check(not panel._confirm.visible and panel._status.text == "Wpisz nazwę kampanii."
+		and panel._line_edit.has_focus(),
+		"blank campaign name explains the blocked save and returns keyboard focus to the field")
+	_check(repository.slot_metadata("slot_01").main_metadata.save_name == "Campaign A",
+		"blank name does not replace the existing campaign")
+
+	panel._line_edit.text = "Cancelled campaign"
+	panel._slot_rows["slot_01"].save.pressed.emit()
+	_check(panel._confirm.visible and panel._confirm.dialog_text.contains("Campaign A")
+		and panel._confirm.dialog_text.contains(date_a)
+		and panel._confirm.get_ok_button().has_focus(),
+		"overwrite confirmation identifies the save name and date being replaced")
+	await process_frame
+	_capture_overwrite_screenshot(panel._confirm, "overwrite-confirmation.png")
+	panel._confirm.get_cancel_button().pressed.emit()
+	await process_frame
+	_check(not panel._confirm.visible and panel._line_edit.has_focus()
+		and repository.slot_metadata("slot_01").main_metadata.save_name == "Campaign A",
+		"Cancel returns focus to the name field and keeps the old campaign available")
+	panel._line_edit.text = "Escape cancelled campaign"
+	panel._slot_rows["slot_01"].save.pressed.emit()
+	_check(panel.handle_escape() and not panel._confirm.visible
+		and repository.slot_metadata("slot_01").main_metadata.save_name == "Campaign A",
+		"Escape cancels the overwrite confirmation without changing the old campaign")
+
+	panel._line_edit.text = "Campaign B"
+	panel._slot_rows["slot_01"].save.pressed.emit()
+	_check(panel._confirm.visible, "named overwrite asks for confirmation")
+	panel._confirm.get_ok_button().pressed.emit()
+	await process_frame
+	var replaced: Dictionary = repository.read_slot_candidates("slot_01", compatibility)
+	_check(replaced.main.success and replaced.backup.success
+		and replaced.main.document.metadata.save_name == "Campaign B"
+		and replaced.main.document.metadata.game_date == expected_b_date
+		and replaced.main.document.payload.simulation == expected_b_state,
+		"confirmed overwrite writes the changed campaign state")
+	_check(clock.is_paused(), "manual overwrite succeeds while the campaign is paused")
+	_check(replaced.backup.document.metadata.save_name == "Campaign A"
+		and replaced.backup.document.metadata.game_date == date_a
+		and replaced.backup.document.payload.simulation == state_a,
+		"confirmed overwrite keeps the previous campaign in .bak")
+	panel._confirm.get_ok_button().pressed.emit()
+	var after_repeat: Dictionary = repository.read_slot_candidates("slot_01", compatibility)
+	_check(after_repeat.main.document.metadata.save_name == "Campaign B"
+		and after_repeat.backup.document.metadata.save_name == "Campaign A",
+		"a repeated confirmation callback cannot overwrite the backup again")
+
+	engine.step()
+	await process_frame
+	panel._slot_rows["slot_01"].load.pressed.emit()
+	_check(panel._confirm.visible, "loading the replacement campaign asks for confirmation")
+	panel._confirm.get_ok_button().pressed.emit()
+	await process_frame
+	_check(engine.get_current_date() == expected_b_date
+		and engine.get_investment_budget(country_id) == expected_b_budget
+		and engine.get_active_investments(country_id) == expected_b_investments,
+		"reading Campaign B restores the date, budget and construction progress")
+
+	panel.open_menu()
+	var temporary_path := ProjectSettings.globalize_path(repository.slot_path("slot_01") + ".tmp")
+	_check(DirAccess.make_dir_absolute(temporary_path) == OK,
+		"prepare a controlled temporary-file failure without touching player saves")
+	panel._line_edit.text = "Campaign C"
+	panel._slot_rows["slot_01"].save.pressed.emit()
+	if panel._confirm.visible:
+		panel._confirm.get_ok_button().pressed.emit()
+	_check(panel._status.text == "Nie udało się zapisać gry: błąd zapisu."
+		and repository.slot_metadata("slot_01").main_metadata.save_name == "Campaign B",
+		"write failure is distinct from name validation and preserves Campaign B")
+	await process_frame
+	_capture_overwrite_screenshot(panel, "write-error.png")
+	var after_failure: Dictionary = repository.read_slot_candidates("slot_01", compatibility)
+	_check(after_failure.main.success and after_failure.backup.success
+		and after_failure.main.document.metadata.save_name == "Campaign B"
+		and after_failure.backup.document.metadata.save_name == "Campaign A",
+		"failed overwrite leaves the main campaign and its backup accessible")
+	for slot: String in other_slots:
+		var current: Dictionary = repository.slot_metadata(slot)
+		_check(current.main_metadata == other_metadata[slot].main_metadata
+			and current.backup_metadata == other_metadata[slot].backup_metadata,
+			"overwrite attempt leaves " + slot + " unchanged")
+	DirAccess.remove_absolute(temporary_path)
+	viewport.size = original_viewport_size
+
+
+func _capture_overwrite_screenshot(source: Viewport, filename: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var absolute_directory := ProjectSettings.globalize_path("res://artifacts/pr-83-save-overwrite")
+	var directory_error := DirAccess.make_dir_recursive_absolute(absolute_directory)
+	_check(directory_error == OK or directory_error == ERR_ALREADY_EXISTS,
+		"create save overwrite screenshot directory")
+	if directory_error != OK and directory_error != ERR_ALREADY_EXISTS:
+		return
+	var texture := source.get_texture()
+	if texture == null:
+		return
+	var image := texture.get_image()
+	_check(image.save_png(absolute_directory.path_join(filename)) == OK,
+		"save overwrite UI screenshot " + filename)
 
 
 func _test_zoom_label_layout(main, changes, region_id: String) -> void:
