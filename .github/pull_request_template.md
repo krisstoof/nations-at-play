@@ -25,5 +25,8 @@ Czy po zniknięciu powiadomienia można odnaleźć wynik z innego regionu? Jak s
 - Jeśli dotyczy, pomiar wydajności i zgodność zapisów
 - Jeśli dotyczy, zrzuty UI i kroki testu gracza
 
+## Kolejna rewizja
+<!-- Przy poprawkach podaj poprzednio oceniony SHA, nowy SHA, rozwiązane uwagi i wyniki ponownych testów. Aktualizuj tabelę odbioru w miejscu. -->
+
 ## Przegląd własny
 Ryzyko regresji, poprawki po przeglądzie, aktualizacja dokumentacji, ograniczenia i następny krok.
