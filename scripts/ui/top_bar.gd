@@ -5,7 +5,7 @@ signal speed_requested(speed: int)
 signal step_requested
 signal event_requested
 signal game_menu_requested
-signal investment_reports_requested
+signal event_journal_requested
 
 const Money = preload("res://scripts/ui/finance_format.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
@@ -14,7 +14,7 @@ const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd
 var _country := Label.new()
 var _date := Label.new()
 var _finance_button := Button.new()
-var _investment_reports_button := Button.new()
+var _event_journal_button := Button.new()
 var _game_menu := Button.new()
 var _finance_panel := PopupPanel.new()
 var _finance_values: Array[Label] = []
@@ -58,9 +58,10 @@ func _ready() -> void:
 	game_menu.tooltip_text = "Zapis i odczyt gry"
 	game_menu.pressed.connect(func() -> void: game_menu_requested.emit())
 	row.add_child(game_menu)
-	_investment_reports_button.text = "Wyniki inwestycji"
-	_investment_reports_button.pressed.connect(func() -> void: investment_reports_requested.emit())
-	row.add_child(_investment_reports_button)
+	_event_journal_button.text = "Dziennik"
+	_event_journal_button.tooltip_text = "Dziennik zdarzeń (J)"
+	_event_journal_button.pressed.connect(func() -> void: event_journal_requested.emit())
+	row.add_child(_event_journal_button)
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -157,10 +158,6 @@ func _ready() -> void:
 
 func set_country(country_name: String) -> void:
 	_country.text = country_name
-
-
-func set_investment_reports_visible(visible: bool) -> void:
-	_investment_reports_button.visible = visible
 
 
 func configure_finances(reader, country_id: String) -> void:

@@ -16,7 +16,7 @@ const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd"
 const SimulationRunner = preload("res://scripts/simulation_runner.gd")
 const SaveGameService = preload("res://scripts/save/save_game_service.gd")
 const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
-const InvestmentReportPanel = preload("res://scripts/ui/investment_completion_report_panel.gd")
+const EventJournalPanel = preload("res://scripts/ui/event_journal_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
@@ -46,7 +46,7 @@ var _meters_per_map_unit := 0.0
 var _population_cache := {}
 var _investment_notice: VBoxContainer
 var _investment_notice_scroll: ScrollContainer
-var _investment_report_panel: InvestmentReportPanel
+var _event_journal_panel: EventJournalPanel
 var _pending_investment_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
 var _finance_refresh_queued := false
@@ -220,20 +220,20 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_investment_notice.child_exiting_tree.connect(func(_child):
 		if _investment_notice.get_child_count() <= 1:
 			_investment_notice_scroll.hide())
-	$TopBar.investment_reports_requested.connect(_open_investment_reports)
-	_investment_report_panel = InvestmentReportPanel.new()
-	_investment_report_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_investment_report_panel.position = Vector2(-280, -230)
-	_investment_report_panel.z_index = 30
-	add_child(_investment_report_panel)
-	_investment_report_panel.show_region_requested.connect(_show_investment_report_region)
+	$TopBar.event_journal_requested.connect(_toggle_event_journal)
+	_event_journal_panel = EventJournalPanel.new()
+	_event_journal_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_event_journal_panel.z_index = 30
+	add_child(_event_journal_panel)
+	_event_journal_panel.show_region_requested.connect(_show_investment_report_region)
+	_event_journal_panel.layout_in_viewport(size)
 	simulation_engine.investment_completed.connect(func(order):
 		var definition = data.get_catalog().get_region(order.region_id)
 		var notice := Label.new()
 		notice.add_to_group("investment_completion_notifications")
 		notice.mouse_filter = Control.MOUSE_FILTER_STOP
 		notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		notice.text = "%s: inwestycja ukończona · otwórz raport" % definition.name
+		notice.text = "%s: inwestycja ukończona · otwórz dziennik" % definition.name
 		notice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var report_id: String = order.order_id
 		notice.gui_input.connect(func(event):
@@ -257,6 +257,10 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if map_mode_controller.configure(data.get_catalog(), renderer, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
+	simulation_engine.date_changed.connect(func(value: String) -> void:
+		if _event_journal_panel != null:
+			_event_journal_panel.set_current_date(value)
+	)
 	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.queue_refresh_selected_state())
 	simulation_engine.month_closed.connect(func(_summary): _refresh_population_change())
 	map_mode_controller.mode_changed.connect(_on_map_mode_changed)
@@ -333,8 +337,7 @@ func _flush_investment_report_batch() -> void:
 	var reports := _pending_investment_reports
 	_pending_investment_reports = []
 	_report_batch_count += 1
-	_investment_report_panel.add_reports(reports)
-	$TopBar.set_investment_reports_visible(_investment_report_panel.has_reports())
+	_event_journal_panel.add_reports(reports)
 	map_change_overlay.show_reports(reports)
 
 
@@ -489,6 +492,8 @@ func _panel_width() -> float:
 
 
 func _on_main_resized() -> void:
+	if _event_journal_panel != null:
+		_event_journal_panel.layout_in_viewport(size)
 	if region_info_panel == null:
 		return
 	_layout_hud()
@@ -579,10 +584,9 @@ func _on_region_selection_changed(_previous_region_id: String, current_region_id
 	_schedule_selected_region_reveal()
 
 
-func _open_investment_reports() -> void:
-	if _investment_report_panel != null and _investment_report_panel.has_reports():
-		_investment_report_panel.show()
-		_investment_report_panel.move_to_front()
+func _toggle_event_journal() -> void:
+	if _event_journal_panel != null:
+		_event_journal_panel.toggle_panel()
 
 
 func _sync_investment_reports() -> void:
@@ -590,29 +594,31 @@ func _sync_investment_reports() -> void:
 	# Keep the queued flag while its deferred flush is still outstanding; that callback
 	# will reset it and can consume only reports emitted after this synchronization.
 	_pending_investment_reports.clear()
-	if _investment_report_panel == null:
+	if _event_journal_panel == null:
 		return
 	var reports: Array[Dictionary] = simulation_engine.get_investment_completion_reports()
-	_investment_report_panel.configure(simulation_engine._catalog, reports)
-	_investment_report_panel.hide()
-	$TopBar.set_investment_reports_visible(not reports.is_empty())
+	_event_journal_panel.configure(simulation_engine._catalog, reports,
+		simulation_engine.get_country_id(), simulation_engine.get_active_region_ids(),
+		simulation_engine.get_current_date())
 	for child in _investment_notice.get_children():
 		child.queue_free()
 
 
 func _open_investment_report(report_id: String) -> void:
-	if _investment_report_panel == null:
+	if _event_journal_panel == null:
 		return
-	_investment_report_panel.select_report(report_id)
-	_investment_report_panel.show()
-	_investment_report_panel.move_to_front()
+	if _event_journal_panel.select_report(report_id):
+		_event_journal_panel.open_panel()
 
 
 func _show_investment_report_region(report: Dictionary) -> void:
-	if selection_controller == null:
+	if selection_controller == null or _event_journal_panel == null:
 		return
-	var region_id: String = report.region_id
-	_investment_report_panel.hide()
+	var region_id := str(report.get("region_id", ""))
+	if not simulation_engine.get_active_region_ids().has(region_id) \
+			or renderer.get_region(region_id) == null:
+		return
+	_event_journal_panel.close_panel()
 	selection_controller.get_selection_state().select(region_id)
 	map_change_overlay.show_report(report, true)
 	_reveal_generation += 1
@@ -771,6 +777,12 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var focus := get_viewport().gui_get_focus_owner()
+	if event.is_action_pressed("toggle_event_journal"):
+		if focus is LineEdit or focus is TextEdit:
+			return
+		_toggle_event_journal()
+		get_viewport().set_input_as_handled()
+		return
 	if event.keycode in [KEY_F5, KEY_F9] and (focus is LineEdit or focus is TextEdit):
 		return
 	if event.keycode == KEY_F5:
@@ -787,8 +799,8 @@ func _input(event: InputEvent) -> void:
 		if _save_panel.handle_escape():
 			get_viewport().set_input_as_handled()
 			return
-		if _investment_report_panel != null and _investment_report_panel.visible:
-			_investment_report_panel.hide()
+		if _event_journal_panel != null and _event_journal_panel.visible:
+			_event_journal_panel.close_panel()
 			get_viewport().set_input_as_handled()
 			return
 		if $TopBar.close_finances():

@@ -7,7 +7,7 @@ const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const Snapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
 const SimulationRunner = preload("res://scripts/simulation_runner.gd")
-const ReportPanel = preload("res://scripts/ui/investment_completion_report_panel.gd")
+const ReportPanel = preload("res://scripts/ui/event_journal_panel.gd")
 
 const RUNS := 3
 const REGION_COUNT := 16
@@ -147,9 +147,9 @@ func _measure_history_size(history_count: int) -> void:
 		panel_batch_samples.append(float(panel._last_batch_update_usec))
 		static_memory_samples.append(OS.get_static_memory_usage())
 		if engine.get_investment_completion_reports().size() != history_count + REGION_COUNT \
-				or panel._reports.size() != history_count + REGION_COUNT:
+				or panel.get_reports().size() != history_count + REGION_COUNT:
 			_fail("report history count mismatch for benchmark %d" % history_count)
-		var report_count := panel._reports.size()
+		var report_count: int = panel.get_reports().size()
 		var table_cells := panel._table.get_child_count()
 		var created_cells := panel._table_cell_creation_count
 		var list_rebuilds := panel._list_rebuild_count
@@ -157,7 +157,7 @@ func _measure_history_size(history_count: int) -> void:
 		var report_batches := sink.flush_count
 		var max_table_children: int = maxi(table_cells, sink.maximum_table_children)
 		var expected_batches := int(history_count / REGION_COUNT) + 1
-		if created_cells != 20 or table_cells != 20 or list_rebuilds != 1 \
+		if created_cells != 20 or table_cells != 20 or list_rebuilds != 0 \
 				or detail_renders != 0 or report_batches != expected_batches:
 			_fail("hidden report UI did not preserve its fixed controls and batch count")
 		runner.queue_free()

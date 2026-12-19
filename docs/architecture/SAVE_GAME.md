@@ -30,6 +30,8 @@ Silnik eksportuje datę scenariusza, datę bieżącą, indeks kroku, częściowy
 
 Klucz `investment_completion_reports` jest opcjonalny przy odczycie. Starszy zapis bez tego klucza pozostaje zgodny i dostaje pustą historię raportów; brakujących raportów ani danych ekonomicznych nie odtwarza się wstecz. Nowe zapisy zachowują raporty przy dalszym odczycie i zapisie. Region przechowuje właściciela, kontrolującego, infrastrukturę, znaną lub nieznaną populację, pokrycie zdolności pracy, rezerwacje, powiązane aktywne zlecenia i aktualną pojemność mieszkaniową. Populacja zero pozostaje różna od braku pomiaru.
 
+Dziennik nie dodaje drugiego zapisanego rejestru zdarzeń ani nie zmienia schematu raportu. Po wczytaniu interfejs odtwarza wpisy, nazwy regionów, skróty i sortowanie z `investment_completion_reports` oraz bieżącego katalogu regionów. Wyszukiwanie, filtry, sort, strona, fokus, zaznaczenie i otwarty raport są stanem tymczasowym interfejsu; przy zmianie kampanii dziennik jest konfigurowany od nowa i nie zachowuje selekcji z poprzedniego zapisu.
+
 Aktywne inwestycje odtwarzane są jako zapisane zlecenia. Odczyt nie wykonuje komendy zakupu, nie pobiera ponownie kosztu, nie resetuje postępu i nie nakłada efektu. `WorldState.initialize()` nadal odrzuca zlecenia w nowym scenariuszu; kontrolowane odtworzenie waliduje regiony i zlecenia, a następnie używa batchowego `replace_region_states()` przed oddaniem stanu UI.
 
 Finanse walidują saldo otwarcia plus zmianę netto równe saldu zamknięcia oraz wpływy inwestycyjne minus wydatki równe zmianie netto. Zamknięte dni nie są księgowane przy odczycie. Pochodne prognozy ekonomiczne wylicza istniejący kalkulator.

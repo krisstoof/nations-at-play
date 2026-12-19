@@ -9,7 +9,7 @@ const PopulationState = preload("res://scripts/domain/population/population_stat
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const ClockTests = preload("res://tests/simulation/run_clock_tests.gd")
 const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
-const InvestmentReportPanel = preload("res://scripts/ui/investment_completion_report_panel.gd")
+const EventJournalPanel = preload("res://scripts/ui/event_journal_panel.gd")
 const MapModeSpy = preload("res://tests/ui/map_mode_refresh_spy.gd")
 const InvestmentEngineSpy = preload("res://tests/ui/investment_engine_spy.gd")
 const InvestmentPanelSpy = preload("res://tests/ui/infrastructure_panel_spy.gd")
@@ -70,6 +70,35 @@ func _run() -> void:
 	var selector: MapModeSelector = main.map_mode_selector
 	var territory: RegionInfoPanel = main.region_info_panel
 	var selection = main.selection_controller.get_selection_state()
+	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().is_empty(),
+		"event journal remains available in a campaign with no completed projects")
+	top._event_journal_button.pressed.emit()
+	await _settle()
+	_check(main._event_journal_panel.visible and main._event_journal_panel._empty_message.visible,
+		"empty journal opens and explains where future events will appear")
+	await _capture_event_journal(viewport, "01-empty-1280x720.png")
+	var journal_key := InputEventKey.new()
+	journal_key.keycode = KEY_J
+	journal_key.physical_keycode = KEY_J
+	journal_key.pressed = true
+	var journal_escape := InputEventKey.new()
+	journal_escape.keycode = KEY_ESCAPE
+	journal_escape.pressed = true
+	main._input(journal_key)
+	_check(main._event_journal_panel.visible, "J does not toggle the journal while search has text focus")
+	journal_key.echo = true
+	main._event_journal_panel._search.release_focus()
+	main._input(journal_key)
+	_check(main._event_journal_panel.visible, "key repeat does not toggle the event journal")
+	journal_key.echo = false
+	main._input(journal_escape)
+	_check(not main._event_journal_panel.visible and not main._save_panel.visible,
+		"Escape closes the journal before opening the game menu")
+	main._input(journal_key)
+	_check(main._event_journal_panel.visible, "J opens the event journal")
+	main._event_journal_panel._search.release_focus()
+	main._input(journal_key)
+	_check(not main._event_journal_panel.visible, "J toggles the event journal closed without text focus")
 	var region_id := "PL-ADM1-28" if real else Fixture.ID
 	var other_id := "PL-ADM1-04"
 	_check(top.get_theme_stylebox("panel") == bottom.get_theme_stylebox("panel"), "bars share the theme")
@@ -287,33 +316,56 @@ func _run() -> void:
 		"last month finance summary includes taxes, net change and completeness")
 	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
-	await _verify_investment_notice_mouse(viewport, main)
-	_check(top._investment_reports_button.visible and main._investment_report_panel.get_reports().size() == 1,
+	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().size() == 1,
 		"completed investment has persistent report access after notification")
+	_check(main._event_journal_panel._list.get_item_count() == 1
+		and main._event_journal_panel._list.get_item_text(0).contains("Mała · +2 pkt"),
+		"the completed report appears as one compact event row")
+	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
+	var actual_notice: Control = main._investment_notice.get_child(0)
+	main._event_journal_panel.open_panel()
+	main._event_journal_panel._search.text = "no-matching-region"
+	main._event_journal_panel._on_search_changed(main._event_journal_panel._search.text)
+	await _settle()
+	_check(main._event_journal_panel.get_result_count() == 0,
+		"search can hide the report while the completion notification remains active")
+	await _capture_event_journal(viewport, "02-no-results-1600x900.png")
+	main._event_journal_panel.close_panel()
+	_push_click(viewport, actual_notice.get_global_rect().get_center())
+	await _settle()
+	_check(main._event_journal_panel.visible
+		and main._event_journal_panel._selected_report_id == str(first_report.report_id)
+		and main._event_journal_panel.get_result_count() == 1
+		and main._event_journal_panel._search.text.is_empty(),
+		"clicking a completion notification opens its exact historical report")
+	await _capture_event_journal(viewport, "03-notification-opens-report-1600x900.png")
+	main._event_journal_panel.close_panel()
+	await _verify_investment_notice_mouse(viewport, main)
 	_diag("first-completion", main)
-	var parallel_report_panel := InvestmentReportPanel.new()
+	var parallel_report_panel := EventJournalPanel.new()
 	main.add_child(parallel_report_panel)
 	parallel_report_panel.configure(main.simulation_engine._catalog, [])
-	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
 	var completed_campaign: Dictionary = main.simulation_engine.export_save_state()
 	var old_campaign: Dictionary = before_completion.duplicate(true)
 	old_campaign.erase("investment_completion_reports")
 	_check(main.simulation_engine.restore_save_state(old_campaign) == OK, "restore old save without reports")
 	main._restore_view_state({})
-	_check(main._investment_report_panel.get_reports().is_empty() and not top._investment_reports_button.visible
-		and not main._investment_report_panel.visible and main._investment_report_panel._details.text.is_empty(),
+	_check(main._event_journal_panel.get_reports().is_empty() and top._event_journal_button.visible
+		and not main._event_journal_panel.visible
+		and main._event_journal_panel._details.text.contains("Brak raportu"),
 		"loading old campaign clears report UI")
 	_check(main.simulation_engine.restore_save_state(completed_campaign) == OK, "restore campaign with report")
 	main._restore_view_state({})
-	_check(main._investment_report_panel.get_reports().size() == 1 and top._investment_reports_button.visible,
+	_check(main._event_journal_panel.get_reports().size() == 1 and top._event_journal_button.visible,
 		"loading completed campaign replaces report history")
 	_check(main.simulation_engine.restore_save_state(before_completion) == OK, "switch back to active campaign")
 	main._restore_view_state({})
 	for i in 30:
 		main.simulation_engine.step()
 	await process_frame
-	_check(main._investment_report_panel.get_reports().size() == 1
-		and main.simulation_engine.get_investment_completion_reports().size() == 1,
+	_check(main._event_journal_panel.get_reports().size() == 1
+		and main.simulation_engine.get_investment_completion_reports().size() == 1
+		and main._event_journal_panel._list.get_item_count() == 1,
 		"completion after restoring active campaign creates one fresh report")
 	parallel_report_panel.add_report(first_report)
 	var second_report: Dictionary = first_report.duplicate(true)
@@ -334,11 +386,42 @@ func _run() -> void:
 	_check(parallel_report_panel.get_reports().size() == 18
 		and parallel_report_panel._list.get_item_count() == 18,
 		"batched report arrivals append every item without replacing history")
+	_check(parallel_report_panel._list.get_item_text(0).contains("Mała · +2 pkt"),
+		"journal rows show a readable short scale and signed infrastructure change")
 	_check(parallel_report_panel._table.get_child_count() == 20
 		and parallel_report_panel._table_cell_creation_count == 20
 		and parallel_report_panel._list_rebuild_count == rebuild_count
 		and parallel_report_panel._detail_render_count == render_count,
 		"hidden report panel reuses table cells and skips unnecessary detail renders")
+	var page_batch: Array[Dictionary] = []
+	for index in 185:
+		var report: Dictionary = first_report.duplicate(true)
+		report.report_id = "event-journal-page-%03d" % index
+		report.order_id = report.report_id
+		if index % 2 == 1:
+			report.investment_scale = "LARGE"
+		page_batch.append(report)
+	parallel_report_panel.add_reports(page_batch)
+	_check(parallel_report_panel.get_reports().size() == 203
+		and parallel_report_panel.get_page_count() == 3
+		and parallel_report_panel.get_page_entries().size() == 100
+		and parallel_report_panel._list.get_item_count() == 100,
+		"a 203-event journal shows exactly 100 rows on its first page")
+	parallel_report_panel._change_page(2)
+	_check(parallel_report_panel.get_page_entries().size() == 100
+		and parallel_report_panel._current_page == 2,
+		"the second journal page contains the next 100 events")
+	parallel_report_panel._change_page(3)
+	_check(parallel_report_panel.get_page_entries().size() == 3
+		and parallel_report_panel._list.get_item_count() == 3,
+		"the final journal page contains only the remaining events")
+	parallel_report_panel._change_page(1)
+	parallel_report_panel._scale_filter.select(1)
+	parallel_report_panel._on_scale_filter_selected(1)
+	_check(parallel_report_panel.get_result_count() > 0
+		and parallel_report_panel.get_result_count() < 203,
+		"the visible investment-scale selector filters a long journal")
+	parallel_report_panel._clear_filters()
 	parallel_report_panel.select_report(first_report.report_id)
 	parallel_report_panel.show()
 	await process_frame
@@ -352,15 +435,16 @@ func _run() -> void:
 		and parallel_report_panel._detail_render_count == renders_after_open,
 		"visible report selection persists and an unchanged selection is not rendered twice")
 	parallel_report_panel.free()
-	top._investment_reports_button.pressed.emit()
+	top._event_journal_button.pressed.emit()
 	await _settle()
-	_check(main._investment_report_panel.visible and main._investment_report_panel._title.text.contains("Ukończono inwestycję"),
+	_check(main._event_journal_panel.visible and main._event_journal_panel._title.text.contains("Ukończono inwestycję"),
 		"persistent button reopens report after notification")
-	main._investment_report_panel._show_region_button.pressed.emit()
+	main._event_journal_panel._show_region_button.pressed.emit()
 	_check(main.selection_controller.get_selected_region_id() == region_id,
 		"report can navigate to the correct selected region")
 	_check(main.region_info_controller.is_open(), "report opens the selected region panel")
 	await _settle()
+	await _capture_event_journal(viewport, "04-map-region-from-report-1600x900.png")
 	# The offline fixture contains only one region whose bounds equal the whole map.
 	# Add surrounding map space so that panning can move this region out of view.
 	var original_map_bounds: Rect2 = main.camera.camera_state.map_bounds
@@ -375,15 +459,15 @@ func _run() -> void:
 		main.camera.pan_by(Vector2(200000, 200000))
 		outside = not main.camera.get_visible_map_rect().intersects(selected_bounds)
 	_check(outside, "selected region moved completely outside camera")
-	top._investment_reports_button.pressed.emit()
-	main._investment_report_panel._show_region_button.pressed.emit()
+	top._event_journal_button.pressed.emit()
+	main._event_journal_panel._show_region_button.pressed.emit()
 	await _settle()
 	_check(main.camera.get_visible_map_rect().intersects(selected_bounds), "show region reveals already selected region")
 	_check(main.camera.map_to_screen(selected_bounds.get_center()).distance_to(main.camera.camera_state.fit_rect.get_center()) < 2.0,
 		"show region centers selected region within available camera area")
-	top._investment_reports_button.pressed.emit()
+	top._event_journal_button.pressed.emit()
 	main._input(escape)
-	_check(not main._investment_report_panel.visible and main.region_info_controller.is_open()
+	_check(not main._event_journal_panel.visible and main.region_info_controller.is_open()
 		and main.selection_controller.get_selected_region_id() == region_id, "Escape closes report while retaining region panel and selection")
 	main.camera.camera_state.map_bounds = original_map_bounds
 	main.camera.reset_view()
@@ -395,36 +479,38 @@ func _run() -> void:
 	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		viewport.size = resolution
 		main._queue_investment_notice_layout()
-		top._investment_reports_button.pressed.emit()
+		top._event_journal_button.pressed.emit()
 		await _settle()
+		if resolution in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]:
+			await _capture_event_journal(viewport, "journal-%dx%d.png" % [resolution.x, resolution.y])
 		var notice_rect: Rect2 = main._investment_notice_scroll.get_global_rect()
 		_check(viewport.get_visible_rect().encloses(notice_rect), "notifications fit viewport %s" % resolution)
 		for obstacle in [top, selector, territory, main.status, bottom]:
 			if obstacle.visible:
 				_check(not notice_rect.intersects(obstacle.get_global_rect()), "notifications avoid overlay %s at %s" % [obstacle.name, resolution])
 		if "--capture" in OS.get_cmdline_user_args():
-			main._investment_report_panel.hide()
+			main._event_journal_panel.hide()
 			await RenderingServer.frame_post_draw
-			var notice_path := "res://.godot/investment-notices-%dx%d.png" % [resolution.x, resolution.y]
+			var notice_path := "res://artifacts/pr-81-event-journal/notifications-%dx%d.png" % [resolution.x, resolution.y]
 			_check(viewport.get_texture().get_image().save_png(notice_path) == OK, "%s notices screenshot" % resolution)
-			main._investment_report_panel.show()
-		var report_rect: Rect2 = top._investment_reports_button.get_global_rect()
+			main._event_journal_panel.show()
+		var report_rect: Rect2 = top._event_journal_button.get_global_rect()
 		_check(top.get_global_rect().encloses(report_rect), "reports button inside top bar %s" % resolution)
 		for control in [top._game_menu, top._finance_button, top._date, top._pause, top._step] + top._speeds.values():
 			_check(not report_rect.intersects(control.get_global_rect()), "reports button does not overlap %s at %s" % [control.name, resolution])
 			if not viewport.get_visible_rect().encloses(control.get_global_rect()):
 				print("OUT OF BOUNDS %s %s" % [control.name, str(control.get_global_rect())])
 			_check(viewport.get_visible_rect().encloses(control.get_global_rect()), "top bar control accessible at %s" % resolution)
-		_check(viewport.get_visible_rect().encloses(main._investment_report_panel.get_global_rect()),
+		_check(viewport.get_visible_rect().encloses(main._event_journal_panel.get_global_rect()),
 			"investment report fits %s" % resolution)
-		_check(main._investment_report_panel._signed(1) == "+1",
+		_check(main._event_journal_panel._signed(1) == "+1",
 			"small non-zero report deltas retain their sign and value")
 		if "--capture" in OS.get_cmdline_user_args():
 			await RenderingServer.frame_post_draw
-			var path := "res://.godot/investment-report-%dx%d.png" % [resolution.x, resolution.y]
+			var path := "res://artifacts/pr-81-event-journal/details-%dx%d.png" % [resolution.x, resolution.y]
 			_check(viewport.get_texture().get_image().save_png(path) == OK, "%s report screenshot" % resolution)
-		main._investment_report_panel.hide()
-	main._investment_report_panel.hide()
+		main._event_journal_panel.hide()
+	main._event_journal_panel.hide()
 	await _test_investment_quote_layout(viewport, main, territory, selection, region_id)
 	if real:
 		_diag("before-parallel-refresh", main)
@@ -449,9 +535,9 @@ func _diag(stage: String, main) -> void:
 		return
 	print("HUD_DIAG stage=%s date=%s step=%d reports=%d notices=%d markers=%d table_cells=%d" % [
 		stage, main.simulation_engine.get_current_date(), main.simulation_engine.get_step_index(),
-		main._investment_report_panel.get_reports().size(),
+		main._event_journal_panel.get_reports().size(),
 		main._investment_notice.get_child_count(),
-		main.map_change_overlay._effects.size(), main._investment_report_panel._table.get_child_count()])
+		main.map_change_overlay._effects.size(), main._event_journal_panel._table.get_child_count()])
 
 
 func _test_investment_quote_layout(viewport: SubViewport, main, territory, selection, region_id: String) -> void:
@@ -618,6 +704,19 @@ func _push_click(viewport: Viewport, point: Vector2) -> void:
 		event.position = point
 		event.global_position = point
 		viewport.push_input(event, true)
+
+
+func _capture_event_journal(viewport: SubViewport, filename: String) -> void:
+	if "--capture" not in OS.get_cmdline_user_args():
+		return
+	await RenderingServer.frame_post_draw
+	var directory := ProjectSettings.globalize_path("res://artifacts/pr-81-event-journal")
+	var directory_error := DirAccess.make_dir_recursive_absolute(directory)
+	_check(directory_error == OK, "create event journal screenshot directory")
+	var path := directory.path_join(filename)
+	var image := viewport.get_texture().get_image()
+	_check(image.get_size() == viewport.size, "event journal screenshot has requested viewport dimensions")
+	_check(image.save_png(path) == OK, "save event journal screenshot %s" % filename)
 
 
 func _check_label_exclusions(main: Control) -> void:

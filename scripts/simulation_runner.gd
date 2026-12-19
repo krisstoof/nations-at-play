@@ -22,7 +22,8 @@ func configure(engine, top_bar) -> Error:
 	for binding in [["time_pause", KEY_SPACE], ["time_speed_1", KEY_1],
 			["time_speed_2", KEY_2], ["time_speed_3", KEY_3],
 			["time_speed_4", KEY_4], ["time_speed_5", KEY_5],
-			["time_step", KEY_N], ["time_advance_event", KEY_E]]:
+			["time_step", KEY_N], ["time_advance_event", KEY_E],
+			["toggle_event_journal", KEY_J]]:
 		if not InputMap.has_action(binding[0]):
 			InputMap.add_action(binding[0])
 		var key := InputEventKey.new()

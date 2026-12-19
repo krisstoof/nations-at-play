@@ -53,7 +53,7 @@ python tools/run_tests.py --real
 python tools/run_tests.py --benchmarks
 ```
 
-`--real` używa wyłącznie lokalnego `data/generated/prg-pl-2025`; nie pobiera danych. Gdy pakietu nie ma lub nie można go odczytać, testy rzeczywistych danych otrzymują status SKIP. `--benchmarks` uruchamia pełne, kosztowne przebiegi dla 380 i 1000 regionów oraz dedykowane benchmarki gospodarki, migracji, save/load i szybkości symulacji. Benchmark zegara porównuje pięć poziomów tempa i zdarzenia inwestycyjne; jego zakres, mediany i ograniczenia opisuje [raport szybkości](SIMULATION_SPEED_BENCHMARK.md). Domyślne testy zachowują lekkie sprawdzenia poprawności katalogów 380 i 1000 regionów, wykonując dla nich po jednym kroku symulacji.
+`--real` używa wyłącznie lokalnego `data/generated/prg-pl-2025`; nie pobiera danych. Gdy pakietu nie ma lub nie można go odczytać, testy rzeczywistych danych otrzymują status SKIP. `--benchmarks` uruchamia pełne, kosztowne przebiegi dla 380 i 1000 regionów oraz dedykowane benchmarki gospodarki, migracji, save/load, szybkości symulacji i dziennika zdarzeń. Benchmark dziennika mierzy 100, 500, 1000 i 5000 wpisów, po trzy przebiegi dla rozdzielczości 1280×720, 1600×900 i 1920×1080; raportuje medianę, rozrzut, koszt interakcji, pamięć i liczbę węzłów. Benchmark zegara porównuje pięć poziomów tempa i zdarzenia inwestycyjne; jego zakres, mediany i ograniczenia opisuje [raport szybkości](SIMULATION_SPEED_BENCHMARK.md). Domyślne testy zachowują lekkie sprawdzenia poprawności katalogów 380 i 1000 regionów, wykonując dla nich po jednym kroku symulacji.
 
 Testy Python GIS wymagają Python 3 oraz pakietów `numpy`, `pyproj`, `pyshp` i `shapely`; wskazówki instalacji znajdują się w [tools/gis/README.md](../../tools/gis/README.md). Jeżeli interpreter lub pakiety GIS są niedostępne, runner raportuje SKIP tej opcjonalnej części. Testy runnera używają wyłącznie biblioteki standardowej Pythona.
 
@@ -61,7 +61,22 @@ Wersja zweryfikowana w tym repozytorium: Godot 4.8 oraz Python 3.12.13.
 
 ## Przykład finansów na lokalnej mapie
 
-W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `godot --headless --path . --script res://tests/ui/check_finance_real.gd`. Test rozpoczyna dwie inwestycje w pauzie, ogląda trzeci region, uruchamia czas 4× i porównuje przebieg ciągły z odczytem w połowie budowy. Sprawdza koszt, dwa raporty dostępne po wygaśnięciu powiadomień, przycisk raportów, kamerę i zaznaczenie. Tymczasowy zapis trafia wyłącznie do odrębnego katalogu w `.godot`. To test automatyczny, a nie sesja gracza ani pełny zestaw `--real`.
+W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `godot --headless --path . --script res://tests/ui/check_finance_real.gd`. Test rozpoczyna dwie inwestycje w pauzie, ogląda trzeci region, uruchamia czas 4× i porównuje przebieg ciągły z odczytem w połowie budowy. Sprawdza koszt, dwa raporty dostępne po wygaśnięciu powiadomień, przycisk dziennika, kamerę i zaznaczenie. `tests/ui/run_game_hud_tests.gd` sprawdza też pustą historię, skróty, filtry, wybór i bezpośrednie otwarcie raportu z powiadomienia. Tymczasowy zapis trafia wyłącznie do odrębnego katalogu w `.godot`. To test automatyczny, a nie sesja gracza ani pełny zestaw `--real`.
+
+## Dziennik zdarzeń (#81)
+
+`tests/ui/run_event_journal_model_tests.gd` sprawdza wyszukiwanie bez rozróżniania wielkości liter i polskich znaków, kryteria AND, granice okresów względem daty kampanii, deterministyczne sortowanie, wymianę historii oraz strony dla 0, 1, 99, 100, 101, 200, 201 i 1000 wpisów. `tests/ui/run_game_hud_tests.gd` dodaje próbę panelu z 203 wpisami: strony 100/100/3, filtrowanie, pusty dziennik, J i Escape, niepotrzebne renderowanie szczegółów, dokładny raport z powiadomienia oraz nawigację. Test integracyjny zapisu sprawdza stare pliki bez raportów i wyczyszczenie kolejki odroczonego batcha przy zmianie kampanii.
+
+`tests/simulation/benchmark_event_journal.gd`, uruchamiany przez `python tools/run_tests.py --benchmarks`, mierzy konfigurację, otwarcie, region, wyszukiwanie, sort, zmianę strony, szczegóły i batch 16 raportów dla historii 100/500/1000/5000. Dla każdej wielkości i widoku 1280×720, 1600×900, 1920×1080 wykonuje trzy przebiegi i podaje medianę oraz zakres. Zlicza też pamięć statyczną Godota, elementy listy, stałe 20 komórek tabeli i węzły po sprzątaniu. Wyniki i metodologia są w [raporcie benchmarku dziennika](EVENT_JOURNAL_BENCHMARK.md).
+
+Zrzuty faktycznego UI generuje uruchomienie skryptu HUD z rendererem oraz lokalnymi danymi PRG:
+
+```powershell
+$env:GODOT_BIN = "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe"
+& $env:GODOT_BIN --path . --script res://tests/ui/run_game_hud_tests.gd -- --real --capture
+```
+
+Obrazy dziennika, pustej historii, braku wyników, powiadomień i nawigacji trafiają do `artifacts/pr-81-event-journal/`. Ten automatyczny przebieg nie zastępuje niezależnej sesji gracza.
 
 ## Local production-data checks
 

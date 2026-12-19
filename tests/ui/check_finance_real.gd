@@ -42,11 +42,11 @@ func _run() -> void:
 		if not clock.advance(1.0 / float(clock.get_days_per_second())).success: fail("second half"); return
 	var continuous: Dictionary = engine.export_save_state()
 	var reports: Array = engine.get_investment_completion_reports()
-	if reports.size() != 2 or main._investment_report_panel.get_reports().size() != 2 or not main.get_node("TopBar")._investment_reports_button.visible or selection.get_selected_region_id() != ids[2] or not main.camera.camera_state.position.is_equal_approx(camera_before):
+	if reports.size() != 2 or main._event_journal_panel.get_reports().size() != 2 or not main.get_node("TopBar")._event_journal_button.visible or selection.get_selected_region_id() != ids[2] or not main.camera.camera_state.position.is_equal_approx(camera_before):
 		fail("concurrent reports or selection/camera"); return
 	await create_timer(4.2).timeout
 	for frame in 5: await process_frame
-	if main._investment_notice_scroll.visible or not main.get_node("TopBar")._investment_reports_button.visible or main._investment_report_panel.get_reports().size() != 2:
+	if main._investment_notice_scroll.visible or not main.get_node("TopBar")._event_journal_button.visible or main._event_journal_panel.get_reports().size() != 2:
 		fail("reports remain available after notices expire"); return
 	if not main._save_service.restore("slot_01",engine,clock,main._save_compatibility).success:
 		fail("restore"); return

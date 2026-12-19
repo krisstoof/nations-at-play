@@ -94,14 +94,14 @@ func _run() -> void:
 		"save population-change view after January")
 	await create_timer(overlay.LIFETIME_SECONDS, true, false, true).timeout
 	_check(overlay._effects.is_empty() and not main._investment_notice_scroll.visible
-		and top._investment_reports_button.visible, "effects expire in pause and history stays accessible")
+		and top._event_journal_button.visible, "effects expire in pause and history stays accessible")
 	await _capture("05-population-month")
 	await _capture_zoom_label_threshold(main, overlay, main.map_mode_controller.get_change_labels())
 	if reports.size() == 2:
-		top._investment_reports_button.pressed.emit()
-		main._investment_report_panel.select_report(reports[0].report_id)
+		top._event_journal_button.pressed.emit()
+		main._event_journal_panel.select_report(reports[0].report_id)
 		await _capture("06-historical-report")
-		main._investment_report_panel._show_region_button.pressed.emit()
+		main._event_journal_panel._show_region_button.pressed.emit()
 		await create_timer(0.3).timeout
 		_check(selection.get_selected_region_id() == reports[0].region_id
 			and main.region_info_controller.is_open() and overlay._effects.has(reports[0].report_id)
@@ -131,7 +131,7 @@ func _run() -> void:
 		clock.set_paused(false)
 		_advance(clock, 16)
 		_check(engine.export_save_state() == continuous, "mid-project reload matches continuous run including both costs")
-		_check(main.camera.get_visible_map_rect().is_equal_approx(remote_view) and top._investment_reports_button.visible,
+		_check(main.camera.get_visible_map_rect().is_equal_approx(remote_view) and top._event_journal_button.visible,
 			"offscreen completion preserves the view and can be found through history")
 	restored = main._save_service.restore("slot_02", engine, clock, main._save_compatibility)
 	_check(restored.success, "restore save after January close")

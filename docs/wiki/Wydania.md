@@ -6,6 +6,7 @@ Daty przeglądów i zależności utrzymujemy w [planie #52](https://github.com/k
 
 - [#79](https://github.com/krisstoof/nations-at-play/issues/79) dodaje oznaczenia ukończonych inwestycji na mapie i warstwę zmian ludności za ostatni zamknięty miesiąc.
 - [#80](https://github.com/krisstoof/nations-at-play/issues/80) dodaje pięć szybkości symulacji i przewijanie do najbliższego raportu ukończenia inwestycji.
+- [#81](https://github.com/krisstoof/nations-at-play/issues/81) dodaje dziennik zdarzeń z wyszukiwaniem, filtrami i powrotem do raportów inwestycji po zniknięciu powiadomień.
 
 ## M3 · od Polski do Europy
 
