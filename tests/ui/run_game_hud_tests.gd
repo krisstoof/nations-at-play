@@ -975,13 +975,30 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 		and main.simulation_engine.get_current_date() == focus_loss_date,
 		"closing after focus loss retains the focus-loss pause")
 	var order_region := region_id
-	var command := {"type": "start_infrastructure_investment", "region_id": order_region, "scale": "SMALL"}
-	var started: Dictionary = main.simulation_engine.execute_command(command)
-	_check(started.success, "event-scroll regression starts a second build after prior history")
+	selection.select(order_region)
+	await _settle()
+	territory.select_investment_tab()
+	var active_build_panel = main.region_info_controller._infrastructure_panel
+	active_build_panel._open.pressed.emit()
+	_check(active_build_panel._form.visible, "investment form opens on the active actions tab")
+	territory.select_information_tab()
+	_check(not active_build_panel.is_visible_in_tree() and active_build_panel._form.visible,
+		"investment form is hidden with its inactive tab")
+	main._input(escape)
+	await _settle()
+	_check(not main.region_info_controller.is_open() and not active_build_panel._form_open,
+		"Escape closes the region panel instead of consuming input for a hidden form")
 	selection.select(order_region)
 	await _settle()
 	territory.select_information_tab()
-	var order: Dictionary = main.simulation_engine.get_reader().get_active_investment(order_region)
+	var command := {"type": "start_infrastructure_investment", "region_id": order_region, "scale": "SMALL"}
+	var engine = main.simulation_engine
+	var started: Dictionary = engine.execute_command(command)
+	_check(started.success, "progress regression starts a build in the selected region")
+	selection.select(order_region)
+	await _settle()
+	territory.select_information_tab()
+	var order: Dictionary = engine.get_reader().get_active_investment(order_region)
 	var history: Label = territory.get_node("Padding/Content/Pages/Information/Details/InvestmentHistory")
 	var deadline: Label = territory.get_node("Padding/Content/Pages/Information/Details/InvestmentDeadline")
 	_check(history.text.contains("Ukończono:")
@@ -990,9 +1007,22 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 		"panel shows the latest completed report and next active build together (history=%s; deadline=%s; due=%s)" % [
 		history.text, deadline.text, ViewModel.format_date(order.end_date)])
 	territory.select_investment_tab()
-	var active_build_panel = main.region_info_controller._infrastructure_panel
 	_check(active_build_panel._progress.visible and active_build_panel._progress.text.contains("0/30 dni"),
 		"opening the actions tab refreshes a build started while information was selected")
+	territory.select_information_tab()
+	var refresh_count_before_steps: int = main.region_info_controller._state_refresh_count
+	engine.step()
+	engine.investment_progressed.emit({"region_id": "UNSELECTED-REGION"})
+	engine.step()
+	engine.investment_progressed.emit({"region_id": "UNSELECTED-REGION"})
+	await _settle()
+	_check(deadline.text.contains("28 dni"),
+		"information deadline decreases with investment progress (deadline=%s)" % deadline.text)
+	_check(main.region_info_controller._state_refresh_count == refresh_count_before_steps + 1,
+		"selected progress refreshes once while unrelated progress signals are ignored")
+	territory.select_investment_tab()
+	_check(active_build_panel._progress.text.contains("2/30 dni"),
+		"actions tab reflects progress accumulated while information was selected")
 	territory.select_information_tab()
 	if "--capture" in OS.get_cmdline_user_args():
 		await _capture_region_panel(viewport, main, territory, order_region)
