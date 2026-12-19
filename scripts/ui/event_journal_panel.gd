@@ -313,9 +313,9 @@ func _apply_viewport_layout() -> void:
 		var top_bar := parent.get_node_or_null("TopBar") as Control
 		if is_instance_valid(top_bar) and top_bar.visible:
 			safe_top = maxf(safe_top, top_bar.get_global_rect().end.y + 8.0)
-		var bottom_bar := parent.get_node_or_null("BottomBar") as Control
-		if is_instance_valid(bottom_bar) and bottom_bar.visible:
-			safe_bottom = minf(safe_bottom, bottom_bar.get_global_rect().position.y - 8.0)
+		var scale_overlay := parent.get_node_or_null("MapScaleOverlay") as Control
+		if is_instance_valid(scale_overlay) and scale_overlay.visible:
+			safe_bottom = minf(safe_bottom, scale_overlay.get_global_rect().position.y - 8.0)
 	var available_height := maxf(0.0, safe_bottom - safe_top)
 	var panel_size := Vector2(minf(1380.0, viewport_size.x - 56.0), minf(780.0, available_height))
 	panel_size.x = maxf(0.0, panel_size.x)

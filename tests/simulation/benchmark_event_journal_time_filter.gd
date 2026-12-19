@@ -59,7 +59,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	print("BENCH note=event_journal_open_30_day_filter_at_speed_v; clock=SimulationClock; cadence=30_dates_per_second_at_60_fps; updates_per_run=%d; runs=%d; reported_unit=ms_per_simulation_day" % [DAY_UPDATES, RUNS])
+	print("BENCH note=event_journal_open_30_day_filter; clock=SimulationClock; speed_level=3; days_per_second=7; cadence=60_fps; updates_per_run=%d; runs=%d; reported_unit=ms_per_simulation_day" % [DAY_UPDATES, RUNS])
 	for history_size in HISTORY_SIZES:
 		for scenario in SCENARIOS:
 			var samples: Array[Dictionary] = []
@@ -91,20 +91,17 @@ func _measure(history_size: int, scenario: String, run_index: int) -> Dictionary
 	var clock := SimulationClock.new()
 	if clock.configure(engine) != OK:
 		_fail("synthetic simulation clock failed to configure")
-	clock.set_speed(5)
+	clock.set_speed(3)
 	clock.set_paused(false)
 	var before := int(panel.get_result_count())
 	var timings: Array[float] = []
 	for day_index in DAY_UPDATES:
-		clock.advance(1.0 / 60.0)
-		await process_frame
 		var previous_date: String = engine.current_date
-		clock.advance(1.0 / 60.0)
+		while engine.current_date == previous_date:
+			clock.advance(1.0 / 60.0)
+			await process_frame
 		if scenario == "new_reports":
 			panel.add_report(_make_report("arrive-%02d" % day_index, engine.current_date))
-		if engine.current_date == previous_date:
-			_fail("speed V did not advance one date in two 60 FPS frames")
-		await process_frame
 		var measured_usec := panel.get_last_date_filter_update_usec()
 		timings.append(float(measured_usec) / 1000.0)
 	var after := panel.get_result_count()

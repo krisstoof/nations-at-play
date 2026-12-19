@@ -191,7 +191,7 @@ func _test_december_save_and_reload() -> void:
 	for pair in [[uninterrupted, uninterrupted_clock], [save_source, save_clock]]:
 		var engine: SimulationEngine = pair[0]
 		var clock: Clock = pair[1]
-		clock.set_speed(5)
+		clock.set_speed(3)
 		clock.set_paused(false)
 		_check(engine.execute_command({"type": "start_infrastructure_investment",
 			"region_id": "A", "scale": "SMALL"}).success,
@@ -224,7 +224,7 @@ func _test_december_save_and_reload() -> void:
 		"restored December state exactly matches its saved source")
 
 	for clock in [uninterrupted_clock, save_clock, reloaded_clock]:
-		clock.set_speed(5)
+		clock.set_speed(3)
 		clock.set_paused(false)
 		var advanced: Dictionary = clock.advance(1.0 / float(clock.get_days_per_second()))
 		_check(advanced.success and advanced.steps == 1,

@@ -1,7 +1,7 @@
 extends PanelContainer
 
 signal pause_requested
-signal speed_requested(speed: int)
+signal speed_adjust_requested(speed: int)
 signal step_requested
 signal event_requested
 signal game_menu_requested
@@ -25,7 +25,10 @@ var _finance_reader
 var _finance_country := ""
 var _finance_refresh_count := 0
 var _pause := Button.new()
-var _speeds: Dictionary = {}
+var _slower := Button.new()
+var _speed_label := Label.new()
+var _faster := Button.new()
+var _current_speed := 1
 var _step := Button.new()
 var _event_button := Button.new()
 var _event_status := Label.new()
@@ -69,33 +72,41 @@ func _ready() -> void:
 	_date.tooltip_text = "Data scenariusza"
 	_date.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.add_child(_date)
-	_pause.text = "Pauza"
-	_pause.toggle_mode = true
+	_pause.text = "▶"
+	_pause.custom_minimum_size = Vector2(38, 40)
+	_pause.add_theme_font_size_override("font_size", 19)
 	_pause.pressed.connect(func() -> void:
-		if not _enabled:
-			_pause.set_pressed_no_signal(_paused)
-			return
-		set_paused(not _pause.button_pressed)
-		pause_requested.emit()
+		if _enabled:
+			pause_requested.emit()
 	)
 	row.add_child(_pause)
 	_step.text = "+1 dzień"
+	_step.custom_minimum_size.x = 76
 	_step.pressed.connect(func() -> void:
 		if _enabled:
 			step_requested.emit()
 	)
 	row.add_child(_step)
-	var level_labels := {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}
-	for speed in SpeedConfig.levels():
-		var button := Button.new()
-		button.text = level_labels[speed]
-		button.tooltip_text = SpeedConfig.tooltip(speed, str(speed))
-		button.pressed.connect(func() -> void:
-			if _enabled:
-				speed_requested.emit(speed)
-		)
-		_speeds[speed] = button
-		row.add_child(button)
+	_slower.text = "−"
+	_slower.custom_minimum_size.x = 34
+	_slower.pressed.connect(func() -> void:
+		if _enabled and _current_speed > 1:
+			speed_adjust_requested.emit(_current_speed - 1)
+	)
+	row.add_child(_slower)
+	_speed_label.text = "+1"
+	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speed_label.custom_minimum_size.x = 42
+	_speed_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_speed_label.theme_type_variation = &"Brand"
+	row.add_child(_speed_label)
+	_faster.text = "+"
+	_faster.custom_minimum_size.x = 34
+	_faster.pressed.connect(func() -> void:
+		if _enabled and _current_speed < 3:
+			speed_adjust_requested.emit(_current_speed + 1)
+	)
+	row.add_child(_faster)
 	_event_button.text = "Do wydarzenia"
 	_event_button.pressed.connect(func() -> void:
 		if _enabled:
@@ -323,15 +334,21 @@ func set_game_date(iso_date: String) -> void:
 
 func set_paused(paused: bool) -> void:
 	_paused = paused
-	_pause.set_pressed_no_signal(paused)
-	_pause.text = "W PAUZIE" if paused else "W BIEGU"
+	_pause.text = "▶" if paused else "||"
 	_pause.tooltip_text = _pause_action_tooltip() if _enabled else ""
 	_step.disabled = not _enabled or not paused
 
 
 func set_speed(speed: int) -> void:
-	for candidate in _speeds:
-		_speeds[candidate].theme_type_variation = &"SelectedButton" if candidate == speed else &""
+	if not SpeedConfig.is_valid_level(speed):
+		return
+	_current_speed = speed
+	_speed_label.text = "+%d" % speed
+	_speed_label.tooltip_text = SpeedConfig.tooltip(speed, str(speed))
+	_slower.disabled = not _enabled or speed <= 1
+	_faster.disabled = not _enabled or speed >= 3
+	_slower.tooltip_text = "Wolniej · %s" % _rate_text(maxi(1, speed - 1))
+	_faster.tooltip_text = "Szybciej · %s" % _rate_text(mini(3, speed + 1))
 
 
 func set_event_target(target: Dictionary, region_name: String = "") -> void:
@@ -408,15 +425,21 @@ func set_time_controls_enabled(enabled: bool) -> void:
 	_pause.tooltip_text = _pause_action_tooltip() if enabled else tooltip
 	_step.disabled = not enabled or not _paused
 	_step.tooltip_text = "Następny dzień (N)" if enabled else tooltip
-	for button: Button in _speeds.values():
-		button.disabled = not enabled
-		var speed: int = _speeds.find_key(button)
-		button.tooltip_text = SpeedConfig.tooltip(speed, str(speed)) if enabled else tooltip
+	_slower.disabled = not enabled or _current_speed <= 1
+	_faster.disabled = not enabled or _current_speed >= 3
+	_slower.tooltip_text = "Wolniej · %s" % _rate_text(maxi(1, _current_speed - 1)) if enabled else tooltip
+	_faster.tooltip_text = "Szybciej · %s" % _rate_text(mini(3, _current_speed + 1)) if enabled else tooltip
+	_speed_label.tooltip_text = SpeedConfig.tooltip(_current_speed, str(_current_speed)) if enabled else tooltip
 	_sync_event_button()
 
 
 func _pause_action_tooltip() -> String:
 	return "Wznów symulację (Space)" if _paused else "Wstrzymaj symulację (Space)"
+
+
+func _rate_text(speed: int) -> String:
+	var rate := SpeedConfig.days_per_second(speed)
+	return "%d %s/s" % [rate, "dzień" if rate == 1 else "dni"]
 
 
 func _sync_event_button() -> void:

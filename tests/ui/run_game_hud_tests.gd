@@ -66,12 +66,16 @@ func _run() -> void:
 	_diag("main-ready", main)
 
 	var top: PanelContainer = main.get_node("TopBar")
-	var bottom: PanelContainer = main.get_node("BottomBar")
+	var scale_overlay: PanelContainer = main.get_node("MapScaleOverlay")
 	var selector: MapModeSelector = main.map_mode_selector
 	var territory: RegionInfoPanel = main.region_info_panel
 	var selection = main.selection_controller.get_selection_state()
 	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().is_empty(),
 		"event journal remains available in a campaign with no completed projects")
+	_check(scale_overlay._ruler._meters_per_pixel > 0.0 and not scale_overlay._zoom.text.is_empty(),
+		"map ruler uses the current projection scale and shows the logical zoom")
+	_check(scale_overlay._credits.tooltip_text.contains("TERYT"),
+		"map source attribution remains available on the scale overlay")
 	top._event_journal_button.pressed.emit()
 	await _settle()
 	_check(main._event_journal_panel.visible and main._event_journal_panel._empty_message.visible,
@@ -101,21 +105,34 @@ func _run() -> void:
 	_check(not main._event_journal_panel.visible, "J toggles the event journal closed without text focus")
 	var region_id := "PL-ADM1-28" if real else Fixture.ID
 	var other_id := "PL-ADM1-04"
-	_check(top.get_theme_stylebox("panel") == bottom.get_theme_stylebox("panel"), "bars share the theme")
+	_check(top.get_theme_stylebox("panel") == scale_overlay.get_theme_stylebox("panel"), "map scale overlay shares the HUD theme")
 	_check(selector.get_theme_stylebox("panel") == territory.get_theme_stylebox("panel"), "panels share the theme")
-	_check(top._date.text == "01.01.2025" and not top._pause.disabled and not top._speeds[4].disabled
-		and top._pause.text == "W PAUZIE", "scenario date, enabled clock, and textual paused state")
+	_check(top._date.text == "01.01.2025" and not top._pause.disabled and not top._faster.disabled
+		and top._slower.disabled and top._speed_label.text == "+1"
+		and top._pause.text == "▶" and top._pause.tooltip_text.contains("Wznów"),
+		"scenario date and icon-based paused clock control")
 	top._step.pressed.emit()
 	_check(top._date.text == "02.01.2025" and main.simulation_engine.get_step_index() == 1, "manual day updates date")
-	for speed in [1, 2, 3, 4, 5]:
-		top._speeds[speed].pressed.emit()
-		_check(main.simulation_runner.clock.get_speed() == speed and not main.simulation_runner.clock.is_paused(), "speed starts clock")
+	top._faster.pressed.emit()
+	_check(main.simulation_runner.clock.get_speed() == 2 and main.simulation_runner.clock.is_paused()
+		and top._speed_label.text == "+2" and top._date.text == "02.01.2025",
+		"faster control changes speed without resuming or advancing a day")
+	top._faster.pressed.emit()
+	_check(main.simulation_runner.clock.get_speed() == 3 and top._faster.disabled
+		and top._faster.tooltip_text.contains("7 dni/s"), "fastest control stops at seven days per second")
+	top._slower.pressed.emit()
+	_check(main.simulation_runner.clock.get_speed() == 2 and main.simulation_runner.clock.is_paused(),
+		"slower control changes speed and preserves the paused state")
 	top._pause.pressed.emit()
-	_check(main.simulation_runner.clock.is_paused() and not top._step.disabled and top._pause.text == "W PAUZIE",
-		"pause enables manual step and updates the visible state")
-	top._speeds[2].pressed.emit()
-	_check(not main.simulation_runner.clock.is_paused() and top._pause.text == "W BIEGU",
-		"running clock has a visible textual state")
+	_check(not main.simulation_runner.clock.is_paused() and top._pause.text == "||"
+		and top._pause.tooltip_text.contains("Wstrzymaj"),
+		"pause button resumes and shows the pause icon")
+	top._slower.pressed.emit()
+	_check(main.simulation_runner.clock.get_speed() == 1 and not main.simulation_runner.clock.is_paused(),
+		"slower control changes speed and preserves the running state")
+	top._pause.pressed.emit()
+	_check(main.simulation_runner.clock.is_paused() and not top._step.disabled and top._pause.text == "▶",
+		"pause enables manual step and shows the resume icon")
 	main.simulation_runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(main.simulation_runner.clock.is_paused(), "focus loss pauses clock")
 	var key := InputEventKey.new()
@@ -156,7 +173,12 @@ func _run() -> void:
 					_check(territory.visible == opened, "territory follows selection")
 					_check(selector.get_legend_panel().is_visible_in_tree() == (not collapsed and mode == Modes.Mode.POPULATION), "legend visibility")
 					_check(selector.size.x < 80.0 if collapsed else selector.size.x >= 240.0, "selector width")
-					_check(not selector.get_global_rect().intersects(top.get_global_rect()) and not selector.get_global_rect().intersects(bottom.get_global_rect()), "selector fits between bars")
+					_check(not selector.get_global_rect().intersects(top.get_global_rect())
+						and not selector.get_global_rect().intersects(scale_overlay.get_global_rect()),
+						"selector and map scale occupy separate areas")
+					_check(viewport.get_visible_rect().encloses(scale_overlay.get_global_rect())
+						and (not territory.visible or not scale_overlay.get_global_rect().intersects(territory.get_global_rect())),
+						"map scale stays visible and clear of the region panel")
 					if opened:
 						_check(not selector.get_global_rect().intersects(territory.get_global_rect()), "side panels do not collide")
 					for zoom in [1.0, 2.0, 4.0, 8.0, 16.0]:
@@ -507,7 +529,7 @@ func _run() -> void:
 			await _capture_event_journal(viewport, "journal-%dx%d.png" % [resolution.x, resolution.y])
 		var notice_rect: Rect2 = main._investment_notice_scroll.get_global_rect()
 		_check(viewport.get_visible_rect().encloses(notice_rect), "notifications fit viewport %s" % resolution)
-		for obstacle in [top, selector, territory, main.status, bottom]:
+		for obstacle in [top, selector, territory, main.status, scale_overlay]:
 			if obstacle.visible:
 				_check(not notice_rect.intersects(obstacle.get_global_rect()), "notifications avoid overlay %s at %s" % [obstacle.name, resolution])
 		if "--capture" in OS.get_cmdline_user_args():
@@ -518,7 +540,8 @@ func _run() -> void:
 			main._event_journal_panel.show()
 		var report_rect: Rect2 = top._event_journal_button.get_global_rect()
 		_check(top.get_global_rect().encloses(report_rect), "reports button inside top bar %s" % resolution)
-		for control in [top._game_menu, top._finance_button, top._date, top._pause, top._step] + top._speeds.values():
+		for control in [top._game_menu, top._finance_button, top._date, top._pause,
+			top._step, top._slower, top._speed_label, top._faster]:
 			_check(not report_rect.intersects(control.get_global_rect()), "reports button does not overlap %s at %s" % [control.name, resolution])
 			if not viewport.get_visible_rect().encloses(control.get_global_rect()):
 				print("OUT OF BOUNDS %s %s" % [control.name, str(control.get_global_rect())])
@@ -667,6 +690,8 @@ func _verify_legend_scroll(viewport: SubViewport, main: Control) -> void:
 	await _settle()
 	var scroll: ScrollContainer = main.map_mode_selector.get_legend_panel().get_parent()
 	_check(scroll.get_v_scroll_bar().visible, "short viewport makes legend scrollable")
+	_check(not scroll.get_global_rect().intersects(main.get_node("MapScaleOverlay").get_global_rect()),
+		"map scale stays clear of the legend in a short viewport")
 	var point := scroll.get_global_rect().get_center()
 	var wheel := InputEventMouseButton.new()
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
@@ -675,7 +700,10 @@ func _verify_legend_scroll(viewport: SubViewport, main: Control) -> void:
 	wheel.global_position = point
 	viewport.push_input(wheel, true)
 	await _settle()
-	_check(scroll.scroll_vertical > 0, "wheel scrolls the legend")
+	_check(scroll.scroll_vertical > 0,
+		"wheel scrolls the legend (scroll=%d max=%d point=%s rect=%s scale=%s)" % [
+		scroll.scroll_vertical, scroll.get_v_scroll_bar().max_value, str(point),
+		str(scroll.get_global_rect()), str(main.get_node("MapScaleOverlay").get_global_rect())])
 	_check(is_equal_approx(main.camera.camera_state.target_zoom, 1.0), "legend wheel does not zoom map")
 	wheel.pressed = false
 	viewport.push_input(wheel, true)
@@ -941,7 +969,7 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	main._input(escape)
 	await _settle()
 	_check(not main.region_info_controller.is_open() and clock.is_paused()
-		and main.simulation_engine.get_current_date() == paused_date and top._pause.text == "W PAUZIE",
+		and main.simulation_engine.get_current_date() == paused_date and top._pause.text == "▶",
 		"Escape closes the region panel and preserves a manual pause")
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(paused_center)
 		and is_equal_approx(main.camera.camera_state.zoom, paused_zoom),
@@ -958,7 +986,7 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	main._input(escape)
 	await _settle()
 	_check(not main.region_info_controller.is_open() and not clock.is_paused()
-		and main.simulation_engine.get_current_date() == running_date and top._pause.text == "W BIEGU",
+		and main.simulation_engine.get_current_date() == running_date and top._pause.text == "||",
 		"Escape closes the region panel without stopping a running clock")
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(running_center)
 		and is_equal_approx(main.camera.camera_state.zoom, running_zoom),
@@ -968,7 +996,7 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	territory.select_information_tab()
 	runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	var focus_loss_date: String = main.simulation_engine.get_current_date()
-	_check(clock.is_paused() and top._pause.text == "W PAUZIE", "focus loss pauses the clock with its state shown")
+	_check(clock.is_paused() and top._pause.text == "▶", "focus loss pauses the clock and shows the resume icon")
 	main._input(escape)
 	await _settle()
 	_check(not main.region_info_controller.is_open() and clock.is_paused()
@@ -1024,7 +1052,7 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	_check(active_build_panel._progress.text.contains("2/30 dni"),
 		"actions tab reflects progress accumulated while information was selected")
 	territory.select_information_tab()
-	if "--capture" in OS.get_cmdline_user_args():
+	if "--capture" in OS.get_cmdline_user_args() or "--capture-117" in OS.get_cmdline_user_args():
 		await _capture_region_panel(viewport, main, territory, order_region)
 	runner._toggle_event_scroll()
 	_check(runner._event_active and not clock.is_paused(), "event scroll transitions into running state")
@@ -1057,6 +1085,20 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 
 
 func _capture_region_panel(viewport: SubViewport, main, territory, region_id: String) -> void:
+	if "--capture-117" in OS.get_cmdline_user_args():
+		var task_directory := ProjectSettings.globalize_path("res://artifacts/pr-117-hud-redesign")
+		_check(DirAccess.make_dir_recursive_absolute(task_directory) == OK,
+			"create #117 HUD evidence directory")
+		for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+			viewport.size = resolution
+			main.selection_controller.get_selection_state().select(region_id)
+			territory.select_information_tab()
+			await _settle()
+			await RenderingServer.frame_post_draw
+			var path := "res://artifacts/pr-117-hud-redesign/after-%dx%d.png" % [resolution.x, resolution.y]
+			_check(viewport.get_texture().get_image().save_png(path) == OK,
+				"capture redesigned HUD at %s" % resolution)
+		return
 	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-84-region-info")
 	DirAccess.make_dir_recursive_absolute(output_dir)
 	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
@@ -1093,9 +1135,9 @@ func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: S
 	var before: int = main.simulation_engine.get_step_index()
 	_send_key(viewport, KEY_N)
 	_check(main.simulation_engine.get_step_index() == before + 1 and top._date.text == "03.01.2025", "keyboard N updates HUD")
-	for pair in [[KEY_1, 1], [KEY_2, 2], [KEY_3, 3], [KEY_4, 4], [KEY_5, 5]]:
+	for pair in [[KEY_1, 1], [KEY_2, 2], [KEY_3, 3], [KEY_4, 3], [KEY_5, 3]]:
 		_send_key(viewport, pair[0])
-		_check(runner.clock.get_speed() == pair[1] and not runner.clock.is_paused(), "keyboard speed %d" % pair[1])
+		_check(runner.clock.get_speed() == pair[1] and not runner.clock.is_paused(), "keyboard speed shortcut %d" % pair[0])
 	_send_key(viewport, KEY_N)
 	_check(main.simulation_engine.get_step_index() == before + 1, "keyboard N does not step while running")
 	_send_key(viewport, KEY_SPACE)
@@ -1114,10 +1156,10 @@ func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: S
 	main.add_child(multiline)
 	multiline.grab_focus()
 	_send_key(viewport, KEY_1)
-	_check(runner.clock.get_speed() == 5, "multiline text focus suppresses shortcuts")
+	_check(runner.clock.get_speed() == 3, "multiline text focus suppresses shortcuts")
 	multiline.queue_free()
-	runner.clock.advance(2.0 / 15.0)
-	_check(main.simulation_engine.get_step_index() == before + 5 and top._date.text == "07.01.2025", "running clock updates HUD in population mode")
+	runner.clock.advance(4.0 / 7.0)
+	_check(main.simulation_engine.get_step_index() == before + 5 and top._date.text == "07.01.2025", "running clock updates HUD at the maximum rate")
 	runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(runner.clock.is_paused(), "window focus loss pauses")
 	_check(selection.get_selected_region_id() == region_id and main.region_info_panel.visible, "selection survives clock input")

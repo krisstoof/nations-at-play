@@ -45,6 +45,30 @@ Celem jest geopolityczna strategia na **prawdziwej Ziemi w administracyjnym wido
 
 **Odbiór v0.1.0** pozostaje otwarty w [#53](https://github.com/krisstoof/nations-at-play/issues/53). Po integracji [#21](https://github.com/krisstoof/nations-at-play/issues/21) sprawdzamy pojedynczy koszt i efekt inwestycji po odczycie, uszkodzony zapis, kamerę i legendę w dwóch rozdzielczościach. Do odbioru potrzebne są również samodzielna sesja gracza przez 30 minut, eksport Windows poza edytorem oraz opis kompilacji, źródeł, licencji i ograniczeń.
 
+## M2.2 — Przebudowa interfejsu · v0.1.2
+
+Kolejność z [planu wydań #52](https://github.com/krisstoof/nations-at-play/issues/52): #117 → #118 → #119; #120 może przebiegać niezależnie.
+
+- [ ] [#117](https://github.com/krisstoof/nations-at-play/issues/117) · P0 · Trzy poziomy prędkości i skala mapy
+- [ ] [#118](https://github.com/krisstoof/nations-at-play/issues/118) · P0 · Zwijane informacje oraz osobne okno akcji regionu
+- [ ] [#119](https://github.com/krisstoof/nations-at-play/issues/119) · P1 · Centralna lista aktywnych inwestycji
+- [ ] [#120](https://github.com/krisstoof/nations-at-play/issues/120) · P1 · Nazwy państw i poziomy widoku mapy przy oddaleniu
+- [ ] [#85](https://github.com/krisstoof/nations-at-play/issues/85) · P1 · Ekran startowy i menu pauzy
+- [ ] [#86](https://github.com/krisstoof/nations-at-play/issues/86) · P1 · Rozbudowana lista zapisów i rotacja autozapisów
+- [ ] [#87](https://github.com/krisstoof/nations-at-play/issues/87) · P1 · Ustawienia grafiki, mapy, skrótów i automatycznych pauz
+
+## M2.3 — Grywalność Polski · v0.1.3
+
+Realizacja: #107 → #121 → #108 → #109 → #110 → #111 → #112. M2.3 rozwija decyzje regionalne i odbiór grywalności Polski.
+
+- [ ] [#107](https://github.com/krisstoof/nations-at-play/issues/107) · P1 · Ranking i porównanie województw
+- [ ] [#121](https://github.com/krisstoof/nations-at-play/issues/121) · P1 · Anulowanie aktywnej inwestycji i częściowy zwrot
+- [ ] [#108](https://github.com/krisstoof/nations-at-play/issues/108) · P1 · Koszty utrzymania i bilans środków
+- [ ] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
+- [ ] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych
+- [ ] [#111](https://github.com/krisstoof/nations-at-play/issues/111) · P1 · Roczny raport państwa
+- [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski
+
 ## M3 — Europa i kampania wielopaństwowa · v0.2.0
 
 | Wersja | Zadania | Co sprawdzamy |

@@ -1,6 +1,6 @@
 # Benchmark szybkości symulacji
 
-Pomiary wykonano 18.12.2026 w Godot `4.8.stable.steam` (`6b1d9928daae3867beddb1110a99468b4b09cf34`) na lokalnym Windows. Zwykłe przypadki mają po trzy przebiegi, a pełna ścieżka przewijania i przerwanie po pięć. Wyniki opisują tę maszynę, nie stanowią limitów wydajności dla innych urządzeń.
+Pomiary wykonano 18.12.2026 w Godot `4.8.stable.steam` (`6b1d9928daae3867beddb1110a99468b4b09cf34`) na lokalnym Windows, według konfiguracji prędkości używanej przed #117. Zwykłe przypadki mają po trzy przebiegi, a pełna ścieżka przewijania i przerwanie po pięć. Wyniki historyczne opisują tę maszynę i nie stanowią limitów wydajności ani aktualnej konfiguracji prędkości.
 
 ## Czas inwestycji w czasie rzeczywistym
 
@@ -11,7 +11,7 @@ Ten sam fixture M2, projekt SMALL, 30 kolejnych dni i zegar aktualizowany rzeczy
 | Bazowa `origin/main` `170accc9087aff9db9fedf4c991e390398cf5f60` | dawny 4× | 2 | 3 | 15,003 s | 15,001–15,007 s |
 | #80 | 5 | 30 | 3 | 1,001 s | 1,000–1,003 s |
 
-Wartość bazowa odpowiada poprzedniej konfiguracji: 1× wykonywało 0,5 dnia/s, więc dawny poziom 4× dawał 2 dni/s. Obecny poziom 5 daje 30 dni/s. Oba pomiary potwierdziły dokładnie 30 dni i zakończenie inwestycji 31.01.2025. Różne tempo jest intencją #80; test potwierdza pełne kroki i poprawny raport, nie równoważność czasów.
+Wartość bazowa odpowiada konfiguracji sprzed #80: 1× wykonywało 0,5 dnia/s, więc dawny poziom 4× dawał 2 dni/s. Pomiar po #80 używał wtedy poziomu 5 i 30 dni/s. Oba historyczne przebiegi potwierdziły dokładnie 30 dni i zakończenie inwestycji 31.01.2025. Od #117 zwykłe tempo ma trzy poziomy 1/3/7 dni/s; przewijanie do wydarzenia nadal jest osobnym trybem i nie zależy od zwykłego tempa.
 
 ## Pełna ścieżka przewijania wydarzenia
 

@@ -53,7 +53,7 @@ func _run() -> void:
 	_check(engine.execute_command({"type": "start_infrastructure_investment",
 		"region_id": region_id, "scale": "SMALL"}).success,
 		"synthetic region accepts a project for the monthly report")
-	clock.set_speed(5)
+	clock.set_speed(3)
 	clock.set_paused(false)
 	for _day in 31:
 		var advanced: Dictionary = clock.advance(1.0 / float(clock.get_days_per_second()))

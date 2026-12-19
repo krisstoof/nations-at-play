@@ -61,10 +61,12 @@ func _run() -> void:
 	_check(not top._event_button.disabled and top._event_button.tooltip_text.contains("30 dni")
 		and top._event_button.tooltip_text.contains("(E)"),
 		"actual TopBar resolves the event date, 30-day countdown and E shortcut")
-	_check(top._speeds[1].text == "I" and top._speeds[5].text == "V"
-		and top._speeds[5].tooltip_text.contains("30 dni/s")
-		and top._speeds[5].tooltip_text.contains("5"),
-		"speed buttons show levels I–V and rate plus shortcut")
+	top._faster.pressed.emit()
+	top._faster.pressed.emit()
+	_check(top._speed_label.text == "+3" and top._faster.disabled
+		and top._speed_label.tooltip_text.contains("7 dni/s")
+		and runner.clock.get_speed() == 3 and runner.clock.is_paused(),
+		"speed controls show the selected level and the seven-day limit while paused")
 	var region_name: String = main.simulation_engine.get_region_name(region_id)
 	_check(not region_name.is_empty() and not region_name == region_id,
 		"event regions have user-facing names in the catalog")
@@ -75,7 +77,7 @@ func _run() -> void:
 	runner.interrupt_event_scroll("Test status")
 	_check(panel._save("slot_02", false).success, "save campaign with active investment")
 	runner.clock.set_paused(false)
-	runner._process(1.0)
+	runner._process(1.0 / float(runner.clock.get_days_per_second()))
 	await process_frame
 	_check(main.simulation_engine.get_step_index() == 1
 		and top._event_button.tooltip_text.contains("29 dni"),
@@ -451,11 +453,12 @@ func _run() -> void:
 			and main.get_node("TopBar")._pause.disabled
 			and main.get_node("TopBar")._step.disabled,
 		"menu blocks clock keys, step key and TopBar controls")
-	for speed_button: Button in main.get_node("TopBar")._speeds.values():
+	for speed_button: Button in [top._slower, top._faster]:
 		_check(speed_button.disabled, "menu disables TopBar speed buttons")
-	main.get_node("TopBar")._speeds[1].pressed.emit()
-	main.get_node("TopBar")._step.pressed.emit()
-	main.get_node("TopBar")._pause.pressed.emit()
+	top._faster.pressed.emit()
+	top._slower.pressed.emit()
+	top._step.pressed.emit()
+	top._pause.pressed.emit()
 	_check(runner.clock.is_paused() and runner.clock.get_speed() == locked_speed
 		and main.simulation_engine.get_step_index() == starting_step,
 		"disabled TopBar signals cannot bypass menu input lock")

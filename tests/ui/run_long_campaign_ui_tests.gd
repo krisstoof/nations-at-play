@@ -89,8 +89,8 @@ func _run() -> void:
 					break
 			await process_frame
 			var normal_days := await _run_normal_speed_second(_main.simulation_runner, engine)
-			_check(normal_days == 30,
-				"highest normal speed advances exactly thirty days through SimulationRunner")
+			_check(normal_days == 7,
+				"highest normal speed advances exactly seven days through SimulationRunner")
 			for index in range(8, REGION_COUNT):
 				if not _start_large(engine, regions[index]):
 					break
@@ -187,7 +187,7 @@ func _run() -> void:
 		_check(viewport.get_visible_rect().encloses(report_rect),
 			"report panel remains fully visible at %s" % resolution)
 		_check(not report_rect.intersects(_main.get_node("TopBar").get_global_rect())
-			and not report_rect.intersects(_main.get_node("BottomBar").get_global_rect()),
+			and not report_rect.intersects(_main.get_node("MapScaleOverlay").get_global_rect()),
 			"report details do not overlap time controls at %s" % resolution)
 		_check(report_panel._table.get_child_count() == 20 and report_panel._list.get_item_count() == 80,
 			"eighty-report history layout remains bounded at %s" % resolution)
@@ -241,7 +241,7 @@ func _start_large(engine, region_id: String) -> bool:
 
 func _run_normal_speed_second(runner, engine) -> int:
 	var before: int = engine.get_step_index()
-	runner.clock.set_speed(5)
+	runner.clock.set_speed(3)
 	runner.clock.set_paused(false)
 	for _day in 30:
 		var started_usec := Time.get_ticks_usec()

@@ -38,7 +38,7 @@ Optymalizacja zachowuje te same wyniki modelu i testy funkcjonalne. Ponieważ te
 
 ## Aktywny filtr 30 dni podczas upływu symulacji
 
-`tests/simulation/benchmark_event_journal_time_filter.gd` otwiera dziennik, aktywuje filtr 30 dni i podaje daty przez `SimulationClock` na poziomie V: 30 dni symulacji na sekundę, po dwa kroki klatki przy 60 FPS. Każdy przebieg obejmuje 30 zmian daty. Trzy przebiegi dla każdego przypadku i rozmiaru mierzą medianę czasu filtrowania oraz odświeżenia panelu na dzień; pomiar wyklucza czekanie na klatki i czas silnika symulacji. Wartości przed zmianą zebrano tym samym przebiegiem panelu, gdy `set_current_date()` wykonywał filtrację synchronicznie. Benchmark sprawdza końcowy zbiór wyników.
+`tests/simulation/benchmark_event_journal_time_filter.gd` otwiera dziennik, aktywuje filtr 30 dni i podaje daty przez `SimulationClock` na poziomie 3: 7 dni symulacji na sekundę przy delcie 60 FPS. Zegar czeka średnio około dziewięciu klatek na pełny dzień; każdy przebieg obejmuje 30 zmian daty. Trzy przebiegi dla każdego przypadku i rozmiaru mierzą medianę czasu filtrowania oraz odświeżenia panelu na dzień; pomiar wyklucza czekanie na klatki i czas silnika symulacji. Wartości przed zmianą zebrano tym samym przebiegiem panelu, gdy `set_current_date()` wykonywał filtrację synchronicznie. Benchmark sprawdza końcowy zbiór wyników.
 
 Przypadki zaczynają się 01.01.2025. `none_expire` ma raporty z 02.01, które wchodzą do 30-dniowego okna i nie wypadają z niego w ciągu przebiegu. `one_expires` dodaje jeden wpis z 03.12.2024, a `many_expire_same_day` umieszcza 20% historii na tej samej granicy. `new_reports` dodaje jeden nowy raport z każdą datą symulacji. Porównanie lokalnych median w ms/dzień:
 
