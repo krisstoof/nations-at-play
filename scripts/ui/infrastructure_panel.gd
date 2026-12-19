@@ -1,6 +1,8 @@
 extends VBoxContainer
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
+const SCALE_IDS := ["SMALL", "MEDIUM", "LARGE"]
+const SCALE_NAMES := ["Mała", "Średnia", "Duża"]
 
 var _engine
 var _region_id := ""
@@ -8,12 +10,14 @@ var _region_name := ""
 var _form_open := false
 var _refresh_queued := false
 var _refresh_count := 0
+var _selected_scale := 0
 var _heading := Label.new()
 var _index := Label.new()
 var _level := ProgressBar.new()
 var _open := Button.new()
 var _form := VBoxContainer.new()
-var _scale := OptionButton.new()
+var _scale_group := ButtonGroup.new()
+var _scale_buttons: Array[Button] = []
 var _quote := Label.new()
 var _confirm := Button.new()
 var _progress := Label.new()
@@ -33,10 +37,22 @@ func _ready() -> void:
 	add_child(_progress)
 	add_child(_progress_bar)
 	add_child(_form)
-	for name in ["Mała", "Średnia", "Duża"]:
-		_scale.add_item(name)
-	_scale.item_selected.connect(func(_value): refresh())
-	_form.add_child(_scale)
+	_scale_group.allow_unpress = false
+	var scale_row := HBoxContainer.new()
+	scale_row.name = "ScaleButtons"
+	scale_row.add_theme_constant_override("separation", 6)
+	for index in SCALE_NAMES.size():
+		var scale_button := Button.new()
+		scale_button.name = ["SmallScaleButton", "MediumScaleButton", "LargeScaleButton"][index]
+		scale_button.text = SCALE_NAMES[index]
+		scale_button.toggle_mode = true
+		scale_button.button_group = _scale_group
+		scale_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scale_button.pressed.connect(_on_scale_button_pressed.bind(index))
+		_scale_buttons.append(scale_button)
+		scale_row.add_child(scale_button)
+	_form.add_child(scale_row)
+	_scale_buttons[_selected_scale].button_pressed = true
 	_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_form.add_child(_quote)
 	_confirm.text = "Zatwierdź"
@@ -118,7 +134,15 @@ func close_form() -> bool:
 
 func _command() -> Dictionary:
 	return {"type": "start_infrastructure_investment", "region_id": _region_id,
-		"scale": ["SMALL", "MEDIUM", "LARGE"][_scale.selected]}
+		"scale": SCALE_IDS[_selected_scale]}
+
+
+func _on_scale_button_pressed(index: int) -> void:
+	if index < 0 or index >= SCALE_IDS.size():
+		return
+	_selected_scale = index
+	_scale_buttons[index].button_pressed = true
+	refresh()
 
 
 func _submit() -> void:

@@ -268,8 +268,7 @@ func _run() -> void:
 	await _settle()
 	await _verify_three_click_investment(viewport, main, territory, region_id)
 	var investment = main.region_info_controller._infrastructure_panel
-	investment._scale.select(0)
-	investment._scale.item_selected.emit(0)
+	investment._scale_buttons[0].pressed.emit()
 	territory.select_investment_tab()
 	_check(investment.visible and investment._index.text == "25 / 100", "investment window shows infrastructure")
 	_check(main.region_action_window.visible and investment.get_parent().name == "ActionDetails"
@@ -382,6 +381,7 @@ func _run() -> void:
 		"search can hide the report while the completion notification remains active")
 	await _capture_event_journal(viewport, "02-no-results-1600x900.png")
 	main._event_journal_panel.close_panel()
+	await _settle()
 	_push_click(viewport, actual_notice.get_global_rect().get_center())
 	await _settle()
 	_check(main._event_journal_panel.visible
@@ -393,6 +393,7 @@ func _run() -> void:
 	main._event_journal_panel.close_panel()
 	await _test_event_journal_scroll(viewport, main, first_report, region_id)
 	await _verify_investment_notice_mouse(viewport, main)
+	await _test_notice_action_collisions(viewport, main, territory, region_id)
 	_diag("first-completion", main)
 	var parallel_report_panel := EventJournalPanel.new()
 	main.add_child(parallel_report_panel)
@@ -548,9 +549,12 @@ func _run() -> void:
 			await _capture_event_journal(viewport, "journal-%dx%d.png" % [resolution.x, resolution.y])
 		var notice_rect: Rect2 = main._investment_notice_scroll.get_global_rect()
 		_check(viewport.get_visible_rect().encloses(notice_rect), "notifications fit viewport %s" % resolution)
-		for obstacle in [top, selector, territory, main.status, scale_overlay]:
-			if obstacle.visible:
-				_check(not notice_rect.intersects(obstacle.get_global_rect()), "notifications avoid overlay %s at %s" % [obstacle.name, resolution])
+		for obstacle in [top, selector, territory, main.status, scale_overlay,
+			main.region_action_window, main._event_journal_panel, main._monthly_country_report_panel]:
+			if obstacle.visible and main._investment_notice_scroll.visible:
+				_check(not notice_rect.intersects(obstacle.get_global_rect()),
+					"notifications avoid overlay %s at %s (notice=%s overlay=%s)" % [
+					obstacle.name, resolution, str(notice_rect), str(obstacle.get_global_rect())])
 		if "--capture" in OS.get_cmdline_user_args():
 			main._event_journal_panel.hide()
 			await RenderingServer.frame_post_draw
@@ -611,14 +615,20 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	var state_before: Dictionary = engine.export_save_state()
 	var camera_center: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var camera_zoom: float = main.camera.camera_state.zoom
-	var intentional_clicks := 0
+	var actual_clicks: Array[String] = []
+	territory._manage_button.pressed.connect(func(): actual_clicks.append("manage"))
 	_push_click(viewport, territory._manage_button.get_global_rect().get_center())
-	intentional_clicks += 1
 	await _settle()
 	var action_window = main.region_action_window
 	var investment = main.region_info_controller._infrastructure_panel
 	_check(action_window.visible and investment._form.visible,
 		"one quick action opens the investment form without opening a second panel")
+	_check(actual_clicks == ["manage"], "first physical mouse click activated the quick manage button")
+	_check(investment._scale_buttons.size() == 3
+		and investment._scale_buttons[0].text == "Mała"
+		and investment._scale_buttons[1].text == "Średnia"
+		and investment._scale_buttons[2].text == "Duża",
+		"investment scale picker has three labeled buttons")
 	_check(investment._quote.text.contains("Koszt:") and investment._quote.text.contains("Zakończenie:"),
 		"opened form shows the selected region quote, cost and deadline")
 	_check(investment._reason("insufficient_funds").contains("środków")
@@ -667,17 +677,18 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	_check(action_window.visible and selection.get_selected_region_id() == region_id
 		and clock.is_paused() and not is_equal_approx(main.camera.camera_state.zoom, zoom_before_map_zoom),
 		"action form remains open through map zoom while the clock stays paused")
-	investment._scale.select(1)
-	investment._scale.item_selected.emit(1)
-	intentional_clicks += 1
+	var medium_button: Button = investment._scale_buttons[1]
+	medium_button.pressed.connect(func(): actual_clicks.append("medium"))
+	_push_click(viewport, medium_button.get_global_rect().get_center())
+	await _settle()
 	_check(investment._quote.text.contains("Koszt:") and not investment._confirm.disabled,
-		"second action chooses a scale and refreshes the quote")
-	investment._confirm.pressed.emit()
-	intentional_clicks += 1
-	await process_frame
-	_check(intentional_clicks == 3
+		"second physical mouse click chooses a scale and refreshes the quote")
+	investment._confirm.pressed.connect(func(): actual_clicks.append("confirm"))
+	_push_click(viewport, investment._confirm.get_global_rect().get_center())
+	await _settle()
+	_check(actual_clicks == ["manage", "medium", "confirm"]
 		and engine.get_active_investment(region_id).get("investment_scale", "") == "MEDIUM",
-		"a selected region reaches a confirmed medium investment in exactly three actions")
+		"three actual mouse clicks confirm a medium investment for the selected region")
 	_check(selection.get_selected_region_id() == region_id,
 		"quick action confirmation retains the selected region")
 	_check(engine.restore_save_state(state_before) == OK, "quick action fixture restores the original campaign state")
@@ -726,20 +737,18 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 		panel._open.pressed.emit()
 		await _settle()
 		_check(panel._quote.text.contains("31.01.2025"), "%s initial quote" % resolution)
-		panel._scale.select(1)
-		panel._scale.item_selected.emit(1)
+		panel._on_scale_button_pressed(1)
 		engine.step()
 		await process_frame
-		_check(panel._scale.selected == 1 and panel._quote.text.contains("02.04.2025"), "%s selected scale survives date change" % resolution)
-		panel._scale.select(0)
-		panel._scale.item_selected.emit(0)
+		_check(panel._selected_scale == 1 and panel._quote.text.contains("02.04.2025"), "%s selected scale survives date change" % resolution)
+		panel._on_scale_button_pressed(0)
 		scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value)
 		await _settle()
 		var position := scroll.scroll_vertical
 		for i in 4:
 			engine.step()
 		await _settle()
-		_check(panel._quote.text.contains("05.02.2025") and panel._scale.selected == 0 and not panel._confirm.disabled, "%s quote follows date" % resolution)
+		_check(panel._quote.text.contains("05.02.2025") and panel._selected_scale == 0 and not panel._confirm.disabled, "%s quote follows date" % resolution)
 		_check(scroll.scroll_vertical == position, "%s quote preserves scroll" % resolution)
 		_check(scroll.get_global_rect().encloses(panel._confirm.get_global_rect()), "%s confirmation reachable by scrolling" % resolution)
 		if "--capture" in OS.get_cmdline_user_args():
@@ -872,6 +881,53 @@ func _verify_investment_notice_mouse(viewport: SubViewport, main) -> void:
 	clicks.clear()
 	_push_click(viewport, point)
 	_check(not clicks.is_empty(), "map receives click after campaign restore clears notices")
+
+
+func _test_notice_action_collisions(viewport: SubViewport, main, territory, region_id: String) -> void:
+	var previous_size: Vector2i = viewport.size
+	main._event_journal_panel.close_panel()
+	main._monthly_country_report_panel.close_panel()
+	main.selection_controller.get_selection_state().select(region_id)
+	await _settle()
+	_push_click(viewport, territory._manage_button.get_global_rect().get_center())
+	await _settle()
+	var action_window: Control = main.region_action_window
+	_check(action_window.visible, "quick action opens before notification collision check (selected=%s disabled=%s)" % [
+		main.selection_controller.get_selected_region_id(), str(territory._manage_button.disabled)])
+	for child in main._investment_notice.get_children():
+		child.free()
+	for index in 3:
+		var notification := Label.new()
+		notification.text = "Region %d: inwestycja ukończona · otwórz raport" % index
+		notification.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		main._investment_notice.add_child(notification)
+	var resolutions := [Vector2i(1600, 900), Vector2i(1920, 1080)]
+	for resolution: Vector2i in resolutions:
+		viewport.size = resolution
+		var label_refresh_before: int = main.map_label_layer._layout_refresh_count if main.map_label_layer != null else 0
+		var label_flush_before: int = main._label_layout_flush_count
+		main._queue_investment_notice_layout()
+		await _settle()
+		var notice_rect: Rect2 = main._investment_notice_scroll.get_global_rect()
+		var action_rect: Rect2 = action_window.get_global_rect()
+		_check(main._investment_notice_scroll.visible and viewport.get_visible_rect().encloses(notice_rect),
+			"notifications remain accessible and inside viewport at %s (visible=%s rect=%s action=%s)" % [
+			resolution, str(main._investment_notice_scroll.visible), str(notice_rect), str(action_rect)])
+		_check(not notice_rect.intersects(action_rect),
+			"notification list avoids the independent action window at %s (notice=%s action=%s)" % [
+			resolution, str(notice_rect), str(action_rect)])
+		_check(main._label_layout_flush_count > label_flush_before,
+			"notification geometry schedules a map-label exclusion refresh at %s" % resolution)
+		if main.map_label_layer != null:
+			_check(main.map_label_layer._layout_refresh_count > label_refresh_before,
+				"map labels recompute after notification layout at %s" % resolution)
+			_check_label_exclusions(main)
+	main.region_action_window.close_window()
+	for child in main._investment_notice.get_children():
+		child.free()
+	main._queue_investment_notice_layout()
+	viewport.size = previous_size
+	await _settle()
 
 
 func _push_click(viewport: Viewport, point: Vector2) -> void:

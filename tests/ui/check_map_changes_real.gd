@@ -56,6 +56,7 @@ func _run() -> void:
 	var region_scroll: ScrollContainer = main.region_action_window.get_node("Padding/Content/ActionDetailsScroll")
 	region_scroll.ensure_control_visible(main.region_info_controller._infrastructure_panel)
 	await _capture("02-before-completion")
+	main.region_action_window.close_window()
 	selection.select(ids[2])
 	await _settle()
 	var camera_before: Vector2 = main.camera.camera_state.position
@@ -64,20 +65,28 @@ func _run() -> void:
 	var focus_before := _viewport.gui_get_focus_owner()
 	top._faster.pressed.emit()
 	top._faster.pressed.emit()
+	var speed_before_completions: int = clock.get_speed()
 	clock.set_paused(false)
 	_advance(clock, 15)
 	_check(main._save_service.save("slot_01", engine, clock,
 		"Map effects test", main._save_compatibility, main._capture_view_state()).success,
 		"save halfway through two projects")
 	_advance(clock, 15)
+	await _settle()
 	var reports: Array = engine.get_investment_completion_reports()
-	_check(reports.size() == 2 and overlay._effects.size() == 2, "both projects complete with separate markers")
+	_check(reports.size() == 2 and overlay._effects.size() == 2,
+		"both projects complete with separate markers (reports=%d markers=%d pending=%d)" % [
+		reports.size(), overlay._effects.size(), main._pending_investment_reports.size()])
 	_check(selection.get_selected_region_id() == ids[2] and main.region_info_controller.is_open()
 		and main.camera.camera_state.position.is_equal_approx(camera_before)
 		and is_equal_approx(main.camera.camera_state.zoom, zoom_before)
-		and _viewport.gui_get_focus_owner() == focus_before and clock.get_speed() == 4 and not clock.is_paused()
+		and _viewport.gui_get_focus_owner() == focus_before and clock.get_speed() == speed_before_completions and not clock.is_paused()
 		and main.map_mode_controller.get_current_mode() == Mode.ADMINISTRATIVE,
-		"automatic completion preserves selection, panel, camera, focus, speed and layer")
+		"automatic completion preserves selection, panel, camera, focus, speed and layer (selected=%s open=%s camera=%s/%s zoom=%.3f/%.3f focus=%s/%s speed=%d paused=%s mode=%s)" % [
+		selection.get_selected_region_id(), str(main.region_info_controller.is_open()),
+		str(main.camera.camera_state.position), str(camera_before), main.camera.camera_state.zoom,
+		zoom_before, str(_viewport.gui_get_focus_owner()), str(focus_before), clock.get_speed(),
+		str(clock.is_paused()), str(main.map_mode_controller.get_current_mode())])
 	clock.set_paused(true)
 	await create_timer(0.3).timeout
 	_check(overlay.get_label_rects().size() == 2, "both concurrent project captions fit")
