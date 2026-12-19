@@ -65,7 +65,7 @@ W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `g
 
 ## Centralny panel aktywnych inwestycji (#119)
 
-`tests/ui/run_central_investment_panel_tests.gd` sprawdza czytelny pusty stan, 1 i 16 pozycji, sortowanie po terminie i regionie ze stabilnym ID, tekst skali/kosztu/progresu, rzeczywiste kliknięcie myszy w wiersz oraz układ na 1600×900 i 1920×1080. Integracja z panelem głównym sprawdza dostęp z TopBar, otwarcie właściwego okna akcji bez zmiany kamery lub zaznaczenia, odświeżanie tylko po zdarzeniach/dniach, pauzę, 7 dni/s, skok, ukończenie oraz wymianę pustej i aktywnej kampanii po odczycie. Zapis testowy pozostaje w osobnym katalogu pod `.godot`.
+`tests/ui/run_central_investment_panel_tests.gd` sprawdza czytelny pusty stan, 1 i 16 pozycji, sortowanie po terminie i regionie ze stabilnym ID, tekst skali/kosztu/progresu, rzeczywiste kliknięcie myszy w wiersz oraz układ na 1600×900 i 1920×1080. Integracja z panelem głównym sprawdza dostęp z TopBar, aktualizowanie istniejącego wiersza po ID z zachowaniem fokusu, odświeżanie samego licznika przy zamkniętej liście, otwarcie właściwego okna akcji bez zmiany kamery lub zaznaczenia, ochronę celu podczas odświeżenia regionu i odczytu kampanii, pauzę, 7 dni/s, skok, ukończenie oraz wymianę pustej i aktywnej kampanii po odczycie. Zapis testowy pozostaje w osobnym katalogu pod `.godot`.
 
 Widoki listy z 16 pozycjami zapisuje jawny przebieg z rendererem:
 
@@ -74,7 +74,7 @@ $env:GODOT_BIN = "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\god
 & $env:GODOT_BIN --path . --script res://tests/ui/run_central_investment_panel_tests.gd -- --capture
 ```
 
-Obrazy w `artifacts/pr-119-active-investments/` używają syntetycznych nazw i kwot, więc nie przedstawiają ich jako danych prawdziwych regionów. `tests/ui/check_finance_real.gd` na lokalnych danych sprawdza równoczesne zakończenie dwóch projektów i powrót do istniejącego Dziennika; panel nie utrwala drugiej historii ani dodatkowego stanu kampanii. Ta zmiana UI nie zmienia formatu zapisów.
+Obrazy w `artifacts/pr-119-active-investments/` używają syntetycznych nazw i kwot, więc nie przedstawiają ich jako danych prawdziwych regionów. `tests/ui/check_finance_real.gd` na lokalnych danych sprawdza równoczesne zakończenie dwóch projektów i powrót do istniejącego Dziennika, nawigację między regionami, stabilny cel okna akcji podczas odświeżenia i odczytu, a także 16 aktywnych projektów przez 7 symulowanych dni przy prędkości 7 dni/s z zachowaniem fokusu i instancji wiersza. Panel nie utrwala drugiej historii ani dodatkowego stanu kampanii. Ta zmiana UI nie zmienia formatu zapisów.
 
 ## Dziennik zdarzeń (#81)
 

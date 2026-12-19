@@ -16,8 +16,10 @@ const UNKNOWN_DEADLINE := "9999-12-31"
 var _reader
 var _catalog
 var _country_id := ""
+var _active_count := 0
 var _orders: Array[Dictionary] = []
 var _row_buttons: Dictionary = {}
+var _orders_by_id: Dictionary = {}
 var _rows_container: VBoxContainer
 var _empty_message := Label.new()
 var _count_label := Label.new()
@@ -26,6 +28,8 @@ var _layout_viewport_size := Vector2.ZERO
 var _layout_refresh_queued := false
 var _refresh_queued := false
 var _refresh_count := 0
+var _row_update_count := 0
+var _row_creation_count := 0
 
 
 func _ready() -> void:
@@ -98,18 +102,60 @@ func _flush_reader_refresh() -> void:
 func refresh_from_reader() -> void:
 	_refresh_count += 1
 	var source: Array = _reader.get_active_investments(_country_id) if _reader != null else []
-	_orders = sort_orders(source, _catalog)
-	_row_buttons.clear()
-	for child in _rows_container.get_children():
-		_rows_container.remove_child(child)
-		child.queue_free()
-	for order in _orders:
-		var button := _make_order_row(order)
-		_rows_container.add_child(button)
-		_row_buttons[str(order.order_id)] = button
+	var count := 0
+	for value in source:
+		if value is Dictionary and not str(value.get("order_id", "")).is_empty():
+			count += 1
+	_set_active_count(count)
+	if visible:
+		_refresh_visible_rows(source)
+
+
+func _set_active_count(count: int) -> void:
+	var safe_count := maxi(0, count)
+	var changed := _active_count != safe_count
+	_active_count = safe_count
+	_count_label.text = "Aktywne projekty: %d" % _active_count
+	if changed:
+		active_count_changed.emit(_active_count)
+
+
+func _refresh_visible_rows(source: Array) -> void:
+	var sorted_orders := sort_orders(source, _catalog)
+	var next_orders_by_id := {}
+	var focused_control: Control = get_viewport().gui_get_focus_owner()
+	var removed_focused_row := false
+	for index in sorted_orders.size():
+		var order: Dictionary = sorted_orders[index]
+		var order_id := str(order.get("order_id", ""))
+		var button: Button
+		if _row_buttons.has(order_id):
+			button = _row_buttons[order_id] as Button
+			var previous_order: Dictionary = _orders_by_id.get(order_id, {})
+			if previous_order != order:
+				_update_order_row(button, order)
+				_row_update_count += 1
+		else:
+			button = _make_order_row(order)
+			_row_buttons[order_id] = button
+			_rows_container.add_child(button)
+			_row_creation_count += 1
+		_rows_container.move_child(button, index)
+		next_orders_by_id[order_id] = order.duplicate(true)
+	for existing_id in _row_buttons.keys():
+		if next_orders_by_id.has(existing_id):
+			continue
+		var removed_button := _row_buttons[existing_id] as Button
+		if focused_control == removed_button:
+			removed_focused_row = true
+		_rows_container.remove_child(removed_button)
+		removed_button.queue_free()
+		_row_buttons.erase(existing_id)
+	_orders = sorted_orders
+	_orders_by_id = next_orders_by_id
 	_empty_message.visible = _orders.is_empty()
-	_count_label.text = "Aktywne projekty: %d" % _orders.size()
-	active_count_changed.emit(_orders.size())
+	if removed_focused_row:
+		_close_button.grab_focus()
 
 
 static func sort_orders(orders: Array, catalog) -> Array[Dictionary]:
@@ -145,16 +191,6 @@ static func _region_name(catalog, region_id: String) -> String:
 
 func _make_order_row(order: Dictionary) -> Button:
 	var order_id := str(order.get("order_id", ""))
-	var region_id := str(order.get("region_id", ""))
-	var region_name := _region_name(_catalog, region_id)
-	var scale := str(order.get("investment_scale", order.get("scale", "")))
-	var project_type := str(order.get("project_type", "infrastructure"))
-	var project_label := "Infrastruktura" if project_type in ["infrastructure", "INFRASTRUCTURE"] else project_type
-	var cost := int(order.get("cost_pln", 0))
-	var completed_days := maxi(0, int(order.get("completed_days", 0)))
-	var duration_days := maxi(1, int(order.get("duration_days", 1)))
-	var remaining_days := maxi(0, duration_days - completed_days)
-	var end_date := str(order.get("end_date", ""))
 
 	var button := Button.new()
 	button.name = "Order_%s" % order_id
@@ -162,7 +198,7 @@ func _make_order_row(order: Dictionary) -> Button:
 	button.custom_minimum_size = Vector2(0.0, 98.0)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_ALL
-	button.pressed.connect(func() -> void: order_selected.emit(order_id, region_id))
+	button.pressed.connect(_on_order_pressed.bind(order_id))
 	var content := VBoxContainer.new()
 	content.name = "OrderDetails"
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,44 +209,70 @@ func _make_order_row(order: Dictionary) -> Button:
 	identity_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var region_label := Label.new()
 	region_label.name = "RegionName"
-	region_label.text = region_name
 	region_label.theme_type_variation = &"Heading"
 	region_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	region_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	identity_row.add_child(region_label)
 	var project_label_control := Label.new()
 	project_label_control.name = "ProjectType"
-	project_label_control.text = "%s · %s" % [project_label, str(SCALE_NAMES.get(scale, scale))]
 	project_label_control.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	project_label_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	identity_row.add_child(project_label_control)
 	content.add_child(identity_row)
 	var cost_label := Label.new()
 	cost_label.name = "CostLabel"
-	cost_label.text = "Koszt poniesiony (opłacony przy zleceniu): %s zł" % Formatter.format_population(cost)
 	cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(cost_label)
 	var progress_label := Label.new()
 	progress_label.name = "ProgressLabel"
-	progress_label.text = "Postęp: %d/%d dni · %d%%    Termin: %s · pozostało %d dni" % [
-		completed_days, duration_days, roundi(100.0 * float(completed_days) / float(duration_days)),
-		Formatter.format_date(end_date), remaining_days]
 	progress_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(progress_label)
 	var progress_bar := ProgressBar.new()
 	progress_bar.name = "ProgressBar"
-	progress_bar.max_value = duration_days
-	progress_bar.value = mini(completed_days, duration_days)
+	progress_bar.max_value = 1.0
+	progress_bar.value = 0.0
 	progress_bar.show_percentage = false
 	progress_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(progress_bar)
 	button.add_child(content)
+	_update_order_row(button, order)
 	return button
 
 
+func _update_order_row(button: Button, order: Dictionary) -> void:
+	var region_id := str(order.get("region_id", ""))
+	var region_name := _region_name(_catalog, region_id)
+	var scale := str(order.get("investment_scale", order.get("scale", "")))
+	var project_type := str(order.get("project_type", "infrastructure"))
+	var project_label := "Infrastruktura" if project_type in ["infrastructure", "INFRASTRUCTURE"] else project_type
+	var cost := int(order.get("cost_pln", 0))
+	var completed_days := maxi(0, int(order.get("completed_days", 0)))
+	var duration_days := maxi(1, int(order.get("duration_days", 1)))
+	var remaining_days := maxi(0, duration_days - completed_days)
+	var end_date := str(order.get("end_date", ""))
+	button.get_node("OrderDetails/IdentityRow/RegionName").text = region_name
+	button.get_node("OrderDetails/IdentityRow/ProjectType").text = "%s · %s" % [
+		project_label, str(SCALE_NAMES.get(scale, scale))]
+	button.get_node("OrderDetails/CostLabel").text = "Koszt poniesiony (opłacony przy zleceniu): %s zł" % Formatter.format_population(cost)
+	button.get_node("OrderDetails/ProgressLabel").text = "Postęp: %d/%d dni · %d%%    Termin: %s · pozostało %d dni" % [
+		completed_days, duration_days, roundi(100.0 * float(completed_days) / float(duration_days)),
+		Formatter.format_date(end_date), remaining_days]
+	var progress_bar: ProgressBar = button.get_node("OrderDetails/ProgressBar")
+	progress_bar.max_value = duration_days
+	progress_bar.value = mini(completed_days, duration_days)
+
+
+func _on_order_pressed(order_id: String) -> void:
+	if not _orders_by_id.has(order_id):
+		return
+	var order: Dictionary = _orders_by_id[order_id]
+	order_selected.emit(order_id, str(order.get("region_id", "")))
+
+
 func open_panel() -> void:
-	_apply_viewport_layout()
 	show()
+	_apply_viewport_layout()
+	refresh_from_reader()
 	_close_button.grab_focus()
 
 
@@ -260,7 +322,7 @@ func _apply_viewport_layout() -> void:
 
 
 func get_active_count() -> int:
-	return _orders.size()
+	return _active_count
 
 
 func get_displayed_order_ids() -> Array[String]:
@@ -276,3 +338,11 @@ func get_row_button(order_id: String) -> Button:
 
 func get_refresh_count() -> int:
 	return _refresh_count
+
+
+func get_row_update_count() -> int:
+	return _row_update_count
+
+
+func get_row_creation_count() -> int:
+	return _row_creation_count

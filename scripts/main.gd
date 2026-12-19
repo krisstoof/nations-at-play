@@ -974,6 +974,9 @@ func _capture_view_state() -> Dictionary:
 
 func _restore_view_state(view: Dictionary) -> void:
 	var selected_before := selection_controller.get_selected_region_id()
+	var preserve_action_target := region_info_controller.is_action_window_open()
+	if preserve_action_target:
+		region_info_controller.set_action_window_target_preserved(true)
 	_sync_investment_reports()
 	if _active_investment_panel != null:
 		_active_investment_panel.refresh_from_reader()
@@ -1008,6 +1011,9 @@ func _restore_view_state(view: Dictionary) -> void:
 		region_info_controller.refresh_selected_state()
 	else:
 		region_info_controller.cancel_queued_state_refresh()
+	if preserve_action_target:
+		region_info_controller.set_action_window_target_preserved(false)
+		region_info_controller.refresh_action_window_after_campaign_restore()
 
 
 func _toggle_save_menu() -> void:

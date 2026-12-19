@@ -10,8 +10,10 @@ const SCREENSHOTS := "res://artifacts/pr-119-active-investments"
 
 class FakeReader extends RefCounted:
 	var orders: Array = []
+	var read_count := 0
 
 	func get_active_investments(_country_id: String) -> Array:
+		read_count += 1
 		return orders.duplicate(true)
 
 
@@ -88,8 +90,18 @@ func _run() -> void:
 	var single := _order("investment-single", "region-a", "2030-02-01", 7)
 	fake_reader.orders = [single]
 	panel.configure(fake_reader, fake_catalog, "T")
-	_check(panel.get_active_count() == 1 and panel.get_displayed_order_ids() == ["investment-single"],
-		"one active order appears once")
+	_check(panel.get_active_count() == 1 and panel._rows_container.get_child_count() == 0
+		and panel.get_row_creation_count() == 0,
+		"closed panel reads the active count without creating list rows")
+	var closed_creation_count: int = panel.get_row_creation_count()
+	panel.queue_reader_refresh()
+	await _settle()
+	_check(panel.get_active_count() == 1 and panel._rows_container.get_child_count() == 0
+		and panel.get_row_creation_count() == closed_creation_count,
+		"closed panel refresh changes the count only")
+	panel.open_panel()
+	await _settle()
+	_check(panel.get_displayed_order_ids() == ["investment-single"], "one active order appears once when opened")
 	var single_row: Button = panel.get_row_button("investment-single")
 	_check(single_row.get_node("OrderDetails/IdentityRow/RegionName").text == "Region A"
 		and single_row.get_node("OrderDetails/IdentityRow/ProjectType").text == "Infrastruktura · Mała"
@@ -118,6 +130,23 @@ func _run() -> void:
 		"sixteen active orders sort by deadline, visible region name and stable order ID")
 	_check(panel._rows_container.get_child_count() == 16 and top._active_investments_button.text == "Inwestycje (16)",
 		"all rows remain available through a scroll list and the HUD count updates")
+	var focus_row: Button = panel.get_row_button("investment-region-b")
+	focus_row.grab_focus()
+	await process_frame
+	var focus_row_instance_id := focus_row.get_instance_id()
+	var row_updates_before: int = panel.get_row_update_count()
+	var changed_orders: Array = fake_reader.orders.duplicate(true)
+	for index in changed_orders.size():
+		if str(changed_orders[index].get("order_id", "")) == "investment-region-b":
+			changed_orders[index]["completed_days"] = 4
+	fake_reader.orders = changed_orders
+	panel.refresh_from_reader()
+	await _settle()
+	_check(panel.get_row_button("investment-region-b").get_instance_id() == focus_row_instance_id
+		and viewport.gui_get_focus_owner() == focus_row
+		and panel.get_row_update_count() == row_updates_before + 1
+		and focus_row.get_node("OrderDetails/ProgressLabel").text.contains("4/30 dni"),
+		"updating by investment ID preserves the row instance and keyboard focus")
 	var selected := {"order_id": "", "region_id": ""}
 	panel.order_selected.connect(func(order_id: String, region_id: String) -> void:
 		selected.order_id = order_id
@@ -129,6 +158,22 @@ func _run() -> void:
 	await _settle()
 	_check(selected.order_id == "investment-region-b" and selected.region_id == "region-b",
 		"mouse click emits the selected row's stable order and region IDs")
+	panel.close_panel()
+	var closed_row_count: int = panel._rows_container.get_child_count()
+	var closed_update_count: int = panel.get_row_update_count()
+	var closed_row_creation_count: int = panel.get_row_creation_count()
+	fake_reader.orders.pop_back()
+	panel.queue_reader_refresh()
+	await _settle()
+	_check(panel.get_active_count() == 15 and top._active_investments_button.text == "Inwestycje (15)"
+		and panel._rows_container.get_child_count() == closed_row_count
+		and panel.get_row_update_count() == closed_update_count
+		and panel.get_row_creation_count() == closed_row_creation_count,
+		"closed list updates its count without updating, removing, or creating row controls")
+	panel.open_panel()
+	await _settle()
+	_check(panel._rows_container.get_child_count() == 15 and panel.get_row_button("project-12") == null,
+		"opening the panel synchronizes changed rows by order ID")
 
 	viewport.size = Vector2i(1920, 1080)
 	panel.layout_in_viewport(viewport.size)
@@ -160,9 +205,10 @@ func _run() -> void:
 		main._save_compatibility, main._capture_view_state())
 	_check(empty_save.success, "empty campaign can be saved before a project starts")
 
-	panel.configure(engine.get_reader(), engine._catalog, country_id)
 	panel.close_panel()
+	panel.configure(engine.get_reader(), engine._catalog, country_id)
 	var region_id: String = engine.get_active_region_ids()[0]
+	var rows_before_start: int = panel._rows_container.get_child_count()
 	var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
 		"region_id": region_id, "scale": "SMALL"})
 	_check(started.success, "fixture accepts a standard infrastructure order")
@@ -170,6 +216,10 @@ func _run() -> void:
 	var order_id := str(started.order.order_id)
 	_check(panel.get_active_count() == 1 and top._active_investments_button.text == "Inwestycje (1)",
 		"start event refreshes the reader-backed order list and count")
+	_check(panel._rows_container.get_child_count() == rows_before_start,
+		"a closed live panel keeps its existing row controls untouched")
+	panel.open_panel()
+	await _settle()
 	var order_row: Button = panel.get_row_button(order_id)
 	_check(order_row != null and order_row.get_node("OrderDetails/CostLabel").text.contains(
 		ViewModel.format_population(int(started.order.cost_pln))),
@@ -190,17 +240,33 @@ func _run() -> void:
 		and is_equal_approx(main.camera.camera_state.zoom, camera_zoom),
 		"row navigation preserves selection and camera")
 	_check(not panel.visible, "row navigation closes the central list after opening the action window")
+	var other_region_id := ""
+	for active_region_id in engine.get_active_region_ids():
+		if active_region_id != region_id:
+			other_region_id = active_region_id
+			break
+	main.region_info_controller.queue_refresh_selected_state()
+	await _settle()
+	_check(main.region_action_window.get_region_id() == region_id,
+		"refreshing the selected region does not retarget an action window opened from the central list")
 
 	var refresh_count: int = panel.get_refresh_count()
 	for _frame in 5:
 		await process_frame
 	_check(clock.is_paused() and panel.get_refresh_count() == refresh_count,
 		"pause leaves progress unchanged and the list does not rebuild every frame")
+	var paused_row_updates: int = panel.get_row_update_count()
 	top._step.pressed.emit()
 	await _settle()
 	_check(engine.get_reader().get_active_investment(region_id).completed_days == 1
-		and panel.get_row_button(order_id).get_node("OrderDetails/ProgressLabel").text.contains("1/30 dni"),
-		"manual paused step refreshes visible order progress")
+		and panel.get_row_update_count() == paused_row_updates,
+		"manual paused step updates the count only while the list is closed")
+	panel.open_panel()
+	await _settle()
+	_check(panel.get_row_button(order_id).get_node("OrderDetails/ProgressLabel").text.contains("1/30 dni"),
+		"opening the panel synchronizes progress accumulated while it was closed")
+	var row_updates_after_manual_step: int = panel.get_row_update_count()
+	panel.close_panel()
 	top._faster.pressed.emit()
 	top._faster.pressed.emit()
 	clock.set_paused(false)
@@ -212,11 +278,13 @@ func _run() -> void:
 		"event skip advances multiple days through the same day update path")
 	await _settle()
 	_check(engine.get_reader().get_active_investment(region_id).completed_days == 5
-		and panel.get_row_button(order_id).get_node("OrderDetails/ProgressLabel").text.contains("5/30 dni"),
-		"day and skip events update progress without frame polling")
+		and panel.get_row_update_count() == row_updates_after_manual_step,
+		"day and skip events update only the count while the list is closed")
 
+	var mid_order_view: Dictionary = main._capture_view_state()
+	mid_order_view["selected_region_id"] = other_region_id
 	var mid_order_save: Dictionary = main._save_service.save("slot_02", engine, clock, "Active campaign",
-		main._save_compatibility, main._capture_view_state())
+		main._save_compatibility, mid_order_view)
 	_check(mid_order_save.success, "active project save is valid")
 	var extra_days: Dictionary = clock.advance_event_days(4)
 	_check(extra_days.success and extra_days.steps == 4, "campaign can advance beyond its save")
@@ -224,19 +292,54 @@ func _run() -> void:
 	var restored_empty: Dictionary = main._save_service.restore("slot_01", engine, clock, main._save_compatibility)
 	_check(restored_empty.success, "empty campaign reloads")
 	main._restore_view_state(restored_empty.view)
-	_check(panel.get_active_count() == 0 and panel._empty_message.visible
-		and top._active_investments_button.text == "Inwestycje (0)",
-		"campaign replacement removes rows and clears stale order data")
+	_check(main.region_action_window.visible and main.region_action_window.get_region_id() == region_id,
+		"loading a campaign with another selection preserves the open action target")
+	_check(panel.get_active_count() == 0 and top._active_investments_button.text == "Inwestycje (0)",
+		"campaign replacement updates the count while leaving closed rows untouched")
+	panel.open_panel()
+	await _settle()
+	_check(panel._empty_message.visible and panel._rows_container.get_child_count() == 0,
+		"opening the empty campaign clears rows from the previous campaign")
+	panel.close_panel()
 	var restored_active: Dictionary = main._save_service.restore("slot_02", engine, clock, main._save_compatibility)
 	_check(restored_active.success, "active campaign reloads")
 	main._restore_view_state(restored_active.view)
+	_check(main.region_action_window.get_region_id() == region_id
+		and main.selection_controller.get_selected_region_id() == other_region_id,
+		"campaign restore preserves the action target independently from the restored selection")
+	panel.open_panel()
+	await _settle()
 	_check(panel.get_active_count() == 1 and panel.get_row_button(order_id) != null
 		and panel.get_row_button(order_id).get_node("OrderDetails/ProgressLabel").text.contains("5/30 dni"),
 		"mid-order reload replaces the list with reader state at its saved progress")
 
+	var started_order_count := 1
+	var active_region_ids: Array[String] = engine.get_active_region_ids()
+	if active_region_ids.size() > 2:
+		var second_region_id: String = active_region_ids[2]
+		var second_started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": second_region_id, "scale": "SMALL"})
+		_check(second_started.success, "second active order starts in a different region")
+		if second_started.success:
+			started_order_count = 2
+			await _settle()
+			var second_order_id := str(second_started.order.order_id)
+			panel.open_panel()
+			await _settle()
+			_push_click(viewport, panel.get_row_button(second_order_id).get_global_rect().get_center())
+			await _settle()
+			_check(main.region_action_window.get_region_id() == second_region_id,
+				"clicking a row in another region retargets the action window to that investment")
+			panel.open_panel()
+			await _settle()
+			_push_click(viewport, panel.get_row_button(order_id).get_global_rect().get_center())
+			await _settle()
+			_check(main.region_action_window.get_region_id() == region_id,
+				"central panel navigation switches back to the first region without stale target data")
+
 	clock.set_paused(false)
-	var remaining := 25
-	while remaining > 0 and not engine.get_reader().get_active_investment(region_id).is_empty():
+	var remaining := 30
+	while remaining > 0 and not engine.get_reader().get_active_investments(country_id).is_empty():
 		var result: Dictionary = clock.advance_event_days(mini(remaining, 8))
 		if not result.success or result.steps < 1:
 			_errors += 1
@@ -244,12 +347,14 @@ func _run() -> void:
 			break
 		remaining -= result.steps
 	await _settle()
+	panel.open_panel()
+	await _settle()
 	_check(engine.get_reader().get_active_investments(country_id).is_empty()
 		and panel.get_active_count() == 0 and panel._empty_message.visible,
-		"completed order disappears from the active list")
-	_check(engine.get_investment_completion_reports().size() == 1
-		and main._event_journal_panel.get_reports().size() == 1,
-		"completion remains available through the existing journal without duplicate history")
+		"completed orders disappear from the active list")
+	_check(engine.get_investment_completion_reports().size() == started_order_count
+		and main._event_journal_panel.get_reports().size() == started_order_count,
+		"completions remain available through the existing journal without duplicate history")
 
 	panel.open_panel()
 	await _settle()
