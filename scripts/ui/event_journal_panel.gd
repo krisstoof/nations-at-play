@@ -4,6 +4,7 @@ class_name EventJournalPanel
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const ViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
+const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
 
 signal show_region_requested(report: Dictionary)
 
@@ -47,6 +48,15 @@ var _list_rebuild_count := 0
 var _detail_render_count := 0
 var _table_cell_creation_count := 0
 var _last_batch_update_usec := 0
+var _results_refresh_queued := false
+var _date_refresh_pending := false
+var _pending_incremental_list_update := false
+var _date_filter_refresh_count := 0
+var _result_refresh_count := 0
+var _last_date_filter_update_usec := 0
+var _last_results_refresh_usec := 0
+var _selection_visibility_request_id := 0
+var _selection_visibility_queued := false
 var _layout_viewport_size := Vector2.ZERO
 var _layout_refresh_queued := false
 
@@ -116,6 +126,11 @@ func configure(catalog, reports: Array[Dictionary] = [], country_id: String = ""
 	_sync_filter_controls()
 	_updating_controls = false
 	_results_dirty = true
+	_results_refresh_queued = false
+	_date_refresh_pending = false
+	_pending_incremental_list_update = false
+	_last_date_filter_update_usec = 0
+	_selection_visibility_request_id += 1
 	_refresh_results(true, "", false)
 	_render_empty_selection()
 
@@ -130,12 +145,33 @@ func add_reports(reports: Array[Dictionary]) -> void:
 	if reports.is_empty():
 		_last_batch_update_usec = Time.get_ticks_usec() - started_usec
 		return
+	var previous_revision := _view_model.get_revision()
+	var added_report_ids: Array[String] = []
+	var seen_report_ids: Dictionary = {}
+	for report: Dictionary in reports:
+		if not Report.is_valid(report):
+			continue
+		var report_id := str(report.report_id)
+		if seen_report_ids.has(report_id) or not _view_model.get_entry_by_report_id(report_id).is_empty():
+			continue
+		seen_report_ids[report_id] = true
+		added_report_ids.append(report_id)
 	var changed := _view_model.add_reports(reports)
 	if not changed:
 		_last_batch_update_usec = Time.get_ticks_usec() - started_usec
 		return
+	var added_entries: Array[Dictionary] = []
+	for report_id: String in added_report_ids:
+		var entry := _view_model.get_entry_by_report_id(report_id)
+		if not entry.is_empty():
+			added_entries.append(entry)
+	_filter.add_entries_to_cache(added_entries, previous_revision, _view_model.get_revision())
 	_results_dirty = true
-	_refresh_results(false, _selected_event_id, true, true)
+	if visible:
+		_pending_incremental_list_update = true
+		_queue_results_refresh()
+	else:
+		_refresh_results(false, _selected_event_id, true, true)
 	_last_batch_update_usec = Time.get_ticks_usec() - started_usec
 
 
@@ -144,21 +180,27 @@ func set_current_date(current_date: String) -> void:
 		return
 	_results_dirty = true
 	if visible:
-		_refresh_results(false, _selected_event_id)
+		_date_refresh_pending = true
+		_last_date_filter_update_usec = 0
+		_queue_results_refresh()
 
 
 func open_panel() -> void:
 	if visible:
+		_queue_selected_item_visibility()
 		return
 	var viewport := get_viewport()
 	var focus_owner = viewport.gui_get_focus_owner() if viewport != null else null
 	_previous_focus = weakref(focus_owner) if focus_owner != null else null
 	if _results_dirty:
 		_refresh_results(false, _selected_event_id)
+		_date_refresh_pending = false
+		_results_refresh_queued = false
 	show()
 	move_to_front()
 	_search.grab_focus()
 	_render_selected_report()
+	_queue_selected_item_visibility()
 
 
 func close_panel() -> void:
@@ -186,7 +228,7 @@ func select_report(report_id: String) -> bool:
 	if entry.is_empty():
 		return false
 	if _results_dirty:
-		_refresh_results(false, _selected_event_id)
+		_refresh_pending_results_now()
 	var result_index := _find_event_index(_filtered_entries, str(entry.event_id))
 	if result_index < 0:
 		_filter.clear()
@@ -202,7 +244,7 @@ func select_report(report_id: String) -> bool:
 	_current_page = result_index / Filter.PAGE_SIZE + 1
 	_selected_event_id = str(entry.event_id)
 	_selected_report_id = report_id
-	_refresh_page(true)
+	_refresh_page(true, false, true)
 	return true
 
 
@@ -232,6 +274,14 @@ func get_page_entries() -> Array[Dictionary]:
 
 func get_filter() -> EventJournalFilter:
 	return _filter
+
+
+func get_last_date_filter_update_usec() -> int:
+	return _last_date_filter_update_usec
+
+
+func get_last_results_refresh_usec() -> int:
+	return _last_results_refresh_usec
 
 
 func layout_in_viewport(viewport_size: Vector2) -> void:
@@ -464,10 +514,19 @@ func _sync_filter_controls() -> void:
 
 func _refresh_results(reset_page: bool, preferred_event_id: String = "",
 		select_first_if_needed: bool = true, incremental_list_update: bool = false) -> void:
+	var started_usec := Time.get_ticks_usec()
 	var old_page := _current_page
 	var old_selected := _selected_event_id
-	_filtered_entries = _filter.filter_entries(_view_model.get_sorted_entries(_filter.sort_order))
+	_filtered_entries = _filter.filter_entries(
+		_view_model.get_sorted_entries(_filter.sort_order), _view_model.get_revision())
 	var selected_to_keep := preferred_event_id if not preferred_event_id.is_empty() else old_selected
+	if not _filter.result_set_changed and not reset_page and selected_to_keep == old_selected:
+		_results_dirty = false
+		_pending_incremental_list_update = false
+		_last_results_refresh_usec = Time.get_ticks_usec() - started_usec
+		_record_date_filter_refresh(started_usec)
+		return
+	_result_refresh_count += 1
 	var selected_index := _find_event_index(_filtered_entries, selected_to_keep)
 	if selected_index >= 0:
 		_current_page = selected_index / Filter.PAGE_SIZE + 1
@@ -477,11 +536,15 @@ func _refresh_results(reset_page: bool, preferred_event_id: String = "",
 		_current_page = clampi(old_page, 1, Filter.page_count(_filtered_entries.size()))
 	_refresh_page(select_first_if_needed and selected_index < 0, incremental_list_update)
 	_results_dirty = false
+	_pending_incremental_list_update = false
+	_record_date_filter_refresh(started_usec)
 	if visible and (old_selected != _selected_event_id or _rendered_event_id != _selected_event_id):
 		_render_selected_report()
+	_last_results_refresh_usec = Time.get_ticks_usec() - started_usec
 
 
-func _refresh_page(select_first_if_needed: bool, incremental_list_update: bool = false) -> void:
+func _refresh_page(select_first_if_needed: bool, incremental_list_update: bool = false,
+		ensure_selected_visible: bool = false) -> void:
 	var paging := Filter.pagination(_filtered_entries.size(), _current_page)
 	_current_page = int(paging.page)
 	var new_page := Filter.page_entries(_filtered_entries, _current_page)
@@ -529,6 +592,8 @@ func _refresh_page(select_first_if_needed: bool, incremental_list_update: bool =
 		_selected_report_id = str(_page_entries[0].report_id)
 	if selected_index >= 0:
 		_list.select(selected_index)
+		if ensure_selected_visible:
+			_queue_selected_item_visibility()
 	else:
 		_selected_event_id = ""
 		_selected_report_id = ""
@@ -546,6 +611,58 @@ func _refresh_page(select_first_if_needed: bool, incremental_list_update: bool =
 		_render_empty_selection()
 	elif visible and _rendered_event_id != _selected_event_id:
 		_render_selected_report()
+
+
+func _queue_results_refresh() -> void:
+	if _results_refresh_queued or not is_inside_tree():
+		return
+	_results_refresh_queued = true
+	call_deferred("_flush_queued_results_refresh")
+
+
+func _flush_queued_results_refresh() -> void:
+	_results_refresh_queued = false
+	if not visible or not _results_dirty:
+		return
+	_refresh_pending_results_now()
+
+
+func _refresh_pending_results_now() -> void:
+	_results_refresh_queued = false
+	if not _results_dirty:
+		return
+	_refresh_results(false, _selected_event_id, true, _pending_incremental_list_update)
+
+
+func _record_date_filter_refresh(started_usec: int) -> void:
+	if not _date_refresh_pending:
+		return
+	_last_date_filter_update_usec = Time.get_ticks_usec() - started_usec
+	_date_filter_refresh_count += 1
+	_date_refresh_pending = false
+
+
+func _queue_selected_item_visibility() -> void:
+	_selection_visibility_request_id += 1
+	if _selection_visibility_queued:
+		return
+	_selection_visibility_queued = true
+	get_tree().process_frame.connect(_queue_deferred_selected_item_visibility, CONNECT_ONE_SHOT)
+
+
+func _queue_deferred_selected_item_visibility() -> void:
+	_selection_visibility_queued = false
+	call_deferred("_ensure_selected_item_visible_after_layout", _selection_visibility_request_id)
+
+
+func _ensure_selected_item_visible_after_layout(request_id: int) -> void:
+	if request_id != _selection_visibility_request_id or not is_visible_in_tree():
+		return
+	var selected_index := _find_event_index(_page_entries, _selected_event_id)
+	if selected_index < 0 or selected_index >= _list.get_item_count():
+		return
+	_list.force_update_list_size()
+	_list.ensure_current_is_visible()
 
 
 func _list_text(entry: Dictionary) -> String:

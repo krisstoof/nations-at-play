@@ -36,6 +36,29 @@ Porównanie wcześniejszego i końcowego pomiaru tego samego benchmarku w tej ga
 
 Optymalizacja zachowuje te same wyniki modelu i testy funkcjonalne. Ponieważ test syntetyczny używa headless Godota, czasy nie mierzą opóźnienia klatki z rendererem ani zachowania przy danych i sprzęcie graczy. Zrzuty rzeczywistego UI i automatyczne scenariusze opisano w [dokumentacji dziennika](../architecture/EVENT_JOURNAL.md).
 
+## Aktywny filtr 30 dni podczas upływu symulacji
+
+`tests/simulation/benchmark_event_journal_time_filter.gd` otwiera dziennik, aktywuje filtr 30 dni i podaje daty przez `SimulationClock` na poziomie V: 30 dni symulacji na sekundę, po dwa kroki klatki przy 60 FPS. Każdy przebieg obejmuje 30 zmian daty. Trzy przebiegi dla każdego przypadku i rozmiaru mierzą medianę czasu filtrowania oraz odświeżenia panelu na dzień; pomiar wyklucza czekanie na klatki i czas silnika symulacji. Wartości przed zmianą zebrano tym samym przebiegiem panelu, gdy `set_current_date()` wykonywał filtrację synchronicznie. Benchmark sprawdza końcowy zbiór wyników.
+
+Przypadki zaczynają się 01.01.2025. `none_expire` ma raporty z 02.01, które wchodzą do 30-dniowego okna i nie wypadają z niego w ciągu przebiegu. `one_expires` dodaje jeden wpis z 03.12.2024, a `many_expire_same_day` umieszcza 20% historii na tej samej granicy. `new_reports` dodaje jeden nowy raport z każdą datą symulacji. Porównanie lokalnych median w ms/dzień:
+
+| Przypadek | Wpisy | Przed optymalizacją | Po optymalizacji | Przyspieszenie |
+|---|---:|---:|---:|---:|
+| Brak wygaśnięć | 100 | 0,504 | 0,040 | 12,6× |
+| Brak wygaśnięć | 1 000 | 4,284 | 0,133 | 32,2× |
+| Brak wygaśnięć | 5 000 | 22,155 | 0,410 | 54,0× |
+| Jeden wpis wypada | 100 | 0,539 | 0,045 | 12,0× |
+| Jeden wpis wypada | 1 000 | 4,315 | 0,145 | 29,8× |
+| Jeden wpis wypada | 5 000 | 22,708 | 0,389 | 58,4× |
+| Wiele wpisów wypada razem | 100 | 0,595 | 0,041 | 14,5× |
+| Wiele wpisów wypada razem | 1 000 | 5,275 | 0,106 | 49,8× |
+| Wiele wpisów wypada razem | 5 000 | 27,218 | 0,380 | 71,6× |
+| Nowe raporty | 100 | 1,765 | 0,801 | 2,2× |
+| Nowe raporty | 1 000 | 9,980 | 0,852 | 11,7× |
+| Nowe raporty | 5 000 | 45,784 | 1,184 | 38,7× |
+
+W przyrostowym scenariuszu nowe raporty aktualizują cache wyników, a nie wymuszają parsowania i sprawdzania całej historii. Wynik należy czytać jako koszt ścieżki dziennika, nie koszt symulacji ani miarę FPS.
+
 ## Powtórzenie
 
 ```powershell

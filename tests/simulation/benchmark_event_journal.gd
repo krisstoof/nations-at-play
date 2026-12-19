@@ -112,9 +112,9 @@ func _measure(history_size: int, viewport_size: Vector2i, reports: Array[Diction
 	var detail_usec := Time.get_ticks_usec() - detail_started
 
 	var batch := _make_reports(16, "batch-%d-%d" % [history_size, run_index])
-	var batch_started := Time.get_ticks_usec()
 	panel.add_reports(batch)
-	var batch_usec := Time.get_ticks_usec() - batch_started
+	await process_frame
+	var batch_usec := panel._last_batch_update_usec + panel.get_last_results_refresh_usec()
 	var item_count := panel._list.get_item_count()
 	var table_cells := panel._table.get_child_count()
 	var static_memory_bytes := OS.get_static_memory_usage()

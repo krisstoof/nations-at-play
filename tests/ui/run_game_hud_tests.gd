@@ -340,6 +340,7 @@ func _run() -> void:
 		"clicking a completion notification opens its exact historical report")
 	await _capture_event_journal(viewport, "03-notification-opens-report-1600x900.png")
 	main._event_journal_panel.close_panel()
+	await _test_event_journal_scroll(viewport, main, first_report, region_id)
 	await _verify_investment_notice_mouse(viewport, main)
 	_diag("first-completion", main)
 	var parallel_report_panel := EventJournalPanel.new()
@@ -717,6 +718,142 @@ func _capture_event_journal(viewport: SubViewport, filename: String) -> void:
 	var image := viewport.get_texture().get_image()
 	_check(image.get_size() == viewport.size, "event journal screenshot has requested viewport dimensions")
 	_check(image.save_png(path) == OK, "save event journal screenshot %s" % filename)
+
+
+func _test_event_journal_scroll(viewport: SubViewport, main, template_report: Dictionary,
+		region_id: String) -> void:
+	var panel := EventJournalPanel.new()
+	main.add_child(panel)
+	var reports: Array[Dictionary] = []
+	for index in 100:
+		var report: Dictionary = template_report.duplicate(true)
+		report.report_id = "scroll-%03d" % index
+		report.order_id = report.report_id
+		reports.append(report)
+	panel.configure(main.simulation_engine._catalog, reports, "PL", [region_id],
+		str(template_report.completion_date))
+	var old_size: Vector2i = viewport.size
+	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 900)]:
+		viewport.size = resolution
+		panel.layout_in_viewport(resolution)
+		panel.open_panel()
+		await _settle()
+		_check(panel.select_report("scroll-099"), "%s selects the last report" % resolution)
+		await _settle()
+		_check(panel._current_page == 1 and _selected_journal_item_index(panel) == 99,
+			"%s selected last report remains on its original page" % resolution)
+		_check(_selected_journal_item_is_visible(panel),
+			"%s selected item rectangle is inside the scrolled ItemList viewport" % resolution)
+		if resolution == Vector2i(1280, 720):
+			await _capture_event_journal(viewport, "selected-last-1280x720.png")
+	panel._period_filter.select(1)
+	panel._on_period_filter_selected(1)
+	await _settle()
+	var date_refreshes_before: int = panel._date_filter_refresh_count
+	var result_refreshes_before: int = panel._result_refresh_count
+	var batch_date: String = panel._filter.current_date
+	for _day in 5:
+		batch_date = _next_iso_date(batch_date)
+		panel.set_current_date(batch_date)
+	await _settle()
+	_check(panel._date_filter_refresh_count == date_refreshes_before + 1,
+		"multiple dates in one frame coalesce into one journal refresh")
+	_check(panel._result_refresh_count == result_refreshes_before,
+		"date batches with the same matching events skip presentation rebuilding")
+	panel.close_panel()
+	panel.configure(main.simulation_engine._catalog, _make_scroll_reports(template_report, 203),
+		"PL", [region_id], str(template_report.completion_date))
+	panel.layout_in_viewport(Vector2(1280, 720))
+	panel.open_panel()
+	await _settle()
+	_check(panel.select_report("scroll-150"), "notification can select an event from another page")
+	await _settle()
+	_check(panel._current_page == 2 and panel._selected_report_id == "scroll-150"
+		and _selected_journal_item_is_visible(panel),
+		"selection on another page is paged and scrolled into the visible viewport")
+	panel._search.text = "no-such-region"
+	panel._on_search_changed(panel._search.text)
+	await _settle()
+	_check(panel.get_result_count() == 0, "active search hides the target report")
+	_check(panel.select_report("scroll-202"), "selecting a filtered report clears the active filter")
+	await _settle()
+	_check(panel._search.text.is_empty() and panel._current_page == 3
+		and panel._selected_report_id == "scroll-202" and _selected_journal_item_is_visible(panel),
+		"filtered report selection changes page and becomes visible")
+	panel.close_panel()
+	panel._list.get_v_scroll_bar().value = 0
+	panel.open_panel()
+	await _settle()
+	_check(_selected_journal_item_is_visible(panel),
+		"reopening the journal restores visibility of the selected report")
+	panel.close_panel()
+	panel.configure(main.simulation_engine._catalog, _make_scroll_reports(template_report, 100),
+		"PL", [region_id], str(template_report.completion_date))
+	panel.layout_in_viewport(Vector2(1280, 720))
+	panel.open_panel()
+	await _settle()
+	_check(panel.select_report("scroll-000"), "selects an older event before a new arrival")
+	await _settle()
+	var scroll_bar: VScrollBar = panel._list.get_v_scroll_bar()
+	scroll_bar.value = scroll_bar.max_value
+	var previous_scroll := scroll_bar.value
+	var incoming: Dictionary = template_report.duplicate(true)
+	incoming.report_id = "scroll-arrival"
+	incoming.order_id = incoming.report_id
+	incoming.completion_date = "9999-12-31"
+	panel.add_report(incoming)
+	await _settle()
+	_check(panel._selected_report_id == "scroll-000" and is_equal_approx(scroll_bar.value, previous_scroll),
+		"incoming reports do not force-scroll while the player browses older history")
+	panel.queue_free()
+	await _settle()
+	viewport.size = old_size
+
+
+func _make_scroll_reports(template_report: Dictionary, count: int) -> Array[Dictionary]:
+	var reports: Array[Dictionary] = []
+	for index in count:
+		var report: Dictionary = template_report.duplicate(true)
+		report.report_id = "scroll-%03d" % index
+		report.order_id = report.report_id
+		reports.append(report)
+	return reports
+
+
+func _selected_journal_item_is_visible(panel: EventJournalPanel) -> bool:
+	var selected_index := _selected_journal_item_index(panel)
+	if selected_index < 0:
+		return false
+	var item_rect: Rect2 = panel._list.get_item_rect(selected_index)
+	var vertical_scroll := panel._list.get_v_scroll_bar().value
+	var visible_top := vertical_scroll
+	var visible_bottom := visible_top + panel._list.size.y
+	return item_rect.position.y >= visible_top \
+		and item_rect.end.y <= visible_bottom
+
+
+func _selected_journal_item_index(panel: EventJournalPanel) -> int:
+	for index in panel._page_entries.size():
+		if str(panel._page_entries[index].get("report_id", "")) == panel._selected_report_id:
+			return index
+	return -1
+
+
+func _next_iso_date(value: String) -> String:
+	var parts := value.split("-")
+	var year := int(parts[0])
+	var month := int(parts[1])
+	var day := int(parts[2]) + 1
+	var leap := year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+	var days_by_month := [31, 29 if leap else 28, 31, 30, 31, 30,
+		31, 31, 30, 31, 30, 31]
+	if day > days_by_month[month - 1]:
+		day = 1
+		month += 1
+		if month > 12:
+			month = 1
+			year += 1
+	return "%04d-%02d-%02d" % [year, month, day]
 
 
 func _check_label_exclusions(main: Control) -> void:

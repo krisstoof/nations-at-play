@@ -12,7 +12,7 @@ Model nie dopisuje kopii danych do silnika ani zapisu. Brakująca nazwa katalogo
 
 ## Filtry, sortowanie i aktualizacja
 
-`EventJournalFilter` łączy kryteria AND: fragment nazwy regionu, region aktywnego państwa, skala inwestycji i okres. Wyszukiwanie przycina białe znaki, ignoruje wielkość liter i polskie znaki diakrytyczne. Lista regionów pochodzi wyłącznie z aktywnych regionów kraju. Zakresy 30/90/365 dni oraz bieżący rok liczone są względem daty kampanii, nie zegara systemowego; „Cała historia” nie wymaga ponownego filtrowania przy każdym dniu symulacji.
+`EventJournalFilter` łączy kryteria AND: fragment nazwy regionu, region aktywnego państwa, skala inwestycji i okres. Wyszukiwanie przycina białe znaki, ignoruje wielkość liter i polskie znaki diakrytyczne. Lista regionów pochodzi wyłącznie z aktywnych regionów kraju. Zakresy 30/90/365 dni oraz bieżący rok liczone są względem daty kampanii, nie zegara systemowego. Wpis prezentacji zapamiętuje ordinal Gregorian przy utworzeniu; filtr buduje posortowaną bazę raz, a kolejne daty znajdują zakres binarnie. Gdy granice nie zmieniają zbioru wydarzeń, panel pomija przebudowę listy i szczegółów. Nowe raporty dopisywane są do ciepłego cache bez skanowania starszej historii. Aktualizacje daty i raportów w tej samej klatce łączą się w jedno odświeżenie. „Cała historia” nie jest ponownie filtrowana przy każdym dniu symulacji.
 
 Domyślne sortowanie pokazuje najnowsze zdarzenia. W razie tej samej daty porządek jest deterministyczny: znormalizowana nazwa regionu, ID regionu, a na końcu ID raportu. Zmiana sortu nie usuwa zaznaczenia, jeśli wybrany raport nadal spełnia filtry. Wyniki są dzielone na strony po 100; pusta historia i brak dopasowań mają osobne komunikaty.
 
@@ -22,7 +22,7 @@ Silnik przekazuje zakończone raporty istniejącym batchowym kanałem `investmen
 
 Przycisk **Dziennik** w `TopBar` jest dostępny również przy pustej historii. J przełącza panel, ale nie przechwytuje znaków, gdy fokus ma `LineEdit` lub `TextEdit`; zdarzenia echo są pomijane. Escape zamyka dziennik przed powrotem do menu, a panel przy zamknięciu przywraca poprzedni fokus, jeżeli kontrolka nadal istnieje.
 
-Kliknięcie powiadomienia inwestycji wybiera raport po jego ID i otwiera dziennik. Jeżeli raport ukrywa bieżący filtr, wybór czyści filtry i wyszukiwanie, aby raport pozostał widoczny. **Pokaż region** przekazuje cały wybrany historyczny raport: UI zamyka dziennik, zaznacza jego region, odtwarza marker tego raportu i centruje kamerę. Nie szuka ostatniego zdarzenia wyłącznie po ID regionu.
+Kliknięcie powiadomienia inwestycji wybiera raport po jego ID i otwiera dziennik. Po ułożeniu listy zaznaczony wpis jest przewijany do viewportu, także gdy jest na dalszej stronie albo ukrywa go aktywny filtr. Ponowne otwarcie przywraca widoczność bieżącego wyboru. Zwykły napływ raportów nie przewija listy, gdy gracz przegląda historię. Jeżeli raport ukrywa bieżący filtr, wybór czyści filtry i wyszukiwanie, aby raport pozostał widoczny. **Pokaż region** przekazuje cały wybrany historyczny raport: UI zamyka dziennik, zaznacza jego region, odtwarza marker tego raportu i centruje kamerę. Nie szuka ostatniego zdarzenia wyłącznie po ID regionu.
 
 ## Zapis i przyszłe zdarzenia
 
@@ -33,7 +33,9 @@ Przy dodawaniu kolejnego typu zdarzenia trzeba wskazać jego autorytatywne dane 
 ## Weryfikacja
 
 - `tests/ui/run_event_journal_model_tests.gd` sprawdza model, filtry, sort, okresy dat, deduplikację i granice paginacji.
-- `tests/ui/run_game_hud_tests.gd` sprawdza pustą historię, skrót, Escape, batchowe przyrosty, szczegóły, kliknięcie powiadomienia przy aktywnym filtrze, nawigację, zapis/odczyt i geometrię UI.
+- `tests/ui/run_game_hud_tests.gd` sprawdza pustą historię, skrót, Escape, batchowe przyrosty, szczegóły, kliknięcie powiadomienia przy aktywnym filtrze, nawigację, zapis/odczyt i geometrię UI; sprawdza też, że zaznaczony prostokąt jest widoczny po scrollu przy 1280×720 i 1600×900, na dalszej stronie, po ponownym otwarciu i przy nowych raportach.
 - `tests/ui/run_save_game_integration_tests.gd` sprawdza wymianę historii oraz opróżnianie callbacka batcha po odczycie innej kampanii.
 - `tests/simulation/benchmark_investment_report_ui.gd` zachowuje pomiar batchowego przyjęcia raportów i wpływu historii na symulację.
 - `tests/simulation/benchmark_event_journal.gd` mierzy listę 100/500/1000/5000 wpisów w trzech rozdzielczościach, po trzy przebiegi każdej kombinacji.
+- `tests/simulation/benchmark_event_journal_time_filter.gd` mierzy otwarty dziennik z filtrem 30 dni przy harmonogramie prędkości V, dla 100/1000/5000 wpisów oraz wygasania zera, jednego lub wielu raportów i dopływu nowych raportów.
+- `artifacts/pr-81-event-journal/selected-last-1280x720.png` pokazuje zaznaczony ostatni raport w widocznym obszarze listy po przewinięciu.

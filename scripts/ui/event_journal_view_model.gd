@@ -3,6 +3,7 @@ class_name EventJournalViewModel
 
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 const EVENT_INVESTMENT_COMPLETED := "INVESTMENT_COMPLETED"
 
@@ -10,9 +11,11 @@ var _entries: Array[Dictionary] = []
 var _reports_by_id: Dictionary = {}
 var _sorted_cache: Dictionary = {}
 var _catalog
+var _revision := 0
 
 
 func configure(reports: Array[Dictionary], catalog) -> void:
+	_revision += 1
 	_entries.clear()
 	_reports_by_id.clear()
 	_sorted_cache.clear()
@@ -35,6 +38,7 @@ func add_reports(reports: Array[Dictionary]) -> bool:
 		added_entries.append(entry)
 		changed = true
 	if changed:
+		_revision += 1
 		for order_variant in _sorted_cache.keys():
 			var order := str(order_variant)
 			var additions := added_entries.duplicate()
@@ -44,6 +48,10 @@ func add_reports(reports: Array[Dictionary]) -> bool:
 			var existing: Array[Dictionary] = _sorted_cache[order]
 			_sorted_cache[order] = _merge_sorted(existing, additions, order)
 	return changed
+
+
+func get_revision() -> int:
+	return _revision
 
 
 func get_entries() -> Array[Dictionary]:
@@ -104,6 +112,7 @@ static func build_entry(report: Dictionary, catalog) -> Dictionary:
 		"event_id": EVENT_INVESTMENT_COMPLETED + ":" + report_id,
 		"event_type": EVENT_INVESTMENT_COMPLETED,
 		"occurrence_date": str(report.completion_date),
+		"occurrence_ordinal": DomainDate.ordinal_day(str(report.completion_date)),
 		"country_id": str(report.country_id),
 		"region_id": region_id,
 		"region_name": region_name,

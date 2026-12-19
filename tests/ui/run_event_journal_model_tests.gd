@@ -3,6 +3,7 @@ extends SceneTree
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
 const ViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 var _checks := 0
 var _failures := 0
@@ -58,6 +59,8 @@ func _run() -> void:
 	_check(single_entries[0].occurrence_date == "2025-01-01"
 		and single_entries[0].country_id == "T" and single_entries[0].region_id == "R3"
 		and single_entries[0].region_name == "Mazowieckie", "entry exposes date and catalog names")
+	_check(single_entries[0].occurrence_ordinal == DomainDate.ordinal_day("2025-01-01"),
+		"presentation entry caches its Gregorian ordinal once")
 	_check(single_entries[0].summary.contains("Mała inwestycja")
 		and single_entries[0].summary.contains("+2 pkt"), "entry summarizes the actual infrastructure delta")
 	_check(single == original, "preparing and reading an entry does not mutate its report")
@@ -118,6 +121,7 @@ func _run() -> void:
 		_make_report("d-first", "R3", "2024-02-01", "SMALL", 2),
 		_make_report("d-before", "R3", "2024-01-31", "SMALL", 2),
 		_make_report("d-year", "R3", "2023-12-31", "SMALL", 2),
+		_make_report("d-future", "R3", "2024-12-31", "SMALL", 2),
 	]
 	model.configure(date_reports, catalog)
 	filter.current_date = "2024-03-01"
@@ -128,13 +132,47 @@ func _run() -> void:
 	_check(filter.filter_entries(model.get_sorted_entries(Filter.SORT_NEWEST)).size() == 4,
 		"last 90 days uses simulation dates across a month boundary")
 	filter.period = Filter.PERIOD_CURRENT_YEAR
-	_check(filter.filter_entries(model.get_sorted_entries(Filter.SORT_NEWEST)).size() == 3,
-		"current year uses the simulation year rather than the system date")
+	_check(filter.filter_entries(model.get_sorted_entries(Filter.SORT_NEWEST)).size() == 4,
+		"current year keeps its full-year semantics, including later dates in that year")
 	_check(filter.set_current_date("2025-01-01"), "active date filter reports a date change")
 	_check(filter.filter_entries(model.get_sorted_entries(Filter.SORT_NEWEST)).is_empty(),
 		"changing the simulation year updates the active period filter")
 	filter.period = Filter.PERIOD_ALL
 	_check(not filter.set_current_date("2025-01-01"), "all-history mode does not request date refiltering")
+
+	var rolling_model := ViewModel.new()
+	rolling_model.configure([
+		_make_report("rolling-boundary", "R3", "2024-02-01", "SMALL", 2),
+		_make_report("rolling-stable", "R3", "2024-02-28", "SMALL", 2),
+		_make_report("rolling-leap-a", "R3", "2024-02-29", "SMALL", 2),
+		_make_report("rolling-leap-b", "R3", "2024-02-29", "SMALL", 2),
+		_make_report("rolling-leap-c", "R3", "2024-02-29", "SMALL", 2),
+		_make_report("rolling-today", "R3", "2024-03-01", "SMALL", 2),
+	], catalog)
+	var rolling_filter := Filter.new()
+	rolling_filter.current_date = "2024-03-01"
+	rolling_filter.period = Filter.PERIOD_30_DAYS
+	var rolling_entries := rolling_model.get_sorted_entries(Filter.SORT_NEWEST)
+	var rolling_revision := rolling_model.get_revision()
+	_check(rolling_filter.filter_entries(rolling_entries, rolling_revision).size() == 6,
+		"rolling filter includes leap-day entries inside the initial 30-day range")
+	_check(rolling_filter.set_current_date("2024-03-02"), "rolling filter accepts next campaign day")
+	_check(rolling_filter.filter_entries(rolling_entries, rolling_revision).size() == 5
+		and rolling_filter.result_set_changed, "exactly one boundary event expires when the window moves")
+	_check(rolling_filter.set_current_date("2024-03-03"), "rolling filter advances beyond the boundary")
+	_check(rolling_filter.filter_entries(rolling_entries, rolling_revision).size() == 5
+		and not rolling_filter.result_set_changed,
+		"date changes with no entering or expiring events leave cached results untouched")
+	_check(rolling_filter.set_current_date("2024-03-30"), "rolling filter crosses a month boundary")
+	var after_leap_expiry := rolling_filter.filter_entries(rolling_entries, rolling_revision)
+	_check(after_leap_expiry.size() == 1 and after_leap_expiry[0].report_id == "rolling-today"
+		and rolling_filter.result_set_changed,
+		"multiple events on leap day expire together while the inclusive current-day boundary remains")
+	rolling_filter.sort_order = Filter.SORT_OLDEST
+	var oldest_rolling := rolling_filter.filter_entries(
+		rolling_model.get_sorted_entries(Filter.SORT_OLDEST), rolling_revision)
+	_check(oldest_rolling.size() == 1 and oldest_rolling[0].report_id == "rolling-today",
+		"cached range filtering preserves oldest-first sort results")
 
 	var duplicate := _make_report("repeat", "R1", "2025-01-01", "SMALL", 2)
 	var duplicate_with_other_value := _make_report("repeat", "R1", "2025-01-01", "LARGE", 10)
