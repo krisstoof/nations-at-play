@@ -7,6 +7,7 @@ const Filter = preload("res://scripts/ui/event_journal_filter.gd")
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
 
 signal show_region_requested(report: Dictionary)
+signal monthly_report_requested
 
 var _header := Label.new()
 var _result_count := Label.new()
@@ -28,6 +29,7 @@ var _next_page_button := Button.new()
 var _page_status := Label.new()
 var _shown_range := Label.new()
 var _close_button := Button.new()
+var _monthly_report_button := Button.new()
 
 var _view_model := ViewModel.new()
 var _filter := Filter.new()
@@ -78,6 +80,11 @@ func _ready() -> void:
 	_result_count.theme_type_variation = &"Secondary"
 	_result_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header_row.add_child(_result_count)
+	_monthly_report_button.text = "Raport państwa"
+	_monthly_report_button.tooltip_text = "Otwórz ostatni zamknięty raport miesięczny"
+	_monthly_report_button.disabled = true
+	_monthly_report_button.pressed.connect(func() -> void: monthly_report_requested.emit())
+	header_row.add_child(_monthly_report_button)
 	_close_button.text = "Zamknij"
 	_close_button.pressed.connect(close_panel)
 	header_row.add_child(_close_button)
@@ -133,6 +140,12 @@ func configure(catalog, reports: Array[Dictionary] = [], country_id: String = ""
 	_selection_visibility_request_id += 1
 	_refresh_results(true, "", false)
 	_render_empty_selection()
+
+
+func set_monthly_report_available(available: bool) -> void:
+	_monthly_report_button.disabled = not available
+	_monthly_report_button.tooltip_text = "Otwórz ostatni zamknięty raport miesięczny" \
+		if available else "Raport będzie dostępny po zamknięciu pierwszego miesiąca."
 
 
 func add_report(report: Dictionary) -> void:

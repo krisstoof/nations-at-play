@@ -73,6 +73,8 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 
 ### Sterowanie symulacją
 
+- **Raport państwa** w Dzienniku pokazuje zamknięty miesiąc: zmiany produkcji modelowej, przepływy migracji, ukończone projekty i rozliczenie środków. Raport i przejście do regionu nie wymuszają pauzy.
+
 - Kampania zaczyna się na pauzie. Space wznawia lub zatrzymuje czas; N wykonuje jeden dzień, gdy gra jest zapauzowana.
 - Klawisze 1–5 wybierają szybkości 1, 3, 7, 15 lub 30 dni na sekundę i wznawiają kampanię. Podpowiedź przy przycisku pokazuje tempo.
 - E lub **Do wydarzenia** przewija do najbliższego ukończenia inwestycji. Status pokazuje region, datę, dni do końca i liczbę projektów. Space, E, **Zatrzymaj**, wybór szybkości, menu zapisu, wczytanie gry albo utrata fokusu przerywają przewijanie; ukończone dni pozostają w kampanii.
@@ -86,6 +88,8 @@ Szczegóły trybu administracyjnego i choroplety ludności opisuje [architektura
 [Architektura HUD](docs/architecture/GAME_HUD.md) opisuje sterowanie paskiem warstw, układ interfejsu i weryfikację sceny.
 
 [Dziennik zdarzeń](docs/architecture/EVENT_JOURNAL.md) opisuje wyszukiwanie, filtrowanie, sortowanie, paginację i pochodny model wpisów z raportów kampanii.
+
+[Raport miesięczny państwa](docs/architecture/MONTHLY_COUNTRY_REPORT.md) opisuje źródła danych, porównanie produkcji, zachowanie przy brakach i zapis migawki.
 
 [Zapis i odczyt kampanii](docs/architecture/SAVE_GAME.md) opisuje wersjonowany format `.napsave`, zgodność danych, kopie bezpieczeństwa oraz ręczne sloty zapisu.
 

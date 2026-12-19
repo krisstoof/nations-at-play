@@ -28,6 +28,7 @@ const PopulationState = preload("res://scripts/domain/population/population_stat
 const Attractiveness = preload("res://scripts/simulation/regional_attractiveness_calculator.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const InvestmentReport = preload("res://scripts/domain/world/investment_completion_report.gd")
+const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
 
 var _world
 var _reader
@@ -45,6 +46,10 @@ var _investment_completion_reports: Array[InvestmentReport] = []
 var _next_order_id := 1
 var _month_finances := {}
 var _last_month_finances := {}
+var _month_regional_production := {}
+var _month_completed_projects: Array[Dictionary] = []
+var _month_report_elapsed_days := 0
+var _month_report_data_complete := true
 var _economy_config := {}
 var _migration_config := {}
 var _demography_states := {}
@@ -109,6 +114,10 @@ func initialize(catalog, config: Dictionary) -> Error:
 	_migration_config = candidate_migration_config
 	_demography_states = demography
 	_month_finances = _new_finance_period(_budget)
+	_month_regional_production = {}
+	_month_completed_projects.clear()
+	_month_report_elapsed_days = 0
+	_month_report_data_complete = true
 	_reader = Reader.new(_world, self)
 	return OK
 
@@ -175,7 +184,14 @@ func get_current_date() -> String:
 
 
 func get_last_month_summary() -> Dictionary:
-	return _last_month_summary.duplicate(true)
+	var summary := _last_month_summary.duplicate(true)
+	if not summary.is_empty() and not summary.has("period_start_date"):
+		var end_date: String = str(summary.get("end_date", ""))
+		var day_count: int = int(summary.get("days", 0))
+		if DomainDate.is_valid(end_date) and day_count > 0:
+			summary["period_start_date"] = "%s-%02d" % [
+				end_date.substr(0, 7), end_date.substr(8, 2).to_int() - day_count + 1]
+	return summary
 
 
 func get_last_population_period() -> Dictionary:
@@ -249,6 +265,11 @@ func export_save_state() -> Dictionary:
 		"orders": orders, "next_order_id": _next_order_id,
 		"month_finances": _month_finances.duplicate(true),
 		"last_month_finances": _last_month_finances.duplicate(true),
+		"monthly_report_state": {"schema_version": 1,
+			"elapsed_days": _month_report_elapsed_days,
+			"data_complete": _month_report_data_complete,
+			"regional_production": _month_regional_production.duplicate(true),
+			"completed_projects": _month_completed_projects.duplicate(true)},
 		"economy_config": _economy_config.duplicate(true),
 		"migration_config": _migration_config.duplicate(true),
 		"regions": regions,
@@ -452,6 +473,16 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	if finances.year != current_parts[0].to_int() or finances.month != current_parts[1].to_int() \
 			or finances.days != period_days or period_days != expected_period_days:
 		return ERR_INVALID_DATA
+	var monthly_state_result := _validate_monthly_report_state(
+		snapshot.get("monthly_report_state"), snapshot.has("monthly_report_state"),
+		ids, period_days, current_date, start_date, finances)
+	if not monthly_state_result.success:
+		return ERR_INVALID_DATA
+	var validated_last_summary := last_summary.duplicate(true)
+	if not last_finances.is_empty():
+		validated_last_summary.merge(last_finances, true)
+	if not MonthlyCountryReport.is_valid_month_summary(validated_last_summary, ids, _country_id):
+		return ERR_INVALID_DATA
 	var has_closed_month: bool = current_month_start > start_date
 	if has_closed_month:
 		var previous_end := _previous_day(current_month_start)
@@ -511,6 +542,11 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_last_month_finances = last_finances.duplicate(true)
 	if not _last_month_finances.is_empty():
 		_last_month_summary.merge(_last_month_finances, true)
+	var restored_monthly_state: Dictionary = monthly_state_result.state
+	_month_report_elapsed_days = restored_monthly_state.elapsed_days
+	_month_report_data_complete = restored_monthly_state.data_complete
+	_month_regional_production = restored_monthly_state.regional_production.duplicate(true)
+	_month_completed_projects.assign(restored_monthly_state.completed_projects)
 	_economy_config = snapshot.economy_config.duplicate(true)
 	_migration_config = snapshot.migration_config.duplicate(true)
 	_last_region_migration = {}
@@ -546,6 +582,62 @@ func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
 			or calculated_net.value != value.net_change_pln:
 		return false
 	return expected_balance == null or value.closing_balance_pln == expected_balance
+
+
+func _validate_monthly_report_state(value: Variant, has_state: bool,
+		active_region_ids: Array[String], period_days: int, current_date: String,
+		campaign_start_date: String, finance_period: Dictionary) -> Dictionary:
+	if not has_state:
+		return {"success": true, "state": {"elapsed_days": period_days,
+			"data_complete": period_days == 0, "regional_production": {},
+			"completed_projects": []}}
+	if not value is Dictionary or not value.has_all(["schema_version", "elapsed_days",
+			"data_complete", "regional_production", "completed_projects"]) \
+			or value.get("schema_version") != 1 or not value.get("elapsed_days") is int \
+			or value.elapsed_days != period_days or not value.get("data_complete") is bool \
+			or not value.get("regional_production") is Dictionary \
+			or not value.get("completed_projects") is Array \
+			or (period_days == 0 and not value.data_complete):
+		return {"success": false}
+	var regional_production: Dictionary = value.regional_production
+	if value.data_complete and period_days > 0 \
+			and regional_production.size() != active_region_ids.size():
+		return {"success": false}
+	var regional_total := 0
+	for id in regional_production:
+		if not id is String or not active_region_ids.has(id) \
+				or not regional_production[id] is Dictionary:
+			return {"success": false}
+		var row: Dictionary = regional_production[id]
+		var amount: Variant = row.get("production_pln")
+		var observed: Variant = row.get("days_observed")
+		if not amount is int or amount < 0 or not observed is int \
+				or observed < 1 or observed > period_days:
+			return {"success": false}
+		if value.data_complete and observed != period_days:
+			return {"success": false}
+		var next_total := _checked_add(regional_total, amount)
+		if not next_total.success:
+			return {"success": false}
+		regional_total = next_total.value
+	if value.data_complete and regional_total != finance_period.get("production_pln", -1):
+		return {"success": false}
+	if not value.data_complete and regional_total > finance_period.get("production_pln", -1):
+		return {"success": false}
+	var parts: PackedStringArray = current_date.split("-")
+	var month_start := "%s-%s-01" % [parts[0], parts[1]]
+	var tracking_start: String = campaign_start_date if campaign_start_date > month_start else month_start
+	var project_ids := {}
+	for project in value.completed_projects:
+		if not InvestmentReport.is_valid(project) or project_ids.has(project.get("order_id", "")) \
+				or project.country_id != _country_id or not active_region_ids.has(project.region_id) \
+				or project.completion_date < tracking_start or project.completion_date > current_date:
+			return {"success": false}
+		project_ids[project.order_id] = true
+	return {"success": true, "state": {"elapsed_days": value.elapsed_days,
+		"data_complete": value.data_complete,
+		"regional_production": regional_production.duplicate(true),
+		"completed_projects": value.completed_projects.duplicate(true)}}
 
 
 func _date_ordinal(value: String) -> int:
@@ -766,12 +858,15 @@ func get_region_economy(region_id: String) -> Dictionary:
 		state.infrastructure_index, _economy_config)
 
 
-func get_country_economy(country_id: String) -> Dictionary:
+func get_country_economy(country_id: String,
+		include_regional_production: bool = false) -> Dictionary:
 	var result := {"found": country_id == _country_id and _world != null,
 		"success": true, "error": "",
 		"known_regions": 0, "unknown_regions": 0, "complete": true,
 		"daily_production_pln": 0, "daily_tax_revenue_pln": 0,
 		"daily_investment_contribution_pln": 0}
+	if include_regional_production:
+		result["regional_production_pln"] = {}
 	if not result.found:
 		return result
 	for id in _world.get_active_region_ids():
@@ -785,6 +880,8 @@ func get_country_economy(country_id: String) -> Dictionary:
 			result.complete = false
 			continue
 		result.known_regions += 1
+		if include_regional_production:
+			result.regional_production_pln[id] = economy.daily_production_pln
 		for key in ["daily_production_pln", "daily_tax_revenue_pln", "daily_investment_contribution_pln"]:
 			var addition := _checked_add(result[key], economy[key])
 			if not addition.success:
@@ -1077,7 +1174,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result.error = ERR_INVALID_DATA
 		return result
 	var previous := _current_date
-	var daily_economy := get_country_economy(_country_id)
+	var closes_month := previous.substr(0, 7) != next.substr(0, 7)
+	var daily_economy := get_country_economy(_country_id, true)
 	if not daily_economy.success:
 		result.error = ERR_INVALID_DATA
 		result["reason"] = daily_economy.error
@@ -1094,11 +1192,44 @@ func execute_command(command: Dictionary) -> Dictionary:
 			or _days_in_period >= 9223372036854775807 or _step_index >= 9223372036854775807:
 		result.error = ERR_INVALID_DATA
 		return result
+	var active_region_ids: Array[String] = _world.get_active_region_ids()
+	var active_region_lookup := {}
+	for active_id in active_region_ids:
+		active_region_lookup[active_id] = true
+	if _month_report_elapsed_days != _days_in_period \
+			or _month_report_elapsed_days >= 9223372036854775807:
+		result.error = ERR_INVALID_DATA
+		return result
+	var candidate_month_report_elapsed_days: int = _month_report_elapsed_days + 1
+	var candidate_month_report_data_complete: bool = _month_report_data_complete \
+		and daily_economy.complete
+	# Existing counter rows are replaced, never mutated, so a shallow candidate
+	# avoids deep-copying the full regional ledger on every daily step.
+	var candidate_month_regional_production: Dictionary = _month_regional_production.duplicate()
+	var daily_regional_production: Variant = daily_economy.get("regional_production_pln")
+	if not daily_regional_production is Dictionary:
+		result.error = ERR_INVALID_DATA
+		return result
+	for region_id in daily_regional_production:
+		var amount: Variant = daily_regional_production[region_id]
+		if not region_id is String or not active_region_lookup.has(region_id) \
+				or not amount is int or amount < 0:
+			result.error = ERR_INVALID_DATA
+			return result
+		var existing: Dictionary = candidate_month_regional_production.get(region_id,
+			{"production_pln": 0, "days_observed": 0})
+		var next_production := _checked_add(existing.get("production_pln", 0), amount)
+		if not next_production.success:
+			result.error = ERR_INVALID_DATA
+			return result
+		candidate_month_regional_production[region_id] = {
+			"production_pln": next_production.value,
+			"days_observed": int(existing.get("days_observed", 0)) + 1}
 	var progressed: Array = []
 	var completed: Array = []
 	var completed_reports: Array[InvestmentReport] = []
 	var candidate_states := {}
-	for active_id in _world.get_active_region_ids():
+	for active_id in active_region_ids:
 		candidate_states[active_id] = _world.get_region_state(active_id)
 	var next_orders := _orders.duplicate(true)
 	var order_region_ids := _orders.keys()
@@ -1135,6 +1266,22 @@ func execute_command(command: Dictionary) -> Dictionary:
 			next_orders.erase(id)
 		else:
 			progressed.append(order.duplicate(true))
+	var candidate_month_completed_projects: Array[Dictionary] = _month_completed_projects.duplicate()
+	var candidate_next_period_completed_projects: Array[Dictionary] = []
+	for report in completed_reports:
+		var project := report.to_dictionary()
+		if not InvestmentReport.is_valid(project):
+			result.error = ERR_INVALID_DATA
+			return result
+		var completion_month: String = report.completion_date.substr(0, 7)
+		if completion_month == previous.substr(0, 7):
+			candidate_month_completed_projects.append(project)
+		elif closes_month and completion_month == next.substr(0, 7):
+			candidate_next_period_completed_projects.append(project)
+		else:
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "invalid_project_completion_period"
+			return result
 	var candidate_period := _month_finances.duplicate(true)
 	candidate_period.days += 1
 	candidate_period.production_pln = candidate_production.value
@@ -1143,7 +1290,6 @@ func execute_command(command: Dictionary) -> Dictionary:
 	candidate_period.net_change_pln = candidate_net.value
 	candidate_period.closing_balance_pln = candidate_budget.value
 	candidate_period.complete = candidate_period.complete and daily_economy.complete
-	var closes_month := previous.substr(0, 7) != next.substr(0, 7)
 	var migration_plan := {}
 	if closes_month:
 		var expected_close := _checked_add(candidate_period.opening_balance_pln, candidate_period.net_change_pln)
@@ -1167,6 +1313,52 @@ func execute_command(command: Dictionary) -> Dictionary:
 				return result
 		candidate_report_history = _investment_completion_reports.duplicate()
 		candidate_report_history.append_array(completed_reports)
+	var candidate_last_month_summary := {}
+	var candidate_last_month_finances := {}
+	var candidate_last_region_migration := {}
+	var candidate_last_country_migration := {}
+	if closes_month:
+		var finance_revenue_minus_costs := _checked_add(
+			candidate_period.investment_income_pln, -candidate_period.investment_expenses_pln)
+		var expected_close := _checked_add(candidate_period.opening_balance_pln,
+			candidate_period.net_change_pln)
+		if not finance_revenue_minus_costs.success or not expected_close.success \
+				or finance_revenue_minus_costs.value != candidate_period.net_change_pln \
+				or expected_close.value != candidate_period.closing_balance_pln:
+			result.error = ERR_INVALID_DATA
+			return result
+		candidate_period.year = previous.substr(0, 4).to_int()
+		candidate_period.month = previous.substr(5, 2).to_int()
+		candidate_last_month_finances = candidate_period.duplicate(true)
+		candidate_last_region_migration = migration_plan.regions.duplicate(true)
+		candidate_last_country_migration = migration_plan.country.duplicate(true)
+		var period_start_day: int = previous.substr(8, 2).to_int() - candidate_period.days + 1
+		candidate_last_month_summary = {"year": candidate_period.year, "month": candidate_period.month,
+			"period_start_date": "%s-%02d" % [previous.substr(0, 7), period_start_day],
+			"end_date": previous, "days": candidate_period.days, "step_index": _step_index + 1,
+			"country_id": _country_id}
+		candidate_last_month_summary.merge(candidate_last_month_finances, true)
+		candidate_last_month_summary["migration"] = {"country": candidate_last_country_migration.duplicate(true),
+			"regions": candidate_last_region_migration.duplicate(true),
+			"flows": migration_plan.flows.duplicate(true)}
+		var production_report := MonthlyCountryReport.build_production(active_region_ids,
+			candidate_period.days, candidate_period.production_pln,
+			candidate_month_regional_production, candidate_month_report_data_complete,
+			_last_month_summary)
+		if not production_report.get("success", false):
+			result.error = ERR_INVALID_DATA
+			result["reason"] = production_report.get("error", "monthly_report_failed")
+			return result
+		for key in ["production_by_region", "production_comparison",
+				"regional_production_pln", "regional_sum_matches_country"]:
+			candidate_last_month_summary[key] = production_report[key]
+		candidate_last_month_summary["migration_highlights"] = \
+			MonthlyCountryReport.build_migration_highlights(candidate_last_region_migration)
+		candidate_last_month_summary["monthly_data_complete"] = candidate_month_report_data_complete
+		candidate_last_month_summary["monthly_completed_projects"] = \
+			MonthlyCountryReport.sort_project_completions(candidate_month_completed_projects)
+		candidate_last_month_summary["production_source"] = "regional_economy_daily_ledger"
+		candidate_last_month_summary["finance_reconciled"] = true
 	for id in candidate_states:
 		var replacement: RegionState = candidate_states[id]
 		var original: RegionState = _world.get_region_state(id)
@@ -1183,6 +1375,10 @@ func execute_command(command: Dictionary) -> Dictionary:
 	_current_date = next
 	_month_finances = candidate_period
 	_budget = candidate_budget.value
+	_month_report_elapsed_days = candidate_month_report_elapsed_days
+	_month_report_data_complete = candidate_month_report_data_complete
+	_month_regional_production = candidate_month_regional_production
+	_month_completed_projects = candidate_month_completed_projects
 	_step_index += 1
 	_days_in_period += 1
 	result.success = true
@@ -1191,19 +1387,16 @@ func execute_command(command: Dictionary) -> Dictionary:
 	result.month_closed = closes_month
 	result.year_closed = previous.substr(0, 4) != next.substr(0, 4)
 	if result.month_closed:
-		_last_month_summary = {"year": previous.substr(0, 4).to_int(), "month": previous.substr(5, 2).to_int(),
-			"end_date": previous, "days": _days_in_period, "step_index": _step_index}
-		_month_finances.year = previous.substr(0, 4).to_int()
-		_month_finances.month = previous.substr(5, 2).to_int()
-		_last_month_finances = _month_finances.duplicate(true)
-		_last_month_summary.merge(_last_month_finances, true)
-		_last_region_migration = migration_plan.regions.duplicate(true)
-		_last_country_migration = migration_plan.country.duplicate(true)
-		_last_month_summary["migration"] = {"country": _last_country_migration.duplicate(true),
-			"regions": _last_region_migration.duplicate(true),
-			"flows": migration_plan.flows.duplicate(true)}
+		_last_month_summary = candidate_last_month_summary
+		_last_month_finances = candidate_last_month_finances
+		_last_region_migration = candidate_last_region_migration
+		_last_country_migration = candidate_last_country_migration
 		_days_in_period = 0
 		_month_finances = _new_finance_period(_budget)
+		_month_report_elapsed_days = 0
+		_month_regional_production = {}
+		_month_completed_projects = candidate_next_period_completed_projects
+		_month_report_data_complete = true
 		result.month_summary = _last_month_summary.duplicate(true)
 		result["migration_summary"] = _last_month_summary.migration.duplicate(true)
 	for order in progressed:

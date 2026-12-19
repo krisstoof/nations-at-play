@@ -1,0 +1,112 @@
+extends SceneTree
+
+const MainScene = preload("res://scenes/main.tscn")
+const Fixture = preload("res://tests/map/map_fixture.gd")
+const SIZES := [Vector2i(1600, 900), Vector2i(1920, 1080)]
+
+var _checks := 0
+var _failures := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(condition: bool, message: String) -> void:
+	_checks += 1
+	if not condition:
+		_failures += 1
+		printerr("FAIL: ", message)
+
+
+func _settle() -> void:
+	for _frame in 5:
+		await process_frame
+
+
+func _run() -> void:
+	var capture_directory := OS.get_environment("NATIONS82_MONTHLY_REPORT_CAPTURE_DIR")
+	var capture_requested := "--capture" in OS.get_cmdline_user_args() or not capture_directory.is_empty()
+	var capture := capture_requested and DisplayServer.get_name() != "headless"
+	var fixture := Fixture.new()
+	var viewport := SubViewport.new()
+	viewport.size = SIZES[0]
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
+	var main = MainScene.instantiate()
+	if main.get_script() == null or fixture.setup() != OK \
+			or fixture.load_mesh(fixture.source) != OK:
+		printerr("Cannot prepare monthly report UI fixture")
+		quit(1)
+		return
+	fixture.remove_map_labels()
+	main.data_directory = fixture.directory
+	viewport.add_child(main)
+	await _settle()
+	if not main._data_initialized:
+		printerr("Monthly report UI fixture did not initialize")
+		quit(1)
+		return
+	var region_id: String = Fixture.ID
+	var engine = main.simulation_engine
+	var clock = main.simulation_runner.clock
+	_check(engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": region_id, "scale": "SMALL"}).success,
+		"synthetic region accepts a project for the monthly report")
+	clock.set_speed(5)
+	clock.set_paused(false)
+	for _day in 31:
+		var advanced: Dictionary = clock.advance(1.0 / float(clock.get_days_per_second()))
+		_check(advanced.success and advanced.steps == 1,
+			"maximum-speed clock advances to a closed period")
+	var report: Dictionary = engine.get_reader().get_last_month_summary()
+	_check(report.get("end_date") == "2025-01-31"
+		and report.monthly_completed_projects.size() == 1,
+		"closed report exposes the completed project to the UI")
+	_check(not main._monthly_country_report_panel.visible
+		and not main._event_journal_panel._monthly_report_button.disabled,
+		"journal enables report access after the first month closes")
+	main._event_journal_panel.open_panel()
+	main._event_journal_panel._monthly_report_button.pressed.emit()
+	_check(main._monthly_country_report_panel.visible
+		and not main._event_journal_panel.visible,
+		"journal action opens the country report")
+	_check(not clock.is_paused(), "opening the report does not pause maximum-speed play")
+	var report_date: String = engine.get_current_date()
+	for size in SIZES:
+		viewport.size = size
+		await _settle()
+		_check(main._monthly_country_report_panel.get_global_rect().position.x >= 0.0
+			and main._monthly_country_report_panel.get_global_rect().end.x <= size.x
+			and main._monthly_country_report_panel.get_global_rect().end.y <= size.y,
+			"report panel remains in the %dx%d viewport" % [size.x, size.y])
+		_check(main._monthly_country_report_panel.get_region_buttons().size() == 1,
+			"completed project exposes a direct region button")
+		if capture:
+			var directory := capture_directory if not capture_directory.is_empty() \
+				else ProjectSettings.globalize_path("res://artifacts/pr-82-monthly-report")
+			DirAccess.make_dir_recursive_absolute(directory)
+			var path := "%s/monthly-country-report-%dx%d.png" % [directory, size.x, size.y]
+			_check(viewport.get_texture().get_image().save_png(path) == OK,
+				"report screenshot saved at %dx%d" % [size.x, size.y])
+	_check(not clock.is_paused(), "report remains nonmodal while simulation runs")
+	var region_buttons: Array[Button] = main._monthly_country_report_panel.get_region_buttons()
+	if not region_buttons.is_empty():
+		region_buttons[0].pressed.emit()
+		await _settle()
+	_check(not main._monthly_country_report_panel.visible
+		and main.selection_controller.get_selected_region_id() == region_id
+		and main.region_info_controller.is_open(),
+		"region button closes the report and opens its region")
+	_check(not clock.is_paused(), "opening a reported region does not force a pause")
+	_check(engine.get_reader().get_last_month_summary() == report,
+		"opening the report and region leaves the closed snapshot unchanged")
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	main._input(escape)
+	_check(engine.get_current_date() >= report_date,
+		"simulation date remains monotonic while the report is open")
+	print("Monthly country report UI tests: %d checks, %d failures" % [_checks, _failures])
+	fixture.cleanup()
+	quit(0 if _failures == 0 else 1)
