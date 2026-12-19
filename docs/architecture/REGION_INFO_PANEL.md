@@ -4,7 +4,7 @@
 
 - `RegionInfoViewModel` (`scripts/ui/region_info_view_model.gd`) jest wartością `RefCounted`, bez `SceneTree`. Buduje teksty prezentacyjne z indeksowanego `WorldCatalog` dla stabilnego `region_id`.
 - `RegionInfoController` nasłuchuje `RegionSelectionController.selection_changed`. Przy wyborze tworzy model dla tego regionu, aktualizuje istniejący panel; po wyczyszczeniu selekcji usuwa jego zawartość i go ukrywa.
-- `RegionInfoPanel` (`scenes/ui/region_info_panel.tscn`) prezentuje nazwę, rodzaj jednostki, państwo, kod źródłowy, ludność i metadane dostępnego pomiaru. Panel emituje wyłącznie `close_requested`; kontroler czyści wtedy istniejący `RegionSelection`.
+- `RegionInfoPanel` (`scenes/ui/region_info_panel.tscn`) prezentuje nazwę, rodzaj jednostki, państwo, kod źródłowy, ludność i metadane dostępnego pomiaru. Panel emituje `close_requested` oraz `investment_report_requested(report_id)`; kontroler czyści wtedy istniejący `RegionSelection`, a główna scena otwiera wskazany raport w dzienniku.
 - `scripts/main.gd` ładuje jeden `MapDataLoader`, używa jego `WorldCatalog` i jednorazowo konfiguruje kontrolery. Otwieranie panelu nie wczytuje JSON ani geometrii ponownie.
 
 Przepływ to: kliknięcie mapy → `RegionSelectionController` → stabilne ID → `RegionInfoController` → `WorldCatalog.get_region`, `get_country`, `get_population_snapshot` → view model → istniejący panel. Nazwy regionów nie są kluczami.
@@ -30,6 +30,12 @@ Przy kliknięciu `RegionSelectionController` zapisuje wynik `camera.screen_to_ma
 Odroczone przesunięcie ma token layoutu i ID selekcji. Zamknięcie panelu, kolejny resize lub wybór innego regionu unieważnia poprzednie wywołanie, więc nie przesunie ono kamery do nieaktualnego punktu. Widoczność nie jest wymuszana po panowaniu przez gracza; kamera reaguje tylko na zmianę selekcji lub layoutu.
 
 `AtlasOverlay` otrzymuje szerokość zarezerwowaną przez panel. Przesuwa kompas do obszaru mapy. Podziałka i atrybucje należą do dolnego paska opisanego w [architekturze HUD](GAME_HUD.md). Wymiary i szerokość panelu są wyrażone w logicznych pikselach Godota i respektują `window/stretch/mode = "canvas_items"`.
+
+## Podsumowanie inwestycji i zakładki
+
+Panel ma zakładki „Informacje” i „Zleć inwestycję”. Pierwsza pokazuje najnowszy raport ukończonego projektu w regionie: datę, zmianę indeksu infrastruktury, koszt oraz różnice dziennej produkcji, podatków i wkładu na inwestycje wraz z jednostkami. Przycisk otwiera dokładnie ten raport w dzienniku. Osobno panel podaje planowaną datę zakończenia aktywnej budowy i liczbę pozostałych dni; odświeżenia po postępie dotyczą tylko zaznaczonego regionu i są łączone przez odroczony mechanizm kontrolera. Brak historii raportów i brak aktywnej budowy mają niezależne komunikaty. Druga zakładka mieści wycenę, formularz i postęp budowy; po zmianie regionu otwiera się zakładka informacji. Escape zamyka formularz wyłącznie wtedy, gdy jest widoczny w aktywnej zakładce.
+
+Zamknięcie panelu czyści zaznaczenie bez zmiany zegara. Escape zamyka panel zgodnie z kolejnością pozostałych okien, a utrata fokusu nadal zatrzymuje zegar i pokazuje jego stan tekstem w górnym pasku. Zmiana szerokości mapy przy otwieraniu i zamykaniu panelu zachowuje punkt widoku oraz zoom w granicach ograniczeń kamery.
 
 ## Testowanie
 

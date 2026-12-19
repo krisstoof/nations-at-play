@@ -39,6 +39,12 @@ func _run() -> void:
 	top.set_time_controls_enabled(true)
 	top.configure_finances(FinanceReader.new(), "PL")
 	await _settle()
+	_check(top._pause.text == "W PAUZIE" and top._pause.tooltip_text.contains("Wznów"),
+		"paused state and resume action are visible in TopBar")
+	top.set_paused(false)
+	_check(top._pause.text == "W BIEGU" and top._pause.tooltip_text.contains("Wstrzymaj"),
+		"running state and pause action are visible in TopBar")
+	top.set_paused(true)
 	_check(top._finance_button.custom_minimum_size.x > 310.0, "long finance values expand button")
 	_check(top._finance_button.custom_minimum_size.y == 46.0, "finance button preserves its minimum height")
 	_check(top._event_journal_button.visible and top._event_journal_button.text == "Dziennik",

@@ -92,7 +92,7 @@ func set_region(id: String, region_name: String, force_refresh := true) -> void:
 
 
 func is_form_open() -> bool:
-	return _form_open and visible
+	return _form_open and _form.visible and is_visible_in_tree()
 
 
 func close_form() -> bool:

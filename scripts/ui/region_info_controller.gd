@@ -28,8 +28,10 @@ var _state_refresh_queued := false
 
 func configure_investments(engine) -> void:
 	_infrastructure_panel = InfrastructurePanel.new()
-	_panel.get_node("Padding/Content/Scroll/Details").add_child(_infrastructure_panel)
+	_panel.get_node("Padding/Content/Pages/Actions/ActionDetails").add_child(_infrastructure_panel)
+	_panel.investment_tab_selected.connect(_infrastructure_panel.refresh)
 	_infrastructure_panel.configure(engine)
+	engine.investment_progressed.connect(_on_investment_progressed)
 
 
 func configure(catalog: WorldCatalog, selection_controller: SelectionController, panel: RegionInfoPanelScript,
@@ -90,6 +92,14 @@ func refresh_state(changed_ids: Array[String]) -> void:
 	var selected := _selection_controller.get_selected_region_id()
 	if selected in changed_ids:
 		_queue_selected_state_refresh(selected)
+
+
+func _on_investment_progressed(order: Dictionary) -> void:
+	if _selection_controller == null:
+		return
+	var region_id := str(order.get("region_id", ""))
+	if not region_id.is_empty() and region_id == _selection_controller.get_selected_region_id():
+		_queue_selected_state_refresh(region_id)
 
 
 func queue_refresh_selected_state() -> void:

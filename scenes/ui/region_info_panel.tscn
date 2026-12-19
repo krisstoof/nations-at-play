@@ -48,19 +48,24 @@ theme_override_font_sizes/font_size = 22
 text = "×"
 focus_mode = 2
 
-[node name="Scroll" type="ScrollContainer" parent="Padding/Content"]
+[node name="Pages" type="TabContainer" parent="Padding/Content"]
 layout_mode = 2
+size_flags_vertical = 3
+
+[node name="Information" type="ScrollContainer" parent="Padding/Content/Pages"]
+layout_mode = 2
+size_flags_horizontal = 3
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
 vertical_scroll_mode = 1
 mouse_filter = 0
 
-[node name="Details" type="VBoxContainer" parent="Padding/Content/Scroll"]
+[node name="Details" type="VBoxContainer" parent="Padding/Content/Pages/Information"]
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_filter = 2
 
-[node name="Name" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="Name" type="Label" parent="Padding/Content/Pages/Information/Details"]
 custom_minimum_size = Vector2(0, 0)
 layout_mode = 2
 theme_type_variation = &"RegionName"
@@ -68,106 +73,119 @@ text = ""
 autowrap_mode = 2
 mouse_filter = 2
 
-[node name="Type" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="Type" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 text = ""
 autowrap_mode = 2
 mouse_filter = 2
 
-[node name="DividerOne" type="HSeparator" parent="Padding/Content/Scroll/Details"]
+[node name="DividerOne" type="HSeparator" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 
-[node name="InfoHeading" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="InfoHeading" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 theme_type_variation = &"Heading"
 text = "INFORMACJE"
 mouse_filter = 2
 
-[node name="CountryRow" type="HBoxContainer" parent="Padding/Content/Scroll/Details"]
+[node name="CountryRow" type="HBoxContainer" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 mouse_filter = 2
 
-[node name="Caption" type="Label" parent="Padding/Content/Scroll/Details/CountryRow"]
+[node name="Caption" type="Label" parent="Padding/Content/Pages/Information/Details/CountryRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Państwo"
 mouse_filter = 2
 
-[node name="Value" type="Label" parent="Padding/Content/Scroll/Details/CountryRow"]
+[node name="Value" type="Label" parent="Padding/Content/Pages/Information/Details/CountryRow"]
 layout_mode = 2
 text = ""
 horizontal_alignment = 2
 mouse_filter = 2
 
-[node name="CodeRow" type="HBoxContainer" parent="Padding/Content/Scroll/Details"]
+[node name="CodeRow" type="HBoxContainer" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 mouse_filter = 2
 
-[node name="Caption" type="Label" parent="Padding/Content/Scroll/Details/CodeRow"]
+[node name="Caption" type="Label" parent="Padding/Content/Pages/Information/Details/CodeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Kod źródłowy"
 mouse_filter = 2
 
-[node name="Value" type="Label" parent="Padding/Content/Scroll/Details/CodeRow"]
+[node name="Value" type="Label" parent="Padding/Content/Pages/Information/Details/CodeRow"]
 layout_mode = 2
 text = ""
 horizontal_alignment = 2
 mouse_filter = 2
 
-[node name="CountyCount" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="CountyCount" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 mouse_filter = 2
 
-[node name="DividerTwo" type="HSeparator" parent="Padding/Content/Scroll/Details"]
+[node name="DividerTwo" type="HSeparator" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 
-[node name="PopulationHeading" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="PopulationHeading" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 theme_type_variation = &"Heading"
 text = "LUDNOŚĆ"
 mouse_filter = 2
 
-[node name="PopulationValue" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="PopulationValue" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 theme_type_variation = &"Metric"
 text = "Brak danych"
 autowrap_mode = 2
 mouse_filter = 2
 
-[node name="PopulationShare" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="PopulationShare" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 mouse_filter = 2
 
-[node name="PopulationStatus" type="Label" parent="Padding/Content/Scroll/Details"]
-layout_mode = 2
-text = ""
-mouse_filter = 2
-
-[node name="PopulationDate" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="PopulationStatus" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 text = ""
-autowrap_mode = 2
 mouse_filter = 2
 
-[node name="PopulationSource" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="PopulationDate" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 text = ""
 autowrap_mode = 2
 mouse_filter = 2
 
-[node name="DividerThree" type="HSeparator" parent="Padding/Content/Scroll/Details"]
+[node name="PopulationSource" type="Label" parent="Padding/Content/Pages/Information/Details"]
+layout_mode = 2
+text = ""
+autowrap_mode = 2
+mouse_filter = 2
+
+[node name="DividerThree" type="HSeparator" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 
-[node name="GeographyHeading" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="GeographyHeading" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 theme_type_variation = &"Heading"
 text = "GEOGRAFIA"
 
-[node name="Area" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="Area" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 autowrap_mode = 2
 
-[node name="Density" type="Label" parent="Padding/Content/Scroll/Details"]
+[node name="Density" type="Label" parent="Padding/Content/Pages/Information/Details"]
 layout_mode = 2
 autowrap_mode = 2
+
+[node name="Actions" type="ScrollContainer" parent="Padding/Content/Pages"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 1
+mouse_filter = 0
+
+[node name="ActionDetails" type="VBoxContainer" parent="Padding/Content/Pages/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2

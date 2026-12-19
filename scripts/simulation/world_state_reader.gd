@@ -38,6 +38,11 @@ func get_active_investments(country_id: String) -> Array:
 	return engine.get_active_investments(country_id) if engine != null else []
 
 
+func get_latest_investment_completion_report(region_id: String) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_latest_investment_completion_report(region_id) if engine != null else {}
+
+
 func get_active_region_ids() -> Array[String]:
 	return _world.get_active_region_ids()
 

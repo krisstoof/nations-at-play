@@ -14,7 +14,7 @@ const MapModeSpy = preload("res://tests/ui/map_mode_refresh_spy.gd")
 const InvestmentEngineSpy = preload("res://tests/ui/investment_engine_spy.gd")
 const InvestmentPanelSpy = preload("res://tests/ui/infrastructure_panel_spy.gd")
 const SimulationTests = preload("res://tests/simulation/run_simulation_tests.gd")
-const DETAILS := "Padding/Content/Scroll/Details/"
+const DETAILS := "Padding/Content/Pages/Information/Details/"
 const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(1366, 768)]
 
 var _checks := 0
@@ -103,15 +103,19 @@ func _run() -> void:
 	var other_id := "PL-ADM1-04"
 	_check(top.get_theme_stylebox("panel") == bottom.get_theme_stylebox("panel"), "bars share the theme")
 	_check(selector.get_theme_stylebox("panel") == territory.get_theme_stylebox("panel"), "panels share the theme")
-	_check(top._date.text == "01.01.2025" and not top._pause.disabled and not top._speeds[4].disabled, "scenario date and enabled clock")
+	_check(top._date.text == "01.01.2025" and not top._pause.disabled and not top._speeds[4].disabled
+		and top._pause.text == "W PAUZIE", "scenario date, enabled clock, and textual paused state")
 	top._step.pressed.emit()
 	_check(top._date.text == "02.01.2025" and main.simulation_engine.get_step_index() == 1, "manual day updates date")
 	for speed in [1, 2, 3, 4, 5]:
 		top._speeds[speed].pressed.emit()
 		_check(main.simulation_runner.clock.get_speed() == speed and not main.simulation_runner.clock.is_paused(), "speed starts clock")
 	top._pause.pressed.emit()
-	_check(main.simulation_runner.clock.is_paused() and not top._step.disabled, "pause enables manual step")
+	_check(main.simulation_runner.clock.is_paused() and not top._step.disabled and top._pause.text == "W PAUZIE",
+		"pause enables manual step and updates the visible state")
 	top._speeds[2].pressed.emit()
+	_check(not main.simulation_runner.clock.is_paused() and top._pause.text == "W BIEGU",
+		"running clock has a visible textual state")
 	main.simulation_runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(main.simulation_runner.clock.is_paused(), "focus loss pauses clock")
 	var key := InputEventKey.new()
@@ -229,7 +233,11 @@ func _run() -> void:
 	selection.select(region_id)
 	await _settle()
 	var investment = main.region_info_controller._infrastructure_panel
+	territory.select_investment_tab()
 	_check(investment.visible and investment._index.text == "25 / 100", "investment section shows infrastructure")
+	_check(investment.get_parent().get_parent().name == "Actions"
+		and territory.get_node("Padding/Content/Pages").get_tab_title(1) == "Zleć inwestycję",
+		"investment action form is isolated in its own tab")
 	investment._open.pressed.emit()
 	_check(investment._form.visible and not investment._confirm.disabled, "investment quote available")
 	if real:
@@ -243,6 +251,7 @@ func _run() -> void:
 	investment._open.pressed.emit()
 	territory.close_requested.emit()
 	selection.select(region_id)
+	territory.select_investment_tab()
 	_check(not investment._form.visible and investment._open.visible, "closing and reopening discards form")
 	investment._open.pressed.emit()
 	var budget_country := "PL" if real else "T"
@@ -293,6 +302,7 @@ func _run() -> void:
 	_check(not map_clicks.is_empty(), "map accepts clicks after finance panel closes")
 	territory.close_requested.emit()
 	selection.select(region_id)
+	territory.select_investment_tab()
 	_check(investment._progress.visible, "active investment survives panel reopening")
 	if "--capture" in OS.get_cmdline_user_args():
 		viewport.size = Vector2i(1600, 900)
@@ -303,7 +313,10 @@ func _run() -> void:
 	for i in 30:
 		main.simulation_engine.step()
 	await process_frame
-	_check(investment._index.text == "27 / 100" and investment._open.visible, "investment completion updates panel")
+	_check(investment._index.text == "27 / 100" and investment._open.visible,
+		"investment completion updates panel (index=%s; action=%s; progress=%s; visible-tree=%s; tab=%d)" % [
+		investment._index.text, str(investment._open.visible), str(investment._progress.visible),
+		str(investment.is_visible_in_tree()), territory.get_node("Padding/Content/Pages").current_tab])
 	investment._open.pressed.emit()
 	main._input(escape)
 	_check(not investment._form.visible and main.region_info_controller.is_open(),
@@ -445,6 +458,14 @@ func _run() -> void:
 		"report can navigate to the correct selected region")
 	_check(main.region_info_controller.is_open(), "report opens the selected region panel")
 	await _settle()
+	territory.select_information_tab()
+	var report_link: Button = territory.get_node("Padding/Content/Pages/Information/Details/InvestmentReportButton")
+	_check(report_link.visible, "selected region exposes its latest completed report link")
+	report_link.pressed.emit()
+	_check(main._event_journal_panel.visible
+		and main._event_journal_panel._selected_report_id == str(first_report.report_id),
+		"region link opens the exact matching journal report")
+	main._event_journal_panel.close_panel()
 	await _capture_event_journal(viewport, "04-map-region-from-report-1600x900.png")
 	# The offline fixture contains only one region whose bounds equal the whole map.
 	# Add surrounding map space so that panning can move this region out of view.
@@ -517,6 +538,7 @@ func _run() -> void:
 		_diag("before-parallel-refresh", main)
 		await _test_parallel_investment_refresh(main, selection, region_id, other_id)
 		_diag("after-parallel-refresh", main)
+	await _test_region_panel_clock_state(viewport, main, selection, territory, top, region_id)
 	_diag("before-viewport-teardown", main)
 	viewport.queue_free()
 	for _frame in 4:
@@ -543,16 +565,17 @@ func _diag(stage: String, main) -> void:
 
 func _test_investment_quote_layout(viewport: SubViewport, main, territory, selection, region_id: String) -> void:
 	var fixture = ClockTests.new()
-	var scroll: ScrollContainer = territory.get_node("Padding/Content/Scroll")
+	var scroll: ScrollContainer = territory.get_node("Padding/Content/Pages/Actions")
 	var existing = main.region_info_controller._infrastructure_panel
 	selection.select(region_id)
 	await _settle()
+	territory.select_investment_tab()
 	existing.hide()
 	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		viewport.size = resolution
 		var engine = fixture.make_engine()
 		var panel = InfrastructurePanel.new()
-		scroll.get_node("Details").add_child(panel)
+		scroll.get_node("ActionDetails").add_child(panel)
 		panel.configure(engine)
 		panel.set_region("R00", "Region testowy")
 		panel._open.pressed.emit()
@@ -590,7 +613,7 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 	config.start_date = "9999-12-01"
 	_check(engine.initialize(synthetic.make_catalog(2), config) == OK, "near-limit form fixture")
 	var spy := InvestmentPanelSpy.new()
-	scroll.get_node("Details").add_child(spy)
+	scroll.get_node("ActionDetails").add_child(spy)
 	spy.configure(engine)
 	spy.set_region("R0000", "Region")
 	spy._open.pressed.emit()
@@ -894,6 +917,166 @@ func _send_key(viewport: SubViewport, code: Key) -> void:
 	event.physical_keycode = code
 	event.pressed = false
 	viewport.push_input(event)
+
+
+func _test_region_panel_clock_state(viewport: SubViewport, main, selection, territory, top, region_id: String) -> void:
+	var runner = main.simulation_runner
+	var clock = runner.clock
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	runner.set_process(false)
+	selection.clear()
+	await _settle()
+	main.camera.reset_view()
+	main.camera.zoom_at(main.camera.size * 0.5, 4.0)
+	main.camera._process(2.0)
+	clock.set_paused(true)
+	selection.select(region_id)
+	territory.select_information_tab()
+	await _settle()
+	var paused_date: String = main.simulation_engine.get_current_date()
+	var paused_center: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
+	var paused_zoom: float = main.camera.camera_state.zoom
+	main._input(escape)
+	await _settle()
+	_check(not main.region_info_controller.is_open() and clock.is_paused()
+		and main.simulation_engine.get_current_date() == paused_date and top._pause.text == "W PAUZIE",
+		"Escape closes the region panel and preserves a manual pause")
+	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(paused_center)
+		and is_equal_approx(main.camera.camera_state.zoom, paused_zoom),
+		"closing the region panel preserves map center and zoom (before=%s; after=%s; zoom=%s/%s)" % [
+		str(paused_center), str(main.camera.screen_to_map(main.camera.size * 0.5)),
+		str(paused_zoom), str(main.camera.camera_state.zoom)])
+	selection.select(region_id)
+	await _settle()
+	territory.select_information_tab()
+	clock.set_paused(false)
+	var running_date: String = main.simulation_engine.get_current_date()
+	var running_center: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
+	var running_zoom: float = main.camera.camera_state.zoom
+	main._input(escape)
+	await _settle()
+	_check(not main.region_info_controller.is_open() and not clock.is_paused()
+		and main.simulation_engine.get_current_date() == running_date and top._pause.text == "W BIEGU",
+		"Escape closes the region panel without stopping a running clock")
+	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(running_center)
+		and is_equal_approx(main.camera.camera_state.zoom, running_zoom),
+		"closing the panel while running preserves the map center")
+	selection.select(region_id)
+	await _settle()
+	territory.select_information_tab()
+	runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	var focus_loss_date: String = main.simulation_engine.get_current_date()
+	_check(clock.is_paused() and top._pause.text == "W PAUZIE", "focus loss pauses the clock with its state shown")
+	main._input(escape)
+	await _settle()
+	_check(not main.region_info_controller.is_open() and clock.is_paused()
+		and main.simulation_engine.get_current_date() == focus_loss_date,
+		"closing after focus loss retains the focus-loss pause")
+	var order_region := region_id
+	selection.select(order_region)
+	await _settle()
+	territory.select_investment_tab()
+	var active_build_panel = main.region_info_controller._infrastructure_panel
+	active_build_panel._open.pressed.emit()
+	_check(active_build_panel._form.visible, "investment form opens on the active actions tab")
+	territory.select_information_tab()
+	_check(not active_build_panel.is_visible_in_tree() and active_build_panel._form.visible,
+		"investment form is hidden with its inactive tab")
+	main._input(escape)
+	await _settle()
+	_check(not main.region_info_controller.is_open() and not active_build_panel._form_open,
+		"Escape closes the region panel instead of consuming input for a hidden form")
+	selection.select(order_region)
+	await _settle()
+	territory.select_information_tab()
+	var command := {"type": "start_infrastructure_investment", "region_id": order_region, "scale": "SMALL"}
+	var engine = main.simulation_engine
+	var started: Dictionary = engine.execute_command(command)
+	_check(started.success, "progress regression starts a build in the selected region")
+	selection.select(order_region)
+	await _settle()
+	territory.select_information_tab()
+	var order: Dictionary = engine.get_reader().get_active_investment(order_region)
+	var history: Label = territory.get_node("Padding/Content/Pages/Information/Details/InvestmentHistory")
+	var deadline: Label = territory.get_node("Padding/Content/Pages/Information/Details/InvestmentDeadline")
+	_check(history.text.contains("Ukończono:")
+		and deadline.text.contains(ViewModel.format_date(order.end_date))
+		and deadline.text.contains("30 dni"),
+		"panel shows the latest completed report and next active build together (history=%s; deadline=%s; due=%s)" % [
+		history.text, deadline.text, ViewModel.format_date(order.end_date)])
+	territory.select_investment_tab()
+	_check(active_build_panel._progress.visible and active_build_panel._progress.text.contains("0/30 dni"),
+		"opening the actions tab refreshes a build started while information was selected")
+	territory.select_information_tab()
+	var refresh_count_before_steps: int = main.region_info_controller._state_refresh_count
+	engine.step()
+	engine.investment_progressed.emit({"region_id": "UNSELECTED-REGION"})
+	engine.step()
+	engine.investment_progressed.emit({"region_id": "UNSELECTED-REGION"})
+	await _settle()
+	_check(deadline.text.contains("28 dni"),
+		"information deadline decreases with investment progress (deadline=%s)" % deadline.text)
+	_check(main.region_info_controller._state_refresh_count == refresh_count_before_steps + 1,
+		"selected progress refreshes once while unrelated progress signals are ignored")
+	territory.select_investment_tab()
+	_check(active_build_panel._progress.text.contains("2/30 dni"),
+		"actions tab reflects progress accumulated while information was selected")
+	territory.select_information_tab()
+	if "--capture" in OS.get_cmdline_user_args():
+		await _capture_region_panel(viewport, main, territory, order_region)
+	runner._toggle_event_scroll()
+	_check(runner._event_active and not clock.is_paused(), "event scroll transitions into running state")
+	var event_date: String = main.simulation_engine.get_current_date()
+	main._input(escape)
+	_check(not main.region_info_controller.is_open() and runner._event_active and not clock.is_paused()
+		and main.simulation_engine.get_current_date() == event_date,
+		"Escape closes the region panel without interrupting event scroll")
+	var event_advance_calls := 0
+	while runner._event_active and event_advance_calls < 10:
+		runner._advance_event_scroll()
+		event_advance_calls += 1
+	_check(not runner._event_active and clock.is_paused()
+		and main.simulation_engine.get_current_date() == order.end_date
+		and main.simulation_engine.get_latest_investment_completion_report(order_region).get("report_id", "") == order.order_id,
+		"event completion returns the clock to pause and creates the exact regional report (active=%s; paused=%s; date=%s; due=%s; report=%s; order=%s; calls=%d)" % [
+		str(runner._event_active), str(clock.is_paused()), main.simulation_engine.get_current_date(), order.end_date,
+		str(main.simulation_engine.get_latest_investment_completion_report(order_region).get("report_id", "")),
+		str(order.order_id), event_advance_calls])
+	selection.select(order_region)
+	await _settle()
+	territory.select_information_tab()
+	var completed_date: String = main.simulation_engine.get_current_date()
+	main._input(escape)
+	await _settle()
+	_check(not main.region_info_controller.is_open() and clock.is_paused()
+		and main.simulation_engine.get_current_date() == completed_date,
+		"Escape after event completion keeps the clock paused")
+	runner.set_process(true)
+
+
+func _capture_region_panel(viewport: SubViewport, main, territory, region_id: String) -> void:
+	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-84-region-info")
+	DirAccess.make_dir_recursive_absolute(output_dir)
+	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		main.selection_controller.get_selection_state().select(region_id)
+		territory.select_information_tab()
+		await _settle()
+		var info_scroll: ScrollContainer = territory.get_node("Padding/Content/Pages/Information")
+		info_scroll.scroll_vertical = int(info_scroll.get_v_scroll_bar().max_value)
+		await RenderingServer.frame_post_draw
+		var prefix := "region-info-%dx%d" % [resolution.x, resolution.y]
+		var info_path := "res://artifacts/pr-84-region-info/%s.png" % prefix
+		_check(viewport.get_texture().get_image().save_png(info_path) == OK, "information screenshot at %s" % resolution)
+		territory.select_investment_tab()
+		await _settle()
+		await RenderingServer.frame_post_draw
+		var action_path := "res://artifacts/pr-84-region-info/region-actions-%dx%d.png" % [resolution.x, resolution.y]
+		_check(viewport.get_texture().get_image().save_png(action_path) == OK, "investment tab screenshot at %s" % resolution)
+		_check(viewport.get_visible_rect().encloses(territory.get_global_rect()),
+			"region panel remains inside viewport at %s" % resolution)
 
 
 func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: String) -> void:

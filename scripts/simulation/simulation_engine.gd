@@ -209,6 +209,19 @@ func get_investment_completion_reports() -> Array[Dictionary]:
 	return reports
 
 
+func get_latest_investment_completion_report(region_id: String) -> Dictionary:
+	if region_id.is_empty():
+		return {}
+	var latest: InvestmentReport
+	for report: InvestmentReport in _investment_completion_reports:
+		if report.region_id != region_id:
+			continue
+		if latest == null or report.completion_date > latest.completion_date \
+				or (report.completion_date == latest.completion_date and report.report_id > latest.report_id):
+			latest = report
+	return latest.to_dictionary() if latest != null else {}
+
+
 func has_all_investment_completion_reports(order_ids: Array, completion_date: String) -> bool:
 	if order_ids.is_empty() or not DomainDate.is_valid(completion_date):
 		return false

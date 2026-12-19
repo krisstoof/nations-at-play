@@ -324,6 +324,8 @@ func set_game_date(iso_date: String) -> void:
 func set_paused(paused: bool) -> void:
 	_paused = paused
 	_pause.set_pressed_no_signal(paused)
+	_pause.text = "W PAUZIE" if paused else "W BIEGU"
+	_pause.tooltip_text = _pause_action_tooltip() if _enabled else ""
 	_step.disabled = not _enabled or not paused
 
 
@@ -403,7 +405,7 @@ func set_time_controls_enabled(enabled: bool) -> void:
 	_enabled = enabled
 	var tooltip := "" if enabled else "Sterowanie czasem niedostępne."
 	_pause.disabled = not enabled
-	_pause.tooltip_text = "Pauza / wznowienie (Space)" if enabled else tooltip
+	_pause.tooltip_text = _pause_action_tooltip() if enabled else tooltip
 	_step.disabled = not enabled or not _paused
 	_step.tooltip_text = "Następny dzień (N)" if enabled else tooltip
 	for button: Button in _speeds.values():
@@ -411,6 +413,10 @@ func set_time_controls_enabled(enabled: bool) -> void:
 		var speed: int = _speeds.find_key(button)
 		button.tooltip_text = SpeedConfig.tooltip(speed, str(speed)) if enabled else tooltip
 	_sync_event_button()
+
+
+func _pause_action_tooltip() -> String:
+	return "Wznów symulację (Space)" if _paused else "Wstrzymaj symulację (Space)"
 
 
 func _sync_event_button() -> void:

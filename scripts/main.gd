@@ -228,6 +228,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_event_journal_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_event_journal_panel.z_index = 30
 	add_child(_event_journal_panel)
+	region_info_panel.investment_report_requested.connect(_open_investment_report)
 	_event_journal_panel.show_region_requested.connect(_show_investment_report_region)
 	_event_journal_panel.monthly_report_requested.connect(_open_monthly_country_report)
 	_event_journal_panel.layout_in_viewport(size)

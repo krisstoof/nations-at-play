@@ -34,6 +34,9 @@ var economy_text := ""
 var demography_text := ""
 var migration_text := ""
 var migration_net: Variant = null
+var latest_investment_report: Dictionary = {}
+var investment_history_text := "Brak historii inwestycji w tym regionie."
+var investment_deadline_text := "Brak aktywnej budowy."
 
 
 func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> void:
@@ -105,6 +108,7 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 		else:
 			demography_text = "DEMOGRAFIA\nBrak danych"
 			migration_text = "MIGRACJE\nBrak danych"
+		_set_investment_details(reader, region.id)
 	if snapshot == null:
 		if current_population != null:
 			population_status = "Stan symulacji"
@@ -119,6 +123,54 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 		population_status = "Stan symulacji"
 		population_reference_date_text = ""
 		population_source = ""
+
+
+func _set_investment_details(reader, selected_region_id: String) -> void:
+	if reader.has_method("get_latest_investment_completion_report"):
+		var report: Dictionary = reader.get_latest_investment_completion_report(selected_region_id)
+		if not report.is_empty():
+			latest_investment_report = report.duplicate(true)
+			investment_history_text = _investment_report_text(report)
+	if not reader.has_method("get_active_investment"):
+		return
+	var order: Dictionary = reader.get_active_investment(selected_region_id)
+	if order.is_empty():
+		return
+	var end_date := format_date(str(order.get("end_date", "")))
+	if end_date.is_empty():
+		investment_deadline_text = "Aktywna budowa · brak daty zakończenia."
+		return
+	var days_remaining := maxi(0, int(order.get("duration_days", 0)) - int(order.get("completed_days", 0)))
+	investment_deadline_text = "Planowane zakończenie: %s · pozostało %d dni" % [end_date, days_remaining]
+
+
+func _investment_report_text(report: Dictionary) -> String:
+	var completion_date := format_date(str(report.get("completion_date", "")))
+	var infrastructure_before := int(report.get("infrastructure_before", 0))
+	var infrastructure_after := int(report.get("infrastructure_after", 0))
+	var infrastructure_delta := infrastructure_after - infrastructure_before
+	var infrastructure_change := ("+" if infrastructure_delta > 0 else "") + format_population(infrastructure_delta)
+	var lines: Array[String] = [
+		"Ukończono: %s" % completion_date,
+		"Infrastruktura: %d → %d (%s pkt indeksu)" % [infrastructure_before, infrastructure_after, infrastructure_change],
+		"Koszt: %s zł" % format_population(int(report.get("cost_pln", 0)))
+	]
+	var economy_before: Variant = report.get("economy_before", {})
+	var economy_after: Variant = report.get("economy_after", {})
+	var economy_keys := ["daily_production_pln", "daily_tax_revenue_pln", "daily_investment_contribution_pln"]
+	if economy_before is Dictionary and economy_after is Dictionary \
+			and economy_before.has_all(economy_keys) and economy_after.has_all(economy_keys):
+		lines.append("Produkcja: %s zł/dzień" % _signed_delta(economy_after.daily_production_pln - economy_before.daily_production_pln))
+		lines.append("Podatki: %s zł/dzień" % _signed_delta(economy_after.daily_tax_revenue_pln - economy_before.daily_tax_revenue_pln))
+		lines.append("Na inwestycje: %s zł/dzień" % _signed_delta(economy_after.daily_investment_contribution_pln - economy_before.daily_investment_contribution_pln))
+	else:
+		lines.append("Brak danych do porównania ekonomii.")
+	return "\n".join(lines)
+
+
+func _signed_delta(value: int) -> String:
+	var formatted := format_population(value)
+	return "+" + formatted if value > 0 else formatted
 
 
 func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summary: Dictionary) -> void:

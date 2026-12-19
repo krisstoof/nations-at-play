@@ -14,6 +14,12 @@ Wysokości pasków wynikają z bieżącego układu kontrolek i wyznaczają piono
 
 Brak opcjonalnych danych pokazuje ostrzeżenie pod nagłówkiem. Szczegóły są dostępne w dymku oraz logu. Przycisk × zwija ostrzeżenie, a przycisk „Ostrzeżenia” rozwija je ponownie. Błąd wymaganej geometrii wskazuje polecenie regeneracji.
 
+## Stan pauzy i panel regionu
+
+Przycisk zegara w górnym pasku pokazuje bieżący stan „W PAUZIE” albo „W BIEGU”; podpowiedź wskazuje działanie i skrót Space. Wybór prędkości, ręczny krok i przewijanie do wydarzenia aktualizują ten sam stan. Utrata fokusu zatrzymuje zegar.
+
+Panel regionu rozdziela dane i ostatni raport inwestycji od akcji „Zleć inwestycję”. Raport ma bezpośredni odnośnik do dokładnego wpisu w dzienniku, a aktywna budowa pokazuje datę planowanego zakończenia i pozostałe dni. Zmiana regionu wraca do zakładki informacji. Zamykanie szczegółów Escape nie zmienia stanu zegara ani widoku kamery.
+
 ## Weryfikacja
 
 ```sh
@@ -22,6 +28,8 @@ godot --headless --path . --script res://tests/ui/run_save_game_integration_test
 godot --headless --path . --script res://tests/ui/run_game_hud_tests.gd -- --real
 godot --path . --script res://tests/ui/run_game_hud_tests.gd -- --real --capture
 ```
+
+Wariant `--capture` zapisuje też stan zakładki informacji i zakładki inwestycji dla 1600×900 i 1920×1080 w `artifacts/pr-84-region-info/`.
 
 Wariant `--real` wymaga pełnego pakietu PRG z ADM2 i etykietami wygenerowanego zgodnie z instrukcją GIS. Wariant graficzny zapisuje dwanaście zrzutów `.godot/hud-*.png` dla 1600×900 i 1920×1080.
 
