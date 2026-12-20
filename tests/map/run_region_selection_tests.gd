@@ -44,10 +44,20 @@ func geometry_tests() -> void:
 	var tester := HitTester.new()
 	check(tester.configure(fixture.data) == OK, "hit tester configures once from source geometry")
 	check(tester.find_region(Vector2(0.5, 2)) == "TEST-01", "point inside outer polygon")
+	check(tester.is_position_in_country("T", Vector2(0.5, 2)),
+		"country membership uses prepared region geometry")
 	check(tester.find_region(Vector2(5, 2)).is_empty(), "point outside polygon bounds")
+	check(not tester.is_position_in_country("T", Vector2(5, 2)),
+		"country membership rejects uncovered map gaps")
 	check(tester.find_region(Vector2(12, 3)).is_empty(), "point in concave polygon bounding box but outside polygon")
+	check(not tester.is_position_in_country("T", Vector2(12, 3)),
+		"country membership respects concave polygon gaps")
 	check(tester.find_region(Vector2(10.5, 3)) == "TEST-02", "point inside concave polygon")
+	check(tester.is_position_in_country("T", Vector2(10.5, 3)),
+		"country membership accepts another region in the same country")
 	check(tester.find_region(Vector2(2.5, 2)).is_empty(), "uncovered hole interior is empty")
+	check(not tester.is_position_in_country("T", Vector2(2.5, 2)),
+		"country membership respects holes when no same-country region covers them")
 	check(tester.find_region(Vector2(3, 2)) == "TEST-01", "unshared hole boundary belongs to containing region boundary")
 	check(tester.find_region(Vector2(1.5, 2)) == "TEST-00", "region inside another region's hole is selectable")
 	check(tester.find_region(Vector2(1, 2)) == "TEST-00", "hole boundary prefers adjacent interior when present")

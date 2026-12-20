@@ -326,6 +326,37 @@ func build(data: MapData, meshes: MeshData) -> Error:
 	_selection_overlay = SelectionOverlay.new()
 	_selection_overlay.name = "RegionSelectionOverlay"
 	_selection_overlay.z_index = 2
+	_prebuild_country_selection_outlines(data, meshes, _selection_overlay)
 	add_child(_selection_overlay)
 	_selected_id = ""
 	return OK
+
+
+func _prebuild_country_selection_outlines(data: MapData, meshes: MeshData,
+		overlay: SelectionOverlay) -> void:
+	for region_id in meshes.get_region_ids():
+		if not str(region_id).begins_with("ADM0-"):
+			continue
+		var geometry: Dictionary = data.get_region_geometry(str(region_id))
+		var rings: Array[PackedVector2Array] = []
+		for polygon in geometry.get("polygons", []):
+			if not polygon is Dictionary:
+				continue
+			var exterior: PackedVector2Array = _packed_ring(polygon.get("exterior", []))
+			if exterior.size() >= 4:
+				rings.append(exterior)
+			for hole in polygon.get("holes", []):
+				var packed_hole: PackedVector2Array = _packed_ring(hole)
+				if packed_hole.size() >= 4:
+					rings.append(packed_hole)
+		if not rings.is_empty():
+			overlay.cache_outline(str(region_id), rings)
+
+
+func _packed_ring(source: Array) -> PackedVector2Array:
+	var ring := PackedVector2Array()
+	for point in source:
+		if not point is Array or point.size() != 2:
+			return PackedVector2Array()
+		ring.append(Vector2(float(point[0]), float(point[1])))
+	return ring

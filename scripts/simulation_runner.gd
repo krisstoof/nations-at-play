@@ -42,6 +42,7 @@ func configure(engine, top_bar) -> Error:
 	engine.investment_completed.connect(_on_investment_completed)
 	engine.investment_report_created.connect(_on_investment_report_created)
 	clock.pause_changed.connect(_top_bar.set_paused)
+	clock.pause_changed.connect(_on_pause_changed)
 	clock.speed_changed.connect(_top_bar.set_speed)
 	_top_bar.pause_requested.connect(_toggle_pause)
 	_top_bar.speed_adjust_requested.connect(_adjust_speed)
@@ -51,6 +52,7 @@ func configure(engine, top_bar) -> Error:
 	_top_bar.set_paused(clock.is_paused())
 	_top_bar.set_speed(clock.get_speed())
 	_top_bar.set_time_controls_enabled(true)
+	set_process(not clock.is_paused())
 	_event_target_dirty = true
 	_refresh_event_target(true)
 	return OK
@@ -92,6 +94,10 @@ func synchronize_after_load() -> void:
 
 func _is_input_blocked() -> bool:
 	return not _input_blocker.is_null() and bool(_input_blocker.call())
+
+
+func _on_pause_changed(paused: bool) -> void:
+	set_process(not paused)
 
 
 func _process(delta: float) -> void:

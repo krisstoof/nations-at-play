@@ -59,7 +59,7 @@ Weryfikują dopasowanie i proporcje, zoom oraz kotwicę, limity, przesuwanie, ko
 
 ## Camera fit area and UI transitions
 
-`MapCameraState.set_fit_rect(rect)` accepts a MapArea-local rectangle in which the full map should fit at zoom 1. The main view derives it from the real right edge of the left mode selector and legend; an open information panel narrows the MapArea on the right. Home therefore fits the map to the area between the visible panels.
+`MapCameraState.set_fit_rect(rect)` accepts a MapArea-local rectangle in which the full map should fit at zoom 1. The main view derives it from the visible left mode selector and the right edge before the information panel. The camera control keeps its full viewport size while an open panel reserves space inside the fit rectangle, so opening the panel does not force a control-tree resize. Home therefore fits the map between the visible panels.
 
 Pan limits use the same rectangle. At minimum zoom, the map can move through unused space while staying fully inside the fit area. At higher zoom levels, each axis keeps part of the map visible at its pan limits. These calculations use only the map and fit rectangles.
 

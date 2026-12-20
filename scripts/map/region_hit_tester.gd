@@ -40,13 +40,17 @@ func configure(data: MapData) -> Error:
 				_regions.clear()
 				return ERR_INVALID_DATA
 			var holes: Array[PackedVector2Array] = []
+			var hole_y_buckets: Array[Dictionary] = []
 			for hole in polygon.holes:
 				var packed_hole := _packed_ring(hole)
 				if packed_hole.size() < 4:
 					_regions.clear()
 					return ERR_INVALID_DATA
 				holes.append(packed_hole)
-			parts.append({"bounds": _ring_bounds(exterior), "exterior": exterior, "holes": holes})
+				hole_y_buckets.append(_ring_y_buckets(packed_hole))
+			parts.append({"bounds": _ring_bounds(exterior), "exterior": exterior,
+				"exterior_y_buckets": _ring_y_buckets(exterior), "holes": holes,
+				"hole_y_buckets": hole_y_buckets})
 		var indexed_bounds: Rect2 = data.get_region_spatial_bounds(id)
 		var prepared := {"id": id, "country_id": definition.country_id,
 			"bounds": indexed_bounds, "parts": parts}
@@ -103,6 +107,40 @@ func get_country_bounds(country_id: String) -> Rect2:
 	return bounds
 
 
+## Tests country membership against that country's prepared ADM1 geometry only.
+## This avoids repeating a full spatial-grid search for each point of a label box.
+func is_position_in_country(country_id: String, map_position: Vector2) -> bool:
+	if not _configured or country_id.is_empty() or not map_position.is_finite() \
+			or not _contains(_map_bounds, map_position):
+		return false
+	for region_id in _regions_by_country.get(country_id, []):
+		var region: Dictionary = _regions_by_id[region_id]
+		if not _contains(region.bounds, map_position):
+			continue
+		for part in region.parts:
+			if not _contains(part.bounds, map_position):
+				continue
+			var exterior_relation := _ring_relation(part.exterior, map_position,
+				part.exterior_y_buckets)
+			if exterior_relation == 0:
+				continue
+			if exterior_relation == 2:
+				return true
+			var in_hole := false
+			for hole_index in part.holes.size():
+				var hole: PackedVector2Array = part.holes[hole_index]
+				var hole_relation := _ring_relation(hole, map_position,
+					part.hole_y_buckets[hole_index])
+				if hole_relation == 2:
+					return true
+				if hole_relation == 1:
+					in_hole = true
+					break
+			if not in_hole:
+				return true
+	return false
+
+
 func find_region(map_position: Vector2) -> String:
 	if not _configured or not map_position.is_finite() or not _contains(_map_bounds, map_position):
 		return ""
@@ -117,15 +155,18 @@ func find_region(map_position: Vector2) -> String:
 		for part in region.parts:
 			if not _contains(part.bounds, map_position):
 				continue
-			var exterior_result := _ring_relation(part.exterior, map_position)
+			var exterior_result := _ring_relation(part.exterior, map_position,
+				part.exterior_y_buckets)
 			if exterior_result == 0:
 				continue
 			if exterior_result == 2:
 				region_is_boundary = true
 				continue
 			var in_hole := false
-			for hole in part.holes:
-				var hole_result := _ring_relation(hole, map_position)
+			for hole_index in part.holes.size():
+				var hole: PackedVector2Array = part.holes[hole_index]
+				var hole_result := _ring_relation(hole, map_position,
+					part.hole_y_buckets[hole_index])
 				if hole_result == 2:
 					region_is_boundary = true
 					in_hole = true
@@ -170,10 +211,33 @@ func _contains(bounds: Rect2, point: Vector2) -> bool:
 		and point.x <= bounds.end.x + EDGE_EPSILON and point.y <= bounds.end.y + EDGE_EPSILON
 
 
-## Returns 0 outside, 1 inside, and 2 on the ring boundary.
-func _ring_relation(ring: PackedVector2Array, point: Vector2) -> int:
-	var inside := false
+func _ring_y_buckets(ring: PackedVector2Array) -> Dictionary:
+	var buckets := {}
 	for index in ring.size() - 1:
+		var first_y: float = ring[index].y
+		var second_y: float = ring[index + 1].y
+		var first_bucket := floori((minf(first_y, second_y) - EDGE_EPSILON) / GRID_CELL_SIZE)
+		var last_bucket := floori((maxf(first_y, second_y) + EDGE_EPSILON) / GRID_CELL_SIZE)
+		for bucket_id in range(first_bucket, last_bucket + 1):
+			var edges: PackedInt32Array = buckets.get(bucket_id, PackedInt32Array())
+			edges.append(index)
+			buckets[bucket_id] = edges
+	return buckets
+
+
+## Returns 0 outside, 1 inside, and 2 on the ring boundary.
+func _ring_relation(ring: PackedVector2Array, point: Vector2,
+		y_buckets: Dictionary = {}) -> int:
+	var inside := false
+	var candidate_edges: PackedInt32Array
+	if y_buckets.is_empty():
+		candidate_edges.resize(ring.size() - 1)
+		for index in ring.size() - 1:
+			candidate_edges[index] = index
+	else:
+		var bucket_id := floori(point.y / GRID_CELL_SIZE)
+		candidate_edges = y_buckets.get(bucket_id, PackedInt32Array())
+	for index in candidate_edges:
 		var a := ring[index]
 		var b := ring[index + 1]
 		var edge := b - a

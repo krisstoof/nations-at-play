@@ -50,6 +50,8 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 		var text_size: Vector2 = item.size
 		var accepted := Rect2()
 		var accepted_font_size := 0
+		var accepted_map_center := Vector2.ZERO
+		var accepted_minimum_effective_scale := 0.0
 		var size_options: Array[Dictionary] = []
 		if item.kind == "country":
 			var supplied_options: Variant = item.get("font_size_variants", [])
@@ -60,7 +62,15 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 		for size_option in size_options:
 			text_size = size_option.get("size", item.size)
 			var seen_positions := {}
-			for position in _candidate_positions(item, text_size):
+			var candidate_positions: Array = []
+			var uses_precomputed_country_positions: bool = item.kind == "country" \
+				and bool(item.get("country_positions_precomputed", false))
+			if uses_precomputed_country_positions:
+				candidate_positions = size_option.get("country_candidates", [])
+			else:
+				candidate_positions = _candidate_positions(item, text_size)
+			for candidate in candidate_positions:
+				var position: Vector2 = candidate.position if candidate is Dictionary else candidate
 				if seen_positions.has(position):
 					continue
 				seen_positions[position] = true
@@ -68,7 +78,8 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 				if not _within(rect, area_size) or _excluded(rect, excluded_rects):
 					continue
 				var country_contains_rect: Callable = item.get("country_contains_rect", Callable())
-				if item.kind == "country" and country_contains_rect.is_valid() \
+				if not uses_precomputed_country_positions and item.kind == "country" \
+						and country_contains_rect.is_valid() \
 						and not country_contains_rect.call(rect):
 					continue
 				var collision := false
@@ -79,6 +90,10 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 				if not collision:
 					accepted = rect
 					accepted_font_size = int(size_option.get("font_size", 0))
+					if candidate is Dictionary:
+						accepted_map_center = candidate.get("map_center", Vector2.ZERO)
+						accepted_minimum_effective_scale = float(
+							candidate.get("minimum_effective_scale", 0.0))
 					occupied.append(rect)
 					break
 			if accepted.has_area():
@@ -88,6 +103,9 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 			"marker_visible": marker_visibility.get(id, false)}
 		if accepted_font_size > 0:
 			result_item["font_size"] = accepted_font_size
+		if accepted_map_center.is_finite() and accepted_minimum_effective_scale > 0.0:
+			result_item["map_center"] = accepted_map_center
+			result_item["minimum_effective_scale"] = accepted_minimum_effective_scale
 		result.append(result_item)
 	return result
 

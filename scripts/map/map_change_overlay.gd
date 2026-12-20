@@ -41,8 +41,9 @@ func configure(camera: CameraController, renderer: Renderer, hit_tester: HitTest
 			var point := Vector2(definition.map_position[0], definition.map_position[1])
 			if _hit_tester.find_region(point) == definition.region_id:
 				_anchors[definition.region_id] = point
-	_camera.transform_changed.connect(_refresh_layout)
+	visibility_changed.connect(_on_visibility_changed)
 	resized.connect(_refresh_layout)
+	_sync_camera_tracking()
 
 
 func get_region_anchor(region_id: String) -> Vector2:
@@ -61,6 +62,7 @@ func set_population_labels(labels: Dictionary) -> void:
 		var marker := _create_marker(labels[id].text, false, labels[id].compact_text)
 		_population[id] = {"marker": marker, "region_id": id, "priority": labels[id].priority,
 			"anchor": get_region_anchor(id)}
+	_sync_camera_tracking()
 	_refresh_layout()
 
 
@@ -102,7 +104,7 @@ func show_reports(reports: Array[Dictionary], replay := false) -> void:
 	if changed:
 		_update_effects(now)
 		_refresh_layout()
-		set_process(true)
+	_sync_camera_tracking()
 
 
 func clear_reports() -> void:
@@ -111,6 +113,7 @@ func clear_reports() -> void:
 	_effects.clear()
 	_update_effects(_now())
 	_refresh_layout()
+	_sync_camera_tracking()
 
 
 func get_label_rects() -> Array[Rect2]:
@@ -123,6 +126,25 @@ func refresh_layout() -> void:
 
 func _process(_delta: float) -> void:
 	_update_effects(_now())
+
+
+func _on_visibility_changed() -> void:
+	if is_visible_in_tree():
+		_update_effects(_now())
+		_refresh_layout()
+	_sync_camera_tracking()
+
+
+func _sync_camera_tracking() -> void:
+	if _camera == null or not is_instance_valid(_camera):
+		return
+	var should_track := is_visible_in_tree() and (not _effects.is_empty() or not _population.is_empty())
+	var callback := Callable(self, "_refresh_layout")
+	if should_track and not _camera.transform_changed.is_connected(callback):
+		_camera.transform_changed.connect(callback)
+	elif not should_track and _camera.transform_changed.is_connected(callback):
+		_camera.transform_changed.disconnect(callback)
+	set_process(is_visible_in_tree() and not _effects.is_empty())
 
 
 func _update_effects(now: float) -> void:
@@ -150,15 +172,23 @@ func _update_effects(now: float) -> void:
 			_outlines.erase(region_id)
 	if changed:
 		_refresh_layout()
-	set_process(not _effects.is_empty())
+		_sync_camera_tracking()
 
 
 func _refresh_layout(camera_scale := 0.0) -> void:
 	if _camera == null:
 		return
-	_layout_refresh_count += 1
+	if not is_visible_in_tree():
+		if not _label_rects.is_empty():
+			_label_rects.clear()
+			layout_changed.emit()
+		for child in get_children():
+			if child is Marker:
+				(child as Marker).hide()
+		return
 	if _effects.is_empty() and _population.is_empty() and _label_rects.is_empty():
 		return
+	_layout_refresh_count += 1
 	for outline: Outline in _outlines.values():
 		outline.set_effective_scale(_camera.get_effective_scale())
 	var detailed_values := _camera.camera_state.zoom >= 3.0

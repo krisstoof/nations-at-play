@@ -3,6 +3,7 @@ extends SceneTree
 const LodState = preload("res://scripts/map/map_lod_state.gd")
 const BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
+const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
 
 var passed := 0
 var failed := 0
@@ -15,6 +16,7 @@ func _initialize() -> void:
 	_test_direct_jumps()
 	_test_single_cached_render_variant()
 	_test_country_border_suppression()
+	_test_selection_outline_cache()
 	print("Map LOD tests: %d passed, %d failed" % [passed, failed])
 	if failed == 0:
 		quit(0)
@@ -104,9 +106,20 @@ func _test_country_border_suppression() -> void:
 	layer.set_selected_country_id("X")
 	var selection_border := layer.get_node("CountrySelectionBorder") as MeshInstance2D
 	check(selection_border.visible and selection_border.mesh != null,
-		"country selection builds and displays its ADM0 outline")
+		"country selection displays its prepared ADM0 outline")
+	check(layer.has_cached_selection_country("X"),
+		"country selection meshes are cached during map construction")
+	var x_selection_mesh := selection_border.mesh
+	layer.set_selected_country_id("Y")
+	var y_selection_mesh := selection_border.mesh
+	layer.set_selected_country_id("X")
+	check(selection_border.mesh == x_selection_mesh and y_selection_mesh != x_selection_mesh,
+		"switching countries reuses each cached selection mesh")
 	layer.set_selected_country_id("")
 	check(not selection_border.visible, "clearing country selection hides its outline")
+	layer.set_selected_country_id("X")
+	check(selection_border.mesh == x_selection_mesh and selection_border.visible,
+		"reselecting a country reuses its prepared mesh")
 	var mesh := layer.get_mesh()
 	check(mesh != null and layer.get_segment_count() == 9,
 		"same-country ADM1 edges are removed and cross-country edges are deduplicated")
@@ -124,3 +137,15 @@ func _test_country_border_suppression() -> void:
 		check(internal_border_count == 0 and country_border_count == 1,
 			"overview keeps only the shared boundary between different countries")
 	layer.free()
+
+
+func _test_selection_outline_cache() -> void:
+	var overlay := SelectionOverlay.new()
+	var rings: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 3), Vector2(0, 3), Vector2(0, 0)])
+	]
+	check(overlay.cache_outline("ADM0-X", rings), "country selection outline is prepared")
+	var cached_mesh := overlay.get_outline_mesh("ADM0-X", rings)
+	check(cached_mesh != null and overlay.get_mesh_build_count() == 1,
+		"using a prepared country outline does not rebuild its mesh")
+	overlay.free()

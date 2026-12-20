@@ -7,7 +7,7 @@ var _mesh_instance: MeshInstance2D
 var _selection_mesh_instance: MeshInstance2D
 var _segment_count := 0
 var _country_neighbors := {}
-var _country_border_vertices := {}
+var _country_selection_meshes := {}
 var _selected_country_id := ""
 
 
@@ -32,20 +32,23 @@ func build_from_regions(regions: Array[Dictionary]) -> Error:
 	var vertices: PackedVector2Array = border_data.vertices
 	if vertices.size() < 2 or vertices.size() % 2 != 0:
 		return ERR_INVALID_DATA
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_2D_VERTICES)
-	if mesh.get_surface_count() != 1:
+	var mesh := _create_line_mesh(vertices)
+	if mesh == null:
 		return ERR_CANT_CREATE
+	var selection_meshes := {}
+	var country_vertices: Dictionary = border_data.country_vertices
+	for country_id in country_vertices:
+		var selection_mesh := _create_line_mesh(country_vertices[country_id])
+		if selection_mesh == null:
+			return ERR_CANT_CREATE
+		selection_meshes[country_id] = selection_mesh
 	_mesh_instance = MeshInstance2D.new()
 	_mesh_instance.name = "CountryBorders"
 	_mesh_instance.mesh = mesh
 	_mesh_instance.modulate = BORDER_COLOR
 	add_child(_mesh_instance)
 	_country_neighbors = border_data.neighbors
-	_country_border_vertices = border_data.country_vertices
+	_country_selection_meshes = selection_meshes
 	_selection_mesh_instance = MeshInstance2D.new()
 	_selection_mesh_instance.name = "CountrySelectionBorder"
 	_selection_mesh_instance.z_index = 2
@@ -68,32 +71,34 @@ func get_country_neighbors() -> Dictionary:
 	return _country_neighbors.duplicate(true)
 
 
-func set_selected_country_id(country_id: String) -> void:
-	if _selection_mesh_instance == null:
-		return
-	if country_id.is_empty() or not _country_border_vertices.has(country_id):
-		_selected_country_id = ""
-		_selection_mesh_instance.mesh = null
-		_selection_mesh_instance.hide()
-		return
-	if _selected_country_id == country_id and _selection_mesh_instance.mesh != null:
-		_selection_mesh_instance.show()
-		return
-	_selected_country_id = country_id
-	var vertices: PackedVector2Array = _country_border_vertices[country_id]
-	if vertices.size() < 2:
-		_selection_mesh_instance.mesh = null
-		_selection_mesh_instance.hide()
-		return
+func has_cached_selection_country(country_id: String) -> bool:
+	return _country_selection_meshes.has(country_id)
+
+
+func _create_line_mesh(vertices: PackedVector2Array) -> ArrayMesh:
+	if vertices.size() < 2 or vertices.size() % 2 != 0:
+		return null
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_2D_VERTICES)
-	if mesh.get_surface_count() != 1:
+	return mesh if mesh.get_surface_count() == 1 else null
+
+
+func set_selected_country_id(country_id: String) -> void:
+	if _selection_mesh_instance == null:
+		return
+	var mesh: ArrayMesh = _country_selection_meshes.get(country_id)
+	if country_id.is_empty() or mesh == null:
+		_selected_country_id = ""
 		_selection_mesh_instance.mesh = null
 		_selection_mesh_instance.hide()
 		return
+	if _selected_country_id == country_id and _selection_mesh_instance.mesh == mesh:
+		_selection_mesh_instance.show()
+		return
+	_selected_country_id = country_id
 	_selection_mesh_instance.mesh = mesh
 	_selection_mesh_instance.show()
 

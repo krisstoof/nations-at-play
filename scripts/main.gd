@@ -514,6 +514,12 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 		var selector_rect := to_map_area * map_mode_selector.get_global_transform() * Rect2(Vector2.ZERO, map_mode_selector.size)
 		if selector_rect.has_area():
 			result.append(selector_rect)
+	if region_info_controller != null and region_info_controller.is_open() \
+			and is_instance_valid(region_info_panel) and region_info_panel.is_visible_in_tree():
+		var region_info_rect := to_map_area * region_info_panel.get_global_transform() \
+			* Rect2(Vector2.ZERO, region_info_panel.size)
+		if region_info_rect.has_area():
+			result.append(region_info_rect)
 	var scale_overlay := get_node_or_null("MapScaleOverlay") as Control
 	if is_instance_valid(scale_overlay) and scale_overlay.is_visible_in_tree():
 		var scale_rect := to_map_area * scale_overlay.get_global_transform() * Rect2(Vector2.ZERO, scale_overlay.size)
@@ -542,13 +548,21 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 
 
 func get_camera_fit_rect() -> Rect2:
-	var fit_rect := Rect2(Vector2.ZERO, camera.size)
+	var right_edge := camera.size.x
+	if region_info_controller != null and region_info_controller.is_open() \
+			and is_instance_valid(region_info_panel):
+		var to_map_area: Transform2D = camera.get_global_transform().affine_inverse()
+		var panel_rect: Rect2 = to_map_area * region_info_panel.get_global_transform() \
+			* Rect2(Vector2.ZERO, region_info_panel.size)
+		if panel_rect.has_area():
+			right_edge = minf(right_edge, panel_rect.position.x)
+	var fit_rect := Rect2(Vector2.ZERO, Vector2(right_edge, camera.size.y))
 	var exclusions := get_map_exclusion_rects()
 	if not exclusions.is_empty():
 		var left_edge := exclusions[0].end.x
-		if camera.size.x - left_edge > CAMERA_LAYOUT_MARGIN * 2.0:
+		if right_edge - left_edge > CAMERA_LAYOUT_MARGIN * 2.0:
 			fit_rect.position.x = left_edge
-			fit_rect.size.x = camera.size.x - left_edge
+			fit_rect.size.x = right_edge - left_edge
 	return fit_rect
 
 
@@ -692,8 +706,8 @@ func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
 	_reveal_generation += 1
 	var width := _panel_width()
 	region_info_panel.set_panel_width(width)
-	camera.offset_right = -width if is_open else 0.0
 	atlas_overlay.set_reserved_right_width(width if is_open else 0.0)
+	camera.set_fit_rect(get_camera_fit_rect())
 	_queue_investment_notice_layout()
 	if is_open and reveal_on_open:
 		_schedule_selected_region_reveal()

@@ -207,9 +207,11 @@ func panel_integration_tests() -> void:
 	check(int(_event_counts["click"]) == initial_clicks + 1 and int(_event_counts["selection"]) == initial_selections + 1
 		and _selection.get_selected_region_id() == REGION_B, "positive click increments shared counters and opens for region B")
 	check(_panel.visible and _panel.get_instance_id() == panel_instance_id, "selecting B opens the same panel instance")
-	check(_camera.size.x < _host.size.x and _atlas.get_reserved_right_width() > 0.0
+	check(is_equal_approx(_camera.size.x, _host.size.x)
+		and _camera.camera_state.fit_rect.end.x < _camera.size.x
+		and _atlas.get_reserved_right_width() > 0.0
 		and _atlas.get_compass_center().x < _camera.size.x,
-		"open panel reserves map width and moves atlas decorations")
+		"open panel reserves camera fit space without resizing the map viewport")
 	var map_scale_before := _camera.get_camera_state().zoom
 	var click_count_before_panel_input := int(_event_counts["click"])
 	var selection_count_before_panel_input := int(_event_counts["selection"])
@@ -389,8 +391,9 @@ func panel_integration_tests() -> void:
 	# Close through signal path to restore full map area, then tear down.
 	_selection.get_selection_state().clear()
 	await process_frame
-	check(_camera.size.x == _host.size.x and _atlas.get_reserved_right_width() == 0.0,
-		"closing panel restores full map area and atlas space")
+	check(_camera.size.x == _host.size.x and _camera.camera_state.fit_rect.end.x == _camera.size.x
+		and _atlas.get_reserved_right_width() == 0.0,
+		"closing panel restores full camera fit space and atlas area")
 	_host.free()
 	fixture.cleanup()
 
@@ -680,8 +683,11 @@ func main_scene_visibility_tests() -> void:
 func _on_test_panel_open_changed(is_open: bool) -> void:
 	var width := minf(360.0, maxf(280.0, _host.size.x * 0.30))
 	_panel.set_panel_width(width)
-	_camera.offset_right = -width if is_open else 0.0
 	_atlas.set_reserved_right_width(width if is_open else 0.0)
+	var fit_rect := Rect2(Vector2.ZERO, _camera.size)
+	if is_open:
+		fit_rect.size.x -= width
+	_camera.set_fit_rect(fit_rect)
 	if is_open:
 		call_deferred("_reveal_selected_after_layout")
 

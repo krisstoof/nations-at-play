@@ -309,14 +309,25 @@ func _test_main_scene_integration() -> void:
 	for _frame in 6:
 		await process_frame
 	check(main.map_label_layer != null, "actual main.tscn creates the independent label layer")
+	if main.map_change_overlay != null:
+		var overlay_callback := Callable(main.map_change_overlay, "_refresh_layout")
+		check(not main.camera.transform_changed.is_connected(overlay_callback),
+			"empty map-change overlay does not subscribe to camera transforms")
 	if main.map_label_layer != null:
 		check(main.map_label_layer._labels["T:country"].text == "Test",
 			"country label resolves its display name from WorldCatalog")
 		check(main.map_label_layer.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 			"label layer does not intercept selection, zoom, or pan input")
+		check(main.map_label_layer._map_space_layer.get_parent() == main.renderer,
+			"ready map-space labels inherit camera motion from MapRoot without per-frame transform copies")
+		main.map_label_layer.hide()
+		check(not main.map_label_layer._map_space_layer.visible,
+			"map-space labels follow the label layer visibility state")
+		main.map_label_layer.show()
 		main.camera.zoom_at(main.camera.size * 0.5, 4.0)
-		for _frame in 24:
+		while main.camera.camera_state.is_animating():
 			await process_frame
+		await create_timer(0.18).timeout
 		var visible_ids_before_pan: Array[String] = main.map_label_layer.get_visible_label_ids()
 		var label_id_before_pan: String = visible_ids_before_pan[0] if not visible_ids_before_pan.is_empty() else ""
 		var label_rect_before_pan: Rect2 = main.map_label_layer.get_label_rect(label_id_before_pan)
@@ -329,12 +340,43 @@ func _test_main_scene_integration() -> void:
 		check(main.map_label_layer.get_visible_label_ids().size() > 0,
 			"camera transform moves cached labels on the live scene")
 		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan
-			and main.map_label_layer._ui_update_count > ui_update_count_before_pan,
-			"camera pan moves ready labels without solving the layout again")
+			and main.map_label_layer._ui_update_count == ui_update_count_before_pan,
+			"camera pan immediately moves cached labels without solving layout")
+		check(not main.map_label_layer._relayout_timer.is_stopped(),
+			"detailed map motion schedules one debounced label layout")
+		main.map_label_layer._relayout_timer.timeout.emit()
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan + 1,
+			"detailed map motion solves labels once after the camera stops")
 		if not label_id_before_pan.is_empty():
 			check(main.map_label_layer.get_label_rect(label_id_before_pan).position
 				!= label_rect_before_pan.position,
 				"cached map-space position follows the camera pan")
+			var label: Label = main.map_label_layer._labels[label_id_before_pan]
+			var expected_label_origin: Vector2 = main.camera.get_global_transform_with_canvas() \
+				* main.map_label_layer.get_label_rect(label_id_before_pan).position
+			check(label.get_global_transform_with_canvas().origin.distance_to(expected_label_origin) < 1.0,
+				"rendered map-space label position matches its cached screen rect")
+		var layout_count_before_zoom_sweep: int = main.map_label_layer._layout_refresh_count
+		var map_center: Vector2 = main.renderer.get_map_bounds().get_center()
+		var fit_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
+		for zoom in [1.3, 1.5, 1.4, 1.7]:
+			var state = main.camera.camera_state
+			var position: Vector2 = fit_center - map_center * state.base_scale * float(zoom)
+			main.camera.restore_view(position, zoom)
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep
+			and not main.map_label_layer._relayout_timer.is_stopped(),
+			"zoom visibility changes share one debounced layout instead of solving during each camera step")
+		main.map_label_layer._relayout_timer.timeout.emit()
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep + 1,
+			"zoom settles with one complete label layout")
+		var zoom_transition_start_count: int = main.map_label_layer._layout_refresh_count
+		var city_zoom_state = main.camera.camera_state
+		main.camera.restore_view(fit_center - map_center * city_zoom_state.base_scale * 3.0, 3.0)
+		check(main.map_label_layer._layout_refresh_count == zoom_transition_start_count,
+			"city detail threshold defers layout while the camera zoom changes")
+		main.map_label_layer._relayout_timer.timeout.emit()
+		check(main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
+			"city labels enter after the debounced zoom layout completes")
 		var ui_updates_before_stationary_transform: int = main.map_label_layer._ui_update_count
 		var layouts_before_stationary_transform: int = main.map_label_layer._layout_refresh_count
 		main.camera.pan_by(Vector2.ZERO)
@@ -342,6 +384,7 @@ func _test_main_scene_integration() -> void:
 			and main.map_label_layer._layout_refresh_count == layouts_before_stationary_transform,
 			"unchanged camera transform skips redundant label updates")
 		var camera_transform: Transform2D = main.renderer.transform
+		var layout_count_before_exclusion: int = main.map_label_layer._layout_refresh_count
 		var city_screen: Vector2 = main.camera.map_to_screen(Vector2(3.8, 2.4))
 		main.map_label_layer._exclusion_provider = func() -> Array[Rect2]:
 			return [Rect2(city_screen - Vector2.ONE * 10.0, Vector2.ONE * 20.0)]
@@ -354,6 +397,8 @@ func _test_main_scene_integration() -> void:
 			str(main.map_label_layer.is_city_marker_visible("TEST-CITY")),
 			str(main.map_label_layer.get_visible_label_ids().has("TEST-CITY")),
 			str(main.map_label_layer._active_exclusions)])
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_exclusion,
+			"UI exclusions filter cached labels without another full geometry solve")
 		main.map_label_layer._exclusion_provider = Callable()
 		main.map_label_layer.set_exclusions_changed()
 		check(main.map_label_layer.is_city_marker_visible("TEST-CITY")

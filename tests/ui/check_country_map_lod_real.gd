@@ -48,6 +48,7 @@ func _run() -> void:
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		_test_country_overview(main, size)
 		await _test_country_label_zoom_sweep(main, size)
+		await _test_country_label_reappears_after_pan(main)
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		if not headless:
 			await _capture(test_viewport, "country-overview-%dx%d.png" % [size.x, size.y])
@@ -213,6 +214,34 @@ func _test_country_label_zoom_sweep(main: Control, size: Vector2i) -> void:
 		_check_label_collisions(main, "cached label zoom %.2fx / %dx%d" % [zoom, size.x, size.y])
 
 
+func _test_country_label_reappears_after_pan(main: Control) -> void:
+	var spain = main.renderer.get_region("ADM0-ES")
+	var norway = main.renderer.get_region("ADM0-NO")
+	check(spain != null and norway != null,
+		"country pan regression fixture includes Spain and Norway")
+	if spain == null or norway == null:
+		return
+	await _set_view(main, spain.get_interior_anchor(), 1.4)
+	await _set_view(main, spain.get_interior_anchor(), 1.64)
+	check(not main.map_label_layer.get_visible_label_ids().has("NO:country"),
+		"country outside the current map frame stays hidden")
+	var layout_count_before_pan: int = main.map_label_layer._layout_refresh_count
+	var placement_count_before_pan: int = main.map_label_layer._country_map_placement_build_count
+	await _set_view(main, norway.get_interior_anchor(), 1.64)
+	var visible_ids: Array[String] = main.map_label_layer.get_visible_label_ids()
+	check(visible_ids.has("NO:country"),
+		"cached Norway label becomes visible after panning into the country")
+	check(main.map_label_layer._layout_refresh_count == layout_count_before_pan,
+		"panning to a cached country label does not rerun the full layout")
+	check(main.map_label_layer._country_map_placement_build_count == placement_count_before_pan,
+		"panning reuses the prepared offscreen country positions")
+	if visible_ids.has("NO:country"):
+		check(main.map_label_layer._country_contains_rect(
+			main.map_label_layer.get_label_rect("NO:country"), "NO"),
+			"panned Norway label remains inside its country boundary")
+	_check_label_collisions(main, "country label after pan to Norway")
+
+
 func _test_region_view(main: Control) -> void:
 	check(not main.renderer.is_country_view(), "3x zoom stays at ADM1 for Polish regions")
 	check(main.renderer.get_region("PL-ADM1-02").get_base_fill_color()
@@ -274,6 +303,10 @@ func _test_adm2_zoom_levels(main: Control) -> void:
 
 func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport) -> void:
 	await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
+	var selection_overlay = main.renderer.get_selection_overlay()
+	var outline_builds_before: int = selection_overlay.get_mesh_build_count()
+	check(main.renderer._country_border_layer.has_cached_selection_country("PL"),
+		"country border highlight is prepared with the map")
 	var poland = main.renderer.get_region("PL-ADM1-14")
 	main.camera.click_requested.emit(main.camera.map_to_screen(poland.get_interior_anchor()))
 	await process_frame
@@ -286,9 +319,19 @@ func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport
 	check(main.region_info_controller.is_open() and country_name.text == "Polska"
 		and country_type.text.contains("ADM0"),
 		"selecting Poland in ADM0 shows the country information panel")
+	var panel_labels_contained := true
+	for definition in main.map_label_layer._definitions:
+		if definition.kind == "country" \
+				and main.map_label_layer.get_visible_label_ids().has(definition.id):
+			panel_labels_contained = panel_labels_contained and main.map_label_layer._country_contains_rect(
+				main.map_label_layer.get_label_rect(definition.id), str(definition.country_id))
+	check(panel_labels_contained,
+		"opening the country information panel preserves label containment")
 	check(manage_button.disabled
 		and main.renderer._country_border_layer.get_node("CountrySelectionBorder").visible,
 		"ADM0 Poland selection has no regional investment action and highlights the country boundary")
+	check(selection_overlay.get_mesh_build_count() == outline_builds_before,
+		"selecting a country uses its prepared outline without rebuilding geometry")
 	if DisplayServer.get_name() != "headless":
 		await _capture(test_viewport, "country-selection-poland-1600x900.png")
 	var germany = main.renderer.get_region("ADM0-DE")
@@ -343,8 +386,7 @@ func _set_view(main: Control, map_anchor: Vector2, zoom: float) -> void:
 	var screen_center: Vector2 = main.camera.size * 0.5
 	var position: Vector2 = screen_center - map_anchor * state.base_scale * zoom
 	main.camera.restore_view(position, zoom)
-	for _frame in 2:
-		await process_frame
+	await create_timer(0.18).timeout
 
 
 func _capture(viewport: SubViewport, name: String) -> void:
