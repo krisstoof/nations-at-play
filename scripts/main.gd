@@ -18,6 +18,7 @@ const SimulationRunner = preload("res://scripts/simulation_runner.gd")
 const SaveGameService = preload("res://scripts/save/save_game_service.gd")
 const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
 const EventJournalPanel = preload("res://scripts/ui/event_journal_panel.gd")
+const CentralInvestmentPanelScript = preload("res://scripts/ui/central_investment_panel.gd")
 const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
 const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
@@ -52,6 +53,7 @@ var _investment_notice: VBoxContainer
 var _investment_notice_scroll: ScrollContainer
 var _event_journal_panel: EventJournalPanel
 var _monthly_country_report_panel: MonthlyCountryReportPanel
+var _active_investment_panel: CentralInvestmentPanelScript
 var _pending_investment_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
 var _finance_refresh_queued := false
@@ -245,6 +247,23 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_monthly_country_report_panel.visibility_changed.connect(_queue_investment_notice_layout)
 	_monthly_country_report_panel.show_region_requested.connect(_show_monthly_report_region)
 	_monthly_country_report_panel.layout_in_viewport(size)
+	_active_investment_panel = CentralInvestmentPanelScript.new()
+	_active_investment_panel.name = "ActiveInvestmentPanel"
+	_active_investment_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_active_investment_panel.z_index = 32
+	add_child(_active_investment_panel)
+	_active_investment_panel.layout_in_viewport(size)
+	_active_investment_panel.order_selected.connect(_open_active_investment_region)
+	_active_investment_panel.active_count_changed.connect(Callable($TopBar, "set_active_investment_count"))
+	_active_investment_panel.visibility_changed.connect(_queue_investment_notice_layout)
+	$TopBar.active_investments_requested.connect(_toggle_active_investment_panel)
+	_active_investment_panel.configure(simulation_engine.get_reader(), data.get_catalog(), country_id)
+	simulation_engine.investment_started.connect(func(_order: Dictionary) -> void:
+		_active_investment_panel.queue_reader_refresh())
+	simulation_engine.investment_progressed.connect(func(_order: Dictionary) -> void:
+		_active_investment_panel.queue_reader_refresh())
+	simulation_engine.investment_completed.connect(func(_order: Dictionary) -> void:
+		_active_investment_panel.queue_reader_refresh())
 	_sync_monthly_country_report()
 	simulation_engine.investment_completed.connect(func(order):
 		var definition = data.get_catalog().get_region(order.region_id)
@@ -279,6 +298,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine.date_changed.connect(func(value: String) -> void:
 		if _event_journal_panel != null:
 			_event_journal_panel.set_current_date(value)
+		if _active_investment_panel != null:
+			_active_investment_panel.queue_reader_refresh()
 	)
 	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.queue_refresh_selected_state())
 	simulation_engine.month_closed.connect(_on_month_closed)
@@ -457,7 +478,7 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 		var notice_rect := to_map_area * _investment_notice_scroll.get_global_transform() * Rect2(Vector2.ZERO, _investment_notice_scroll.size)
 		if notice_rect.has_area():
 			result.append(notice_rect)
-	for overlay in [_event_journal_panel, _monthly_country_report_panel]:
+	for overlay in [_event_journal_panel, _monthly_country_report_panel, _active_investment_panel]:
 		if is_instance_valid(overlay) and overlay.is_visible_in_tree():
 			var overlay_rect: Rect2 = to_map_area * overlay.get_global_transform() * Rect2(Vector2.ZERO, overlay.size)
 			if overlay_rect.has_area():
@@ -530,6 +551,8 @@ func _on_main_resized() -> void:
 		_event_journal_panel.layout_in_viewport(size)
 	if _monthly_country_report_panel != null:
 		_monthly_country_report_panel.layout_in_viewport(size)
+	if _active_investment_panel != null:
+		_active_investment_panel.layout_in_viewport(size)
 	if region_info_panel == null:
 		return
 	_layout_hud()
@@ -661,7 +684,8 @@ func _layout_investment_notices() -> void:
 	var available_width := maxf(0.0, right - left)
 	var safe_rect := Rect2(left, top, available_width, maxf(0.0, safe_bottom - top))
 	var obstacles: Array[Rect2] = []
-	for control in [status, region_action_window, _event_journal_panel, _monthly_country_report_panel]:
+	for control in [status, region_action_window, _event_journal_panel, _monthly_country_report_panel,
+			_active_investment_panel]:
 		if is_instance_valid(control) and control.is_visible_in_tree() and control.size.x > 0.0 and control.size.y > 0.0:
 			obstacles.append(_main_local_rect(control))
 	var notice_rect := _largest_free_notice_rect(safe_rect, obstacles)
@@ -725,7 +749,40 @@ func _on_region_selection_changed(_previous_region_id: String, current_region_id
 	_schedule_selected_region_reveal()
 
 
+func _toggle_active_investment_panel() -> void:
+	if _active_investment_panel == null:
+		return
+	if _active_investment_panel.visible:
+		_active_investment_panel.close_panel()
+		return
+	if _event_journal_panel != null:
+		_event_journal_panel.close_panel()
+	if _monthly_country_report_panel != null:
+		_monthly_country_report_panel.close_panel()
+	_active_investment_panel.open_panel()
+
+
+func _open_active_investment_region(order_id: String, region_id: String) -> void:
+	if simulation_engine == null or _active_investment_panel == null:
+		return
+	var order: Dictionary = simulation_engine.get_reader().get_active_investment(region_id)
+	if order.is_empty() or str(order.get("order_id", "")) != order_id:
+		return
+	var region = simulation_engine._catalog.get_region(region_id)
+	if region == null:
+		return
+	_active_investment_panel.close_panel()
+	if _event_journal_panel != null:
+		_event_journal_panel.close_panel()
+	if _monthly_country_report_panel != null:
+		_monthly_country_report_panel.close_panel()
+	region_action_window.set_region(region_id, region.name, true)
+	region_action_window.open_for_region(region_id, region.name)
+
+
 func _toggle_event_journal() -> void:
+	if _active_investment_panel != null:
+		_active_investment_panel.close_panel()
 	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 		_monthly_country_report_panel.close_panel()
 		region_info_controller.close_action_window()
@@ -740,6 +797,8 @@ func _toggle_event_journal() -> void:
 func _open_monthly_country_report() -> void:
 	if _monthly_country_report_panel == null or simulation_engine == null:
 		return
+	if _active_investment_panel != null:
+		_active_investment_panel.close_panel()
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
 	if not MonthlyCountryReport.has_monthly_report(report):
 		return
@@ -774,6 +833,8 @@ func _show_monthly_report_region(region_id: String) -> void:
 			or renderer.get_region(region_id) == null:
 		return
 	_monthly_country_report_panel.close_panel()
+	if _active_investment_panel != null:
+		_active_investment_panel.close_panel()
 	selection_controller.get_selection_state().select(region_id)
 	_reveal_generation += 1
 	call_deferred("_center_report_region", region_id, _reveal_generation)
@@ -798,6 +859,8 @@ func _open_investment_report(report_id: String) -> void:
 	if _event_journal_panel == null:
 		return
 	if _event_journal_panel.select_report(report_id):
+		if _active_investment_panel != null:
+			_active_investment_panel.close_panel()
 		region_info_controller.close_action_window()
 		_event_journal_panel.open_panel()
 
@@ -810,6 +873,8 @@ func _show_investment_report_region(report: Dictionary) -> void:
 			or renderer.get_region(region_id) == null:
 		return
 	_event_journal_panel.close_panel()
+	if _active_investment_panel != null:
+		_active_investment_panel.close_panel()
 	selection_controller.get_selection_state().select(region_id)
 	map_change_overlay.show_report(report, true)
 	_reveal_generation += 1
@@ -909,7 +974,12 @@ func _capture_view_state() -> Dictionary:
 
 func _restore_view_state(view: Dictionary) -> void:
 	var selected_before := selection_controller.get_selected_region_id()
+	var preserve_action_target := region_info_controller.is_action_window_open()
+	if preserve_action_target:
+		region_info_controller.set_action_window_target_preserved(true)
 	_sync_investment_reports()
+	if _active_investment_panel != null:
+		_active_investment_panel.refresh_from_reader()
 	map_change_overlay.clear_reports()
 	if view.get("camera_x") is float and view.get("camera_y") is float and view.get("zoom") is float:
 		if view.get("map_crs", "") == _map_projected_crs:
@@ -941,6 +1011,9 @@ func _restore_view_state(view: Dictionary) -> void:
 		region_info_controller.refresh_selected_state()
 	else:
 		region_info_controller.cancel_queued_state_refresh()
+	if preserve_action_target:
+		region_info_controller.set_action_window_target_preserved(false)
+		region_info_controller.refresh_action_window_after_campaign_restore()
 
 
 func _toggle_save_menu() -> void:
@@ -992,6 +1065,10 @@ func _input(event: InputEvent) -> void:
 			return
 		if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 			_monthly_country_report_panel.close_panel()
+			get_viewport().set_input_as_handled()
+			return
+		if _active_investment_panel != null and _active_investment_panel.visible:
+			_active_investment_panel.close_panel()
 			get_viewport().set_input_as_handled()
 			return
 		if _event_journal_panel != null and _event_journal_panel.visible:

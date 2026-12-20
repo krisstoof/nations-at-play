@@ -100,3 +100,8 @@ func get_infrastructure_panel():
 
 func get_region_id() -> String:
 	return _region_id
+
+
+func refresh_target() -> void:
+	if _can_manage and not _region_id.is_empty():
+		_infrastructure_panel.refresh()
