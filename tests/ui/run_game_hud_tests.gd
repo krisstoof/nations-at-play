@@ -904,6 +904,7 @@ func _test_notice_action_collisions(viewport: SubViewport, main, territory, regi
 	var resolutions := [Vector2i(1600, 900), Vector2i(1920, 1080)]
 	for resolution: Vector2i in resolutions:
 		viewport.size = resolution
+		await _settle()
 		var label_refresh_before: int = main.map_label_layer._layout_refresh_count if main.map_label_layer != null else 0
 		var label_flush_before: int = main._label_layout_flush_count
 		main._queue_investment_notice_layout()
@@ -919,8 +920,10 @@ func _test_notice_action_collisions(viewport: SubViewport, main, territory, regi
 		_check(main._label_layout_flush_count > label_flush_before,
 			"notification geometry schedules a map-label exclusion refresh at %s" % resolution)
 		if main.map_label_layer != null:
-			_check(main.map_label_layer._layout_refresh_count > label_refresh_before,
-				"map labels recompute after notification layout at %s" % resolution)
+			_check(main.map_label_layer._layout_refresh_count == label_refresh_before,
+				"notification geometry reuses cached label layout at %s" % resolution)
+			_check(main.map_label_layer._active_exclusions == main.map_label_layer._get_current_exclusions(),
+				"cached label positions use the current notification exclusion at %s" % resolution)
 			_check_label_exclusions(main)
 	main.region_action_window.close_window()
 	for child in main._investment_notice.get_children():

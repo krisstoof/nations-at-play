@@ -25,7 +25,13 @@ func configure(data: MapData, camera: CameraController, renderer: MapRenderer) -
 	if status != OK:
 		return status
 	var state := Selection.new()
-	state.configure(data.get_region_ids())
+	var selectable_ids := data.get_region_ids()
+	for region_id in data.get_region_ids():
+		var country_id := tester.get_region_country_id(region_id)
+		var country_selection_id := "ADM0-" + country_id
+		if not country_id.is_empty() and not selectable_ids.has(country_selection_id):
+			selectable_ids.append(country_selection_id)
+	state.configure(selectable_ids)
 	_camera = camera
 	_renderer = renderer
 	_hit_tester = tester
@@ -53,7 +59,11 @@ func get_hit_tester() -> HitTester:
 func get_selected_region_bounds() -> Rect2:
 	if _hit_tester == null or _selection == null:
 		return Rect2()
-	return _hit_tester.get_region_bounds(_selection.get_selected_region_id())
+	var selected_id := _selection.get_selected_region_id()
+	var bounds := _hit_tester.get_region_bounds(selected_id)
+	if not bounds.has_area() and selected_id.begins_with("ADM0-"):
+		bounds = _hit_tester.get_country_bounds(selected_id.trim_prefix("ADM0-"))
+	return bounds
 
 
 func has_selected_map_point() -> bool:
@@ -64,9 +74,17 @@ func get_selected_map_point() -> Vector2:
 	return _selected_map_point if has_selected_map_point() else Vector2.ZERO
 
 
+func is_selectable_region_id(region_id: String) -> bool:
+	return _selection != null and _selection.is_valid_id(region_id)
+
+
 func _on_click_requested(local_position: Vector2) -> void:
 	var map_position := _camera.screen_to_map(local_position)
 	var region_id := _hit_tester.find_region(map_position)
+	if not region_id.is_empty() and _renderer.is_country_view():
+		var country_id := _hit_tester.get_region_country_id(region_id)
+		if not country_id.is_empty():
+			region_id = "ADM0-" + country_id
 	if region_id.is_empty():
 		_selected_point_region_id = ""
 		_selected_map_point = Vector2.ZERO

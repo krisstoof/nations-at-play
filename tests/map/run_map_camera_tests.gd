@@ -71,7 +71,7 @@ func fit_rect_and_min_zoom_pan_tests() -> void:
 	var at_min := Rect2(camera.map_to_screen(bounds.position), (last - first))
 	check(at_min.position.x >= fit_area.position.x - 0.01 and at_min.end.x <= fit_area.end.x + 0.01,
 		"minimum-zoom pan keeps the whole map on screen")
-	for level in [1.0, 2.0, 4.0, 8.0, 16.0]:
+	for level in [1.0, 2.0, 4.0, 8.0, 16.0, CameraState.MAX_ZOOM]:
 		camera.zoom = level
 		camera.target_zoom = level
 		camera.reset_view() if level == 1.0 else camera._clamp_position()
@@ -92,7 +92,7 @@ func fit_rect_and_min_zoom_pan_tests() -> void:
 			check(map_rect.position.x >= usable.position.x + state.fit_margin - 0.01
 				and map_rect.end.x <= usable.end.x - state.fit_margin + 0.01,
 				"zoom 1 keeps complete map between UI panels at %s / panel %.0f" % [viewport_size, info_panel_width])
-			for level in [1.0, 2.0, 4.0, 8.0, 16.0]:
+			for level in [1.0, 2.0, 4.0, 8.0, 16.0, CameraState.MAX_ZOOM]:
 				state.zoom = level
 				state.target_zoom = level
 				state.pan_by(Vector2(100000.0, 100000.0))
@@ -193,7 +193,7 @@ func pan_tests() -> void:
 func coordinate_tests() -> void:
 	var camera := CameraState.new()
 	camera.configure(Rect2(75, -20, 350, 240), Vector2(880, 630))
-	for level in [1.0, 2.0, 8.0, 16.0]:
+	for level in [1.0, 2.0, 8.0, 16.0, CameraState.MAX_ZOOM]:
 		camera.zoom = level
 		camera.target_zoom = level
 		camera.position = Vector2(118, -72)

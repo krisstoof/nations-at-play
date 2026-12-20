@@ -6,6 +6,7 @@ const Fixture = preload("res://tests/map/map_fixture.gd")
 const MainScene = preload("res://scenes/main.tscn")
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
 const MapLabelDataLoader = preload("res://scripts/data/map_label_data_loader.gd")
+const MapLabelLayer = preload("res://scripts/map/map_label_layer.gd")
 const MapModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
 
 var passed := 0
@@ -27,6 +28,7 @@ func check(condition: bool, label: String) -> void:
 func _run() -> void:
 	_test_city_source()
 	_test_zoom_hysteresis()
+	_test_country_label_text_and_placement()
 	_test_layout_determinism_and_exclusions()
 	await _test_main_scene_integration()
 	await _test_main_scene_label_fallback("legacy_missing")
@@ -116,7 +118,102 @@ func _test_zoom_hysteresis() -> void:
 		"foreign capitals share the stable national-capital zoom thresholds")
 	check(Style.label_text({"kind": "region"}, "województwo mazowieckie") == "mazowieckie",
 		"region label removes the administrative prefix")
-	check(Style.label_text({"kind": "country"}) == "P O L S K A", "country name is letter-spaced uppercase")
+	check(Style.label_text({"kind": "country", "country_id": "PL"}) == "P O L S K A",
+		"Poland keeps its letter-spaced country label")
+	check(Style.label_text({"kind": "country", "country_id": "DE"}, "Deutschland") == "Deutschland",
+		"foreign country labels use the existing catalog name")
+	check(Style.font_size("country", {"font_size": 12}) == 12,
+		"small-country labels can use a compact readable size")
+	var label_layer := MapLabelLayer.new()
+	check(label_layer._country_font_sizes({"kind": "country", "font_size": 22})
+		== [22, 20, 18, 16, 14, 12, 10]
+		and label_layer._country_font_sizes({"kind": "country", "country_id": "PL"}) == [12, 10],
+		"country labels can step down to a readable minimum font size")
+	var country_bounds := Rect2(140, 70, 120, 60)
+	var contained_layout := Layout.solve([{
+		"id": "contained-country", "kind": "country", "anchor": country_bounds.get_center(),
+		"size": Vector2(70, 20), "priority": 50,
+		"country_contains_rect": func(rect: Rect2) -> bool: return country_bounds.encloses(rect.grow(2.0)),
+	}], Vector2(400, 200), [])
+	check(contained_layout[0].visible and country_bounds.encloses(contained_layout[0].rect.grow(2.0)),
+		"country label stays fully inside its own border")
+	var tiny_country_bounds := Rect2(140, 70, 24, 20)
+	var tiny_country_layout := Layout.solve([{
+		"id": "tiny-country", "kind": "country", "anchor": tiny_country_bounds.get_center(),
+		"size": Vector2(54, 18), "priority": 50,
+		"country_contains_rect": func(rect: Rect2) -> bool: return tiny_country_bounds.encloses(rect.grow(2.0)),
+	}], Vector2(400, 200), [])
+	check(not tiny_country_layout[0].visible,
+		"small country label is hidden when no contained position fits")
+	var far_country_shape := Rect2(302, 90, 40, 20)
+	var far_country_layout := Layout.solve([{
+		"id": "off-center-country", "kind": "country", "anchor": Vector2(130, 100),
+		"size": Vector2(36, 16), "priority": 50,
+		"country_search_bounds": Rect2(100, 50, 240, 100), "area_size": Vector2(400, 200),
+		"country_contains_rect": func(rect: Rect2) -> bool: return far_country_shape.encloses(rect.grow(2.0)),
+	}], Vector2(400, 200), [])
+	check(far_country_layout[0].visible and far_country_layout[0].rect.get_center().x > 280.0
+		and far_country_shape.encloses(far_country_layout[0].rect.grow(2.0)),
+		"country search finds a contained alternative beyond the nearby anchor positions")
+	var compact_country_bounds := Rect2(140, 70, 120, 40)
+	var resized_country_layout := Layout.solve([{
+		"id": "resized-country", "kind": "country", "anchor": compact_country_bounds.get_center(),
+		"size": Vector2(150, 22), "font_size": 22, "priority": 50,
+		"font_size_variants": [
+			{"font_size": 22, "size": Vector2(150, 22)},
+			{"font_size": 18, "size": Vector2(110, 20)},
+		],
+		"country_search_bounds": compact_country_bounds, "area_size": Vector2(400, 200),
+		"country_contains_rect": func(rect: Rect2) -> bool:
+			return compact_country_bounds.encloses(rect.grow(2.0)),
+	}], Vector2(400, 200), [])
+	check(resized_country_layout[0].visible and resized_country_layout[0].font_size == 18
+		and compact_country_bounds.encloses(resized_country_layout[0].rect.grow(2.0)),
+		"country label shrinks only when the larger font cannot fit inside its borders")
+
+
+func _test_country_label_text_and_placement() -> void:
+	var label_layer := MapLabelLayer.new()
+	check(label_layer._layout_priority({"kind": "city", "priority": 60}, 7.99) == 60
+		and label_layer._layout_priority({"kind": "city", "priority": 60}, 8.0) == 80,
+		"city names take priority over province labels at detailed zoom")
+	var solved := Layout.solve([
+		{"id": "large", "kind": "country", "anchor": Vector2(200, 100),
+			"size": Vector2(90, 22), "priority": 100},
+		{"id": "small", "kind": "country", "anchor": Vector2(200, 100),
+			"size": Vector2(62, 18), "priority": 50},
+	], Vector2(400, 200), [])
+	check(solved.size() == 2 and solved[0].visible and solved[1].visible
+		and solved[0].rect.position != solved[1].rect.position
+		and not solved[0].rect.intersects(solved[1].rect),
+		"smaller country labels move to a free nearby position without collision")
+	var focused_country := Layout.solve([
+		{"id": "far-country", "kind": "country", "anchor": Vector2(260, 100),
+			"size": Vector2(70, 18), "priority": 50},
+		{"id": "focused-country", "kind": "country", "anchor": Vector2(200, 100),
+			"size": Vector2(70, 18), "priority": 50},
+	], Vector2(400, 200), [])
+	check(focused_country[0].id == "focused-country" and focused_country[0].visible,
+		"small country labels nearest the view center win same-priority collisions")
+	var focused_city := Layout.solve([
+		{"id": "far-city", "kind": "city", "anchor": Vector2(260, 100),
+			"size": Vector2(80, 18), "priority": 80, "close_detail_city": true},
+		{"id": "focused-city", "kind": "city", "anchor": Vector2(200, 100),
+			"size": Vector2(80, 18), "priority": 80, "close_detail_city": true},
+	], Vector2(400, 200), [])
+	check(focused_city[0].id == "focused-city" and focused_city[0].visible,
+		"city names nearest the close-up stay visible when labels compete")
+	check(Layout._candidate_positions({"kind": "city", "anchor": Vector2(200, 100),
+		"size": Vector2(80, 18), "close_detail_city": true}).size() == 16,
+		"city names can move to a second ring of free space around their point")
+	var fixed_markers := Layout.solve([
+		{"id": "first-change", "kind": "region", "anchor": Vector2(200, 100),
+			"size": Vector2(80, 18), "priority": 2, "fixed_position": true},
+		{"id": "second-change", "kind": "region", "anchor": Vector2(200, 100),
+			"size": Vector2(80, 18), "priority": 2, "fixed_position": true},
+	], Vector2(400, 200), [])
+	check(fixed_markers[0].visible and not fixed_markers[1].visible,
+		"map change markers stay attached to their point and hide on collisions")
 
 
 func _test_layout_determinism_and_exclusions() -> void:
@@ -132,8 +229,12 @@ func _test_layout_determinism_and_exclusions() -> void:
 	var visible := {}
 	for row in first:
 		visible[row.id] = row.visible
-	check(visible.get("high", false) and not visible.get("low", true),
-		"higher priority label wins a deterministic collision")
+	var high_label: Dictionary = first.filter(func(row: Dictionary) -> bool:
+		return row.id == "high")[0]
+	var low_label: Dictionary = first.filter(func(row: Dictionary) -> bool:
+		return row.id == "low")[0]
+	check(high_label.visible and (not low_label.visible or not high_label.rect.intersects(low_label.rect)),
+		"higher priority label stays visible and nearby labels use collision-free alternatives")
 	check(not visible.get("city", true), "UI exclusions suppress colliding labels")
 	var suppressed_city: Dictionary = first.filter(func(row: Dictionary) -> bool:
 		return row.id == "city")[0]
@@ -150,6 +251,26 @@ func _test_layout_determinism_and_exclusions() -> void:
 	], Vector2(300, 200), [])
 	check(crowded[0].marker_visible and not crowded[1].marker_visible and not crowded[1].visible,
 		"overlapping markers keep the higher priority capital")
+	var region_priority := Layout.solve([
+		{"id": "region", "kind": "region", "anchor": Vector2(150, 100),
+			"size": Vector2(90, 22), "priority": 70},
+		{"id": "voivodeship-capital", "kind": "city", "anchor": Vector2(150, 100),
+			"size": Vector2(64, 18), "priority": 60},
+	], Vector2(300, 200), [])
+	var region_result: Dictionary = region_priority.filter(func(row: Dictionary) -> bool:
+		return row.id == "region")[0]
+	var capital_result: Dictionary = region_priority.filter(func(row: Dictionary) -> bool:
+		return row.id == "voivodeship-capital")[0]
+	check(region_result.visible and not capital_result.marker_visible,
+		"higher priority ADM1 label takes precedence over a voivodeship capital marker")
+	var focused_region := Layout.solve([
+		{"id": "far-region", "kind": "region", "anchor": Vector2(220, 100),
+			"size": Vector2(90, 22), "priority": 70},
+		{"id": "focused-region", "kind": "region", "anchor": Vector2(150, 100),
+			"size": Vector2(90, 22), "priority": 70},
+	], Vector2(300, 200), [])
+	check(focused_region[0].id == "focused-region" and focused_region[0].visible,
+		"ADM1 labels nearest the view center win same-priority collisions")
 	var outside_marker := Layout.solve([{"id": "city", "kind": "city", "anchor": Vector2(-4, 100),
 		"size": Vector2(64, 18), "priority": 10}], Vector2(300, 200), [])
 	check(not outside_marker[0].marker_visible and not outside_marker[0].visible,
@@ -188,20 +309,83 @@ func _test_main_scene_integration() -> void:
 	for _frame in 6:
 		await process_frame
 	check(main.map_label_layer != null, "actual main.tscn creates the independent label layer")
+	if main.map_change_overlay != null:
+		var overlay_callback := Callable(main.map_change_overlay, "_refresh_layout")
+		check(not main.camera.transform_changed.is_connected(overlay_callback),
+			"empty map-change overlay does not subscribe to camera transforms")
 	if main.map_label_layer != null:
+		check(main.map_label_layer._labels["T:country"].text == "Test",
+			"country label resolves its display name from WorldCatalog")
 		check(main.map_label_layer.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 			"label layer does not intercept selection, zoom, or pan input")
+		check(main.map_label_layer._map_space_layer.get_parent() == main.renderer,
+			"ready map-space labels inherit camera motion from MapRoot without per-frame transform copies")
+		main.map_label_layer.hide()
+		check(not main.map_label_layer._map_space_layer.visible,
+			"map-space labels follow the label layer visibility state")
+		main.map_label_layer.show()
 		main.camera.zoom_at(main.camera.size * 0.5, 4.0)
-		for _frame in 24:
+		while main.camera.camera_state.is_animating():
 			await process_frame
+		await create_timer(0.18).timeout
+		var visible_ids_before_pan: Array[String] = main.map_label_layer.get_visible_label_ids()
+		var label_id_before_pan: String = visible_ids_before_pan[0] if not visible_ids_before_pan.is_empty() else ""
+		var label_rect_before_pan: Rect2 = main.map_label_layer.get_label_rect(label_id_before_pan)
+		var layout_count_before_pan: int = main.map_label_layer._layout_refresh_count
+		var ui_update_count_before_pan: int = main.map_label_layer._ui_update_count
 		var camera_position: Vector2 = main.camera.camera_state.position
 		main.camera.pan_by(Vector2(-20, 0))
 		check(main.camera.camera_state.position != camera_position,
 			"label-enabled main scene still supports camera pan")
 		check(main.map_label_layer.get_visible_label_ids().size() > 0,
-			"camera transform signal refreshes labels on live scene")
+			"camera transform moves cached labels on the live scene")
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan
+			and main.map_label_layer._ui_update_count == ui_update_count_before_pan,
+			"camera pan immediately moves cached labels without solving layout")
+		check(not main.map_label_layer._relayout_timer.is_stopped(),
+			"detailed map motion schedules one debounced label layout")
+		main.map_label_layer._relayout_timer.timeout.emit()
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan + 1,
+			"detailed map motion solves labels once after the camera stops")
+		if not label_id_before_pan.is_empty():
+			check(main.map_label_layer.get_label_rect(label_id_before_pan).position
+				!= label_rect_before_pan.position,
+				"cached map-space position follows the camera pan")
+			var label: Label = main.map_label_layer._labels[label_id_before_pan]
+			var expected_label_origin: Vector2 = main.camera.get_global_transform_with_canvas() \
+				* main.map_label_layer.get_label_rect(label_id_before_pan).position
+			check(label.get_global_transform_with_canvas().origin.distance_to(expected_label_origin) < 1.0,
+				"rendered map-space label position matches its cached screen rect")
+		var layout_count_before_zoom_sweep: int = main.map_label_layer._layout_refresh_count
+		var map_center: Vector2 = main.renderer.get_map_bounds().get_center()
+		var fit_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
+		for zoom in [1.3, 1.5, 1.4, 1.7]:
+			var state = main.camera.camera_state
+			var position: Vector2 = fit_center - map_center * state.base_scale * float(zoom)
+			main.camera.restore_view(position, zoom)
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep
+			and not main.map_label_layer._relayout_timer.is_stopped(),
+			"zoom visibility changes share one debounced layout instead of solving during each camera step")
+		main.map_label_layer._relayout_timer.timeout.emit()
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep + 1,
+			"zoom settles with one complete label layout")
+		var zoom_transition_start_count: int = main.map_label_layer._layout_refresh_count
+		var city_zoom_state = main.camera.camera_state
+		main.camera.restore_view(fit_center - map_center * city_zoom_state.base_scale * 3.0, 3.0)
+		check(main.map_label_layer._layout_refresh_count == zoom_transition_start_count,
+			"city detail threshold defers layout while the camera zoom changes")
+		main.map_label_layer._relayout_timer.timeout.emit()
+		check(main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
+			"city labels enter after the debounced zoom layout completes")
+		var ui_updates_before_stationary_transform: int = main.map_label_layer._ui_update_count
+		var layouts_before_stationary_transform: int = main.map_label_layer._layout_refresh_count
+		main.camera.pan_by(Vector2.ZERO)
+		check(main.map_label_layer._ui_update_count == ui_updates_before_stationary_transform
+			and main.map_label_layer._layout_refresh_count == layouts_before_stationary_transform,
+			"unchanged camera transform skips redundant label updates")
 		var camera_transform: Transform2D = main.renderer.transform
-		var city_screen: Vector2 = main.camera.map_to_screen(Vector2(4.0, 2.0))
+		var layout_count_before_exclusion: int = main.map_label_layer._layout_refresh_count
+		var city_screen: Vector2 = main.camera.map_to_screen(Vector2(3.8, 2.4))
 		main.map_label_layer._exclusion_provider = func() -> Array[Rect2]:
 			return [Rect2(city_screen - Vector2.ONE * 10.0, Vector2.ONE * 20.0)]
 		main.map_label_layer.set_exclusions_changed()
@@ -209,7 +393,12 @@ func _test_main_scene_integration() -> void:
 			"refreshing changed UI exclusions does not require or alter camera movement")
 		check(not main.map_label_layer.is_city_marker_visible("TEST-CITY")
 			and not main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
-			"stationary camera refresh hides marker and city name after UI exclusion changes")
+			"stationary camera refresh hides marker and city name after UI exclusion changes (marker=%s label=%s exclusions=%s)" % [
+			str(main.map_label_layer.is_city_marker_visible("TEST-CITY")),
+			str(main.map_label_layer.get_visible_label_ids().has("TEST-CITY")),
+			str(main.map_label_layer._active_exclusions)])
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_exclusion,
+			"UI exclusions filter cached labels without another full geometry solve")
 		main.map_label_layer._exclusion_provider = Callable()
 		main.map_label_layer.set_exclusions_changed()
 		check(main.map_label_layer.is_city_marker_visible("TEST-CITY")
@@ -302,9 +491,13 @@ func _test_main_scene_label_fallback(scenario: String) -> void:
 	check(main.status.text.contains(expected_reason),
 		case_name + " warning includes the loader's exact validation reason")
 	main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
-	check(main.selection_controller.get_selected_region_id() == Fixture.ID,
-		case_name + " still allows region selection")
+	check(main.selection_controller.get_selected_region_id() == "ADM0-T",
+		case_name + " still allows country selection at overview detail")
 	check(main.region_info_controller.is_open(), case_name + " still opens the region information panel")
+	main.renderer.set_lod_zoom(1.66)
+	main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
+	check(main.selection_controller.get_selected_region_id() == Fixture.ID,
+		case_name + " selects the clicked region after zooming to ADM1 detail")
 	check(main.map_mode_controller.get_current_mode() == MapModeController.Mode.ADMINISTRATIVE
 		and main.map_mode_controller.get_available_modes().has(MapModeController.Mode.POPULATION),
 		case_name + " retains administrative and population map modes")

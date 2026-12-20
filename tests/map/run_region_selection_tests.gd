@@ -44,10 +44,20 @@ func geometry_tests() -> void:
 	var tester := HitTester.new()
 	check(tester.configure(fixture.data) == OK, "hit tester configures once from source geometry")
 	check(tester.find_region(Vector2(0.5, 2)) == "TEST-01", "point inside outer polygon")
+	check(tester.is_position_in_country("T", Vector2(0.5, 2)),
+		"country membership uses prepared region geometry")
 	check(tester.find_region(Vector2(5, 2)).is_empty(), "point outside polygon bounds")
+	check(not tester.is_position_in_country("T", Vector2(5, 2)),
+		"country membership rejects uncovered map gaps")
 	check(tester.find_region(Vector2(12, 3)).is_empty(), "point in concave polygon bounding box but outside polygon")
+	check(not tester.is_position_in_country("T", Vector2(12, 3)),
+		"country membership respects concave polygon gaps")
 	check(tester.find_region(Vector2(10.5, 3)) == "TEST-02", "point inside concave polygon")
+	check(tester.is_position_in_country("T", Vector2(10.5, 3)),
+		"country membership accepts another region in the same country")
 	check(tester.find_region(Vector2(2.5, 2)).is_empty(), "uncovered hole interior is empty")
+	check(not tester.is_position_in_country("T", Vector2(2.5, 2)),
+		"country membership respects holes when no same-country region covers them")
 	check(tester.find_region(Vector2(3, 2)) == "TEST-01", "unshared hole boundary belongs to containing region boundary")
 	check(tester.find_region(Vector2(1.5, 2)) == "TEST-00", "region inside another region's hole is selectable")
 	check(tester.find_region(Vector2(1, 2)) == "TEST-00", "hole boundary prefers adjacent interior when present")
@@ -113,17 +123,28 @@ func input_and_renderer_tests() -> void:
 	var controller := SelectionController.new()
 	host.add_child(controller)
 	check(controller.configure(fixture.data, camera, renderer) == OK, "selection controller integrates camera, data, and renderer")
+	var map_point := Vector2(0.5, 0.5)
+	camera.click_requested.emit(camera.map_to_screen(map_point))
+	var country_border: MeshInstance2D = renderer._country_border_layer.get_node("CountrySelectionBorder")
+	check(controller.get_selected_region_id() == "ADM0-T" and country_border.visible,
+		"country-view click selects the country and shows its ADM0 boundary")
+	check(renderer.get_region(FIRST_REGION).is_selected() and renderer.get_region(SECOND_REGION).is_selected(),
+		"country selection highlights all of its rendered regions")
+	renderer.set_lod_zoom(1.66)
+	camera.click_requested.emit(camera.map_to_screen(map_point))
+	check(controller.get_selected_region_id() == FIRST_REGION and not country_border.visible,
+		"click at ADM1 detail selects the clicked region instead of its country")
 	var view = renderer.get_region(FIRST_REGION)
 	var mesh_instance: MeshInstance2D = view.get_child(0)
 	var retained_mesh: ArrayMesh = mesh_instance.mesh
-	var base_color: Color = mesh_instance.modulate
+	var base_color: Color = view.get_base_fill_color()
 	var region_screen := camera.map_to_screen(Vector2(0.5, 0.5))
 	_push_button(root, MOUSE_BUTTON_LEFT, true, region_screen)
 	_push_button(root, MOUSE_BUTTON_LEFT, false, region_screen)
 	check(controller.get_selected_region_id() == FIRST_REGION, "LMB click selects the region under the pointer")
 	var camera_state = camera.get_camera_state()
-	var map_point := Vector2(0.5, 0.5)
 	for level in [1.0, 2.0, 4.0, 8.0, 16.0]:
+		renderer.set_lod_zoom(level)
 		camera_state.zoom = level
 		camera_state.target_zoom = level
 		camera_state.position = Vector2(400, 300) - map_point * camera.get_effective_scale()
@@ -131,7 +152,9 @@ func input_and_renderer_tests() -> void:
 		var transformed_point := camera.map_to_screen(map_point)
 		_push_button(root, MOUSE_BUTTON_LEFT, true, transformed_point)
 		_push_button(root, MOUSE_BUTTON_LEFT, false, transformed_point)
-		check(controller.get_selected_region_id() == FIRST_REGION, "same source point selects at zoom %.0fx" % level)
+		var expected_id := "ADM0-T" if level < 1.66 else FIRST_REGION
+		check(controller.get_selected_region_id() == expected_id,
+			"same source point follows the active map detail at zoom %.0fx" % level)
 	# A camera translation changes the screen point, not the geographic hit result.
 	camera_state.position += Vector2(30, -20)
 	camera._apply_transform()
@@ -182,7 +205,8 @@ func input_and_renderer_tests() -> void:
 		"outline remains three logical pixels when zoom animation settles")
 	# Exercise the full zoom range, a fast wheel burst, reversal, and a camera drag
 	# while observing the cached shader stroke width at every sampled frame.
-	camera.zoom_at(region_screen, 16.0)
+	var max_zoom: float = camera.get_camera_state().max_zoom
+	camera.zoom_at(region_screen, max_zoom)
 	for delta in [0.016, 0.033, 0.008, 0.016]:
 		for frame in 30:
 			if camera.get_camera_state().is_animating():
@@ -191,12 +215,12 @@ func input_and_renderer_tests() -> void:
 					"outline width stays constant on zoom-in animation frames")
 	check(is_equal_approx(camera.get_camera_state().zoom, camera.get_camera_state().max_zoom),
 		"fast zoom-in burst respects maximum zoom")
-	camera.zoom_at(region_screen, 1.0 / 16.0)
+	camera.zoom_at(region_screen, 1.0 / max_zoom)
 	for frame in 30:
 		if camera.get_camera_state().is_animating():
 			camera._process(0.016)
-	camera.zoom_at(region_screen, 16.0)
-	camera.zoom_at(region_screen, 1.0 / 16.0)
+	camera.zoom_at(region_screen, max_zoom)
+	camera.zoom_at(region_screen, 1.0 / max_zoom)
 	for frame in 200:
 		if camera.get_camera_state().is_animating():
 			camera._process(0.016)

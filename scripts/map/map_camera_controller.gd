@@ -45,6 +45,10 @@ func get_camera_state() -> CameraState:
 	return camera_state
 
 
+func get_map_root() -> Node2D:
+	return _map_root
+
+
 func restore_view(position: Vector2, zoom: float) -> bool:
 	if not _configured or not position.is_finite() or not is_finite(zoom) \
 			or zoom < camera_state.min_zoom or zoom > camera_state.max_zoom:

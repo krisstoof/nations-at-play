@@ -88,6 +88,7 @@ func _test_invalid_optional_package(scenario: String) -> void:
 		and main.region_info_controller != null and main.map_mode_controller != null,
 		scenario + ": camera, selection, info panel, and map modes remain initialized")
 	if main.selection_controller != null:
+		main.camera.restore_view(main.camera.camera_state.position, 1.66)
 		main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
 		check(main.selection_controller.get_selected_region_id() == Fixture.ID
 			and main.region_info_controller.is_open(),

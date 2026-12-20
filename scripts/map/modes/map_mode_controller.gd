@@ -8,6 +8,7 @@ enum Mode { ADMINISTRATIVE = 0, POPULATION = 1, POPULATION_CHANGE = 2 }
 const AdministrativeMode = preload("res://scripts/map/modes/administrative_map_mode.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 const PopulationChangeMode = preload("res://scripts/map/modes/population_change_map_mode.gd")
+const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 
 var _catalog: WorldCatalog
@@ -30,7 +31,10 @@ func configure(catalog: WorldCatalog, renderer: Node, reader = null) -> Error:
 	_reader = reader
 	_renderer = renderer
 	_configured = true
-	return set_mode(Mode.ADMINISTRATIVE)
+	var status := _apply_mode(Mode.ADMINISTRATIVE)
+	if status != OK:
+		_configured = false
+	return status
 
 
 func get_current_mode() -> int:
@@ -80,18 +84,35 @@ func _apply_mode(mode: int) -> Error:
 			pending = _population_change.prepare(_renderer, _reader)
 	if not pending.get("ok", false):
 		return ERR_INVALID_DATA
-	var colors: Dictionary = pending.colors
+	var colors: Dictionary = pending.colors.duplicate()
 	var region_ids: Array[String] = _renderer.get_region_ids()
 	if colors.size() != region_ids.size():
 		return ERR_INVALID_DATA
 	for region_id in region_ids:
 		if not colors.has(region_id) or _renderer.get_region(region_id) == null:
 			return ERR_INVALID_DATA
+	var legend: Dictionary = pending.get("legend", {}).duplicate(true)
+	var country_view: bool = _renderer.has_method("is_country_view") and _renderer.is_country_view()
+	if country_view:
+		for region_id in region_ids:
+			var region = _catalog.get_region(region_id)
+			if region == null or region.admin_level == 0:
+				continue
+			match mode:
+				Mode.ADMINISTRATIVE:
+					if _renderer.has_method("get_country_fill_color"):
+						colors[region_id] = _renderer.get_country_fill_color(region.country_id)
+				Mode.POPULATION:
+					colors[region_id] = PopulationScale.NO_DATA_COLOR
+				Mode.POPULATION_CHANGE:
+					colors[region_id] = PopulationChangeMode.NO_DATA
+		if mode != Mode.ADMINISTRATIVE:
+			legend["country_level_note"] = "Widok państw nie pokazuje wartości zagregowanych z niższych szczebli."
 	for region_id in region_ids:
 		var view = _renderer.get_region(region_id)
 		view.set_selection_tint_strength(0.22 if mode == Mode.ADMINISTRATIVE else 0.06)
 		view.set_fill_color(colors[region_id])
 	_mode_refresh_count += 1
-	_legend = pending.get("legend", {})
+	_legend = legend
 	_labels = pending.get("labels", {})
 	return OK

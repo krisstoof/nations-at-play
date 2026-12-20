@@ -76,6 +76,12 @@ func synthetic(f: Fixture, renderer: Renderer) -> bool:
 	f._write("map_geometry.json", "{}")
 	check(f.load_mesh(f.source) != OK, "disk hash changed")
 	check(renderer.build(f.data, f.meshes) == OK, "build after failure")
+	check(renderer.get_adm2_segment_count(1) == 0 and renderer.get_active_adm2_lod() == 0,
+		"map without optional ADM2 products keeps county boundaries unavailable")
+	renderer.set_lod_zoom(8.0)
+	check(renderer.get_active_adm2_lod() == 0,
+		"map without optional ADM2 products remains usable at high zoom")
+	renderer.set_lod_zoom(1.0)
 	var view := renderer.get_region(Fixture.ID)
 	if view == null:
 		return false

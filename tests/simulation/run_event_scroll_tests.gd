@@ -190,11 +190,14 @@ func _test_runner_avoids_repeated_event_search() -> void:
 	var pair: Dictionary = make_runner(engine)
 	var runner: Runner = pair.runner
 	var top_bar: TestTopBar = pair.top_bar
+	check(not runner.is_processing(),
+		"paused campaign disables the simulation process callback")
 	var reads_before: int = engine.active_investment_reads
 	runner._process(0.016)
 	check(engine.active_investment_reads == reads_before,
 		"paused rendering does not rerun the investment target resolver")
 	runner._toggle_event_scroll()
+	check(runner.is_processing(), "running campaign enables the simulation process callback")
 	reads_before = engine.active_investment_reads
 	runner._process(0.016)
 	check(engine.active_investment_reads == reads_before and runner._event_active
@@ -202,6 +205,7 @@ func _test_runner_avoids_repeated_event_search() -> void:
 		"event frame updates the countdown without repeating a full investment search")
 	var stopped_step: int = engine.step_count
 	runner.interrupt_event_scroll()
+	check(not runner.is_processing(), "paused campaign disables the process callback after event scroll")
 	runner._process(0.016)
 	check(engine.step_count == stopped_step and runner.clock.is_paused(),
 		"stopping the event scroll does not advance another day")

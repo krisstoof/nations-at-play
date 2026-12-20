@@ -26,6 +26,7 @@ const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
 const CAMERA_LAYOUT_MARGIN := 24.0
+const COUNTRY_LABEL_MAX_AREA_M2 := 4.0e12
 
 @onready var renderer: MapRendererScript = $MapArea/MapRoot
 @onready var status: PanelContainer = $StatusOverlay
@@ -189,18 +190,21 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	camera.add_child(map_change_overlay)
 	map_change_overlay.configure(camera, renderer, selection_controller.get_hit_tester(),
 		label_definitions, _get_change_exclusions)
+	map_change_overlay.visible = not renderer.is_country_view()
 	# Geographic labels handle camera transforms after change markers so
 	# their layout sees the current marker rectangles in the same frame.
 	if not label_definitions.is_empty():
+		var country_labels := _country_level_labels(data, renderer, label_definitions)
 		map_label_layer = MapLabelLayerScript.new()
 		map_label_layer.name = "MapLabelLayer"
 		map_label_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		map_label_layer.z_index = 5
 		camera.add_child(map_label_layer)
-		if map_label_layer.configure(label_definitions, data.get_catalog(), camera,
-				_get_label_exclusions) != OK:
+		if map_label_layer.configure(country_labels, data.get_catalog(), camera,
+				_get_label_exclusions, renderer.is_country_view(),
+				selection_controller.get_hit_tester()) != OK:
 			return ERR_INVALID_DATA
-		map_change_overlay.layout_changed.connect(map_label_layer.refresh_layout)
+		map_change_overlay.layout_changed.connect(map_label_layer.set_exclusions_changed)
 	map_mode_selector.change_animations_toggled.connect(func(enabled: bool):
 		map_change_overlay.animations_enabled = enabled)
 	region_info_controller = RegionInfoControllerScript.new()
@@ -405,9 +409,54 @@ func _flush_population_mode_refresh() -> void:
 func _on_camera_view_changed(effective_scale: float) -> void:
 	if renderer != null and camera != null and camera.camera_state != null:
 		var zoom := camera.camera_state.zoom
-		renderer.set_lod_zoom(zoom)
+		var country_view_changed := renderer.set_lod_zoom(zoom)
+		if country_view_changed:
+			var country_view := renderer.is_country_view()
+			if map_label_layer != null:
+				map_label_layer.set_country_view(country_view)
+			if map_change_overlay != null:
+				map_change_overlay.visible = not country_view
+			if map_mode_controller != null and map_mode_controller.refresh() == OK:
+				map_mode_selector.set_legend(map_mode_controller.get_legend())
+				map_change_overlay.set_population_labels(map_mode_controller.get_change_labels())
 		atlas_overlay.set_view_scale(effective_scale)
 		$MapScaleOverlay.set_view_scale(effective_scale, _meters_per_map_unit, zoom)
+
+
+func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
+		labels: Array[Dictionary]) -> Array[Dictionary]:
+	var result := labels.duplicate(true)
+	var existing_country_labels := {}
+	for definition in result:
+		if definition.get("kind", "") == "country":
+			existing_country_labels[str(definition.get("country_id", ""))] = true
+	for region_id in map_renderer.get_region_ids():
+		var region = data.get_catalog().get_region(region_id)
+		if region == null or region.admin_level != 0 or existing_country_labels.has(region.country_id):
+			continue
+		var view = map_renderer.get_region(region_id)
+		var anchor: Variant = view.get_interior_anchor() if view != null else null
+		if not anchor is Vector2 or not anchor.is_finite():
+			continue
+		var priority := _country_label_priority(data.get_projected_area_m2(region_id))
+		result.append({"id": region.country_id + ":country", "kind": "country",
+			"country_id": region.country_id, "region_id": "", "map_position": [anchor.x, anchor.y],
+			"priority": priority, "font_size": _country_label_font_size(priority)})
+		existing_country_labels[region.country_id] = true
+	return result
+
+
+func _country_label_priority(area_m2: float) -> int:
+	var area_fraction := clampf(area_m2 / COUNTRY_LABEL_MAX_AREA_M2, 0.0, 1.0)
+	return 50 + roundi(50.0 * sqrt(area_fraction))
+
+
+func _country_label_font_size(priority: int) -> int:
+	if priority >= 82:
+		return 18
+	if priority >= 68:
+		return 16
+	return 12
 
 
 func _failed(message: String) -> void:
@@ -465,6 +514,12 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 		var selector_rect := to_map_area * map_mode_selector.get_global_transform() * Rect2(Vector2.ZERO, map_mode_selector.size)
 		if selector_rect.has_area():
 			result.append(selector_rect)
+	if region_info_controller != null and region_info_controller.is_open() \
+			and is_instance_valid(region_info_panel) and region_info_panel.is_visible_in_tree():
+		var region_info_rect := to_map_area * region_info_panel.get_global_transform() \
+			* Rect2(Vector2.ZERO, region_info_panel.size)
+		if region_info_rect.has_area():
+			result.append(region_info_rect)
 	var scale_overlay := get_node_or_null("MapScaleOverlay") as Control
 	if is_instance_valid(scale_overlay) and scale_overlay.is_visible_in_tree():
 		var scale_rect := to_map_area * scale_overlay.get_global_transform() * Rect2(Vector2.ZERO, scale_overlay.size)
@@ -493,13 +548,21 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 
 
 func get_camera_fit_rect() -> Rect2:
-	var fit_rect := Rect2(Vector2.ZERO, camera.size)
+	var right_edge := camera.size.x
+	if region_info_controller != null and region_info_controller.is_open() \
+			and is_instance_valid(region_info_panel):
+		var to_map_area: Transform2D = camera.get_global_transform().affine_inverse()
+		var panel_rect: Rect2 = to_map_area * region_info_panel.get_global_transform() \
+			* Rect2(Vector2.ZERO, region_info_panel.size)
+		if panel_rect.has_area():
+			right_edge = minf(right_edge, panel_rect.position.x)
+	var fit_rect := Rect2(Vector2.ZERO, Vector2(right_edge, camera.size.y))
 	var exclusions := get_map_exclusion_rects()
 	if not exclusions.is_empty():
 		var left_edge := exclusions[0].end.x
-		if camera.size.x - left_edge > CAMERA_LAYOUT_MARGIN * 2.0:
+		if right_edge - left_edge > CAMERA_LAYOUT_MARGIN * 2.0:
 			fit_rect.position.x = left_edge
-			fit_rect.size.x = camera.size.x - left_edge
+			fit_rect.size.x = right_edge - left_edge
 	return fit_rect
 
 
@@ -643,8 +706,8 @@ func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
 	_reveal_generation += 1
 	var width := _panel_width()
 	region_info_panel.set_panel_width(width)
-	camera.offset_right = -width if is_open else 0.0
 	atlas_overlay.set_reserved_right_width(width if is_open else 0.0)
+	camera.set_fit_rect(get_camera_fit_rect())
 	_queue_investment_notice_layout()
 	if is_open and reveal_on_open:
 		_schedule_selected_region_reveal()
@@ -999,7 +1062,7 @@ func _restore_view_state(view: Dictionary) -> void:
 		map_mode_selector.set_legend(map_mode_controller.get_legend())
 		_refresh_population_change()
 	var selected: Variant = view.get("selected_region_id")
-	if selected is String and not selected.is_empty() and simulation_engine.get_active_region_ids().has(selected):
+	if selected is String and not selected.is_empty() and selection_controller.is_selectable_region_id(selected):
 		selection_controller.get_selection_state().select(selected)
 	else:
 		selection_controller.get_selection_state().clear()

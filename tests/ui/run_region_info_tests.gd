@@ -195,6 +195,7 @@ func panel_integration_tests() -> void:
 	_camera.click_requested.connect(func(_point: Vector2): _event_counts["click"] += 1)
 	_selection.selection_changed.connect(func(_previous: String, _current: String): _event_counts["selection"] += 1)
 	await process_frame
+	_renderer.set_lod_zoom(1.66)
 	check(not _panel.visible, "panel starts hidden")
 	var panel_instance_id := _panel.get_instance_id()
 	var original_mesh: ArrayMesh = (_renderer.get_region(REGION_A).get_child(0) as MeshInstance2D).mesh
@@ -206,9 +207,11 @@ func panel_integration_tests() -> void:
 	check(int(_event_counts["click"]) == initial_clicks + 1 and int(_event_counts["selection"]) == initial_selections + 1
 		and _selection.get_selected_region_id() == REGION_B, "positive click increments shared counters and opens for region B")
 	check(_panel.visible and _panel.get_instance_id() == panel_instance_id, "selecting B opens the same panel instance")
-	check(_camera.size.x < _host.size.x and _atlas.get_reserved_right_width() > 0.0
+	check(is_equal_approx(_camera.size.x, _host.size.x)
+		and _camera.camera_state.fit_rect.end.x < _camera.size.x
+		and _atlas.get_reserved_right_width() > 0.0
 		and _atlas.get_compass_center().x < _camera.size.x,
-		"open panel reserves map width and moves atlas decorations")
+		"open panel reserves camera fit space without resizing the map viewport")
 	var map_scale_before := _camera.get_camera_state().zoom
 	var click_count_before_panel_input := int(_event_counts["click"])
 	var selection_count_before_panel_input := int(_event_counts["selection"])
@@ -388,8 +391,9 @@ func panel_integration_tests() -> void:
 	# Close through signal path to restore full map area, then tear down.
 	_selection.get_selection_state().clear()
 	await process_frame
-	check(_camera.size.x == _host.size.x and _atlas.get_reserved_right_width() == 0.0,
-		"closing panel restores full map area and atlas space")
+	check(_camera.size.x == _host.size.x and _camera.camera_state.fit_rect.end.x == _camera.size.x
+		and _atlas.get_reserved_right_width() == 0.0,
+		"closing panel restores full camera fit space and atlas area")
 	_host.free()
 	fixture.cleanup()
 
@@ -425,9 +429,10 @@ func main_scene_visibility_tests() -> void:
 	for level in zoom_levels:
 		for click_case in click_cases:
 			var click_point: Vector2 = click_case[0]
-			var expected_id: String = click_case[1]
+			var expected_id: String = "ADM0-T" if level < 1.66 else click_case[1]
 			selection.get_selection_state().clear()
 			await process_frame
+			main.renderer.set_lod_zoom(level)
 			camera.camera_state.zoom = level
 			camera.camera_state.target_zoom = level
 			var requested_screen := Vector2(
@@ -474,6 +479,7 @@ func main_scene_visibility_tests() -> void:
 	# Change the selected region synchronously, before the clicked anchor's deferred layout runs.
 	camera.camera_state.zoom = 16.0
 	camera.camera_state.target_zoom = 16.0
+	main.renderer.set_lod_zoom(16.0)
 	var race_point := Vector2(10.03, 7.0)
 	camera.camera_state.position = Vector2(camera.size.x - 32.0, camera.size.y * 0.5) \
 		- race_point * camera.get_effective_scale()
@@ -496,6 +502,7 @@ func main_scene_visibility_tests() -> void:
 	# Programmatic selection has no click anchor, so use the bbox fallback with positive overlap.
 	camera.camera_state.zoom = 16.0
 	camera.camera_state.target_zoom = 16.0
+	main.renderer.set_lod_zoom(16.0)
 	camera.camera_state.position = Vector2(32, 32) - Vector2(13.5, 13.5) * camera.get_effective_scale()
 	camera.camera_state._clamp_position()
 	camera._apply_transform()
@@ -676,8 +683,11 @@ func main_scene_visibility_tests() -> void:
 func _on_test_panel_open_changed(is_open: bool) -> void:
 	var width := minf(360.0, maxf(280.0, _host.size.x * 0.30))
 	_panel.set_panel_width(width)
-	_camera.offset_right = -width if is_open else 0.0
 	_atlas.set_reserved_right_width(width if is_open else 0.0)
+	var fit_rect := Rect2(Vector2.ZERO, _camera.size)
+	if is_open:
+		fit_rect.size.x -= width
+	_camera.set_fit_rect(fit_rect)
 	if is_open:
 		call_deferred("_reveal_selected_after_layout")
 

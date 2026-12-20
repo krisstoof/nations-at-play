@@ -2,6 +2,8 @@ extends SceneTree
 
 const LodState = preload("res://scripts/map/map_lod_state.gd")
 const BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
+const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
+const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
 
 var passed := 0
 var failed := 0
@@ -10,8 +12,11 @@ var failed := 0
 func _initialize() -> void:
 	quit(1)
 	_test_thresholds_and_hysteresis()
+	_test_country_view_hysteresis()
 	_test_direct_jumps()
 	_test_single_cached_render_variant()
+	_test_country_border_suppression()
+	_test_selection_outline_cache()
 	print("Map LOD tests: %d passed, %d failed" % [passed, failed])
 	if failed == 0:
 		quit(0)
@@ -46,6 +51,20 @@ func _test_direct_jumps() -> void:
 	check(state.update_zoom(1.0) == 0, "direct 16x to 1x returns to LOD0")
 
 
+func _test_country_view_hysteresis() -> void:
+	var state := LodState.new()
+	check(state.country_view, "country view is the initial overview level")
+	check(state.update_country_view(1.45), "country view stays active at its entry threshold")
+	check(state.update_country_view(1.55), "country view stays active within the hysteresis band")
+	check(state.update_country_view(1.65), "country view stays active at its exit threshold")
+	check(not state.update_country_view(1.66), "ADM1 becomes visible above the country exit threshold")
+	check(not state.update_country_view(1.55), "ADM1 remains visible within the return hysteresis band")
+	check(state.update_country_view(1.45), "country overview returns at its entry threshold")
+	state.update_country_view(1.66)
+	check(state.update_country_view(1.0), "direct zoom-out returns from ADM1 to country view")
+	check(state.update_country_view(NAN), "non-finite country zoom preserves the current level")
+
+
 func _test_single_cached_render_variant() -> void:
 	var layer := BorderLayer.new()
 	root.add_child(layer)
@@ -67,3 +86,66 @@ func _test_single_cached_render_variant() -> void:
 	layer.set_active_lod(0)
 	check(not layer.is_lod_visible(1) and not layer.is_lod_visible(2), "LOD0 hides county borders")
 	layer.free()
+
+
+func _test_country_border_suppression() -> void:
+	var regions: Array[Dictionary] = [
+		{"region_id": "X-ADM1-01", "country_id": "X", "polygons": [
+			{"exterior": [[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]], "holes": []}]},
+		{"region_id": "X-ADM1-02", "country_id": "X", "polygons": [
+			{"exterior": [[1, 0], [1, 1], [2, 1], [2, 0], [1, 0]], "holes": []}]},
+		{"region_id": "Y-ADM0", "country_id": "Y", "polygons": [
+			{"exterior": [[2, 0], [2, 1], [3, 1], [3, 0], [2, 0]], "holes": []}]},
+	]
+	var layer := CountryBorderLayer.new()
+	root.add_child(layer)
+	check(layer.build_from_regions(regions) == OK, "country borders build from existing region rings")
+	var neighbors: Dictionary = layer.get_country_neighbors()
+	check(neighbors.get("X", {}).has("Y") and neighbors.get("Y", {}).has("X"),
+		"country boundary data exposes symmetric adjacency for map colors")
+	layer.set_selected_country_id("X")
+	var selection_border := layer.get_node("CountrySelectionBorder") as MeshInstance2D
+	check(selection_border.visible and selection_border.mesh != null,
+		"country selection displays its prepared ADM0 outline")
+	check(layer.has_cached_selection_country("X"),
+		"country selection meshes are cached during map construction")
+	var x_selection_mesh := selection_border.mesh
+	layer.set_selected_country_id("Y")
+	var y_selection_mesh := selection_border.mesh
+	layer.set_selected_country_id("X")
+	check(selection_border.mesh == x_selection_mesh and y_selection_mesh != x_selection_mesh,
+		"switching countries reuses each cached selection mesh")
+	layer.set_selected_country_id("")
+	check(not selection_border.visible, "clearing country selection hides its outline")
+	layer.set_selected_country_id("X")
+	check(selection_border.mesh == x_selection_mesh and selection_border.visible,
+		"reselecting a country reuses its prepared mesh")
+	var mesh := layer.get_mesh()
+	check(mesh != null and layer.get_segment_count() == 9,
+		"same-country ADM1 edges are removed and cross-country edges are deduplicated")
+	if mesh != null:
+		var vertices: PackedVector2Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var internal_border_count := 0
+		var country_border_count := 0
+		for index in range(0, vertices.size(), 2):
+			var a := vertices[index]
+			var b := vertices[index + 1]
+			if is_equal_approx(a.x, 1.0) and is_equal_approx(b.x, 1.0):
+				internal_border_count += 1
+			if is_equal_approx(a.x, 2.0) and is_equal_approx(b.x, 2.0):
+				country_border_count += 1
+		check(internal_border_count == 0 and country_border_count == 1,
+			"overview keeps only the shared boundary between different countries")
+	layer.free()
+
+
+func _test_selection_outline_cache() -> void:
+	var overlay := SelectionOverlay.new()
+	var rings: Array[PackedVector2Array] = [
+		PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 3), Vector2(0, 3), Vector2(0, 0)])
+	]
+	check(overlay.cache_outline("ADM0-X", rings), "country selection outline is prepared")
+	var cached_mesh := overlay.get_outline_mesh("ADM0-X", rings)
+	check(cached_mesh != null and overlay.get_mesh_build_count() == 1,
+		"using a prepared country outline does not rebuild its mesh")
+	overlay.free()

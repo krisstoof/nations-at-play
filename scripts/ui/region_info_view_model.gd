@@ -11,6 +11,8 @@ const GROUP_SEPARATOR := " " # Narrow no-break space keeps grouped counts toge
 
 var is_available := false
 var region_id := ""
+var country_id := ""
+var is_country_selection := false
 var region_name := ""
 var administrative_type := ""
 var country_name := NO_DATA
@@ -47,9 +49,17 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 		return
 	var region: RegionDefinition = catalog.get_region(selected_region_id)
 	if region == null:
+		var selected_country_id := selected_region_id.trim_prefix("ADM0-") \
+			if selected_region_id.begins_with("ADM0-") else ""
+		var selected_country: CountryDefinition = catalog.get_country(selected_country_id)
+		if selected_country == null:
+			return
+		_initialize_country(catalog, selected_country, selected_region_id, reader)
 		return
 	is_available = true
 	region_id = region.id
+	country_id = region.country_id
+	is_country_selection = region.admin_level == 0
 	region_name = region.name
 	administrative_type = _administrative_type(region)
 	if region.administrative_unit_type == "country":
@@ -132,6 +142,45 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 		population_source = ""
 
 
+func _initialize_country(catalog: WorldCatalog, country: CountryDefinition,
+		selected_region_id: String, reader) -> void:
+	is_available = true
+	region_id = selected_region_id
+	country_id = country.id
+	is_country_selection = true
+	region_name = country.name
+	country_name = country.name
+	administrative_type = "Państwo · ADM0"
+	source_code = country.source_code
+	source_code_label = "Kod państwa"
+	area_label = "Powierzchnia geometrii (dane ADM1)"
+	if reader != null and reader.has_method("aggregate_population"):
+		var aggregate: Dictionary = reader.aggregate_population(country.id)
+		if aggregate.get("complete", false):
+			current_population = int(aggregate.get("total_population", 0))
+			population_text = format_population(current_population)
+			has_population = true
+			population_status = "Stan symulacji"
+	else:
+		var region_ids := catalog.get_region_ids_at_level(country.id, 1)
+		var total := 0
+		var complete := not region_ids.is_empty()
+		for child_id in region_ids:
+			var snapshot: PopulationSnapshot = catalog.get_population_snapshot(child_id)
+			if snapshot == null:
+				complete = false
+				break
+			total += snapshot.total_population
+		if complete:
+			current_population = total
+			population_text = format_population(total)
+			has_population = true
+			population_status = "Suma dostępnych danych regionalnych"
+	economy_text = "GOSPODARKA\nBrak zagregowanych danych dla poziomu państwa"
+	demography_text = "DEMOGRAFIA\nBrak zagregowanych danych dla poziomu państwa"
+	migration_text = "MIGRACJE\nBrak zagregowanych danych dla poziomu państwa"
+
+
 func _set_investment_details(reader, selected_region_id: String) -> void:
 	if reader.has_method("get_latest_investment_completion_report"):
 		var report: Dictionary = reader.get_latest_investment_completion_report(selected_region_id)
@@ -181,16 +230,18 @@ func _signed_delta(value: int) -> String:
 
 
 func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summary: Dictionary) -> void:
-	var children := catalog.get_children(region_id)
-	if not children.is_empty():
-		county_count = format_population(children.size())
-	var snapshot := catalog.get_population_snapshot(region_id)
+	if not is_country_selection:
+		var children := catalog.get_children(region_id)
+		if not children.is_empty():
+			county_count = format_population(children.size())
 	var area_km2 := area_m2 / 1_000_000.0
 	if area_km2 > 0.0 and is_finite(area_km2):
 		area_text = "%s km²" % format_decimal(area_km2, 1)
 		if current_population != null:
 			density_text = "%s os./km²" % format_decimal(current_population / area_km2, 1)
-	if current_population != null and catalog.get_region(region_id).admin_level == 1 and country_summary.get("is_complete", false):
+	var region = catalog.get_region(region_id)
+	if current_population != null and region != null and region.admin_level == 1 \
+			and country_summary.get("is_complete", false):
 		var total: int = country_summary.total_population
 		if total > 0:
 			population_share = "%s%%" % format_decimal(100.0 * current_population / total, 2)

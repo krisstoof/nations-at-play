@@ -35,15 +35,24 @@ func show_outline(mesh: ArrayMesh, effective_scale: float, color: Color = GOLD,
 
 
 func get_outline_mesh(region_id: String, rings: Array[PackedVector2Array] = []) -> ArrayMesh:
-	if not _mesh_cache.has(region_id):
-		var mesh := _build_outline_mesh(rings)
-		if mesh == null:
-			return null
-		_mesh_cache[region_id] = mesh
-		_ring_count_cache[region_id] = rings.size()
-		_build_count += 1
-		_built_vertex_count += mesh.surface_get_array_len(0)
+	if not cache_outline(region_id, rings):
+		return null
 	return _mesh_cache[region_id]
+
+
+func cache_outline(region_id: String, rings: Array[PackedVector2Array]) -> bool:
+	if region_id.is_empty():
+		return false
+	if _mesh_cache.has(region_id):
+		return true
+	var mesh := _build_outline_mesh(rings)
+	if mesh == null:
+		return false
+	_mesh_cache[region_id] = mesh
+	_ring_count_cache[region_id] = rings.size()
+	_build_count += 1
+	_built_vertex_count += mesh.surface_get_array_len(0)
+	return true
 
 
 func clear_selection() -> void:

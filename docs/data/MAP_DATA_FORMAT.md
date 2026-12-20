@@ -4,6 +4,8 @@
 
 ## Europejski pakiet kompozytowy
 
+Widok kraju korzysta z istniejących geometrii ADM0, katalogu nazw, wypełnień ADM1 Polski i etykiet. Nie tworzy nowych danych symulacji ani produktu importu. Warstwa granic kraju powstaje w runtime z pierścieni już załadowanej geometrii, a przełączenie LOD zmienia wyłącznie widoczność gotowych siatek i styl wypełnienia.
+
 Domyślna scena ładuje `data/generated/europe-game-5.1.1-prg-2025/`. Zachowuje sześć pól pochodzenia PRG, a dodatkowe `composite_dataset_id`, `country_source_dataset_id` i `country_source_archive_sha256` opisują źródło granic ADM0. Katalog `countries` zawiera Polskę i państwa Natural Earth; rekordy zagraniczne są geometriami `admin_level: 0` typu `country`, a nie sztucznymi podziałami ADM1. Nie mają przypisanych danych populacji. Szesnaście `PL-ADM1-*` pozostaje jedynymi aktywnymi regionami scenariusza.
 
 W composite `map_geometry.json` i `map_meshes.json` używają EPSG:3035 oraz wspólnego origin/scale dla Polski i Europy. Zasięg mapy to `[0, 0, width, height]` w kilometrach od lewego górnego rogu europejskiego prostokąta. `region_catalog.json` wiąże każdy obrys ADM0 z jego nazwą i kodem Natural Earth. Polska Natural Earth nie jest renderowana: 16 województw pochodzi z PRG. Ponieważ granice źródeł nie pokrywają się dokładnie, ląd z poligonu Polski Natural Earth poza unią PRG przypisywany jest do przyległego kraju Natural Earth. Import zapisuje audyt szczelin i nakładania; woda pozostaje poza geometrią lądową. Oryginały obu źródeł nie są modyfikowane. Powiatowe line LOD i kotwice etykiet, gdy istnieją, mają ten sam EPSG/origin/scale.

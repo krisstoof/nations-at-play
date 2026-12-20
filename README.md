@@ -61,10 +61,11 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 
 ### Sterowanie mapą
 
-- Kółko myszy przybliża i oddala mapę względem położenia kursora. Widok początkowy skupia się na Polsce; oddal mapę do 1×, by zobaczyć Europę. Od około 4× pojawiają się uproszczone granice powiatów, a od 8× dokładniejszy wariant; poniżej 3,5× mapa wraca do samych granic województw i państw.
+- Kółko myszy przybliża i oddala mapę względem położenia kursora. Widok początkowy skupia się na Polsce; oddal mapę do 1×, by zobaczyć Europę z nazwami państw i zewnętrznymi granicami ADM0. W tym widoku Polska ma jednolite wypełnienie, a granice i nazwy województw oraz powiatów są ukryte. Powyżej 1,65× wracają województwa; od 4× pojawiają się uproszczone granice powiatów, od 8× dokładniejszy wariant i pierwszeństwo nazw miast, a zoom sięga 24×.
 - Przytrzymaj prawy lub środkowy przycisk myszy i przeciągnij, aby przesunąć mapę.
 - Kliknij region lub państwo lewym przyciskiem, aby je wyróżnić; kliknięcie pustego miejsca czyści wybór. Państwa bez danych ADM1 lub ludności nadal można wybrać.
 - Panel po lewej przełącza mapę administracyjną i ludnościową. Widok ludności pokazuje bezwzględną liczbę osób według stałych przedziałów, z legendą i datą źródła; nie przedstawia gęstości zaludnienia.
+- Przy oddaleniu warstwy ludności i zmiany ludności nie pokazują wojewódzkich wartości jako agregatu kraju. Legenda wyjaśnia, że brak danych krajowych.
 - Zaznaczenie otwiera panel regionu po prawej. Zobaczysz w nim nazwę, państwo, kod TERYT oraz dostępne dane ludnościowe; brakujących wartości panel nie zastępuje zerem.
 - Dla 16 województw dostępna jest historyczna liczba ludności GUS na 31.12.2024. Panel podaje datę odniesienia i źródło; zobacz [opis danych i importu](docs/data/POPULATION_DATA_FORMAT.md).
 - Przycisk × lub klawisz Escape zamyka panel przez wyczyszczenie zaznaczenia. Home przywraca widok całej Polski i zachowuje otwarty panel.
@@ -123,7 +124,7 @@ Jeśli pobrano TERC, pełny import wykonaj przez `python tools/gis/import_prg.py
 
 ## Etykiety mapy
 
-Mapa pokazuje nazwy Polski i województw zależnie od zoomu oraz 18 stolic wojewódzkich. Rozmieszczenie regionów powstaje przy imporcie GIS, a pozycje miast pochodzą z PRNG. Szczegóły progów widoczności i kolizji: [architektura etykiet](docs/architecture/MAP_LABELS.md).
+Mapa pokazuje nazwy państw Europy w widoku kraju, a po przybliżeniu województwa i 18 stolic wojewódzkich. Nazwy państw korzystają z katalogu danych; rozmieszczenie województw powstaje przy imporcie GIS, a pozycje miast pochodzą z PRNG. Szczegóły progów widoczności i kolizji: [architektura etykiet](docs/architecture/MAP_LABELS.md).
 
 ## Nazwa
 „Nations at Play” jest roboczą nazwą projektu.
