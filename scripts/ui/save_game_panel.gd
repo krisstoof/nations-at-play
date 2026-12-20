@@ -2,6 +2,7 @@ extends PopupPanel
 
 signal menu_visibility_changed(is_open: bool)
 signal game_loaded
+signal game_saved
 
 const Service = preload("res://scripts/save/save_game_service.gd")
 const SLOTS := ["slot_01", "slot_02", "slot_03", "quicksave"]
@@ -98,6 +99,10 @@ func open_menu() -> void:
 
 func blocks_simulation_input() -> bool:
 	return visible or _confirm.visible
+
+
+func has_visible_confirmation() -> bool:
+	return _confirm.visible
 
 
 func hide_menu() -> void:
@@ -236,6 +241,8 @@ func _save(slot: String, quiet: bool) -> Dictionary:
 	var result: Dictionary = _service.save(slot, _engine, _clock, name, _compatibility, view,
 		_resume_after_close)
 	_status.text = "Gra została zapisana." if result.success else "Nie udało się zapisać gry: %s." % _error_text(result.error)
+	if result.get("success", false):
+		game_saved.emit()
 	if not quiet:
 		_refresh_slots()
 	return result

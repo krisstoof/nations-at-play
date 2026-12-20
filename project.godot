@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Nations at Play"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/game_flow.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [display]

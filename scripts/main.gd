@@ -1,5 +1,9 @@
 extends Control
 
+signal game_menu_requested
+signal save_menu_visibility_changed(is_open: bool)
+signal campaign_initialization_finished(success: bool)
+
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const MapLabelData = preload("res://scripts/data/map_label_data_loader.gd")
@@ -67,6 +71,8 @@ var _label_layout_flush_count := 0
 var _save_service: SaveGameService
 var _save_panel: SaveGamePanel
 var _save_compatibility := {}
+var _shell_menu_open := false
+var _campaign_dirty := false
 
 
 func _ready() -> void:
@@ -99,6 +105,7 @@ func _ready() -> void:
 		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
 	if data.load_from_directory(data_directory, population_path) != OK:
 		_failed(data.get_last_error())
+		campaign_initialization_finished.emit(false)
 		return
 	var optional_layer_warnings: Array[String] = []
 	var unavailable_layers: PackedStringArray = []
@@ -110,6 +117,7 @@ func _ready() -> void:
 		optional_layer_warnings.append("Granice powiatów są wyłączone: %s." % data.get_adm2_warning())
 	if meshes.load_from_directory(data_directory, data) != OK:
 		_failed(meshes.get_last_error())
+		campaign_initialization_finished.emit(false)
 		return
 	var label_data := MapLabelData.new()
 	var label_definitions: Array[Dictionary] = []
@@ -125,6 +133,7 @@ func _ready() -> void:
 	var setup_error := setup_from_data(data, meshes, label_definitions)
 	if setup_error != OK:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
+		campaign_initialization_finished.emit(false)
 		return
 	if not label_warning_reason.is_empty():
 		unavailable_layers.append("etykiety")
@@ -135,6 +144,7 @@ func _ready() -> void:
 		status.show_warning("Niedostępne: " + ", ".join(unavailable_layers), message)
 		_layout_hud()
 	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
+	campaign_initialization_finished.emit(true)
 
 
 ## Initializes the existing main scene from already validated data. Keeping the
@@ -299,6 +309,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if map_mode_controller.configure(data.get_catalog(), renderer, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
+	simulation_engine.date_changed.connect(_mark_campaign_dirty)
+	simulation_engine.investment_started.connect(_mark_campaign_dirty)
 	simulation_engine.date_changed.connect(func(value: String) -> void:
 		if _event_journal_panel != null:
 			_event_journal_panel.set_current_date(value)
@@ -331,8 +343,10 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		_save_compatibility, Callable(self, "_capture_view_state"), Callable(self, "_restore_view_state"))
 	_save_panel.menu_visibility_changed.connect(_on_save_menu_visibility_changed)
 	_save_panel.game_loaded.connect(_on_game_loaded)
-	simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))
-	$TopBar.game_menu_requested.connect(_toggle_save_menu)
+	_save_panel.game_saved.connect(_on_game_saved)
+	simulation_runner.clock.speed_changed.connect(_mark_campaign_dirty)
+	simulation_runner.set_input_blocker(Callable(self, "_blocks_simulation_input"))
+	$TopBar.game_menu_requested.connect(_request_game_menu)
 	status.hide()
 	_data_initialized = true
 	return OK
@@ -1079,15 +1093,127 @@ func _restore_view_state(view: Dictionary) -> void:
 		region_info_controller.refresh_action_window_after_campaign_restore()
 
 
-func _toggle_save_menu() -> void:
+func _request_game_menu() -> void:
+	if _shell_menu_open or _save_panel == null:
+		return
+	game_menu_requested.emit()
+
+
+func open_save_menu() -> void:
 	if _save_panel == null:
 		return
-	if _save_panel.visible:
-		_save_panel.hide_menu()
-	else:
-		if simulation_runner != null:
-			simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed otwarciem menu zapisu.")
-		_save_panel.open_menu()
+	if simulation_runner != null:
+		simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed otwarciem menu zapisu.")
+	_save_panel.open_menu()
+
+
+func is_campaign_ready() -> bool:
+	return _data_initialized and simulation_engine != null and simulation_runner != null \
+		and _save_service != null and _save_panel != null
+
+
+func is_save_menu_visible() -> bool:
+	return _save_panel != null and (_save_panel.visible or _save_panel.has_visible_confirmation())
+
+
+func is_clock_paused() -> bool:
+	return simulation_runner == null or simulation_runner.clock == null \
+		or simulation_runner.clock.is_paused()
+
+
+func set_shell_menu_open(is_open: bool, resume_after_menu: Variant = null) -> void:
+	if simulation_runner == null or simulation_runner.clock == null:
+		return
+	if _shell_menu_open == is_open:
+		if not is_open and resume_after_menu is bool:
+			simulation_runner.clock.set_paused(not resume_after_menu)
+		return
+	_shell_menu_open = is_open
+	if is_open:
+		simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed otwarciem menu gry.")
+		simulation_runner.clock.set_paused(true)
+	elif resume_after_menu is bool:
+		simulation_runner.clock.set_paused(not resume_after_menu)
+	$TopBar.set_time_controls_enabled(not _shell_menu_open and not _save_panel.visible)
+	if camera != null:
+		camera.set_input_locked(_shell_menu_open or _save_panel.visible)
+
+
+func has_unsaved_changes() -> bool:
+	return _campaign_dirty
+
+
+func save_campaign_for_exit() -> Dictionary:
+	if not is_campaign_ready():
+		return {"success": false, "error": "GAME_NOT_READY"}
+	var result: Dictionary = _save_service.save("quicksave", simulation_engine,
+		simulation_runner.clock, "Szybki zapis", _save_compatibility,
+		_capture_view_state(), true)
+	if result.get("success", false):
+		_set_campaign_dirty(false)
+	return result
+
+
+func get_save_slot_states() -> Array[Dictionary]:
+	var states: Array[Dictionary] = []
+	if not is_campaign_ready():
+		return states
+	for slot in ["slot_01", "slot_02", "slot_03", "quicksave"]:
+		var prepared: Dictionary = _save_service.prepare_load(slot, simulation_engine,
+			_save_compatibility)
+		var metadata: Dictionary = {}
+		if prepared.get("success", false):
+			metadata = prepared.document.get("metadata", {}).duplicate(true)
+		states.append({"slot": slot, "success": prepared.get("success", false),
+			"metadata": metadata, "recovery_required": prepared.get("recovery_required", false),
+			"main_state": prepared.get("main_state", "missing"),
+			"backup_state": prepared.get("backup_state", "missing"),
+			"error": prepared.get("error", "")})
+	return states
+
+
+func find_latest_valid_save() -> Dictionary:
+	var latest: Dictionary = {}
+	var latest_timestamp := ""
+	for state in get_save_slot_states():
+		if not state.get("success", false):
+			continue
+		var metadata: Dictionary = state.get("metadata", {})
+		var timestamp := str(metadata.get("modified_utc", metadata.get("created_utc", "")))
+		if timestamp.is_empty():
+			timestamp = str(metadata.get("game_date", ""))
+		if latest.is_empty() or timestamp > latest_timestamp:
+			latest = state.duplicate(true)
+			latest_timestamp = timestamp
+	return latest
+
+
+func restore_campaign(slot: String, allow_backup_recovery: bool = false) -> Dictionary:
+	if not is_campaign_ready():
+		return {"success": false, "error": "GAME_NOT_READY"}
+	var result: Dictionary = _save_service.restore(slot, simulation_engine,
+		simulation_runner.clock, _save_compatibility, allow_backup_recovery)
+	if not result.get("success", false):
+		return result
+	_restore_view_state(result.get("view", {}))
+	_on_game_loaded()
+	return result
+
+
+func _blocks_simulation_input() -> bool:
+	return _shell_menu_open or (_save_panel != null and _save_panel.blocks_simulation_input())
+
+
+func _mark_campaign_dirty(_value: Variant = null) -> void:
+	_set_campaign_dirty(true)
+
+
+func _set_campaign_dirty(value: bool) -> void:
+	_campaign_dirty = value
+
+
+func _on_game_saved() -> void:
+	_set_campaign_dirty(false)
 
 
 func _input(event: InputEvent) -> void:
@@ -1100,6 +1226,8 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			elif event.keycode in [KEY_F5, KEY_F9]:
 				get_viewport().set_input_as_handled()
+		return
+	if _shell_menu_open:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
@@ -1115,6 +1243,8 @@ func _input(event: InputEvent) -> void:
 	if event.keycode == KEY_F5:
 		var result: Dictionary = _save_service.save("quicksave", simulation_engine, simulation_runner.clock,
 			"Szybki zapis", _save_compatibility, _capture_view_state())
+		if result.get("success", false):
+			_set_campaign_dirty(false)
 		status.show_warning("Gra została zapisana." if result.success else "Nie udało się zapisać gry.",
 			"Zapis szybkiej gry.")
 		get_viewport().set_input_as_handled()
@@ -1154,7 +1284,7 @@ func _input(event: InputEvent) -> void:
 		if simulation_runner != null and simulation_runner.handle_escape():
 			get_viewport().set_input_as_handled()
 			return
-		_save_panel.open_menu()
+		_request_game_menu()
 		get_viewport().set_input_as_handled()
 
 
@@ -1166,14 +1296,16 @@ func _notification(what: int) -> void:
 func _on_save_menu_visibility_changed(is_open: bool) -> void:
 	if is_open and simulation_runner != null:
 		simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed otwarciem menu zapisu.")
-	$TopBar.set_time_controls_enabled(not is_open)
+	$TopBar.set_time_controls_enabled(not is_open and not _shell_menu_open)
 	if simulation_runner != null:
-		simulation_runner.set_input_blocker(Callable(_save_panel, "blocks_simulation_input"))
+		simulation_runner.set_input_blocker(Callable(self, "_blocks_simulation_input"))
 	if camera != null:
-		camera.set_input_locked(is_open)
+		camera.set_input_locked(is_open or _shell_menu_open)
+	save_menu_visibility_changed.emit(is_open)
 
 
 func _on_game_loaded() -> void:
+	_set_campaign_dirty(false)
 	if simulation_runner != null:
 		simulation_runner.synchronize_after_load()
 	_sync_monthly_country_report()
