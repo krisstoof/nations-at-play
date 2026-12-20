@@ -98,6 +98,15 @@ func _test_country_border_suppression() -> void:
 	var layer := CountryBorderLayer.new()
 	root.add_child(layer)
 	check(layer.build_from_regions(regions) == OK, "country borders build from existing region rings")
+	var neighbors: Dictionary = layer.get_country_neighbors()
+	check(neighbors.get("X", {}).has("Y") and neighbors.get("Y", {}).has("X"),
+		"country boundary data exposes symmetric adjacency for map colors")
+	layer.set_selected_country_id("X")
+	var selection_border := layer.get_node("CountrySelectionBorder") as MeshInstance2D
+	check(selection_border.visible and selection_border.mesh != null,
+		"country selection builds and displays its ADM0 outline")
+	layer.set_selected_country_id("")
+	check(not selection_border.visible, "clearing country selection hides its outline")
 	var mesh := layer.get_mesh()
 	check(mesh != null and layer.get_segment_count() == 9,
 		"same-country ADM1 edges are removed and cross-country edges are deduplicated")

@@ -54,6 +54,10 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 			var rect := Rect2(position, text_size)
 			if not _within(rect, area_size) or _excluded(rect, excluded_rects):
 				continue
+			var country_contains_rect: Callable = item.get("country_contains_rect", Callable())
+			if item.kind == "country" and country_contains_rect.is_valid() \
+					and not country_contains_rect.call(rect):
+				continue
 			var collision := false
 			for prior in occupied:
 				if rect.grow(COLLISION_GAP * 0.5).intersects(prior.grow(COLLISION_GAP * 0.5)):
@@ -76,7 +80,19 @@ static func _candidate_positions(item: Dictionary) -> Array[Vector2]:
 		return [anchor - size * 0.5]
 	if item.kind == "country":
 		var country_half := size * 0.5
-		var country_gap := 8.0
+		var country_gap := 5.0
+		if item.get("country_contains_rect") is Callable:
+			return [
+				anchor - country_half,
+				anchor + Vector2(-country_half.x, -country_half.y - country_gap - size.y),
+				anchor + Vector2(country_half.x + country_gap, -country_half.y),
+				anchor + Vector2(-country_half.x, country_half.y + country_gap),
+				anchor + Vector2(-country_half.x - country_gap - size.x, -country_half.y),
+				anchor + Vector2(country_half.x + country_gap, -country_half.y - country_gap - size.y),
+				anchor + Vector2(-country_half.x - country_gap - size.x, -country_half.y - country_gap - size.y),
+				anchor + Vector2(country_half.x + country_gap, country_half.y + country_gap),
+				anchor + Vector2(-country_half.x - country_gap - size.x, country_half.y + country_gap),
+			]
 		var country_outer_x := country_half.x + size.x + country_gap
 		var country_outer_y := country_half.y + size.y + country_gap
 		return [

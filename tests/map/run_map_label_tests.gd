@@ -124,6 +124,22 @@ func _test_zoom_hysteresis() -> void:
 		"foreign country labels use the existing catalog name")
 	check(Style.font_size("country", {"font_size": 12}) == 12,
 		"small-country labels can use a compact readable size")
+	var country_bounds := Rect2(140, 70, 120, 60)
+	var contained_layout := Layout.solve([{
+		"id": "contained-country", "kind": "country", "anchor": country_bounds.get_center(),
+		"size": Vector2(70, 20), "priority": 50,
+		"country_contains_rect": func(rect: Rect2) -> bool: return country_bounds.encloses(rect.grow(2.0)),
+	}], Vector2(400, 200), [])
+	check(contained_layout[0].visible and country_bounds.encloses(contained_layout[0].rect.grow(2.0)),
+		"country label stays fully inside its own border")
+	var tiny_country_bounds := Rect2(140, 70, 24, 20)
+	var tiny_country_layout := Layout.solve([{
+		"id": "tiny-country", "kind": "country", "anchor": tiny_country_bounds.get_center(),
+		"size": Vector2(54, 18), "priority": 50,
+		"country_contains_rect": func(rect: Rect2) -> bool: return tiny_country_bounds.encloses(rect.grow(2.0)),
+	}], Vector2(400, 200), [])
+	check(not tiny_country_layout[0].visible,
+		"small country label is hidden when no contained position fits")
 
 
 func _test_country_label_text_and_placement() -> void:
@@ -379,9 +395,13 @@ func _test_main_scene_label_fallback(scenario: String) -> void:
 	check(main.status.text.contains(expected_reason),
 		case_name + " warning includes the loader's exact validation reason")
 	main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
-	check(main.selection_controller.get_selected_region_id() == Fixture.ID,
-		case_name + " still allows region selection")
+	check(main.selection_controller.get_selected_region_id() == "ADM0-T",
+		case_name + " still allows country selection at overview detail")
 	check(main.region_info_controller.is_open(), case_name + " still opens the region information panel")
+	main.renderer.set_lod_zoom(1.66)
+	main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
+	check(main.selection_controller.get_selected_region_id() == Fixture.ID,
+		case_name + " selects the clicked region after zooming to ADM1 detail")
 	check(main.map_mode_controller.get_current_mode() == MapModeController.Mode.ADMINISTRATIVE
 		and main.map_mode_controller.get_available_modes().has(MapModeController.Mode.POPULATION),
 		case_name + " retains administrative and population map modes")

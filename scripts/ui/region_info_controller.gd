@@ -122,8 +122,13 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 		_panel.set_view_model(null)
 		_set_open(false)
 		return
-	var region := _catalog.get_region(current_region_id)
-	if _infrastructure_panel != null:
+	var region = _catalog.get_region(current_region_id)
+	if region == null:
+		if _action_window != null and not _preserve_action_window_target:
+			_action_window.set_region("", "", false)
+		elif _infrastructure_panel != null:
+			_infrastructure_panel.set_region("", "")
+	elif _infrastructure_panel != null:
 		if _action_window != null:
 			if not _preserve_action_window_target:
 				if refresh_infrastructure:
@@ -132,8 +137,15 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 					_action_window.refresh_target()
 		else:
 			_infrastructure_panel.set_region(current_region_id, region.name, refresh_infrastructure)
-	var country_summary := PopulationMode.country_summary(_catalog, region.country_id, _reader)
-	var area := _map_data.get_projected_area_m2(current_region_id) if _map_data != null else 0.0
+	var country_id: String = view_model.country_id
+	var country_summary := PopulationMode.country_summary(_catalog, country_id, _reader)
+	var area := 0.0
+	if _map_data != null:
+		if region != null:
+			area = _map_data.get_projected_area_m2(current_region_id)
+		else:
+			for child_id in _catalog.get_region_ids_at_level(country_id, 1):
+				area += _map_data.get_projected_area_m2(child_id)
 	view_model.set_derived_statistics(_catalog, area, country_summary)
 	_panel.set_view_model(view_model)
 	_set_open(true)
@@ -143,6 +155,14 @@ func refresh_state(changed_ids: Array[String]) -> void:
 	var selected := _selection_controller.get_selected_region_id()
 	if selected in changed_ids:
 		_queue_selected_state_refresh(selected)
+		return
+	if selected.begins_with("ADM0-"):
+		var selected_country_id := selected.trim_prefix("ADM0-")
+		for changed_id in changed_ids:
+			var changed_region = _catalog.get_region(changed_id)
+			if changed_region != null and changed_region.country_id == selected_country_id:
+				_queue_selected_state_refresh(selected)
+				return
 
 
 func _on_investment_progressed(order: Dictionary) -> void:

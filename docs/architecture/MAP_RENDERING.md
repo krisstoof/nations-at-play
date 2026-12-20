@@ -40,6 +40,8 @@ Obrysy to jedna indeksowana powierzchnia PRIMITIVE_LINES z oryginalnych pierści
 
 ## Granice ADM2 i przełączanie LOD
 
+W widoku ADM0 paleta wybiera kolejny kolor na podstawie już przypisanych sąsiadów z siatki granic państw. Ten sam kolor trafia do wszystkich regionów renderowanych w granicach kraju. Zaznaczenie w widoku kraju podświetla jego wypełnienia i pokazuje złoty obrys ADM0; po przekroczeniu progu ADM1 kliknięcie wybiera konkretną jednostkę widoczną na mapie. Polska ma w widoku kraju token selekcji `ADM0-PL`, mimo że jej renderowane i symulowane regiony nadal są województwami.
+
 `CountryBorderLayer` buduje jeden statyczny mesh granic ADM0 z istniejących pierścieni `map_geometry.json`. Odcinki współdzielone przez regiony tego samego państwa są pomijane, a krawędź między dwoma państwami trafia do siatki raz. Klucze końców są kwantowane do 1 m wyłącznie na potrzeby deduplikacji renderowanej linii; wejściowe pierścienie i wypełnienia pozostają bez zmian. Krótkie poprawne odcinki są zachowywane, a dokładnie powtórzone kolejne punkty pomijane.
 
 `MapLodState` włącza widok kraju do 1,45× i wraca do ADM1 powyżej 1,65×. Niższe warstwy granic i etykiet są wtedy ukryte. Tryb administracyjny nadaje wszystkim regionom danego kraju ten sam kolor. Tryby ludności i zmiany ludności nie pokazują kolorów ADM1 jako agregatu kraju; legenda wyjaśnia brak wartości na tym poziomie. Zaznaczenie regionu Polski pozostaje w stanie selekcji, jego obrys znika w widoku kraju i wraca po przybliżeniu.

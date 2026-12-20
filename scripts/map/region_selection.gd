@@ -21,6 +21,10 @@ func select(region_id: String) -> void:
 		_set_selected(region_id)
 
 
+func is_valid_id(region_id: String) -> bool:
+	return _valid_ids.has(region_id)
+
+
 func clear() -> void:
 	_set_selected("")
 

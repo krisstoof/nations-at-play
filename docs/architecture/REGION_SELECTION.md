@@ -11,6 +11,8 @@ Wybór jest stanem prezentacji. Nie zapisuje się w modelu domenowym, nie zmieni
 
 ## Reprezentacja i hit testing
 
+Znaczenie kliknięcia zależy od widocznego poziomu mapy. Przy widoku kraju kliknięcie dowolnej geometrii kraju wybiera `ADM0-<country_id>`; po przejściu do ADM1 wybiera województwo trafione przez hit tester. Przy widocznych liniach ADM2 klik nadal wskazuje ADM1, ponieważ geometria powiatów służy wyłącznie warstwie granic. Wirtualny token kraju Polski agreguje dostępne dane z województw i nie tworzy dodatkowej jednostki symulacji ani geometrii.
+
 Hit tester kopiuje geometrię źródłową raz podczas inicjalizacji. Zachowuje ID, prostokąt regionu, prostokąty części, pierścienie zewnętrzne oraz otwory. Współrzędne pozostają w jednostkach mapy z `map_geometry.json`; niczego nie upraszczamy. Przy kliknięciu najpierw sprawdzane są globalny zasięg, prostokąt regionu i prostokąty części. Kandydaci przechodzą potem test punktu w pierścieniu. Koszt zależy od regionów i pierścieni zawierających punkt, nie od liczby trójkątów renderera.
 
 Test pierścienia obsługuje wielokąty wklęsłe. Dla każdej części najpierw sprawdza obrys zewnętrzny, a potem jej otwory. MultiPolygon jest trafiony, jeżeli punkt należy do dowolnej części. Wnętrze otworu nie należy do regionu; test kontynuuje dla pozostałych regionów. Jeżeli inny region leży w otworze, jego wnętrze może zostać wybrane.

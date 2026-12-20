@@ -201,7 +201,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		map_label_layer.z_index = 5
 		camera.add_child(map_label_layer)
 		if map_label_layer.configure(country_labels, data.get_catalog(), camera,
-				_get_label_exclusions, renderer.is_country_view()) != OK:
+				_get_label_exclusions, renderer.is_country_view(),
+				selection_controller.get_hit_tester()) != OK:
 			return ERR_INVALID_DATA
 		map_change_overlay.layout_changed.connect(map_label_layer.refresh_layout)
 	map_mode_selector.change_animations_toggled.connect(func(enabled: bool):
@@ -1047,7 +1048,7 @@ func _restore_view_state(view: Dictionary) -> void:
 		map_mode_selector.set_legend(map_mode_controller.get_legend())
 		_refresh_population_change()
 	var selected: Variant = view.get("selected_region_id")
-	if selected is String and not selected.is_empty() and simulation_engine.get_active_region_ids().has(selected):
+	if selected is String and not selected.is_empty() and selection_controller.is_selectable_region_id(selected):
 		selection_controller.get_selection_state().select(selected)
 	else:
 		selection_controller.get_selection_state().clear()

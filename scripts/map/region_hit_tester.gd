@@ -7,6 +7,7 @@ const GRID_CELL_SIZE := 250.0 # 250 km at the continental map's 1 km map unit.
 
 var _regions: Array[Dictionary] = []
 var _regions_by_id := {}
+var _regions_by_country := {}
 var _spatial_grid := {}
 var _map_bounds := Rect2()
 var _configured := false
@@ -15,6 +16,7 @@ var _configured := false
 func configure(data: MapData) -> Error:
 	_regions.clear()
 	_regions_by_id.clear()
+	_regions_by_country.clear()
 	_spatial_grid.clear()
 	_configured = false
 	if data == null or data.get_catalog() == null:
@@ -24,6 +26,7 @@ func configure(data: MapData) -> Error:
 		return ERR_INVALID_DATA
 	for id in data.get_region_ids():
 		var source: Dictionary = data.get_region_geometry(id)
+		var definition = data.get_catalog().get_region(id)
 		if source.is_empty() or not source.get("polygons") is Array:
 			_regions.clear()
 			return ERR_INVALID_DATA
@@ -45,9 +48,13 @@ func configure(data: MapData) -> Error:
 				holes.append(packed_hole)
 			parts.append({"bounds": _ring_bounds(exterior), "exterior": exterior, "holes": holes})
 		var indexed_bounds: Rect2 = data.get_region_spatial_bounds(id)
-		var prepared := {"id": id, "bounds": indexed_bounds, "parts": parts}
+		var prepared := {"id": id, "country_id": definition.country_id,
+			"bounds": indexed_bounds, "parts": parts}
 		_regions.append(prepared)
 		_regions_by_id[id] = prepared
+		if not _regions_by_country.has(definition.country_id):
+			_regions_by_country[definition.country_id] = []
+		_regions_by_country[definition.country_id].append(id)
 		var first_cell := Vector2i(floori(prepared.bounds.position.x / GRID_CELL_SIZE),
 			floori(prepared.bounds.position.y / GRID_CELL_SIZE))
 		var last_cell := Vector2i(floori(prepared.bounds.end.x / GRID_CELL_SIZE),
@@ -80,6 +87,20 @@ func get_region_rings(region_id: String) -> Array[PackedVector2Array]:
 func get_region_bounds(region_id: String) -> Rect2:
 	var region: Dictionary = _regions_by_id.get(region_id, {})
 	return region.get("bounds", Rect2())
+
+
+func get_region_country_id(region_id: String) -> String:
+	return str(_regions_by_id.get(region_id, {}).get("country_id", ""))
+
+
+func get_country_bounds(country_id: String) -> Rect2:
+	var region_ids: Array = _regions_by_country.get(country_id, [])
+	if region_ids.is_empty():
+		return Rect2()
+	var bounds: Rect2 = _regions_by_id[region_ids[0]].bounds
+	for index in range(1, region_ids.size()):
+		bounds = bounds.merge(_regions_by_id[region_ids[index]].bounds)
+	return bounds
 
 
 func find_region(map_position: Vector2) -> String:

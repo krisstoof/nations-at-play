@@ -4,6 +4,7 @@ class_name MapLabelLayer
 const Layout = preload("res://scripts/map/map_label_layout.gd")
 const Style = preload("res://scripts/map/map_label_style.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+const HitTester = preload("res://scripts/map/region_hit_tester.gd")
 
 var _definitions: Array[Dictionary] = []
 var _labels: Dictionary = {}
@@ -14,6 +15,7 @@ var _text_measurements := {}
 var _active_exclusions: Array[Rect2] = []
 var _camera: CameraController
 var _catalog: Variant
+var _hit_tester: HitTester
 var _exclusion_provider: Callable
 var _font: Font
 var _layout_refresh_count := 0
@@ -32,11 +34,13 @@ func _ready() -> void:
 
 
 func configure(definitions: Array[Dictionary], catalog: Variant, camera: CameraController,
-		exclusion_provider: Callable = Callable(), country_view: bool = false) -> Error:
+		exclusion_provider: Callable = Callable(), country_view: bool = false,
+		hit_tester: HitTester = null) -> Error:
 	if catalog == null or camera == null or definitions.is_empty():
 		return ERR_INVALID_PARAMETER
 	_camera = camera
 	_catalog = catalog
+	_hit_tester = hit_tester
 	_exclusion_provider = exclusion_provider
 	_country_view = country_view
 	_definitions = definitions.duplicate(true)
@@ -56,7 +60,6 @@ func configure(definitions: Array[Dictionary], catalog: Variant, camera: CameraC
 		label.add_theme_constant_override("outline_size", 3)
 		if definition.kind == "country" and definition.country_id == "PL":
 			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			label.add_theme_constant_override("spacing_glyph", 2)
 		add_child(label)
 		_labels[definition.id] = label
 		_visible_state[definition.id] = false
@@ -112,14 +115,17 @@ func refresh_layout(_scale: float = 0.0) -> void:
 		var key := "%s|%s|%d" % [kind, label.text, font_size]
 		var measured: Vector2 = _text_measurements.get(key, Vector2.ZERO)
 		if measured == Vector2.ZERO:
-			var glyph_spacing := 2.0 if kind == "country" and definition.get("country_id", "") == "PL" else 0.0
 			measured = _font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				font_size) + Vector2(glyph_spacing * maxf(label.text.length() - 1, 0), 4.0)
+				font_size) + Vector2(0.0, 4.0)
 			measured.y += 4.0
 			_text_measurements[key] = measured
-		layout_items.append({"id": id, "kind": kind, "anchor": anchor, "size": measured,
+		var item := {"id": id, "kind": kind, "anchor": anchor, "size": measured,
 			"priority": _layout_priority(definition, zoom),
-			"close_detail_city": kind == "city" and zoom >= CITY_DETAIL_ZOOM})
+			"close_detail_city": kind == "city" and zoom >= CITY_DETAIL_ZOOM}
+		if kind == "country" and _hit_tester != null:
+			item["country_contains_rect"] = _country_contains_rect.bind(
+				str(definition.get("country_id", "")))
+		layout_items.append(item)
 	var solved := Layout.solve(layout_items, size, exclusions)
 	var next_positions := {}
 	for result in solved:
@@ -172,7 +178,11 @@ func _text_for(definition: Dictionary) -> String:
 
 
 func _font_size(definition: Dictionary) -> int:
-	return Style.font_size(str(definition.get("kind", "")), definition)
+	var font_size := Style.font_size(str(definition.get("kind", "")), definition)
+	if definition.get("kind", "") == "country" and definition.get("country_id", "") == "PL":
+		# The letter-spaced national name needs a compact size to fit inside Poland at ADM0.
+		font_size = mini(font_size, 12)
+	return font_size
 
 
 func _layout_priority(definition: Dictionary, zoom: float) -> int:
@@ -180,6 +190,29 @@ func _layout_priority(definition: Dictionary, zoom: float) -> int:
 	if definition.get("kind", "") == "city" and zoom >= CITY_DETAIL_ZOOM:
 		priority = maxi(priority, CITY_DETAIL_PRIORITY)
 	return priority
+
+
+func _country_contains_rect(rect: Rect2, country_id: String) -> bool:
+	if country_id.is_empty() or _hit_tester == null or _camera == null:
+		return false
+	var padded := rect.grow(2.0)
+	var sample_positions: Array[Vector2] = [
+		padded.position,
+		Vector2(padded.end.x, padded.position.y),
+		padded.end,
+		Vector2(padded.position.x, padded.end.y),
+		Vector2(padded.get_center().x, padded.position.y),
+		Vector2(padded.end.x, padded.get_center().y),
+		Vector2(padded.get_center().x, padded.end.y),
+		Vector2(padded.position.x, padded.get_center().y),
+		padded.get_center(),
+	]
+	for screen_position in sample_positions:
+		var region_id := _hit_tester.find_region(_camera.screen_to_map(screen_position))
+		var region = _catalog.get_region(region_id)
+		if region == null or region.country_id != country_id:
+			return false
+	return true
 
 
 func _color(definition: Dictionary) -> Color:

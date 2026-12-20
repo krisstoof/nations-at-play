@@ -195,6 +195,7 @@ func panel_integration_tests() -> void:
 	_camera.click_requested.connect(func(_point: Vector2): _event_counts["click"] += 1)
 	_selection.selection_changed.connect(func(_previous: String, _current: String): _event_counts["selection"] += 1)
 	await process_frame
+	_renderer.set_lod_zoom(1.66)
 	check(not _panel.visible, "panel starts hidden")
 	var panel_instance_id := _panel.get_instance_id()
 	var original_mesh: ArrayMesh = (_renderer.get_region(REGION_A).get_child(0) as MeshInstance2D).mesh
@@ -425,9 +426,10 @@ func main_scene_visibility_tests() -> void:
 	for level in zoom_levels:
 		for click_case in click_cases:
 			var click_point: Vector2 = click_case[0]
-			var expected_id: String = click_case[1]
+			var expected_id: String = "ADM0-T" if level < 1.66 else click_case[1]
 			selection.get_selection_state().clear()
 			await process_frame
+			main.renderer.set_lod_zoom(level)
 			camera.camera_state.zoom = level
 			camera.camera_state.target_zoom = level
 			var requested_screen := Vector2(
@@ -474,6 +476,7 @@ func main_scene_visibility_tests() -> void:
 	# Change the selected region synchronously, before the clicked anchor's deferred layout runs.
 	camera.camera_state.zoom = 16.0
 	camera.camera_state.target_zoom = 16.0
+	main.renderer.set_lod_zoom(16.0)
 	var race_point := Vector2(10.03, 7.0)
 	camera.camera_state.position = Vector2(camera.size.x - 32.0, camera.size.y * 0.5) \
 		- race_point * camera.get_effective_scale()
@@ -496,6 +499,7 @@ func main_scene_visibility_tests() -> void:
 	# Programmatic selection has no click anchor, so use the bbox fallback with positive overlap.
 	camera.camera_state.zoom = 16.0
 	camera.camera_state.target_zoom = 16.0
+	main.renderer.set_lod_zoom(16.0)
 	camera.camera_state.position = Vector2(32, 32) - Vector2(13.5, 13.5) * camera.get_effective_scale()
 	camera.camera_state._clamp_position()
 	camera._apply_transform()

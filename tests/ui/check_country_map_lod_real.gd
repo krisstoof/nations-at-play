@@ -79,7 +79,7 @@ func _run() -> void:
 		if not headless:
 			await _capture(test_viewport, "close-city-labels-%dx%d.png" % [size.x, size.y])
 		if size == Vector2i(1600, 900):
-			await _test_country_click_and_analytics(main)
+			await _test_country_click_and_analytics(main, test_viewport)
 	main.queue_free()
 	test_viewport.queue_free()
 	await process_frame
@@ -120,6 +120,19 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 		== main.renderer.get_country_fill_color("DE")
 		and main.renderer.get_country_fill_color("DE") != country_fill,
 		"country fills use distinct stable colors")
+	var adjacency: Dictionary = main.renderer._country_border_layer.get_country_neighbors()
+	var minimum_neighbor_color_distance := INF
+	var neighbor_pair_count := 0
+	for country_id in adjacency:
+		for neighbor_id in adjacency[country_id]:
+			var first_color: Color = main.renderer.get_country_fill_color(str(country_id))
+			var second_color: Color = main.renderer.get_country_fill_color(str(neighbor_id))
+			var distance := Vector3(first_color.r, first_color.g, first_color.b).distance_to(
+				Vector3(second_color.r, second_color.g, second_color.b))
+			minimum_neighbor_color_distance = minf(minimum_neighbor_color_distance, distance)
+			neighbor_pair_count += 1
+	check(neighbor_pair_count > 0 and minimum_neighbor_color_distance >= 0.2,
+		"adjacent country fills keep a visible contrast (minimum RGB distance %.3f)" % minimum_neighbor_color_distance)
 	var country_labels: Array[Dictionary] = main.map_label_layer._definitions.filter(
 		func(row: Dictionary) -> bool: return row.kind == "country")
 	check(country_labels.size() == country_feature_count + 1,
@@ -131,10 +144,23 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 	var visible: Array[String] = main.map_label_layer.get_visible_label_ids()
 	var visible_country_count := visible.filter(func(id: String) -> bool:
 		return id.ends_with(":country")).size()
-	check(visible_country_count == country_labels.size(),
-		"all %d country names fit without collision at %dx%d" % [country_labels.size(), size.x, size.y])
+	var contained_country_labels := true
+	var hidden_country_count := 0
+	for definition in country_labels:
+		if not visible.has(definition.id):
+			hidden_country_count += 1
+			continue
+		contained_country_labels = contained_country_labels and main.map_label_layer._country_contains_rect(
+			main.map_label_layer.get_label_rect(definition.id), str(definition.country_id))
+	check(contained_country_labels and visible_country_count > 0,
+		"every visible country name stays inside its own border at %dx%d" % [size.x, size.y])
+	check(hidden_country_count > 0,
+		"country names hide when a small country cannot fit text inside its borders")
+	var visible_country_ids: Array[String] = visible.filter(func(id: String) -> bool:
+		return id.ends_with(":country"))
 	check(visible.has("PL:country") and visible.has("RU:country"),
-		"large country labels remain readable at the European overview")
+		"large country labels remain readable at the European overview (PL=%s, RU=%s; visible=%s)" % [
+		str(visible.has("PL:country")), str(visible.has("RU:country")), ", ".join(visible_country_ids)])
 	var no_lower_level_labels := true
 	for definition in main.map_label_layer._definitions:
 		if definition.kind in ["region", "city"]:
@@ -207,8 +233,25 @@ func _test_adm2_zoom_levels(main: Control) -> void:
 	check(main.renderer.get_active_adm2_lod() == 0, "zooming below 3.5x hides ADM2 borders")
 
 
-func _test_country_click_and_analytics(main: Control) -> void:
+func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport) -> void:
 	await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
+	var poland = main.renderer.get_region("PL-ADM1-14")
+	main.camera.click_requested.emit(main.camera.map_to_screen(poland.get_interior_anchor()))
+	await process_frame
+	var country_name: Label = main.region_info_panel.get_node(
+		"Padding/Content/Header/Name")
+	var country_type: Label = main.region_info_panel.get_node("Padding/Content/Type")
+	var manage_button: Button = main.region_info_panel.get_node("Padding/Content/ManageInvestmentButton")
+	check(main.selection_controller.get_selected_region_id() == "ADM0-PL",
+		"country-level click in Poland selects the ADM0 country token")
+	check(main.region_info_controller.is_open() and country_name.text == "Polska"
+		and country_type.text.contains("ADM0"),
+		"selecting Poland in ADM0 shows the country information panel")
+	check(manage_button.disabled
+		and main.renderer._country_border_layer.get_node("CountrySelectionBorder").visible,
+		"ADM0 Poland selection has no regional investment action and highlights the country boundary")
+	if DisplayServer.get_name() != "headless":
+		await _capture(test_viewport, "country-selection-poland-1600x900.png")
 	var germany = main.renderer.get_region("ADM0-DE")
 	main.camera.click_requested.emit(main.camera.map_to_screen(germany.get_interior_anchor()))
 	await process_frame

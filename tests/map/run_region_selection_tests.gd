@@ -113,17 +113,28 @@ func input_and_renderer_tests() -> void:
 	var controller := SelectionController.new()
 	host.add_child(controller)
 	check(controller.configure(fixture.data, camera, renderer) == OK, "selection controller integrates camera, data, and renderer")
+	var map_point := Vector2(0.5, 0.5)
+	camera.click_requested.emit(camera.map_to_screen(map_point))
+	var country_border: MeshInstance2D = renderer._country_border_layer.get_node("CountrySelectionBorder")
+	check(controller.get_selected_region_id() == "ADM0-T" and country_border.visible,
+		"country-view click selects the country and shows its ADM0 boundary")
+	check(renderer.get_region(FIRST_REGION).is_selected() and renderer.get_region(SECOND_REGION).is_selected(),
+		"country selection highlights all of its rendered regions")
+	renderer.set_lod_zoom(1.66)
+	camera.click_requested.emit(camera.map_to_screen(map_point))
+	check(controller.get_selected_region_id() == FIRST_REGION and not country_border.visible,
+		"click at ADM1 detail selects the clicked region instead of its country")
 	var view = renderer.get_region(FIRST_REGION)
 	var mesh_instance: MeshInstance2D = view.get_child(0)
 	var retained_mesh: ArrayMesh = mesh_instance.mesh
-	var base_color: Color = mesh_instance.modulate
+	var base_color: Color = view.get_base_fill_color()
 	var region_screen := camera.map_to_screen(Vector2(0.5, 0.5))
 	_push_button(root, MOUSE_BUTTON_LEFT, true, region_screen)
 	_push_button(root, MOUSE_BUTTON_LEFT, false, region_screen)
 	check(controller.get_selected_region_id() == FIRST_REGION, "LMB click selects the region under the pointer")
 	var camera_state = camera.get_camera_state()
-	var map_point := Vector2(0.5, 0.5)
 	for level in [1.0, 2.0, 4.0, 8.0, 16.0]:
+		renderer.set_lod_zoom(level)
 		camera_state.zoom = level
 		camera_state.target_zoom = level
 		camera_state.position = Vector2(400, 300) - map_point * camera.get_effective_scale()
@@ -131,7 +142,9 @@ func input_and_renderer_tests() -> void:
 		var transformed_point := camera.map_to_screen(map_point)
 		_push_button(root, MOUSE_BUTTON_LEFT, true, transformed_point)
 		_push_button(root, MOUSE_BUTTON_LEFT, false, transformed_point)
-		check(controller.get_selected_region_id() == FIRST_REGION, "same source point selects at zoom %.0fx" % level)
+		var expected_id := "ADM0-T" if level < 1.66 else FIRST_REGION
+		check(controller.get_selected_region_id() == expected_id,
+			"same source point follows the active map detail at zoom %.0fx" % level)
 	# A camera translation changes the screen point, not the geographic hit result.
 	camera_state.position += Vector2(30, -20)
 	camera._apply_transform()
