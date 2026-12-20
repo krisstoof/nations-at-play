@@ -124,6 +124,11 @@ func _test_zoom_hysteresis() -> void:
 		"foreign country labels use the existing catalog name")
 	check(Style.font_size("country", {"font_size": 12}) == 12,
 		"small-country labels can use a compact readable size")
+	var label_layer := MapLabelLayer.new()
+	check(label_layer._country_font_sizes({"kind": "country", "font_size": 22})
+		== [22, 20, 18, 16, 14, 12, 10]
+		and label_layer._country_font_sizes({"kind": "country", "country_id": "PL"}) == [12, 10],
+		"country labels can step down to a readable minimum font size")
 	var country_bounds := Rect2(140, 70, 120, 60)
 	var contained_layout := Layout.solve([{
 		"id": "contained-country", "kind": "country", "anchor": country_bounds.get_center(),
@@ -140,6 +145,31 @@ func _test_zoom_hysteresis() -> void:
 	}], Vector2(400, 200), [])
 	check(not tiny_country_layout[0].visible,
 		"small country label is hidden when no contained position fits")
+	var far_country_shape := Rect2(302, 90, 40, 20)
+	var far_country_layout := Layout.solve([{
+		"id": "off-center-country", "kind": "country", "anchor": Vector2(130, 100),
+		"size": Vector2(36, 16), "priority": 50,
+		"country_search_bounds": Rect2(100, 50, 240, 100), "area_size": Vector2(400, 200),
+		"country_contains_rect": func(rect: Rect2) -> bool: return far_country_shape.encloses(rect.grow(2.0)),
+	}], Vector2(400, 200), [])
+	check(far_country_layout[0].visible and far_country_layout[0].rect.get_center().x > 280.0
+		and far_country_shape.encloses(far_country_layout[0].rect.grow(2.0)),
+		"country search finds a contained alternative beyond the nearby anchor positions")
+	var compact_country_bounds := Rect2(140, 70, 120, 40)
+	var resized_country_layout := Layout.solve([{
+		"id": "resized-country", "kind": "country", "anchor": compact_country_bounds.get_center(),
+		"size": Vector2(150, 22), "font_size": 22, "priority": 50,
+		"font_size_variants": [
+			{"font_size": 22, "size": Vector2(150, 22)},
+			{"font_size": 18, "size": Vector2(110, 20)},
+		],
+		"country_search_bounds": compact_country_bounds, "area_size": Vector2(400, 200),
+		"country_contains_rect": func(rect: Rect2) -> bool:
+			return compact_country_bounds.encloses(rect.grow(2.0)),
+	}], Vector2(400, 200), [])
+	check(resized_country_layout[0].visible and resized_country_layout[0].font_size == 18
+		and compact_country_bounds.encloses(resized_country_layout[0].rect.grow(2.0)),
+		"country label shrinks only when the larger font cannot fit inside its borders")
 
 
 func _test_country_label_text_and_placement() -> void:

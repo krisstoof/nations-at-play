@@ -41,8 +41,9 @@ func _run() -> void:
 		return
 	for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		print("Country LOD UI validation at %dx%d" % [size.x, size.y])
+		main.selection_controller.get_selection_state().clear()
 		test_viewport.size = size
-		for _frame in 2:
+		for _frame in 3:
 			await process_frame
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		_test_country_overview(main, size)
@@ -161,6 +162,13 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 	check(visible.has("PL:country") and visible.has("RU:country"),
 		"large country labels remain readable at the European overview (PL=%s, RU=%s; visible=%s)" % [
 		str(visible.has("PL:country")), str(visible.has("RU:country")), ", ".join(visible_country_ids)])
+	var missing_large_country_labels: Array[String] = []
+	for country_id in ["ES", "FR", "PL", "RU", "UA"]:
+		if not visible.has(country_id + ":country"):
+			missing_large_country_labels.append(country_id)
+	check(missing_large_country_labels.is_empty(),
+		"large country names stay visible at %dx%d (missing=%s; visible=%s)" % [
+		size.x, size.y, ", ".join(missing_large_country_labels), ", ".join(visible_country_ids)])
 	var no_lower_level_labels := true
 	for definition in main.map_label_layer._definitions:
 		if definition.kind in ["region", "city"]:

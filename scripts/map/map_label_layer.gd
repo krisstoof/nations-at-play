@@ -112,19 +112,21 @@ func refresh_layout(_scale: float = 0.0) -> void:
 			continue
 		var anchor: Vector2 = _camera.map_to_screen(Vector2(definition.map_position[0], definition.map_position[1]))
 		var font_size := _font_size(definition)
-		var key := "%s|%s|%d" % [kind, label.text, font_size]
-		var measured: Vector2 = _text_measurements.get(key, Vector2.ZERO)
-		if measured == Vector2.ZERO:
-			measured = _font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				font_size) + Vector2(0.0, 4.0)
-			measured.y += 4.0
-			_text_measurements[key] = measured
+		var measured := _measure_text(kind, label.text, font_size)
 		var item := {"id": id, "kind": kind, "anchor": anchor, "size": measured,
-			"priority": _layout_priority(definition, zoom),
+			"font_size": font_size, "priority": _layout_priority(definition, zoom),
 			"close_detail_city": kind == "city" and zoom >= CITY_DETAIL_ZOOM}
-		if kind == "country" and _hit_tester != null:
-			item["country_contains_rect"] = _country_contains_rect.bind(
-				str(definition.get("country_id", "")))
+		if kind == "country":
+			var country_id := str(definition.get("country_id", ""))
+			var font_size_variants: Array[Dictionary] = []
+			for variant_font_size in _country_font_sizes(definition):
+				font_size_variants.append({"font_size": variant_font_size,
+					"size": _measure_text(kind, label.text, variant_font_size)})
+			item["font_size_variants"] = font_size_variants
+			if _hit_tester != null:
+				item["country_contains_rect"] = _country_contains_rect.bind(country_id)
+				item["country_search_bounds"] = _country_screen_bounds(country_id)
+				item["area_size"] = size
 		layout_items.append(item)
 	var solved := Layout.solve(layout_items, size, exclusions)
 	var next_positions := {}
@@ -134,6 +136,8 @@ func refresh_layout(_scale: float = 0.0) -> void:
 		if not result.visible:
 			continue
 		var label: Label = _labels[result.id]
+		if result.has("font_size"):
+			label.add_theme_font_size_override("font_size", int(result.font_size))
 		label.position = result.rect.position
 		label.size = result.rect.size
 		label.visible = true
@@ -183,6 +187,40 @@ func _font_size(definition: Dictionary) -> int:
 		# The letter-spaced national name needs a compact size to fit inside Poland at ADM0.
 		font_size = mini(font_size, 12)
 	return font_size
+
+
+func _country_font_sizes(definition: Dictionary) -> Array[int]:
+	var first_size := _font_size(definition)
+	var minimum_size := mini(first_size, 10)
+	var sizes: Array[int] = [first_size]
+	var next_size := first_size
+	while next_size > minimum_size:
+		next_size = maxi(minimum_size, next_size - 2)
+		if not sizes.has(next_size):
+			sizes.append(next_size)
+	return sizes
+
+
+func _measure_text(kind: String, text: String, font_size: int) -> Vector2:
+	var key := "%s|%s|%d" % [kind, text, font_size]
+	var measured: Vector2 = _text_measurements.get(key, Vector2.ZERO)
+	if measured == Vector2.ZERO:
+		measured = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			font_size) + Vector2(0.0, 4.0)
+		measured.y += 4.0
+		_text_measurements[key] = measured
+	return measured
+
+
+func _country_screen_bounds(country_id: String) -> Rect2:
+	if country_id.is_empty() or _hit_tester == null or _camera == null:
+		return Rect2()
+	var map_bounds := _hit_tester.get_country_bounds(country_id)
+	if not map_bounds.has_area():
+		return Rect2()
+	var top_left := _camera.map_to_screen(map_bounds.position)
+	var bottom_right := _camera.map_to_screen(map_bounds.end)
+	return Rect2(top_left, bottom_right - top_left).abs().intersection(Rect2(Vector2.ZERO, size))
 
 
 func _layout_priority(definition: Dictionary, zoom: float) -> int:

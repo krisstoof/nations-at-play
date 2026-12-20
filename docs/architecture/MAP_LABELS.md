@@ -17,7 +17,7 @@ W grze kotwice mapy są zamieniane na lokalne współrzędne `MapArea` przez `Ma
 
 ## Hierarchia i kolizje
 
-W widoku ADM0 kandydaci etykiety są sprawdzani względem pierścieni źródłowych hit testera. Prostokąt tekstu z dwupikselowym marginesem musi mieścić się w kraju; układ próbuje dziewięciu pozycji przy kotwicy, a małą etykietę ukrywa, jeśli żadna pozycja nie pasuje. Etykieta państwa nie przechodzi przez granicę i nie jest przenoszona poza własny obszar. Polska zachowuje odstępy w nazwie, lecz używa mniejszej czcionki, aby napis mieścił się w konturze ADM0.
+W widoku ADM0 kandydaci etykiety są sprawdzani względem pierścieni źródłowych hit testera. Prostokąt tekstu z dwupikselowym marginesem musi mieścić się w kraju. Po pozycjach przy kotwicy układ próbuje siatki punktów w ekranowym obwiedzeniu kraju, uporządkowanej od najbliższych kotwicy. Dla każdej pozycji sprawdza kolejno mniejsze rozmiary czcionki do 10 px; etykietę ukrywa dopiero wtedy, gdy żadna pozycja ani rozmiar nie pasują. Etykieta państwa nie przechodzi przez granicę i nie jest przenoszona poza własny obszar. Polska zachowuje odstępy w nazwie, lecz używa mniejszej czcionki bazowej, którą może dodatkowo zmniejszyć do 10 px.
 
 Zoom jest ilorazem efektywnej skali kamery i bazowej skali dopasowania. Domyślne progi z histerezą znajdują się w `map_label_style.gd`: kraj do ok. 1.45x, województwa od 1.55x, stolice od 2.65x. Histereza zapobiega migotaniu przy granicy progów. Etykiety kraju i regionów korzystają z nazw katalogu domenowego. Polska jest zapisana wielkimi literami z odstępem literowym, a prefiks „województwo” jest usuwany z nazwy regionu.
 
