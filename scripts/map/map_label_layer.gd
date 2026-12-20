@@ -17,6 +17,10 @@ var _catalog: Variant
 var _exclusion_provider: Callable
 var _font: Font
 var _layout_refresh_count := 0
+var _country_view := false
+
+const CITY_DETAIL_ZOOM := 8.0
+const CITY_DETAIL_PRIORITY := 80
 
 
 func _ready() -> void:
@@ -28,12 +32,13 @@ func _ready() -> void:
 
 
 func configure(definitions: Array[Dictionary], catalog: Variant, camera: CameraController,
-		exclusion_provider: Callable = Callable()) -> Error:
+		exclusion_provider: Callable = Callable(), country_view: bool = false) -> Error:
 	if catalog == null or camera == null or definitions.is_empty():
 		return ERR_INVALID_PARAMETER
 	_camera = camera
 	_catalog = catalog
 	_exclusion_provider = exclusion_provider
+	_country_view = country_view
 	_definitions = definitions.duplicate(true)
 	for definition in _definitions:
 		var text := _text_for(definition)
@@ -45,11 +50,11 @@ func configure(definitions: Array[Dictionary], catalog: Variant, camera: CameraC
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.focus_mode = Control.FOCUS_NONE
 		label.add_theme_font_override("font", _font)
-		label.add_theme_font_size_override("font_size", Style.font_size(definition.kind))
+		label.add_theme_font_size_override("font_size", _font_size(definition))
 		label.add_theme_color_override("font_color", _color(definition))
 		label.add_theme_color_override("font_outline_color", Style.HALO_COLOR)
 		label.add_theme_constant_override("outline_size", 3)
-		if definition.kind == "country":
+		if definition.kind == "country" and definition.country_id == "PL":
 			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			label.add_theme_constant_override("spacing_glyph", 2)
 		add_child(label)
@@ -59,6 +64,13 @@ func configure(definitions: Array[Dictionary], catalog: Variant, camera: CameraC
 		_camera.transform_changed.connect(refresh_layout)
 	refresh_layout()
 	return OK
+
+
+func set_country_view(country_view: bool) -> void:
+	if _country_view == country_view:
+		return
+	_country_view = country_view
+	refresh_layout()
 
 
 func set_exclusions_changed() -> void:
@@ -84,25 +96,30 @@ func refresh_layout(_scale: float = 0.0) -> void:
 		var id: String = definition.id
 		var kind: String = definition.kind
 		var was_visible := bool(_visible_state.get(id, false))
-		var visible := Style.is_visible(kind, zoom, was_visible, str(definition.get("role", "")))
-		_visible_state[id] = visible
+		var label_should_be_visible := Style.is_visible(kind, zoom, was_visible,
+			str(definition.get("role", "")))
+		if kind in ["region", "city"] and _country_view:
+			label_should_be_visible = false
+		_visible_state[id] = label_should_be_visible
 		if kind == "city":
 			next_marker_visibility[id] = false
 		var label: Label = _labels[id]
 		label.visible = false
-		if not visible:
+		if not label_should_be_visible:
 			continue
 		var anchor: Vector2 = _camera.map_to_screen(Vector2(definition.map_position[0], definition.map_position[1]))
-		var key := "%s|%s|%d" % [kind, label.text, Style.font_size(kind)]
+		var font_size := _font_size(definition)
+		var key := "%s|%s|%d" % [kind, label.text, font_size]
 		var measured: Vector2 = _text_measurements.get(key, Vector2.ZERO)
 		if measured == Vector2.ZERO:
-			var glyph_spacing := 2.0 if kind == "country" else 0.0
+			var glyph_spacing := 2.0 if kind == "country" and definition.get("country_id", "") == "PL" else 0.0
 			measured = _font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				Style.font_size(kind)) + Vector2(glyph_spacing * maxf(label.text.length() - 1, 0), 4.0)
+				font_size) + Vector2(glyph_spacing * maxf(label.text.length() - 1, 0), 4.0)
 			measured.y += 4.0
 			_text_measurements[key] = measured
 		layout_items.append({"id": id, "kind": kind, "anchor": anchor, "size": measured,
-			"priority": int(definition.get("priority", 0))})
+			"priority": _layout_priority(definition, zoom),
+			"close_detail_city": kind == "city" and zoom >= CITY_DETAIL_ZOOM})
 	var solved := Layout.solve(layout_items, size, exclusions)
 	var next_positions := {}
 	for result in solved:
@@ -146,11 +163,23 @@ func is_city_marker_visible(label_id: String) -> bool:
 
 func _text_for(definition: Dictionary) -> String:
 	if definition.kind == "country":
-		return Style.label_text(definition)
+		var country = _catalog.get_country(str(definition.get("country_id", "")))
+		return Style.label_text(definition, country.name if country != null else "")
 	if definition.kind == "region":
 		var region: Variant = _catalog.get_region(str(definition.region_id))
 		return Style.label_text(definition, region.name if region != null else "")
 	return Style.label_text(definition)
+
+
+func _font_size(definition: Dictionary) -> int:
+	return Style.font_size(str(definition.get("kind", "")), definition)
+
+
+func _layout_priority(definition: Dictionary, zoom: float) -> int:
+	var priority := int(definition.get("priority", 0))
+	if definition.get("kind", "") == "city" and zoom >= CITY_DETAIL_ZOOM:
+		priority = maxi(priority, CITY_DETAIL_PRIORITY)
+	return priority
 
 
 func _color(definition: Dictionary) -> Color:

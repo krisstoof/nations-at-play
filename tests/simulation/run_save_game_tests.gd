@@ -126,6 +126,13 @@ func _test_round_trip_and_atomic_rejection() -> void:
 	service.repository = repository
 	var save_result: Dictionary = service.save("slot_01", engine, clock, "Test kampanii", compatibility)
 	check(save_result.success, "save active investment")
+	var close_zoom_document: Dictionary = repository.load_document("slot_01").document
+	close_zoom_document.payload.view.zoom = 24.0
+	check(Validator.validate_document(close_zoom_document).success,
+		"save validator accepts the closer supported camera zoom")
+	close_zoom_document.payload.view.zoom = 24.01
+	check(Validator.validate_document(close_zoom_document).error == "INVALID_VIEW_STATE",
+		"save validator rejects zoom above the supported camera limit")
 	var second := make_engine()
 	var second_clock := Clock.new()
 	check(second_clock.configure(second) == OK, "restore clock configured")

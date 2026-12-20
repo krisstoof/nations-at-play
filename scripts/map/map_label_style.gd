@@ -36,9 +36,9 @@ static func is_visible(kind: String, zoom: float, was_visible: bool, role: Strin
 	return false
 
 
-static func font_size(kind: String) -> int:
+static func font_size(kind: String, definition: Dictionary = {}) -> int:
 	match kind:
-		"country": return COUNTRY_FONT_SIZE
+		"country": return int(definition.get("font_size", COUNTRY_FONT_SIZE))
 		"region": return REGION_FONT_SIZE
 		"city": return CITY_FONT_SIZE
 	return CITY_FONT_SIZE
@@ -46,7 +46,7 @@ static func font_size(kind: String) -> int:
 
 static func label_text(definition: Dictionary, region_name: String = "") -> String:
 	match definition.get("kind", ""):
-		"country": return "P O L S K A"
+		"country": return "P O L S K A" if definition.get("country_id", "") == "PL" else region_name
 		"region": return region_name.trim_prefix("województwo ").trim_prefix("Województwo ")
 		"city": return str(definition.get("name", ""))
 	return ""

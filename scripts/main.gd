@@ -26,6 +26,7 @@ const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
 const CAMERA_LAYOUT_MARGIN := 24.0
+const COUNTRY_LABEL_MAX_AREA_M2 := 4.0e12
 
 @onready var renderer: MapRendererScript = $MapArea/MapRoot
 @onready var status: PanelContainer = $StatusOverlay
@@ -189,16 +190,18 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	camera.add_child(map_change_overlay)
 	map_change_overlay.configure(camera, renderer, selection_controller.get_hit_tester(),
 		label_definitions, _get_change_exclusions)
+	map_change_overlay.visible = not renderer.is_country_view()
 	# Geographic labels handle camera transforms after change markers so
 	# their layout sees the current marker rectangles in the same frame.
 	if not label_definitions.is_empty():
+		var country_labels := _country_level_labels(data, renderer, label_definitions)
 		map_label_layer = MapLabelLayerScript.new()
 		map_label_layer.name = "MapLabelLayer"
 		map_label_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		map_label_layer.z_index = 5
 		camera.add_child(map_label_layer)
-		if map_label_layer.configure(label_definitions, data.get_catalog(), camera,
-				_get_label_exclusions) != OK:
+		if map_label_layer.configure(country_labels, data.get_catalog(), camera,
+				_get_label_exclusions, renderer.is_country_view()) != OK:
 			return ERR_INVALID_DATA
 		map_change_overlay.layout_changed.connect(map_label_layer.refresh_layout)
 	map_mode_selector.change_animations_toggled.connect(func(enabled: bool):
@@ -405,9 +408,54 @@ func _flush_population_mode_refresh() -> void:
 func _on_camera_view_changed(effective_scale: float) -> void:
 	if renderer != null and camera != null and camera.camera_state != null:
 		var zoom := camera.camera_state.zoom
-		renderer.set_lod_zoom(zoom)
+		var country_view_changed := renderer.set_lod_zoom(zoom)
+		if country_view_changed:
+			var country_view := renderer.is_country_view()
+			if map_label_layer != null:
+				map_label_layer.set_country_view(country_view)
+			if map_change_overlay != null:
+				map_change_overlay.visible = not country_view
+			if map_mode_controller != null and map_mode_controller.refresh() == OK:
+				map_mode_selector.set_legend(map_mode_controller.get_legend())
+				map_change_overlay.set_population_labels(map_mode_controller.get_change_labels())
 		atlas_overlay.set_view_scale(effective_scale)
 		$MapScaleOverlay.set_view_scale(effective_scale, _meters_per_map_unit, zoom)
+
+
+func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
+		labels: Array[Dictionary]) -> Array[Dictionary]:
+	var result := labels.duplicate(true)
+	var existing_country_labels := {}
+	for definition in result:
+		if definition.get("kind", "") == "country":
+			existing_country_labels[str(definition.get("country_id", ""))] = true
+	for region_id in map_renderer.get_region_ids():
+		var region = data.get_catalog().get_region(region_id)
+		if region == null or region.admin_level != 0 or existing_country_labels.has(region.country_id):
+			continue
+		var view = map_renderer.get_region(region_id)
+		var anchor: Variant = view.get_interior_anchor() if view != null else null
+		if not anchor is Vector2 or not anchor.is_finite():
+			continue
+		var priority := _country_label_priority(data.get_projected_area_m2(region_id))
+		result.append({"id": region.country_id + ":country", "kind": "country",
+			"country_id": region.country_id, "region_id": "", "map_position": [anchor.x, anchor.y],
+			"priority": priority, "font_size": _country_label_font_size(priority)})
+		existing_country_labels[region.country_id] = true
+	return result
+
+
+func _country_label_priority(area_m2: float) -> int:
+	var area_fraction := clampf(area_m2 / COUNTRY_LABEL_MAX_AREA_M2, 0.0, 1.0)
+	return 50 + roundi(50.0 * sqrt(area_fraction))
+
+
+func _country_label_font_size(priority: int) -> int:
+	if priority >= 82:
+		return 18
+	if priority >= 68:
+		return 16
+	return 12
 
 
 func _failed(message: String) -> void:

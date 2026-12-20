@@ -5,7 +5,7 @@ class_name MapCameraState
 ## points use MapArea-local logical pixels, before any viewport/canvas transform.
 
 const MIN_ZOOM := 1.0
-const MAX_ZOOM := 16.0
+const MAX_ZOOM := 24.0
 const ZOOM_STEP := 1.20
 const ZOOM_RESPONSE := 14.0
 const FIT_MARGIN := 24.0

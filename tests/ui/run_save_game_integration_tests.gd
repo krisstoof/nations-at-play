@@ -658,14 +658,17 @@ func _test_zoom_label_layout(main, changes, region_id: String) -> void:
 	var previous_zoom: float = main.camera.camera_state.zoom
 	var panel_was_visible: bool = main.region_info_panel.visible
 	main.region_info_panel.hide()
+	var state = main.camera.camera_state
+	var anchor: Vector2 = changes.get_region_anchor(region_id)
+	var target: Vector2 = state.fit_rect.get_center()
+	main.camera.restore_view(target - anchor * state.base_scale * 2.9, 2.9)
 	changes.set_population_labels({region_id: {
 		"text": "▲ +3 255 os.", "compact_text": "▲ +3,3 tys.", "priority": 2}})
 	var marker: Label = changes._population[region_id].marker
-	var anchor: Vector2 = changes.get_region_anchor(region_id)
 	for zoom in [2.9, 3.0, 2.99, 3.1, 2.8, 3.2, 2.999, 3.0]:
 		var zoom_value := float(zoom)
-		var state = main.camera.camera_state
-		var target: Vector2 = state.fit_rect.get_center()
+		state = main.camera.camera_state
+		target = state.fit_rect.get_center()
 		main.camera.restore_view(target - anchor * state.base_scale * zoom_value, zoom_value)
 		await process_frame
 		await process_frame

@@ -1,6 +1,8 @@
-# Mapa województw Polski
+# Mapa Europy i granice ADM0–ADM2
 
-Scena [main.tscn](../../scenes/main.tscn) pokazuje wypełnienia 16 województw, a przy większym zoomie dodatkową warstwę wewnętrznych granic powiatów. Zachowuje ostrzeżenie `source_review_required` o różnicy A00/A01. Kolory rozróżniają województwa i nie oznaczają wartości statystycznych ani politycznych. Stopka podaje źródła i datę podziału, nieznana data geometrii pozostaje null. Zobacz [atrybucje](../../ATTRIBUTIONS.md) i [format danych](../data/MAP_DATA_FORMAT.md).
+Scena [main.tscn](../../scenes/main.tscn) pokazuje wypełnienia 16 województw, a przy większym zoomie dodatkową warstwę wewnętrznych granic powiatów. Zachowuje ostrzeżenie `source_review_required` o różnicy A00/A01. Paleta ADM1 tylko rozróżnia województwa i nie oznacza wartości statystycznych. Widok kraju stosuje wspólny kolor wypełnienia dla każdego kraju. Stopka podaje źródła i datę podziału, nieznana data geometrii pozostaje null. Zobacz [atrybucje](../../ATTRIBUTIONS.md) i [format danych](../data/MAP_DATA_FORMAT.md).
+
+W composite Europe pakiecie te same produkty pokazują również 50 granic ADM0. W widoku kraju wypełnienia województw Polski używają wspólnego koloru kraju, a renderowane granice województw i powiatów są ukryte. Przełączanie widoku nie zmienia źródeł, geometrii ani zestawu 16 aktywnych regionów symulacji.
 
 ## Budowanie siatek offline
 
@@ -38,6 +40,10 @@ Obrysy to jedna indeksowana powierzchnia PRIMITIVE_LINES z oryginalnych pierści
 
 ## Granice ADM2 i przełączanie LOD
 
+`CountryBorderLayer` buduje jeden statyczny mesh granic ADM0 z istniejących pierścieni `map_geometry.json`. Odcinki współdzielone przez regiony tego samego państwa są pomijane, a krawędź między dwoma państwami trafia do siatki raz. Klucze końców są kwantowane do 1 m wyłącznie na potrzeby deduplikacji renderowanej linii; wejściowe pierścienie i wypełnienia pozostają bez zmian. Krótkie poprawne odcinki są zachowywane, a dokładnie powtórzone kolejne punkty pomijane.
+
+`MapLodState` włącza widok kraju do 1,45× i wraca do ADM1 powyżej 1,65×. Niższe warstwy granic i etykiet są wtedy ukryte. Tryb administracyjny nadaje wszystkim regionom danego kraju ten sam kolor. Tryby ludności i zmiany ludności nie pokazują kolorów ADM1 jako agregatu kraju; legenda wyjaśnia brak wartości na tym poziomie. Zaznaczenie regionu Polski pozostaje w stanie selekcji, jego obrys znika w widoku kraju i wraca po przybliżeniu.
+
 `Adm2DataLoader` weryfikuje trzy opcjonalne produkty ADM2 jako całość, a dopiero po ich poprawnej walidacji atomowo dodaje 380 definicji do niezapieczętowanego `WorldCatalog`. Brak lub błąd produktu zachowuje działanie istniejącej mapy ADM1; ostrzeżenie o wyłączonej warstwie powiatów jest łączone z komunikatem o etykietach w tym samym pasku statusu. Geometria ADM2 nie trafia do hit-testów ani do zestawu wypełnień regionów.
 
 `Adm2BorderLayer` buduje dwa indeksowane `ArrayMesh` raz podczas inicjalizacji mapy. Pojedyncza instancja warstwy trzyma oba bufory, lecz pokazuje najwyżej jeden wariant. Przełączanie aktualizuje `visible`; nie importuje JSON, nie tworzy segmentowych węzłów i nie przebudowuje siatek ADM1. Linie z produktów zawierają wyłącznie granice wspólne powiatów tego samego ADM1, więc nie dublują zewnętrznych obrysów województw. Warstwa jest dodana pod liniami ADM1, zachowując ich mocniejszą hierarchię.
@@ -45,6 +51,19 @@ Obrysy to jedna indeksowana powierzchnia PRIMITIVE_LINES z oryginalnych pierści
 `MapLodState` czyta mnożnik `MapCameraState.zoom`, niezależnie od rozdzielczości lub efektywnej skali w pikselach. LOD1 włącza się przy 4× i wyłącza poniżej 3,5×; LOD2 włącza się przy 8× i wraca do LOD1 poniżej 7×. Wielokrotne przewinięcie bezpośrednio aktualizuje ten sam stan, a histereza stabilizuje wartości na progach. Zmiana LOD nie modyfikuje kamery, selekcji, trybu mapy, panelu ani kotwic etykiet.
 
 Importer zapisuje w `import_report.json` liczbę wierzchołków źródłowych i uproszczonych, procent redukcji, tolerancję, maksymalne odchylenie, błędy pokrycia, liczbę segmentów i rozmiar. Pełne czasy ładowania i zużycie pamięci wymagają przebiegu na kompletnym pakiecie oraz pomiaru graficznego; testy headless nie stanowią pomiaru GPU.
+
+## Pomiar przełączeń LOD — #120
+
+Uruchom `godot --headless --path . --script res://tests/map/run_country_lod_benchmark.gd`. Test używa domyślnego pakietu Europy (66 geometrii renderowanych, 78 924 segmenty ADM0 i 25 760 segmentów ADM2 LOD1), tej samej sekwencji zoomu dla obu przebiegów, 80 000 aktualizacji na próbkę i trzech próbek. Baseline odtwarza poprzednią ścieżkę `MapLodState.update_zoom()` oraz `Adm2BorderLayer.set_active_lod()`; nowa ścieżka używa `MapRenderer.set_lod_zoom()`. Tabela podaje medianę z trzech niezależnych uruchomień; zakres dotyczy ich median.
+
+Windows, Godot 4.8 headless, 20.12.2026:
+
+| Ścieżka | Mediana 80 tys. aktualizacji | Zakres median 3 uruchomień |
+| --- | ---: | ---: |
+| Baseline ADM2 | 61,355 ms | 60,485–62,644 ms |
+| Kraj + ADM1 + ADM2 | 95,809 ms | 94,915–97,447 ms |
+
+Różnica median wyniosła 34,454 ms na 80 000 aktualizacji, czyli około 0,43 µs na wywołanie; względny wzrost tego izolowanego testu wyniósł 56,2%. Pomiar obejmuje kod CPU przełączania stanów i widoczności warstw, bez renderowania klatek. Nie określa FPS ani pamięci GPU; pełny pomiar trasy mapy pozostaje zakresem #28.
 
 ## Pomiary 15.12.2026 — wariant ADM1
 

@@ -11,6 +11,7 @@ var _rows: Array[Dictionary] = []
 var _change_rows: Array[Dictionary] = []
 var _heading: Label
 var _period_label: Label
+var _map_level_note: Label
 var _unit_label: Label
 var _coverage_label: Label
 var _foreign_label: Label
@@ -30,6 +31,9 @@ func _ready() -> void:
 	_period_label = _label("", &"Secondary")
 	_period_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_period_label)
+	_map_level_note = _label("", &"Secondary")
+	_map_level_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_map_level_note)
 	var divider := HSeparator.new()
 	add_child(divider)
 	for definition in PopulationScale.get_classes():
@@ -57,6 +61,8 @@ func set_legend(value: Dictionary) -> void:
 	_heading.text = "ZMIANA LUDNOŚCI" if change_mode else "LUDNOŚĆ"
 	_unit_label.text = "Jednostka: osoby" if change_mode else "Liczba mieszkańców · osoby"
 	_period_label.visible = change_mode
+	_map_level_note.text = str(value.get("country_level_note", ""))
+	_map_level_note.visible = not _map_level_note.text.is_empty()
 	var period: Dictionary = value.get("period", {})
 	for entry in _rows:
 		entry.row.visible = not change_mode

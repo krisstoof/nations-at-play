@@ -202,7 +202,7 @@ func _add_layout_item(items: Array[Dictionary], markers: Dictionary, id: String,
 	if not Rect2(Vector2.ZERO, size).has_point(anchor):
 		return
 	items.append({"id": id, "kind": kind, "anchor": anchor, "size": marker.get_combined_minimum_size(),
-		"priority": entry.priority})
+		"priority": entry.priority, "fixed_position": kind == "region"})
 	markers[id] = marker
 
 

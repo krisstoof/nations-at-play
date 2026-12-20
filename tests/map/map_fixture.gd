@@ -67,7 +67,7 @@ func setup() -> Error:
 			"map_position": [4.0, 2.0], "priority": 70},
 		{"id": "TEST-CITY", "kind": "city", "name": "Fixture City", "country_id": "T",
 			"region_id": ID, "role": "synthetic", "source": {"prng_id": "fixture"},
-			"map_position": [4.0, 2.0], "priority": 60},
+			"map_position": [3.8, 2.4], "priority": 60},
 	]
 	_write(FILES[3], JSON.stringify(labels))
 	source.geometry_schema_version = source.schema_version

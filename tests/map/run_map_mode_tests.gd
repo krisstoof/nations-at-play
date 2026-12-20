@@ -23,6 +23,13 @@ const REFERENCE_CLASSES := {
 
 class FakeRenderer extends Node:
 	var views: Dictionary = {}
+	var country_view := false
+
+	func is_country_view() -> bool:
+		return country_view
+
+	func get_country_fill_color(_country_id: String) -> Color:
+		return Color("82a59a")
 
 	func get_region_ids() -> Array[String]:
 		var ids: Array[String] = []
@@ -70,6 +77,7 @@ func _initialize() -> void:
 	production_data_tests(catalog, renderer)
 	catalog_coverage_tests(catalog)
 	mode_transition_tests(catalog, renderer)
+	await country_level_mode_tests(catalog)
 	legend_data_tests()
 	await main_scene_integration_test()
 	renderer.free()
@@ -354,6 +362,50 @@ func mode_transition_tests(catalog: WorldCatalog, renderer: FakeRenderer) -> voi
 		check(view.get_base_fill_color() == original_colors[id], "administrative color remains exact after mode switches " + id)
 		check((view.get_child(0) as MeshInstance2D).mesh == meshes[id], "mode switches preserve ArrayMesh " + id)
 	check(selected.is_selected(), "selection remains active through repeated mode changes")
+
+
+func country_level_mode_tests(catalog: WorldCatalog) -> void:
+	var renderer := _renderer_for_catalog(catalog)
+	renderer.country_view = true
+	var controller := ModeController.new()
+	check(controller.configure(catalog, renderer) == OK, "country-level mode controller configures")
+	var country_color_is_uniform := true
+	for region_id in renderer.get_region_ids():
+		country_color_is_uniform = country_color_is_uniform \
+			and renderer.get_region(region_id).get_base_fill_color() == renderer.get_country_fill_color("PL")
+	check(country_color_is_uniform, "political country view gives all Polish ADM1 fills one country color")
+	check(controller.set_mode(ModeController.Mode.POPULATION) == OK,
+		"population mode remains available at country level")
+	var population_is_explicitly_missing := true
+	for region_id in renderer.get_region_ids():
+		population_is_explicitly_missing = population_is_explicitly_missing \
+			and renderer.get_region(region_id).get_base_fill_color() == PopulationScale.NO_DATA_COLOR
+	check(population_is_explicitly_missing
+		and controller.get_legend().get("country_level_note", "") != "",
+		"population country view hides ADM1 values and explains the unaggregated map")
+	var selector := preload("res://scripts/ui/map_mode_selector.gd").new()
+	root.add_child(selector)
+	await process_frame
+	selector.set_active_mode(ModeController.Mode.POPULATION)
+	selector.set_legend(controller.get_legend())
+	check(selector.get_legend_panel()._map_level_note.visible
+		and selector.get_legend_panel()._map_level_note.text == controller.get_legend().country_level_note,
+		"population legend shows why country-level fills are missing")
+	check(controller.set_mode(ModeController.Mode.POPULATION_CHANGE) == OK
+		and controller.get_legend().get("country_level_note", "") != "",
+		"population-change country view also explains missing aggregation")
+	var change_is_explicitly_missing := true
+	for region_id in renderer.get_region_ids():
+		change_is_explicitly_missing = change_is_explicitly_missing \
+			and renderer.get_region(region_id).get_base_fill_color() == PopulationChange.NO_DATA
+	check(change_is_explicitly_missing, "population-change country view does not show province colors")
+	renderer.country_view = false
+	check(controller.set_mode(ModeController.Mode.POPULATION) == OK, "region zoom restores the analytical population layer")
+	check(renderer.get_region("PL-ADM1-14").get_base_fill_color() != PopulationScale.NO_DATA_COLOR,
+		"ADM1 population colors return after zooming in")
+	selector.queue_free()
+	await process_frame
+	renderer.free()
 
 
 func legend_data_tests() -> void:

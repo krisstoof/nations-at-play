@@ -182,7 +182,8 @@ func input_and_renderer_tests() -> void:
 		"outline remains three logical pixels when zoom animation settles")
 	# Exercise the full zoom range, a fast wheel burst, reversal, and a camera drag
 	# while observing the cached shader stroke width at every sampled frame.
-	camera.zoom_at(region_screen, 16.0)
+	var max_zoom: float = camera.get_camera_state().max_zoom
+	camera.zoom_at(region_screen, max_zoom)
 	for delta in [0.016, 0.033, 0.008, 0.016]:
 		for frame in 30:
 			if camera.get_camera_state().is_animating():
@@ -191,12 +192,12 @@ func input_and_renderer_tests() -> void:
 					"outline width stays constant on zoom-in animation frames")
 	check(is_equal_approx(camera.get_camera_state().zoom, camera.get_camera_state().max_zoom),
 		"fast zoom-in burst respects maximum zoom")
-	camera.zoom_at(region_screen, 1.0 / 16.0)
+	camera.zoom_at(region_screen, 1.0 / max_zoom)
 	for frame in 30:
 		if camera.get_camera_state().is_animating():
 			camera._process(0.016)
-	camera.zoom_at(region_screen, 16.0)
-	camera.zoom_at(region_screen, 1.0 / 16.0)
+	camera.zoom_at(region_screen, max_zoom)
+	camera.zoom_at(region_screen, 1.0 / max_zoom)
 	for frame in 200:
 		if camera.get_camera_state().is_animating():
 			camera._process(0.016)
