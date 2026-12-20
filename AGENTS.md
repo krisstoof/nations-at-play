@@ -1,4 +1,4 @@
-# AGENTS.md — Nations at Play · v3.4
+# AGENTS.md — Nations at Play · v3.5
 
 Nations at Play is a PC grand-strategy game on a real-world 2D administrative map. Follow the owner's request and issue acceptance criteria. For analysis, planning or review alone, return findings without changing files or publishing work. For implementation, fixes and PR revisions, continue through the requested delivery in the same turn.
 
@@ -40,6 +40,7 @@ During an active implementation, a correction to the branch, folder or method ch
 
 ## 4. Deliver and decide whether to stop
 
+- After the last test and commit, [clean up task outputs](docs/agent/delivery.md#clean-up-task-outputs) before pushing. Recheck `git status --short --untracked-files=all` before the final reply. Leave no disposable changes from this task. Preserve prior and concurrent edits, including staged work. Report any remaining paths and why they were kept.
 - For PR delivery, push scoped commits, create or update the focused PR, refresh evidence and verify the remote SHA and CI. If an existing PR is incomplete, keep it in draft and continue locally. Never merge PRs or publish releases. Leave issue closure to the owner.
 - Before replying finally, check every requested outcome against the final revision. If another authorized action would advance the task, do it now. Plans, partial edits, a failed test and lists of remaining work belong in progress updates.
 - Stop early only when asked or when every remaining path requires unavailable access, a necessary owner decision or an external dependency. Report the exact obstacle, remedies tried, results, pending criteria, where work is saved locally and remotely, and the minimum needed to resume. Never bypass approvals.

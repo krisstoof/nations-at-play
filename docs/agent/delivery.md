@@ -7,7 +7,16 @@
 3. On a new branch run `python tools/preflight.py --branch <intended-branch> --base origin/main` before editing. For a separately verified commit pass its SHA as the base. Use --real for required PRG inputs and --git-only for docs.
    - Inspect staged, unstaged and untracked paths before switching and compare afterwards. For unrelated edits, use `--preserve-local-changes` after review and proceed in place. Record their effect on tests. Stage explicit paths and use `git commit --only -- <task-files>` to exclude unrelated staged changes. Check the commit and confirm original edits remain intact. Never sweep the entire tree into a commit.
    - On conflicts, preserve files, locks and the index. Do not reset, stash, clean or bypass Git safeguards. Identify the conflicting paths and continue independent work. Report unavailable checks honestly.
-4. Capture relevant baseline results before implementation. Use tools/run_tests.py for code. For docs-only work check links and changed files. For tooling run focused tests too.
+4. Before baseline tests or edits, record `git status --short --untracked-files=all`, `git diff --name-status` and `git diff --cached --name-status`. Identify prior task work separately from unrelated edits. Before a generator can overwrite existing edits, redirect output or preserve the original bytes outside the repository. Keep the original baseline when resuming.
+5. Capture relevant baseline results before implementation. Use tools/run_tests.py for code. For docs-only work check links and changed files. For tooling run focused tests too.
+
+## Clean up task outputs
+
+1. Prefer targeted capture flags. A HUD run with `--capture` can overwrite screenshots for earlier PRs, including `artifacts/pr-81-event-journal/`. Keep logs and temporary backups outside the repository.
+2. After tests and after committing, compare status, staged and unstaged diffs with the baseline. Commit missing deliverables, including required screenshots and UIDs for new scripts. Keep unfinished implementation recoverable if blocked.
+3. Undo only verified byproducts of your own commands. For a previously clean tracked file with only disposable changes, use `git restore --source=HEAD --worktree -- <exact-path>` after checking the index and current contents. Unstage only your own accidental additions on previously clean paths. Delete only exact untracked scratch files you created and verified unchanged. Never use blanket restore, reset, stash, clean or directory deletion.
+4. Preserve user edits, concurrent changes and uncertain files. Never infer ownership from a filename, extension or directory, including old `.task-*-preserved` backups. For mixed edits undo only your own identifiable changes. If attribution is unclear, keep the file and explain why.
+5. Recheck after any later command that writes files. A clean start should end clean. Otherwise verify that unrelated working files and index entries are unchanged. Report the final status, including unresolved leftovers, without hiding changes through ignore rules.
 
 ## Review and PR
 - Review the entire branch diff against the verified base plus uncommitted changes. Check scope, leaks, unintended files, license, hot loops, save compatibility and missing tests. Run git diff --check against the base. Fix in-scope findings, rerun affected checks and update relevant docs/wiki pages, provenance and release notes. Document significant architecture decisions with rationale and trade-offs.
