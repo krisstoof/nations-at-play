@@ -317,12 +317,30 @@ func _test_main_scene_integration() -> void:
 		main.camera.zoom_at(main.camera.size * 0.5, 4.0)
 		for _frame in 24:
 			await process_frame
+		var visible_ids_before_pan: Array[String] = main.map_label_layer.get_visible_label_ids()
+		var label_id_before_pan: String = visible_ids_before_pan[0] if not visible_ids_before_pan.is_empty() else ""
+		var label_rect_before_pan: Rect2 = main.map_label_layer.get_label_rect(label_id_before_pan)
+		var layout_count_before_pan: int = main.map_label_layer._layout_refresh_count
+		var ui_update_count_before_pan: int = main.map_label_layer._ui_update_count
 		var camera_position: Vector2 = main.camera.camera_state.position
 		main.camera.pan_by(Vector2(-20, 0))
 		check(main.camera.camera_state.position != camera_position,
 			"label-enabled main scene still supports camera pan")
 		check(main.map_label_layer.get_visible_label_ids().size() > 0,
-			"camera transform signal refreshes labels on live scene")
+			"camera transform moves cached labels on the live scene")
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan
+			and main.map_label_layer._ui_update_count > ui_update_count_before_pan,
+			"camera pan moves ready labels without solving the layout again")
+		if not label_id_before_pan.is_empty():
+			check(main.map_label_layer.get_label_rect(label_id_before_pan).position
+				!= label_rect_before_pan.position,
+				"cached map-space position follows the camera pan")
+		var ui_updates_before_stationary_transform: int = main.map_label_layer._ui_update_count
+		var layouts_before_stationary_transform: int = main.map_label_layer._layout_refresh_count
+		main.camera.pan_by(Vector2.ZERO)
+		check(main.map_label_layer._ui_update_count == ui_updates_before_stationary_transform
+			and main.map_label_layer._layout_refresh_count == layouts_before_stationary_transform,
+			"unchanged camera transform skips redundant label updates")
 		var camera_transform: Transform2D = main.renderer.transform
 		var city_screen: Vector2 = main.camera.map_to_screen(Vector2(3.8, 2.4))
 		main.map_label_layer._exclusion_provider = func() -> Array[Rect2]:
@@ -332,7 +350,10 @@ func _test_main_scene_integration() -> void:
 			"refreshing changed UI exclusions does not require or alter camera movement")
 		check(not main.map_label_layer.is_city_marker_visible("TEST-CITY")
 			and not main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
-			"stationary camera refresh hides marker and city name after UI exclusion changes")
+			"stationary camera refresh hides marker and city name after UI exclusion changes (marker=%s label=%s exclusions=%s)" % [
+			str(main.map_label_layer.is_city_marker_visible("TEST-CITY")),
+			str(main.map_label_layer.get_visible_label_ids().has("TEST-CITY")),
+			str(main.map_label_layer._active_exclusions)])
 		main.map_label_layer._exclusion_provider = Callable()
 		main.map_label_layer.set_exclusions_changed()
 		check(main.map_label_layer.is_city_marker_visible("TEST-CITY")

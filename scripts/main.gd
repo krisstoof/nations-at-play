@@ -204,7 +204,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 				_get_label_exclusions, renderer.is_country_view(),
 				selection_controller.get_hit_tester()) != OK:
 			return ERR_INVALID_DATA
-		map_change_overlay.layout_changed.connect(map_label_layer.refresh_layout)
+		map_change_overlay.layout_changed.connect(map_label_layer.set_exclusions_changed)
 	map_mode_selector.change_animations_toggled.connect(func(enabled: bool):
 		map_change_overlay.animations_enabled = enabled)
 	region_info_controller = RegionInfoControllerScript.new()

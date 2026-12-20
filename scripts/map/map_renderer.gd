@@ -14,8 +14,7 @@ const PALETTE := [
 	"87aba5", "a7b684", "88a1bc", "c4ae83", "849cbc", "b79eab", "9098b5", "90b59d"
 ]
 const COUNTRY_PALETTE := [
-	"3366cc", "dc3912", "109618", "990099", "0099c6", "dd4477", "66aa00", "b82e2e",
-	"316395", "994499", "22aa99", "aaaa11", "6633cc", "e67300", "8b0707", "651067"
+	"c78e8e", "c7c78e", "8ec78e", "8ec7c7", "8e8ec7", "c78ec7"
 ]
 
 var _layer: Node2D

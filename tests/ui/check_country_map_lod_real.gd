@@ -47,6 +47,8 @@ func _run() -> void:
 			await process_frame
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		_test_country_overview(main, size)
+		await _test_country_label_zoom_sweep(main, size)
+		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		if not headless:
 			await _capture(test_viewport, "country-overview-%dx%d.png" % [size.x, size.y])
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.66)
@@ -121,6 +123,15 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 		== main.renderer.get_country_fill_color("DE")
 		and main.renderer.get_country_fill_color("DE") != country_fill,
 		"country fills use distinct stable colors")
+	var restrained_country_colors := true
+	for country_id in main.renderer._country_fill_colors:
+		var color: Color = main.renderer.get_country_fill_color(str(country_id))
+		var highest_channel := maxf(color.r, maxf(color.g, color.b))
+		var lowest_channel := minf(color.r, minf(color.g, color.b))
+		restrained_country_colors = restrained_country_colors and highest_channel <= 0.80 \
+			and highest_channel - lowest_channel <= 0.25
+	check(restrained_country_colors,
+		"country fills use a restrained political palette with soft, balanced channels")
 	var adjacency: Dictionary = main.renderer._country_border_layer.get_country_neighbors()
 	var minimum_neighbor_color_distance := INF
 	var neighbor_pair_count := 0
@@ -184,6 +195,24 @@ func _test_country_to_adm1_transition(main: Control) -> void:
 	check(main.map_change_overlay.visible, "regional change markers return with ADM1")
 
 
+func _test_country_label_zoom_sweep(main: Control, size: Vector2i) -> void:
+	var center: Vector2 = main.renderer.get_map_bounds().get_center()
+	for zoom in [1.0, 1.2, 1.4, 1.55, 1.7, 1.85, 2.0]:
+		await _set_view(main, center, zoom)
+		var label_ids: Array[String] = main.map_label_layer.get_visible_label_ids()
+		var contained := true
+		var invalid_labels: Array[String] = []
+		for definition in main.map_label_layer._definitions:
+			if definition.kind == "country" and label_ids.has(definition.id):
+				if not main.map_label_layer._country_contains_rect(
+					main.map_label_layer.get_label_rect(definition.id), str(definition.country_id)):
+					contained = false
+					invalid_labels.append(definition.id)
+		check(contained, "country labels remain inside borders at %.2fx / %dx%d (invalid=%s)" % [
+			zoom, size.x, size.y, ", ".join(invalid_labels)])
+		_check_label_collisions(main, "cached label zoom %.2fx / %dx%d" % [zoom, size.x, size.y])
+
+
 func _test_region_view(main: Control) -> void:
 	check(not main.renderer.is_country_view(), "3x zoom stays at ADM1 for Polish regions")
 	check(main.renderer.get_region("PL-ADM1-02").get_base_fill_color()
@@ -205,6 +234,8 @@ func _test_city_labels_at_close_zoom(main: Control, size: Vector2i) -> void:
 	var map_position: Vector2 = Vector2(warsaw.map_position[0], warsaw.map_position[1])
 	var max_zoom: float = main.camera.camera_state.max_zoom
 	await _set_view(main, map_position, max_zoom)
+	for _frame in 24:
+		await process_frame
 	var visible_ids: Array[String] = main.map_label_layer.get_visible_label_ids()
 	var visible_city_count := 0
 	var visible_city_names: Array[String] = []
