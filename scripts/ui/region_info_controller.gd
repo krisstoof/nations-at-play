@@ -203,9 +203,13 @@ func _on_manage_investment_requested(region_id: String) -> void:
 	if _action_window == null or _selection_controller == null \
 			or _selection_controller.get_selected_region_id() != region_id:
 		return
+	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, region_id, _reader)
+	if not view_model.is_available or not view_model.can_manage_investment:
+		return
 	var region = _catalog.get_region(region_id)
 	if region == null:
 		return
+	_action_window.set_region(region_id, region.name, view_model.can_manage_investment)
 	_action_window.open_for_region(region_id, region.name)
 
 

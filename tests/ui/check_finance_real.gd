@@ -22,7 +22,7 @@ func _run() -> void:
 	var clock = runner.clock
 	clock.set_paused(true)
 	var selection = main.selection_controller.get_selection_state()
-	selection.select(ids[2])
+	selection.select(ids[0])
 	await process_frame
 	var camera_before: Vector2 = main.camera.camera_state.position
 	for region_id in [ids[0], ids[1]]:
@@ -53,13 +53,27 @@ func _run() -> void:
 	await process_frame
 	if main.region_action_window.get_region_id() != ids[1]:
 		fail("central navigation targets a different region"); return
+	var manage_a_button: Button = main.region_info_panel.get_node("Padding/Content/ManageInvestmentButton")
+	if manage_a_button.disabled:
+		fail("region A manage button remains enabled after navigating to region B"); return
+	_push_click(viewport, manage_a_button.get_global_rect().get_center())
+	await process_frame
+	var managed_infrastructure_panel = main.region_action_window.get_infrastructure_panel()
+	if main.region_action_window.get_region_id() != ids[0] or not main.region_action_window.visible \
+			or managed_infrastructure_panel._region_id != ids[0] or not managed_infrastructure_panel._progress.visible:
+		fail("transition A to B to Manage A retargets the action window and shows A's active investment "
+			+ "(selected=%s target=%s visible=%s infrastructure_region=%s progress=%s button_rect=%s action_rect=%s)" % [
+			selection.get_selected_region_id(), main.region_action_window.get_region_id(),
+			str(main.region_action_window.visible), managed_infrastructure_panel._region_id,
+			str(managed_infrastructure_panel._progress.visible),
+			str(manage_a_button.get_global_rect()), str(main.region_action_window.get_global_rect())]); return
 	investment_panel.open_panel()
 	await process_frame
 	_push_click(viewport, investment_panel.get_row_button(first_order_id).get_global_rect().get_center())
 	await process_frame
 	if main.region_action_window.get_region_id() != ids[0]:
 		fail("navigation returns the action window to the first region"); return
-	if selection.get_selected_region_id() != ids[2]:
+	if selection.get_selected_region_id() != ids[0]:
 		fail("navigation between rows preserves map selection"); return
 	if not main.camera.camera_state.position.is_equal_approx(camera_before):
 		fail("navigation between rows preserves camera position"); return
@@ -94,7 +108,7 @@ func _run() -> void:
 	if investment_panel.get_active_count() != 0 or not investment_panel._empty_message.visible \
 			or reports.size() != 2 or main._event_journal_panel.get_reports().size() != 2 \
 			or not main.get_node("TopBar")._event_journal_button.visible \
-			or selection.get_selected_region_id() != ids[2] or not main.camera.camera_state.position.is_equal_approx(camera_before):
+			or selection.get_selected_region_id() != ids[0] or not main.camera.camera_state.position.is_equal_approx(camera_before):
 		fail("concurrent reports or selection/camera"); return
 	investment_panel.close_panel()
 	await create_timer(4.2).timeout
