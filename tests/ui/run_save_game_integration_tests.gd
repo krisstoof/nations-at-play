@@ -6,6 +6,7 @@ const Repository = preload("res://scripts/save/save_game_repository.gd")
 const Mode = preload("res://scripts/map/modes/map_mode_controller.gd").Mode
 const SaveValidator = preload("res://scripts/save/save_game_validator.gd")
 const EventJournalFilter = preload("res://scripts/ui/event_journal_filter.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 var _passed := 0
 var _failed := 0
@@ -484,6 +485,7 @@ func _run() -> void:
 	_check(not panel.visible and not runner.clock.is_paused(),
 		"Escape restores previous running state when focus was retained")
 	await _test_save_overwrite_flow(panel, main, viewport)
+	await _test_named_save_catalog(panel, main, viewport)
 	_check(_failed == 0, "all main-scene save/load integration assertions pass")
 	print("Save/load main integration: %d passed, %d failed" % [_passed, _failed])
 	viewport.queue_free()
@@ -638,7 +640,7 @@ func _test_save_overwrite_flow(panel, main, viewport: SubViewport) -> void:
 func _capture_overwrite_screenshot(source: Viewport, filename: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var absolute_directory := ProjectSettings.globalize_path("res://artifacts/pr-83-save-overwrite")
+	var absolute_directory := ProjectSettings.globalize_path("res://artifacts/pr-86-save-catalog")
 	var directory_error := DirAccess.make_dir_recursive_absolute(absolute_directory)
 	_check(directory_error == OK or directory_error == ERR_ALREADY_EXISTS,
 		"create save overwrite screenshot directory")
@@ -650,6 +652,170 @@ func _capture_overwrite_screenshot(source: Viewport, filename: String) -> void:
 	var image := texture.get_image()
 	_check(image.save_png(absolute_directory.path_join(filename)) == OK,
 		"save overwrite UI screenshot " + filename)
+
+
+func _capture_save_catalog_screenshot(viewport: SubViewport, panel: Window, filename: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var background_texture: ViewportTexture = viewport.get_texture()
+	var panel_texture: ViewportTexture = panel.get_texture()
+	if background_texture == null or panel_texture == null:
+		_check(false, "render full-screen save catalog screenshot " + filename)
+		return
+	var image: Image = background_texture.get_image()
+	var popup: Image = panel_texture.get_image()
+	var position := Vector2i((image.get_width() - popup.get_width()) / 2,
+		(image.get_height() - popup.get_height()) / 2)
+	image.blend_rect(popup, Rect2i(Vector2i.ZERO, popup.get_size()), position)
+	var absolute_directory := ProjectSettings.globalize_path("res://artifacts/pr-86-save-catalog")
+	var directory_error := DirAccess.make_dir_recursive_absolute(absolute_directory)
+	_check(directory_error == OK or directory_error == ERR_ALREADY_EXISTS,
+		"create full-screen save catalog screenshot directory")
+	_check(image.get_size() == viewport.size
+		and image.save_png(absolute_directory.path_join(filename)) == OK,
+		"save full-screen save catalog screenshot " + filename)
+
+
+func _test_named_save_catalog(panel, main, viewport: SubViewport) -> void:
+	var repository = panel._service.repository
+	var legacy_save: Dictionary = panel._save("slot_01", true)
+	_check(legacy_save.get("success", false)
+		and repository.find_save("legacy-slot_01").get("available", false),
+		"legacy slot is available under its catalog ID before save-before-load protection")
+	panel.open_menu(false, "slot_01")
+	var protected_legacy_row: Dictionary = panel._record_rows.get("legacy-slot_01", {})
+	var protected_legacy_delete: Button = protected_legacy_row.get("delete")
+	_check(protected_legacy_delete != null and protected_legacy_delete.disabled,
+		"save-before-load disables delete for the protected legacy catalog ID")
+	if protected_legacy_delete != null:
+		protected_legacy_delete.pressed.emit()
+	_check(not panel._confirm.visible and repository.find_save("legacy-slot_01").get("available", false),
+		"protected legacy campaign remains after a direct delete request")
+	var name := "Polska — #86"
+	if panel.visible:
+		panel.hide_menu()
+		await process_frame
+	panel.open_menu()
+	panel._line_edit.text = name
+	var create_button: Button = panel.find_child("CreateNamedSaveButton", true, false)
+	create_button.pressed.emit()
+	var first_records: Array[Dictionary] = repository.list_saves("manual")
+	var named_records: Array[Dictionary] = first_records.filter(
+		func(record: Dictionary) -> bool:
+			return record.get("save_name", "") == name)
+	_check(named_records.size() == 1 and panel._record_rows.has(named_records[0].save_id),
+		"visible create action adds a named campaign to the manual catalog")
+	if named_records.is_empty():
+		return
+	var first_id := str(named_records[0].save_id)
+	var first_row: Dictionary = panel._record_rows[first_id]
+	_check(first_row.title.text == name and first_row.details.text.contains("data gry")
+		and first_row.thumbnail.texture != null,
+		"catalog row shows campaign metadata and a saved or fallback thumbnail")
+	panel._line_edit.text = name
+	create_button.pressed.emit()
+	var duplicates: Array[Dictionary] = repository.list_saves("manual").filter(
+		func(record: Dictionary) -> bool:
+			return record.get("save_name", "") == name)
+	_check(duplicates.size() == 2 and duplicates[0].save_id != duplicates[1].save_id,
+		"manual save catalog accepts duplicate display names with separate stable IDs")
+
+	panel._line_edit.text = "Polska — nadpisana #86"
+	first_row = panel._record_rows[first_id]
+	first_row.overwrite.pressed.emit()
+	_check(panel._confirm.visible and panel._confirm.dialog_text.contains(name),
+		"overwriting a named campaign asks which existing save will be replaced")
+	panel._confirm.get_cancel_button().pressed.emit()
+	await process_frame
+	_check(not panel._confirm.visible and repository.find_save(first_id).save_name == name,
+		"canceling named overwrite preserves the original save")
+	first_row = panel._record_rows[first_id]
+	first_row.overwrite.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	var overwritten: Dictionary = repository.find_save(first_id)
+	_check(overwritten.get("save_name", "") == "Polska — nadpisana #86"
+		and overwritten.get("backup_available", false),
+		"confirmed named overwrite preserves a valid backup")
+
+	var duplicate_id := ""
+	for record in duplicates:
+		if str(record.save_id) != first_id:
+			duplicate_id = str(record.save_id)
+	var duplicate_thumbnail := ProjectSettings.globalize_path(repository.thumbnail_path(duplicate_id))
+	if FileAccess.file_exists(duplicate_thumbnail):
+		DirAccess.remove_absolute(duplicate_thumbnail)
+	panel._refresh_slots()
+	var duplicate_row: Dictionary = panel._record_rows.get(duplicate_id, {})
+	_check(not duplicate_row.is_empty()
+		and duplicate_row.thumbnail.tooltip_text.contains("zastępczego"),
+		"missing campaign thumbnail displays a labeled fallback")
+
+	panel.open_menu()
+	viewport.size = Vector2i(1600, 900)
+	await process_frame
+	_capture_save_catalog_screenshot(viewport, panel, "manual-save-catalog-1600.png")
+	viewport.size = Vector2i(1920, 1080)
+	await process_frame
+	_capture_save_catalog_screenshot(viewport, panel, "manual-save-catalog-1920.png")
+
+	duplicate_row = panel._record_rows.get(duplicate_id, {})
+	duplicate_row.delete.pressed.emit()
+	_check(panel._confirm.visible and panel._confirm.dialog_text.contains(name),
+		"deleting a named campaign asks for confirmation")
+	panel._confirm.get_cancel_button().pressed.emit()
+	await process_frame
+	_check(not panel._confirm.visible and not repository.find_save(duplicate_id).is_empty(),
+		"canceling named deletion leaves the save on disk")
+	duplicate_row = panel._record_rows.get(duplicate_id, {})
+	duplicate_row.delete.pressed.emit()
+	panel._confirm.get_ok_button().pressed.emit()
+	_check(repository.find_save(duplicate_id).is_empty(),
+		"confirmed named deletion removes only the selected campaign")
+	var autosaves_before: Array[Dictionary] = repository.list_saves("autosave")
+	var autosave_ids_before := {}
+	for record in autosaves_before:
+		autosave_ids_before[record.save_id] = true
+	var clock = main.simulation_runner.clock
+	clock.set_paused(true)
+	var current_parts: PackedStringArray = main.simulation_engine.get_current_date().split("-")
+	var year := int(current_parts[0])
+	var month := int(current_parts[1])
+	var day := int(current_parts[2])
+	var days_to_month_end := DomainDate.days_in_month(year, month) - day
+	var reached_month_end := true
+	for _index in days_to_month_end:
+		var day_step: Dictionary = clock.advance_one_day()
+		if not day_step.get("success", false):
+			reached_month_end = false
+			break
+	var month_end_parts: PackedStringArray = main.simulation_engine.get_current_date().split("-")
+	_check(reached_month_end
+		and int(month_end_parts[2]) == DomainDate.days_in_month(int(month_end_parts[0]), int(month_end_parts[1])),
+		"monthly autosave fixture reaches the last day through paused clock updates")
+	clock.set_speed(1)
+	clock.set_paused(false)
+	var clock_update: Dictionary = clock.advance(2.0)
+	var clock_updated_date: String = main.simulation_engine.get_current_date()
+	var accumulator_after_update: int = clock.get_accumulated_usec()
+	clock.set_paused(true)
+	await process_frame
+	var autosaves_after: Array[Dictionary] = repository.list_saves("autosave")
+	var added_autosaves: Array[Dictionary] = autosaves_after.filter(
+		func(record: Dictionary) -> bool:
+			return not autosave_ids_before.has(record.save_id))
+	var saved_after_clock_update := false
+	if added_autosaves.size() == 1:
+		var candidates: Dictionary = repository.read_path_candidates(str(added_autosaves[0].path))
+		if candidates.get("success", false):
+			var saved_payload: Dictionary = candidates.main.document.payload
+			saved_after_clock_update = saved_payload.simulation.current_date == clock_updated_date \
+				and saved_payload.clock.accumulated_usec == accumulator_after_update \
+				and saved_payload.clock.paused
+	_check(clock_update.get("success", false) and clock_update.get("steps", 0) == 2
+		and accumulator_after_update == 0 and added_autosaves.size() == 1
+		and added_autosaves[0].get("save_name", "").contains(clock_updated_date)
+		and saved_after_clock_update,
+		"monthly autosave stores the completed engine date and clock accumulator after its update")
 
 
 func _test_zoom_label_layout(main, changes, region_id: String) -> void:

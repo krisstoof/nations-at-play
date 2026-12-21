@@ -50,6 +50,7 @@ func _initialize() -> void:
 	_test_domain_backup_recovery()
 	_test_month_boundary_investment()
 	_test_deterministic_continuation()
+	_test_save_catalog_and_autosave_rotation()
 	print("Save/load tests: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -719,4 +720,208 @@ func _test_domain_backup_recovery() -> void:
 	var after_save_meta: Dictionary = service.repository.slot_metadata("slot_01").backup_metadata
 	check(after_save_meta.step_index == known_good_main_meta.step_index,
 		"structurally valid but domain-invalid main never replaces valid backup")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_save_catalog_and_autosave_rotation() -> void:
+	var engine := make_engine()
+	var clock := Clock.new()
+	check(clock.configure(engine) == OK, "catalog test clock configures")
+	var compatibility := Service.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-catalog-test-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	var repository = service.repository
+	var duplicate_name := "Polska — test #86"
+	var duplicate_ids: Array[String] = []
+	for _index in 4:
+		var result: Dictionary = service.save_named("", engine, clock, duplicate_name,
+			compatibility)
+		check(result.get("success", false), "fourth and duplicate-named manual save is accepted")
+		duplicate_ids.append(str(result.get("save_id", "")))
+	var manual_records: Array[Dictionary] = repository.list_saves("manual")
+	var matches: Array[Dictionary] = manual_records.filter(
+		func(record: Dictionary) -> bool:
+			return record.get("save_name", "") == duplicate_name)
+	check(matches.size() == 4 and duplicate_ids.size() == 4
+		and duplicate_ids[0] != duplicate_ids[1],
+		"duplicate Polish names have distinct IDs and all four manual campaigns are listed")
+	var first_scan := repository.list_saves()
+	var second_scan := repository.list_saves()
+	check(first_scan.size() == second_scan.size()
+		and first_scan.map(func(record: Dictionary) -> String: return record.save_id).size() == first_scan.size(),
+		"rescanning the save directory does not duplicate catalog records")
+	for save_id in ["equal-a", "equal-b"]:
+		var equal_time: Dictionary = service.create_document(engine, clock, "Equal timestamp",
+			compatibility, {}, {}, save_id, "manual")
+		equal_time.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
+		check(repository.save_manual_document(save_id, equal_time.document).success,
+			"equal timestamp fixture is written for " + save_id)
+	var equal_records: Array[Dictionary] = repository.list_saves("manual").filter(
+		func(record: Dictionary) -> bool:
+			return record.get("save_name", "") == "Equal timestamp")
+	check(equal_records.size() == 2 and equal_records[0].save_id == "equal-a"
+		and equal_records[1].save_id == "equal-b",
+		"equal timestamps use a stable save ID tie-breaker")
+
+	var thumbnail := Image.create(64, 32, false, Image.FORMAT_RGBA8)
+	thumbnail.fill(Color("#385b8a"))
+	check(repository.save_thumbnail(duplicate_ids[0], thumbnail)
+		and repository.load_thumbnail(duplicate_ids[0]).get_size() == Vector2i(320, 180),
+		"campaign thumbnail is stored at the catalog size")
+
+	var legacy_dir := test_dir.path_join("legacy-identity")
+	var legacy_repository := Repository.new(legacy_dir)
+	var legacy_document: Dictionary = service.create_document(engine, clock,
+		"Copied legacy save", compatibility, {}, {}, "old-duplicate-id", "manual").document
+	check(legacy_repository.save_document("slot_01", legacy_document).success
+		and legacy_repository.save_document("slot_02", legacy_document).success
+		and legacy_repository.save_document("quicksave", legacy_document).success,
+		"legacy slots and quicksave can contain the same embedded save ID")
+	var duplicate_legacy_records: Array[Dictionary] = legacy_repository.list_saves()
+	var legacy_ids: Array[String] = []
+	for record in duplicate_legacy_records:
+		legacy_ids.append(str(record.save_id))
+	check(duplicate_legacy_records.size() == 3
+		and legacy_ids.has("legacy-slot_01") and legacy_ids.has("legacy-slot_02")
+		and legacy_ids.has("legacy-quicksave"),
+		"identical embedded IDs in old slots and quicksave produce unique catalog IDs")
+	check(legacy_repository.save_thumbnail("old-duplicate-id", thumbnail)
+		and legacy_repository.save_thumbnail("slot_02", thumbnail)
+		and legacy_repository.save_thumbnail("quicksave", thumbnail),
+		"legacy thumbnail fixture uses prior embedded, slot, and quicksave IDs")
+	var legacy_embedded_thumbnail: Image = legacy_repository.load_thumbnail("legacy-slot_01")
+	var legacy_slot_thumbnail: Image = legacy_repository.load_thumbnail("legacy-slot_02")
+	var legacy_quick_thumbnail: Image = legacy_repository.load_thumbnail("legacy-quicksave")
+	check(legacy_embedded_thumbnail != null and not legacy_embedded_thumbnail.is_empty()
+		and legacy_slot_thumbnail != null and not legacy_slot_thumbnail.is_empty()
+		and legacy_quick_thumbnail != null and not legacy_quick_thumbnail.is_empty(),
+		"legacy catalog thumbnail IDs resolve prior embedded, slot, and quicksave IDs")
+	check(legacy_repository.delete_save("legacy-slot_01").success
+		and legacy_repository.find_save("legacy-slot_01").is_empty()
+		and legacy_repository.find_save("legacy-slot_02").get("available", false)
+		and legacy_repository.find_save("legacy-quicksave").get("available", false),
+		"deleting one same-ID legacy save leaves the other slot and quicksave intact")
+	var legacy_service := Service.new()
+	legacy_service.repository = legacy_repository
+	var saved_legacy_slot := legacy_service.save("slot_02", engine, clock,
+		"Canonical legacy slot", compatibility, {}, false, thumbnail)
+	var saved_legacy_quick := legacy_service.save("quicksave", engine, clock,
+		"Canonical quicksave", compatibility, {}, false, thumbnail)
+	var canonical_slot_document: Dictionary = legacy_repository.load_document("slot_02").document
+	var canonical_quick_document: Dictionary = legacy_repository.load_document("quicksave").document
+	var canonical_slot_thumbnail: Image = legacy_repository.load_thumbnail("legacy-slot_02")
+	var canonical_quick_thumbnail: Image = legacy_repository.load_thumbnail("legacy-quicksave")
+	check(saved_legacy_slot.get("success", false) and saved_legacy_quick.get("success", false)
+		and saved_legacy_slot.get("save_id", "") == "legacy-slot_02"
+		and saved_legacy_quick.get("save_id", "") == "legacy-quicksave"
+		and canonical_slot_document.metadata.save_id == "legacy-slot_02"
+		and canonical_slot_document.metadata.thumbnail_path == "thumbnails/legacy-slot_02.png"
+		and canonical_quick_document.metadata.save_id == "legacy-quicksave"
+		and canonical_quick_document.metadata.thumbnail_path == "thumbnails/legacy-quicksave.png"
+		and FileAccess.file_exists(legacy_repository.thumbnail_path("legacy-slot_02"))
+		and FileAccess.file_exists(legacy_repository.thumbnail_path("legacy-quicksave"))
+		and canonical_slot_thumbnail != null and not canonical_slot_thumbnail.is_empty()
+		and canonical_quick_thumbnail != null and not canonical_quick_thumbnail.is_empty(),
+		"new legacy slot and quicksave writes use their stable catalog ID for metadata and thumbnails")
+
+	check(service.save("slot_01", engine, clock, "Legacy A", compatibility).success
+		and service.save("slot_01", engine, clock, "Legacy B", compatibility).success,
+		"legacy slot overwrite keeps a readable backup")
+	check(service.save("quicksave", engine, clock, "Quick", compatibility).success,
+		"quicksave remains an independent catalog kind")
+	var legacy_records: Array[Dictionary] = repository.list_saves()
+	var legacy_matches := legacy_records.filter(
+		func(record: Dictionary) -> bool:
+			return record.get("legacy_slot", "") == "slot_01")
+	var quick_matches := legacy_records.filter(
+		func(record: Dictionary) -> bool:
+			return record.get("kind", "") == "quick")
+	check(legacy_matches.size() == 1 and legacy_matches[0].get("backup_available", false)
+		and quick_matches.size() == 1,
+		"legacy slots and quicksave are scanned once with backup metadata")
+	var manual_checksum: String = repository.load_document("slot_01").document.checksum.value
+	var quick_checksum: String = repository.load_document("quicksave").document.checksum.value
+
+	var corrupt_directory := ProjectSettings.globalize_path(test_dir).path_join("manual")
+	DirAccess.make_dir_recursive_absolute(corrupt_directory)
+	var corrupt_path := corrupt_directory.path_join("corrupt-entry.napsave")
+	var corrupt_file := FileAccess.open(corrupt_path, FileAccess.WRITE)
+	if corrupt_file != null:
+		corrupt_file.store_string("{broken save")
+		corrupt_file.close()
+	var with_corrupt := repository.list_saves("manual")
+	var corrupt_matches := with_corrupt.filter(
+		func(record: Dictionary) -> bool:
+			return record.get("save_id", "") == "corrupt-entry")
+	check(corrupt_matches.size() == 1 and corrupt_matches[0].get("corrupt", false)
+		and with_corrupt.size() == 8,
+		"a corrupt catalog row is visible and does not hide other campaigns")
+
+	var autosave_ids: Array[String] = []
+	for index in 3:
+		var auto_id := "auto-%d" % (index + 1)
+		var created: Dictionary = service.create_document(engine, clock, "Autosave %d" % (index + 1),
+			compatibility, {}, {}, auto_id, "autosave")
+		created.document.metadata.modified_utc = "2025-01-%02dT00:00:00Z" % (index + 1)
+		check(repository.save_autosave_document(created.document, Callable(), 3).success,
+			"autosave %d is stored in the rotating catalog" % (index + 1))
+		autosave_ids.append(auto_id)
+	check(repository.save_thumbnail(autosave_ids[0], thumbnail),
+		"oldest autosave thumbnail is present before rotation")
+	var blocked := service.create_document(engine, clock, "Autosave failure", compatibility,
+		{}, {}, "auto-failed", "autosave")
+	var blocked_temp := ProjectSettings.globalize_path(repository.autosave_path("auto-failed") + ".tmp")
+	check(DirAccess.make_dir_absolute(blocked_temp) == OK,
+		"autosave failure fixture blocks its temporary file")
+	var failed_rotation := repository.save_autosave_document(blocked.document, Callable(), 3)
+	var after_failed_rotation: Array[Dictionary] = repository.list_saves("autosave")
+	check(not failed_rotation.success and after_failed_rotation.size() == 3
+		and after_failed_rotation.any(func(record: Dictionary) -> bool: return record.save_id == autosave_ids[0]),
+		"failed autosave write keeps all three previous autosaves")
+	DirAccess.remove_absolute(blocked_temp)
+	var newest := service.create_document(engine, clock, "Autosave 4", compatibility,
+		{}, {}, "auto-new", "autosave")
+	newest.document.metadata.modified_utc = "2025-01-04T00:00:00Z"
+	check(repository.save_autosave_document(newest.document, Callable(), 3).success,
+		"fourth autosave writes before pruning")
+	var rotated: Array[Dictionary] = repository.list_saves("autosave")
+	check(rotated.size() == 3
+		and rotated.all(func(record: Dictionary) -> bool: return record.save_id != autosave_ids[0])
+		and rotated.any(func(record: Dictionary) -> bool: return record.save_id == "auto-new")
+		and not FileAccess.file_exists(repository.thumbnail_path(autosave_ids[0])),
+		"N+1 autosave rotation removes only the oldest autosave after successful write")
+	check(repository.list_saves("manual").size() == 8
+		and repository.list_saves("quick").size() == 1
+		and Service.AUTOSAVE_LIMIT == 10 and Repository.AUTOSAVE_LIMIT == 10,
+		"autosave rotation leaves manual saves and quicksave unchanged")
+	check(repository.load_document("slot_01").document.checksum.value == manual_checksum
+		and repository.load_document("quicksave").document.checksum.value == quick_checksum,
+		"autosave rotation preserves the exact manual and quicksave documents")
+	check(service.save_named(duplicate_ids[0], engine, clock, "Replaced duplicate",
+		compatibility).success, "named campaign overwrite stores a backup")
+	var named_path := ProjectSettings.globalize_path(repository.manual_path(duplicate_ids[0]))
+	check(DirAccess.remove_absolute(named_path) == OK,
+		"named save fixture removes only its main file to exercise backup-only discovery")
+	var backup_only := repository.find_save(duplicate_ids[0])
+	var named_recovery := service.prepare_load_save(duplicate_ids[0], engine, compatibility)
+	var recovery_engine := make_engine()
+	var recovery_clock := Clock.new()
+	check(recovery_clock.configure(recovery_engine) == OK, "named backup recovery clock configures")
+	var recovered_named := service.restore_save(duplicate_ids[0], recovery_engine,
+		recovery_clock, compatibility, true)
+	check(backup_only.get("recovery_available", false)
+		and named_recovery.get("recovery_required", false)
+		and recovered_named.get("recovered_from_backup", false)
+		and recovered_named.get("metadata", {}).get("save_name", "") == duplicate_name,
+		"catalog discovers and restores a named save when only its valid .bak remains")
+
+	check(repository.delete_save(duplicate_ids[0]).success
+		and repository.find_save(duplicate_ids[0]).is_empty()
+		and not FileAccess.file_exists(repository.manual_path(duplicate_ids[0]))
+		and not FileAccess.file_exists(repository.manual_path(duplicate_ids[0]) + ".bak")
+		and not FileAccess.file_exists(repository.thumbnail_path(duplicate_ids[0])),
+		"deleting a named save removes its file family and thumbnail")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))

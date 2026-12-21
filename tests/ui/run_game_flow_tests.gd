@@ -2,7 +2,7 @@ extends SceneTree
 
 const GameFlowScene = preload("res://scenes/game_flow.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
-const SCREENSHOT_DIR := "res://artifacts/pr-127-start-menu-pause"
+const SCREENSHOT_DIR := "res://artifacts/pr-86-save-catalog"
 
 var _checks := 0
 var _errors := 0
@@ -27,11 +27,11 @@ func _settle(frame_count: int = 4) -> void:
 		await process_frame
 
 
-func _capture_screen(file_name: String) -> void:
-	if not OS.get_cmdline_user_args().has("--capture"):
+func _capture_screen(file_name: String, size: Vector2i = Vector2i(1600, 900)) -> void:
+	if not OS.get_cmdline_user_args().has("--capture") or DisplayServer.get_name() == "headless":
 		return
 	var previous_size := root.size
-	root.size = Vector2i(1600, 900)
+	root.size = size
 	await _settle(2)
 	var output_directory := ProjectSettings.globalize_path(SCREENSHOT_DIR)
 	var output_path := output_directory.path_join(file_name)
@@ -135,8 +135,9 @@ func _run() -> void:
 	flow._open_pause_menu()
 	await flow.open_load_page()
 	await _settle()
-	_check(flow._current_page == "load" and _page_text(flow).contains("Zapis ręczny 1 — pusty"),
-		"Load lists empty save slots during a clean campaign")
+	_check(flow._current_page == "load" and _page_text(flow).contains("Nie ma jeszcze zapisanych kampanii."),
+		"Load explains that a clean campaign has no saved campaigns")
+	await _capture_screen("save-catalog-empty-1600.png")
 	flow._input(escape_key)
 	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused(),
 		"Escape leaves Load without changing the campaign")
@@ -190,14 +191,39 @@ func _run() -> void:
 		_check(service.repository.slot_metadata("slot_03").available,
 			"the newer incompatible save passes structural validation")
 		var latest: Dictionary = main.find_latest_valid_save()
-		_check(latest.get("slot", "") == "slot_02",
+		_check(latest.get("metadata", {}).get("save_name", "") == "Nowsza kampania",
 			"Continue rejects the newer incompatible save and selects the latest compatible save")
+		flow._open_pause_menu()
+		await flow.open_load_page()
+		await _settle()
+		_check(_page_text(flow).contains("Starsza kampania")
+			and _page_text(flow).contains("Nowsza kampania")
+			and _page_text(flow).contains("Niezgodna kampania"),
+			"Load lists metadata for valid and incompatible saves without loading them")
+		await _capture_screen("save-catalog-1600.png", Vector2i(1600, 900))
+		await _capture_screen("save-catalog-1920.png", Vector2i(1920, 1080))
+		flow._input(escape_key)
+		var latest_record: Dictionary = main.get_save_records().filter(
+			func(record: Dictionary) -> bool:
+				return record.get("save_name", "") == "Nowsza kampania")[0]
+		flow._open_pause_menu()
+		await flow.open_load_page()
+		flow._request_delete_save(str(latest_record.save_id))
+		_check(flow._delete_confirmation.visible
+			and flow._delete_confirmation.dialog_text.contains("Nowsza kampania"),
+			"deleting a campaign asks for confirmation and names the selected save")
+		flow._delete_confirmation.get_cancel_button().pressed.emit()
+		await _settle()
+		_check(not flow._delete_confirmation.visible
+			and not main._save_service.repository.find_save(str(latest_record.save_id)).is_empty(),
+			"canceling delete confirmation preserves the selected save")
+		flow._input(escape_key)
 		var corrupt_file := FileAccess.open(service.repository.slot_path("slot_02"), FileAccess.WRITE)
 		if corrupt_file != null:
 			corrupt_file.store_string("{broken save")
 			corrupt_file.close()
 		var fallback: Dictionary = main.find_latest_valid_save()
-		_check(fallback.get("slot", "") == "slot_01",
+		_check(fallback.get("metadata", {}).get("save_name", "") == "Starsza kampania",
 			"Continue skips the corrupt newer save and finds the older compatible save")
 		_check(FileAccess.file_exists(service.repository.slot_path("slot_02")),
 			"corrupt save remains on disk after Continue selection")

@@ -10,12 +10,14 @@ const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const FORMAT_VERSION := 1
 const SIMULATION_RULES_VERSION := "m2-2026-12-17"
+const AUTOSAVE_LIMIT := Repository.AUTOSAVE_LIMIT
 
 var repository := Repository.new()
 
 
 func create_document(engine, clock, save_name: String, compatibility: Dictionary,
-		view_state: Dictionary = {}, existing_metadata: Dictionary = {}) -> Dictionary:
+		view_state: Dictionary = {}, existing_metadata: Dictionary = {},
+		save_id: String = "", save_kind: String = "manual") -> Dictionary:
 	if save_name.strip_edges().is_empty() or save_name.length() > 80:
 		return {"success": false, "error": "INVALID_NAME"}
 	var clock_state: Dictionary = clock.export_save_state() if clock != null else {}
@@ -25,9 +27,16 @@ func create_document(engine, clock, save_name: String, compatibility: Dictionary
 	var simulation: Dictionary = capture.simulation
 	var now := Time.get_datetime_string_from_system(true)
 	var metadata := existing_metadata.duplicate(true)
-	metadata.merge({"save_id": metadata.get("save_id", "save-%s-%d" % [now.replace(":", "-").replace("T", "_"), simulation.step_index]),
+	var stable_id := save_id if not save_id.is_empty() else str(metadata.get("save_id", ""))
+	if stable_id.is_empty():
+		stable_id = _new_save_id()
+	var app_version := str(ProjectSettings.get_setting("application/config/version", "unknown")).strip_edges()
+	if app_version.is_empty():
+		app_version = "unknown"
+	metadata.merge({"save_id": stable_id, "save_kind": save_kind,
+		"thumbnail_path": "thumbnails/%s.png" % stable_id,
 		"save_name": save_name, "format_version": FORMAT_VERSION,
-		"app_version": ProjectSettings.get_setting("application/config/version", "unknown"),
+		"app_version": app_version,
 		"scenario_id": simulation.scenario_id, "country_id": simulation.country_id,
 		"game_date": simulation.current_date, "step_index": simulation.step_index,
 		"created_utc": metadata.get("created_utc", now), "modified_utc": now}, true)
@@ -51,10 +60,38 @@ func create_document(engine, clock, save_name: String, compatibility: Dictionary
 
 func save(slot: String, engine, clock, save_name: String,
 		compatibility: Dictionary, view_state: Dictionary = {},
-		saved_pause_state: Variant = null) -> Dictionary:
+		saved_pause_state: Variant = null, thumbnail: Image = null) -> Dictionary:
 	var existing := repository.slot_metadata(slot)
 	var metadata: Dictionary = existing.get("metadata", {})
-	var created := create_document(engine, clock, save_name, compatibility, view_state, metadata)
+	var save_kind := "quick" if slot == "quicksave" else "manual"
+	var save_id := str(metadata.get("save_id", ""))
+	if slot in Repository.MANUAL_SLOTS or slot == Repository.QUICK_SAVE_SLOT:
+		save_id = "legacy-" + slot
+	return _save_to_path(repository.slot_path(slot), save_id,
+		save_kind, engine, clock, save_name, compatibility, view_state,
+		metadata, saved_pause_state, thumbnail)
+
+
+func save_named(save_id: String, engine, clock, save_name: String,
+		compatibility: Dictionary, view_state: Dictionary = {},
+		saved_pause_state: Variant = null, thumbnail: Image = null) -> Dictionary:
+	var target_id := save_id if not save_id.is_empty() else _new_save_id()
+	var existing: Dictionary = repository.find_save(target_id)
+	if not existing.is_empty() and existing.get("kind", "manual") != "manual":
+		return {"success": false, "error": "INVALID_SAVE_KIND"}
+	var target := str(existing.get("path", repository.manual_path(target_id)))
+	if target.is_empty():
+		return {"success": false, "error": "INVALID_SAVE_ID"}
+	var metadata: Dictionary = existing.get("metadata", {})
+	return _save_to_path(target, target_id, "manual", engine, clock, save_name,
+		compatibility, view_state, metadata, saved_pause_state, thumbnail)
+
+
+func save_autosave(engine, clock, save_name: String, compatibility: Dictionary,
+		view_state: Dictionary = {}, saved_pause_state: Variant = null,
+		thumbnail: Image = null, capacity: int = AUTOSAVE_LIMIT) -> Dictionary:
+	var save_id := _new_save_id()
+	var created := create_document(engine, clock, save_name, compatibility, view_state, {}, save_id, "autosave")
 	if not created.success:
 		return created
 	if saved_pause_state is bool:
@@ -62,7 +99,39 @@ func save(slot: String, engine, clock, save_name: String,
 	if not _document_is_restorable(created.document, engine, compatibility):
 		return {"success": false, "error": "INVALID_SAVE_STATE"}
 	var validator := Callable(self, "_document_passes_domain_validation").bind(engine, compatibility)
-	return repository.save_document(slot, created.document, validator)
+	var saved := repository.save_autosave_document(created.document, validator, capacity)
+	if saved.success:
+		saved["save_id"] = save_id
+		if thumbnail != null:
+			saved["thumbnail_saved"] = repository.save_thumbnail(save_id, thumbnail)
+	return saved
+
+
+func delete_save(save_id: String) -> Dictionary:
+	return repository.delete_save(save_id)
+
+
+func _save_to_path(target: String, save_id: String, save_kind: String,
+		engine, clock, save_name: String, compatibility: Dictionary,
+		view_state: Dictionary, existing_metadata: Dictionary,
+		saved_pause_state: Variant, thumbnail: Image) -> Dictionary:
+	if target.is_empty():
+		return {"success": false, "error": "INVALID_SLOT"}
+	var created := create_document(engine, clock, save_name, compatibility,
+		view_state, existing_metadata, save_id, save_kind)
+	if not created.success:
+		return created
+	if saved_pause_state is bool:
+		created.document.payload.clock.paused = saved_pause_state
+	if not _document_is_restorable(created.document, engine, compatibility):
+		return {"success": false, "error": "INVALID_SAVE_STATE"}
+	var validator := Callable(self, "_document_passes_domain_validation").bind(engine, compatibility)
+	var saved := repository.save_document_at(target, created.document, validator)
+	if saved.success:
+		saved["save_id"] = str(created.document.metadata.save_id)
+		if thumbnail != null:
+			saved["thumbnail_saved"] = repository.save_thumbnail(saved.save_id, thumbnail)
+	return saved
 
 
 func load_slot(slot: String, expected_compatibility: Dictionary = {}) -> Dictionary:
@@ -79,6 +148,25 @@ func prepare_load(slot: String, engine, expected_compatibility: Dictionary = {})
 	var candidates := repository.read_slot_candidates(slot, expected_compatibility)
 	if not candidates.success:
 		return candidates
+	return _prepare_candidates(candidates, engine, expected_compatibility)
+
+
+func prepare_load_save(save_id: String, engine,
+		expected_compatibility: Dictionary = {}) -> Dictionary:
+	var record := repository.find_save(save_id)
+	if record.is_empty():
+		return {"success": false, "error": "FILE_NOT_FOUND"}
+	var candidates := repository.read_path_candidates(str(record.path), expected_compatibility)
+	if not candidates.success:
+		return candidates
+	var prepared := _prepare_candidates(candidates, engine, expected_compatibility)
+	prepared["save_id"] = save_id
+	prepared["kind"] = record.kind
+	return prepared
+
+
+func _prepare_candidates(candidates: Dictionary, engine,
+		expected_compatibility: Dictionary) -> Dictionary:
 	var main: Dictionary = candidates.main
 	var backup: Dictionary = candidates.backup
 	var main_valid: bool = main.success and _document_is_restorable(main.document, engine, expected_compatibility)
@@ -108,6 +196,20 @@ func restore(slot: String, engine, clock, expected_compatibility: Dictionary = {
 	var loaded: Dictionary = prepare_load(slot, engine, expected_compatibility)
 	if not loaded.success:
 		return loaded
+	return _restore_loaded(loaded, engine, clock, allow_backup_recovery)
+
+
+func restore_save(save_id: String, engine, clock,
+		expected_compatibility: Dictionary = {},
+		allow_backup_recovery: bool = false) -> Dictionary:
+	var loaded := prepare_load_save(save_id, engine, expected_compatibility)
+	if not loaded.success:
+		return loaded
+	return _restore_loaded(loaded, engine, clock, allow_backup_recovery)
+
+
+func _restore_loaded(loaded: Dictionary, engine, clock,
+		allow_backup_recovery: bool) -> Dictionary:
 	if loaded.get("recovery_required", false) and not allow_backup_recovery:
 		return {"success": false, "error": "BACKUP_CONFIRMATION_REQUIRED"}
 	var payload: Dictionary = loaded.document.payload
@@ -130,7 +232,12 @@ func restore(slot: String, engine, clock, expected_compatibility: Dictionary = {
 			return {"success": false, "error": "RESTORE_FAILED"}
 	return {"success": true, "metadata": loaded.document.metadata.duplicate(true),
 		"view": payload.view.duplicate(true), "backup_available": loaded.get("backup_available", false),
-		"recovered_from_backup": loaded.get("recovered_from_backup", false)}
+		"recovered_from_backup": loaded.get("recovered_from_backup", false),
+		"save_id": str(loaded.document.metadata.get("save_id", ""))}
+
+
+func _new_save_id() -> String:
+	return "save-%d-%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec()]
 
 
 func _document_is_restorable(document: Dictionary, engine, expected_compatibility: Dictionary) -> bool:
