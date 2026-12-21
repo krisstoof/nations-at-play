@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_test_mistyped_save_rejections()
 	_test_version_two_clock_migration()
 	_test_domain_backup_recovery()
+	_test_incompatible_previous_write_preserves_backup()
 	_test_month_boundary_investment()
 	_test_deterministic_continuation()
 	_test_save_catalog_and_autosave_rotation()
@@ -728,6 +729,46 @@ func _test_domain_backup_recovery() -> void:
 	var after_save_meta: Dictionary = service.repository.slot_metadata("slot_01").backup_metadata
 	check(after_save_meta.step_index == known_good_main_meta.step_index,
 		"structurally valid but domain-invalid main never replaces valid backup")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_incompatible_previous_write_preserves_backup() -> void:
+	var engine := make_engine()
+	var clock := Clock.new()
+	clock.configure(engine)
+	var compatibility := Service.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-incompatible-backup-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	check(service.save("slot_01", engine, clock, "Compatible backup", compatibility).success,
+		"compatible save is written before the backup regression")
+	engine.step()
+	check(service.save("slot_01", engine, clock, "Compatible current", compatibility).success,
+		"second compatible save creates a known-good backup")
+
+	var incompatible_previous: Dictionary = service.create_document(engine, clock,
+		"Incompatible previous", compatibility).document
+	incompatible_previous.compatibility.dataset_id = "different-dataset"
+	check(Validator.validate_document(incompatible_previous).success,
+		"incompatible previous save remains structurally valid")
+	check(not Validator.validate_document(incompatible_previous, compatibility).success,
+		"incompatible previous save fails current campaign compatibility")
+	check(_write_checksummed_document(service.repository, "slot_01", incompatible_previous),
+		"incompatible previous save replaces the main file with a valid checksum")
+	var before_overwrite: Dictionary = service.repository.read_slot_candidates(
+		"slot_01", compatibility)
+	check(not before_overwrite.main.success and before_overwrite.backup.success
+		and before_overwrite.backup.metadata.save_name == "Compatible backup",
+		"current campaign sees the incompatible main and the intact compatible backup")
+
+	var saved := service.save("slot_01", engine, clock, "Current campaign", compatibility)
+	var after_overwrite: Dictionary = service.repository.read_slot_candidates(
+		"slot_01", compatibility)
+	check(saved.success and after_overwrite.main.success and after_overwrite.backup.success
+		and after_overwrite.backup.metadata.save_name == "Compatible backup",
+		"overwriting an incompatible main preserves the previous compatible backup")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
 
 

@@ -109,7 +109,7 @@ func save_autosave(engine, clock, save_name: String, compatibility: Dictionary,
 		return created
 	if not _payload_is_restorable(created.document, engine):
 		return {"success": false, "error": "INVALID_SAVE_STATE", "stage": "restorability"}
-	var validator := Callable(self, "_document_passes_domain_validation").bind(engine)
+	var validator := Callable(self, "_document_passes_domain_validation").bind(engine, compatibility)
 	var saved := repository.save_autosave_document(created.document, validator, capacity,
 		str(created.get("encoded_text", "")))
 	if not saved.get("success", false):
@@ -141,7 +141,7 @@ func _save_to_path(target: String, save_id: String, save_kind: String,
 		return created
 	if not _payload_is_restorable(created.document, engine):
 		return {"success": false, "error": "INVALID_SAVE_STATE"}
-	var validator := Callable(self, "_document_passes_domain_validation").bind(engine)
+	var validator := Callable(self, "_document_passes_domain_validation").bind(engine, compatibility)
 	var saved := repository.save_document_at(target, created.document, validator,
 		str(created.get("encoded_text", "")))
 	if saved.success:
@@ -271,7 +271,14 @@ func _payload_is_restorable(document: Dictionary, engine) -> bool:
 		and engine.validate_save_state(payload.simulation) == OK
 
 
-func _document_passes_domain_validation(document: Dictionary, engine) -> bool:
+func _document_passes_domain_validation(document: Dictionary, engine,
+		expected_compatibility: Dictionary) -> bool:
+	if not document.get("compatibility") is Dictionary:
+		return false
+	var saved_compatibility: Dictionary = document.compatibility
+	for key in expected_compatibility:
+		if saved_compatibility.get(key) != expected_compatibility[key]:
+			return false
 	return _payload_is_restorable(document, engine)
 
 
