@@ -792,9 +792,18 @@ func _test_named_save_catalog(panel, main, viewport: SubViewport) -> void:
 	_check(reached_month_end
 		and int(month_end_parts[2]) == DomainDate.days_in_month(int(month_end_parts[0]), int(month_end_parts[1])),
 		"monthly autosave fixture reaches the last day through paused clock updates")
-	clock.set_speed(1)
+	clock.set_speed(3)
 	clock.set_paused(false)
-	var clock_update: Dictionary = clock.advance(2.0)
+	var clock_update: Dictionary = clock.advance(1.0)
+	var clock_update_steps: int = clock_update.get("steps", 0)
+	var day_duration_usec: int = int(clock.export_save_state().get("day_usec", 0))
+	for _attempt in 8:
+		if day_duration_usec < 1 or clock.get_accumulated_usec() < day_duration_usec:
+			break
+		var catch_up: Dictionary = clock.advance(0.0)
+		if not catch_up.get("success", false):
+			break
+		clock_update_steps += int(catch_up.get("steps", 0))
 	var clock_updated_date: String = main.simulation_engine.get_current_date()
 	var accumulator_after_update: int = clock.get_accumulated_usec()
 	clock.set_paused(true)
@@ -811,11 +820,11 @@ func _test_named_save_catalog(panel, main, viewport: SubViewport) -> void:
 			saved_after_clock_update = saved_payload.simulation.current_date == clock_updated_date \
 				and saved_payload.clock.accumulated_usec == accumulator_after_update \
 				and saved_payload.clock.paused
-	_check(clock_update.get("success", false) and clock_update.get("steps", 0) == 2
+	_check(clock_update.get("success", false) and clock_update_steps == 7
 		and accumulator_after_update == 0 and added_autosaves.size() == 1
 		and added_autosaves[0].get("save_name", "").contains(clock_updated_date)
 		and saved_after_clock_update,
-		"monthly autosave stores the completed engine date and clock accumulator after its update")
+		"monthly autosave stores the completed engine date and clock accumulator at maximum speed")
 
 
 func _test_zoom_label_layout(main, changes, region_id: String) -> void:

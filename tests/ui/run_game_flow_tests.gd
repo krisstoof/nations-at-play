@@ -369,17 +369,39 @@ func _run() -> void:
 	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused(),
 		"Escape leaves Load without changing the campaign")
 	flow.resume_campaign()
-	main.simulation_runner.clock.set_paused(false)
-	var speed_before_pause: int = main.simulation_runner.clock.get_speed()
+	var campaign_clock = main.simulation_runner.clock
+	campaign_clock.set_speed(3)
+	campaign_clock.set_paused(false)
+	var speed_before_pause: int = campaign_clock.get_speed()
 	var date_before_pause: String = main.simulation_engine.get_current_date()
-	flow._open_pause_menu()
-	var blocked_advance: Dictionary = main.simulation_runner.clock.advance(1.0)
+	var speed_three_advance: Dictionary = campaign_clock.advance(1.0)
+	var speed_three_steps: int = speed_three_advance.get("steps", 0)
+	var day_duration_usec: int = int(campaign_clock.export_save_state().get("day_usec", 0))
+	for _attempt in 8:
+		if day_duration_usec < 1 or campaign_clock.get_accumulated_usec() < day_duration_usec:
+			break
+		var catch_up: Dictionary = campaign_clock.advance(0.0)
+		if not catch_up.get("success", false):
+			break
+		speed_three_steps += int(catch_up.get("steps", 0))
+	var date_after_speed_three: String = main.simulation_engine.get_current_date()
+	var menu_button: Button = main.get_node("TopBar")._game_menu
+	_push_embedder_click(root, menu_button.get_global_rect().get_center())
+	await _settle(2)
+	_check(speed_three_advance.get("success", false)
+		and speed_three_steps == 7
+		and main.simulation_engine.get_current_date() != date_before_pause,
+		"maximum speed advances seven days before the menu is requested")
+	_check(flow._current_page == "pause" and main._shell_menu_open
+		and campaign_clock.is_paused() and campaign_clock.get_speed() == 3,
+		"TopBar Menu opens and pauses the campaign at maximum speed")
+	var blocked_advance: Dictionary = campaign_clock.advance(1.0)
 	_check(blocked_advance.get("steps", -1) == 0
-		and main.simulation_engine.get_current_date() == date_before_pause,
+		and main.simulation_engine.get_current_date() == date_after_speed_three,
 		"campaign time does not advance while the pause menu is open")
 	flow.resume_campaign()
-	_check(not main.simulation_runner.clock.is_paused()
-		and main.simulation_runner.clock.get_speed() == speed_before_pause,
+	_check(not campaign_clock.is_paused()
+		and campaign_clock.get_speed() == speed_before_pause,
 		"pause menu resumes a previously running campaign without changing speed")
 	flow._open_pause_menu()
 	flow.resume_campaign()
