@@ -349,6 +349,25 @@ func integration_tests() -> void:
 	area.size = Vector2(600, 400)
 	parent.add_child(area)
 	check(area.configure(renderer, renderer.get_map_bounds()), "controller configures MapRoot")
+	area.camera_state.zoom_at(Vector2(300, 200), 2.0)
+	area.camera_state.update(1.0)
+	area._apply_transform()
+	var edit_field := LineEdit.new()
+	root.add_child(edit_field)
+	edit_field.grab_focus()
+	var home_key := InputEventKey.new()
+	home_key.keycode = KEY_HOME
+	home_key.physical_keycode = KEY_HOME
+	home_key.pressed = true
+	var zoom_while_typing := area.camera_state.zoom
+	area._unhandled_key_input(home_key)
+	check(is_equal_approx(area.camera_state.zoom, zoom_while_typing),
+		"map Home shortcut does not fire while typing in an edit field")
+	edit_field.release_focus()
+	area._unhandled_key_input(home_key)
+	check(is_equal_approx(area.camera_state.target_zoom, 1.0),
+		"map Home shortcut restores the map when no text field has focus")
+	edit_field.free()
 	var point := Vector2(4, 2)
 	var viewport_point := area.map_to_viewport(point)
 	check(near(area.viewport_to_map(viewport_point), point, 0.01), "viewport conversion includes MapArea offset")

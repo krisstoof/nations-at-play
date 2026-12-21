@@ -24,6 +24,12 @@ var _input_locked := false
 
 
 func _ready() -> void:
+	if not InputMap.has_action("map_home"):
+		InputMap.add_action("map_home")
+	if InputMap.action_get_events("map_home").is_empty():
+		var home_key := InputEventKey.new()
+		home_key.physical_keycode = KEY_HOME
+		InputMap.action_add_event("map_home", home_key)
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_process(false)
@@ -250,7 +256,10 @@ func _gui_input(event: InputEvent) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _input_locked:
 		return
-	if event is InputEventKey and event.pressed and event.keycode == KEY_HOME:
+	if event is InputEventKey and event.is_action_pressed("map_home"):
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus is LineEdit or focus is TextEdit:
+			return
 		reset_view()
 		get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:

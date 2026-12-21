@@ -3,10 +3,12 @@ extends Control
 signal game_menu_requested
 signal save_menu_visibility_changed(is_open: bool)
 signal campaign_initialization_finished(success: bool)
+signal user_preference_changed(section: String, key: String, value: Variant)
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const MapLabelData = preload("res://scripts/data/map_label_data_loader.gd")
+const UserPreferencesScript = preload("res://scripts/settings/user_preferences.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const MapLabelLayerScript = preload("res://scripts/map/map_label_layer.gd")
 const MapChangeOverlay = preload("res://scripts/map/map_change_overlay.gd")
@@ -49,6 +51,9 @@ var simulation_runner: SimulationRunner
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _data_initialized := false
 var _map_projected_crs := ""
+var _user_preferences: Dictionary = UserPreferencesScript.default_settings()
+var _map_effects_enabled := true
+var _user_ui_scale := 1.0
 var _poland_map_bounds := Rect2()
 var _reveal_generation := 0
 var _mode_reveal_generation := 0
@@ -218,7 +223,9 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 			return ERR_INVALID_DATA
 		map_change_overlay.layout_changed.connect(map_label_layer.set_exclusions_changed)
 	map_mode_selector.change_animations_toggled.connect(func(enabled: bool):
-		map_change_overlay.animations_enabled = enabled)
+		map_change_overlay.animations_enabled = enabled
+		_user_preferences.map.animate_effects = enabled
+		user_preference_changed.emit("map", "animate_effects", enabled))
 	region_info_controller = RegionInfoControllerScript.new()
 	region_info_controller.name = "RegionInfoController"
 	add_child(region_info_controller)
@@ -432,7 +439,7 @@ func _on_camera_view_changed(effective_scale: float) -> void:
 			if map_label_layer != null:
 				map_label_layer.set_country_view(country_view)
 			if map_change_overlay != null:
-				map_change_overlay.visible = not country_view
+				map_change_overlay.visible = _map_effects_enabled and not country_view
 			if map_mode_controller != null and map_mode_controller.refresh() == OK:
 				map_mode_selector.set_legend(map_mode_controller.get_legend())
 				map_change_overlay.set_population_labels(map_mode_controller.get_change_labels())
@@ -627,6 +634,7 @@ func _panel_width() -> float:
 
 
 func _on_main_resized() -> void:
+	_apply_ui_scale()
 	if _event_journal_panel != null:
 		_event_journal_panel.layout_in_viewport(size)
 	if _monthly_country_report_panel != null:
@@ -639,6 +647,21 @@ func _on_main_resized() -> void:
 	region_info_panel.set_panel_width(_panel_width())
 	if region_info_controller != null:
 		_apply_panel_layout(region_info_controller.is_open(), false)
+
+
+func _apply_ui_scale() -> void:
+	var factor := clampf(_user_ui_scale, 0.8, 1.2)
+	var controls: Array[Control] = [$TopBar, status, atlas_overlay, region_info_panel,
+		region_action_window, map_mode_selector, $MapScaleOverlay]
+	for control in [_investment_notice_scroll, _event_journal_panel,
+			_monthly_country_report_panel, _active_investment_panel]:
+		if control is Control:
+			controls.append(control)
+	for control in controls:
+		if not is_instance_valid(control):
+			continue
+		control.pivot_offset = control.size * 0.5
+		control.scale = Vector2.ONE * factor
 
 
 func _layout_hud() -> void:
@@ -1156,6 +1179,27 @@ func is_save_menu_visible() -> bool:
 func is_clock_paused() -> bool:
 	return simulation_runner == null or simulation_runner.clock == null \
 		or simulation_runner.clock.is_paused()
+
+
+func apply_user_preferences(settings: Dictionary) -> void:
+	_user_preferences = settings.duplicate(true)
+	var map_settings: Dictionary = _user_preferences.get("map", {})
+	var graphics: Dictionary = _user_preferences.get("graphics", {})
+	_map_effects_enabled = bool(map_settings.get("effects", true))
+	_user_ui_scale = float(graphics.get("ui_scale", 1.0))
+	if not _data_initialized:
+		return
+	if map_label_layer != null:
+		map_label_layer.visible = bool(map_settings.get("labels", true))
+	if map_change_overlay != null:
+		map_change_overlay.visible = _map_effects_enabled and not renderer.is_country_view()
+		map_change_overlay.animations_enabled = bool(map_settings.get("animate_effects", true))
+	if map_mode_selector != null:
+		map_mode_selector.set_change_animations_enabled(bool(map_settings.get("animate_effects", true)))
+	if simulation_runner != null:
+		simulation_runner.set_auto_pause_options(_user_preferences.get("auto_pause", {}))
+	_apply_ui_scale()
+	_on_main_resized()
 
 
 func set_shell_menu_open(is_open: bool, resume_after_menu: Variant = null) -> void:

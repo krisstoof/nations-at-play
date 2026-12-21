@@ -2,13 +2,15 @@ extends SceneTree
 
 const GameFlowScene = preload("res://scenes/game_flow.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
-const SCREENSHOT_DIR := "res://artifacts/pr-86-save-catalog"
+const UserPreferencesScript = preload("res://scripts/settings/user_preferences.gd")
+const SCREENSHOT_DIR := "res://artifacts/pr-87-settings"
 
 var _checks := 0
 var _errors := 0
 var _empty_save_directory := ""
 var _test_directory := ""
 var _blocking_file := ""
+var _settings_config_path := ""
 
 
 func _initialize() -> void:
@@ -45,7 +47,7 @@ func _capture_screen(file_name: String, size: Vector2i = Vector2i(1600, 900)) ->
 
 func _run() -> void:
 	var flow = GameFlowScene.instantiate()
-	_empty_save_directory = "user://game-flow-empty-%d" % Time.get_ticks_usec()
+	_empty_save_directory = "res://.godot/game-flow-empty-%d" % Time.get_ticks_usec()
 	flow._save_repository.directory = _empty_save_directory
 	root.add_child(flow)
 	await _settle()
@@ -68,11 +70,37 @@ func _run() -> void:
 			and rect.end.x <= size.x and rect.end.y <= size.y,
 			"title card stays inside the %dx%d viewport" % [size.x, size.y])
 
+	_settings_config_path = "res://.godot/game-flow-preferences-%d.cfg" % Time.get_ticks_usec()
+	flow._preferences = UserPreferencesScript.new(_settings_config_path)
+	flow._preferences.load_from_disk()
+	flow._preferences.apply_shortcuts()
+	flow._apply_graphics_preferences(flow._preferences.get_graphics(), true)
 	flow.open_settings_page()
 	await _settle()
+	var settings_tab_titles := []
+	for index in flow._settings_tabs.get_tab_count():
+		settings_tab_titles.append(flow._settings_tabs.get_tab_title(index))
 	_check(flow._current_page == "settings"
-		and _page_text(flow).contains("#87"),
-		"settings route clearly identifies the follow-up settings issue")
+		and settings_tab_titles == ["Ekran", "Mapa", "Sterowanie", "Pauzy"],
+		"settings are split into the four requested tabs")
+	_check(flow.find_child("Shortcut_time_pause", true, false) != null
+		and flow.find_child("AutoPause_month_changed", true, false) != null,
+		"shortcut and automatic pause controls are present in their tabs")
+	await _test_settings_scale_layout()
+	root.size = Vector2i(1600, 900)
+	await _settle(2)
+	flow.open_settings_page()
+	await _settle()
+	flow._settings_window_mode.select(1)
+	flow._on_settings_window_mode_selected(1)
+	_check(flow._settings_resolution.disabled,
+		"resolution is disabled when borderless mode uses the native screen size")
+	flow._settings_window_mode.select(0)
+	flow._on_settings_window_mode_selected(0)
+	flow._settings_tabs.current_tab = 2
+	await _settle()
+	await _capture_screen("settings-controls-1600.png")
+	await _capture_screen("settings-controls-1920.png", Vector2i(1920, 1080))
 	flow.open_credits_page()
 	await _settle()
 	_check(flow._current_page == "credits"
@@ -123,6 +151,65 @@ func _run() -> void:
 		and pause_rect.end.x <= root.size.x and pause_rect.end.y <= root.size.y,
 		"pause menu stays inside the 1920x1080 viewport")
 	await _capture_screen("pause-menu-1600.png")
+	flow.open_settings_page()
+	await _settle()
+	var committed_display: Dictionary = flow._preferences.get_graphics()
+	var preview_resolution := Vector2i(1280, 720)
+	flow._begin_display_preview("windowed", preview_resolution)
+	_check(flow._display_preview_active and flow._display_preview_remaining == 15
+		and flow._display_preview_timer.process_mode == Node.PROCESS_MODE_ALWAYS
+		and main.simulation_runner.clock.is_paused(),
+		"display preview starts a 15-second confirmation while the campaign is paused")
+	flow._rollback_display_preview("Testowe cofnięcie podglądu.")
+	_check(not flow._display_preview_active
+		and flow._preferences.get_graphics().resolution == committed_display.resolution
+		and flow._preferences.get_graphics().window_mode == committed_display.window_mode
+		and main.simulation_runner.clock.is_paused(),
+		"canceling a display preview restores the last confirmed settings and keeps the campaign paused")
+	flow._begin_display_preview("windowed", preview_resolution)
+	for _tick in 14:
+		flow._on_display_preview_tick()
+	_check(flow._display_preview_active and flow._display_preview_remaining == 1,
+		"display preview remains available until the final confirmation second")
+	flow._on_display_preview_tick()
+	_check(not flow._display_preview_active
+		and flow._preferences.get_graphics().resolution == committed_display.resolution
+		and flow._preferences.get_graphics().window_mode == committed_display.window_mode
+		and main.simulation_runner.clock.is_paused(),
+		"unconfirmed display preview rolls back after 15 seconds without advancing simulation")
+	flow._begin_display_preview("windowed", preview_resolution)
+	flow._confirm_display_preview()
+	_check(not flow._display_preview_active
+		and flow._preferences.get_graphics().resolution == preview_resolution
+		and main.simulation_runner.clock.is_paused(),
+		"confirming a display preview persists it while the campaign remains paused")
+	if committed_display.resolution != preview_resolution:
+		_check(flow._preferences.commit_display(str(committed_display.window_mode),
+			committed_display.resolution) == OK,
+			"restore isolated display preference after confirmation test")
+		flow._apply_graphics_preferences(flow._preferences.get_graphics(), true)
+	flow._preferences.set_map_value("labels", false)
+	flow._preferences.set_shortcut_value("time_step", KEY_P)
+	flow._preferences.apply_shortcuts()
+	flow._ask_to_reset_preferences()
+	_check(flow._settings_reset_confirmation.visible,
+		"restoring all settings asks for confirmation")
+	flow._settings_reset_confirmation.get_cancel_button().pressed.emit()
+	flow._settings_reset_confirmation.hide()
+	_check(not flow._settings_reset_confirmation.visible,
+		"canceling the reset closes its confirmation")
+	_check(not flow._preferences.get_settings().map.labels,
+		"canceling the reset keeps custom map settings")
+	_check(flow._preferences.get_settings().shortcuts.time_step == KEY_P,
+		"canceling the reset keeps custom shortcuts")
+	flow._ask_to_reset_preferences()
+	flow._settings_reset_confirmation.get_ok_button().pressed.emit()
+	_check(flow._preferences.get_settings() == UserPreferencesScript.default_settings()
+		and InputMap.action_get_events("time_step")[0].physical_keycode == KEY_N,
+		"confirming the reset restores and applies every default preference")
+	flow._back_from_information_page()
+	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused(),
+		"leaving settings returns to the paused campaign")
 	var escape_key := InputEventKey.new()
 	escape_key.keycode = KEY_ESCAPE
 	escape_key.pressed = true
@@ -130,7 +217,7 @@ func _run() -> void:
 	_check(flow._current_page == "game" and not flow._overlay.visible
 		and main.simulation_runner.clock.is_paused(),
 		"Escape returns to an already paused campaign")
-	_test_directory = "user://game-flow-tests-%d" % Time.get_ticks_usec()
+	_test_directory = "res://.godot/game-flow-tests-%d" % Time.get_ticks_usec()
 	main._save_service.repository.directory = _test_directory
 	flow._open_pause_menu()
 	await flow.open_load_page()
@@ -340,7 +427,7 @@ func _run() -> void:
 	_check(flow._campaign_active and flow._main == main and main.has_unsaved_changes(),
 		"cancel keeps the unsaved campaign active")
 
-	_blocking_file = "user://game-flow-blocking-file-%d" % Time.get_ticks_usec()
+	_blocking_file = "res://.godot/game-flow-blocking-file-%d" % Time.get_ticks_usec()
 	var blocker := FileAccess.open(_blocking_file, FileAccess.WRITE)
 	if blocker != null:
 		blocker.store_string("block directory creation")
@@ -353,7 +440,7 @@ func _run() -> void:
 	_check(flow._campaign_active and flow._main == main and main.has_unsaved_changes(),
 		"failed exit save keeps the campaign and unsaved changes")
 
-	main._save_service.repository.directory = "user://saves"
+	main._save_service.repository.directory = _test_directory
 	_cleanup_user_data()
 	flow.queue_free()
 	await _settle()
@@ -376,6 +463,38 @@ func _page_text(flow) -> String:
 	return text
 
 
+func _test_settings_scale_layout() -> void:
+	var test_viewport := SubViewport.new()
+	test_viewport.size = Vector2i(1280, 720)
+	test_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(test_viewport)
+	var flow = GameFlowScene.instantiate()
+	test_viewport.add_child(flow)
+	await _settle(2)
+	var settings_path := "res://.godot/game-flow-scale-preferences-%d.cfg" % Time.get_ticks_usec()
+	flow._preferences = UserPreferencesScript.new(settings_path)
+	_check(flow._preferences.load_from_disk() == OK,
+		"isolated scale preferences load defaults")
+	for scale_value in UserPreferencesScript.UI_SCALE_VALUES:
+		_check(flow._preferences.set_graphics_value("ui_scale", scale_value) == OK,
+			"UI scale %d%% persists" % roundi(float(scale_value) * 100.0))
+		flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
+		flow.open_settings_page()
+		await _settle()
+		var settings_card: Control = flow._page_center.get_child(0)
+		var settings_rect := settings_card.get_global_rect()
+		var viewport_rect := Rect2(Vector2.ZERO, test_viewport.size)
+		_check(viewport_rect.encloses(settings_rect),
+			"settings card stays inside 1280x720 at %d%% UI scale" % roundi(float(scale_value) * 100.0))
+	flow.queue_free()
+	test_viewport.queue_free()
+	await _settle(2)
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	if FileAccess.file_exists(absolute_path):
+		_check(DirAccess.remove_absolute(absolute_path) == OK,
+			"remove isolated UI scale preferences")
+
+
 func _cleanup_user_data() -> void:
 	if not _empty_save_directory.is_empty():
 		var empty_directory_path := ProjectSettings.globalize_path(_empty_save_directory)
@@ -394,3 +513,7 @@ func _cleanup_user_data() -> void:
 		var path := ProjectSettings.globalize_path(_blocking_file)
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
+	if not _settings_config_path.is_empty():
+		var settings_path := ProjectSettings.globalize_path(_settings_config_path)
+		if FileAccess.file_exists(settings_path):
+			DirAccess.remove_absolute(settings_path)
