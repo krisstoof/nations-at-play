@@ -3,6 +3,7 @@ extends SceneTree
 const GameFlowScene = preload("res://scenes/game_flow.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const UserPreferencesScript = preload("res://scripts/settings/user_preferences.gd")
+const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
 const SCREENSHOT_DIR := "res://artifacts/pr-87-settings"
 
 var _checks := 0
@@ -43,6 +44,60 @@ func _capture_screen(file_name: String, size: Vector2i = Vector2i(1600, 900)) ->
 		"capture UI screenshot " + file_name)
 	root.size = previous_size
 	await _settle(2)
+
+
+func _push_embedder_click(viewport: Viewport, point: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = point
+		event.global_position = point
+		viewport.push_input(event, false)
+
+
+func _find_readable_map_label(main, viewport_rect: Rect2, top_bar_rect: Rect2) -> String:
+	for label_id in main.map_label_layer.get_visible_label_ids():
+		var label_rect: Rect2 = main.map_label_layer.get_label_rect(label_id)
+		if not viewport_rect.encloses(label_rect) or top_bar_rect.intersects(label_rect):
+			continue
+		var overlaps_map_overlay := false
+		for exclusion in main.map_label_layer._active_exclusions:
+			if exclusion.intersects(label_rect):
+				overlaps_map_overlay = true
+				break
+		if not overlaps_map_overlay:
+			return label_id
+	return ""
+
+
+func _rendered_label_has_text_pixels(image: Image, label_rect: Rect2,
+		rendered_label_rect: Rect2, occlusions: Array[Rect2]) -> bool:
+	if image.is_empty():
+		return false
+	var label_scan_rect := Rect2(label_rect.position - Vector2(32.0, 192.0),
+		label_rect.size + Vector2(64.0, 384.0))
+	var rendered_scan_rect := Rect2(rendered_label_rect.position - Vector2(32.0, 192.0),
+		rendered_label_rect.size + Vector2(64.0, 384.0))
+	var scan_rect := label_scan_rect.merge(rendered_scan_rect).intersection(
+		Rect2(Vector2.ZERO, Vector2(image.get_size())))
+	if not scan_rect.has_area():
+		return false
+	var text_pixel_count := 0
+	for y in range(floori(scan_rect.position.y), ceili(scan_rect.end.y)):
+		for x in range(floori(scan_rect.position.x), ceili(scan_rect.end.x)):
+			var pixel_position := Vector2(x + 0.5, y + 0.5)
+			var occluded := false
+			for exclusion in occlusions:
+				if exclusion.has_point(pixel_position):
+					occluded = true
+					break
+			if occluded:
+				continue
+			var pixel := image.get_pixel(x, y)
+			if pixel.r >= 0.72 and pixel.g >= 0.72 and pixel.b >= 0.72:
+				text_pixel_count += 1
+	return text_pixel_count >= 4
 
 
 func _run() -> void:
@@ -158,6 +213,7 @@ func _run() -> void:
 		and main._event_journal_panel.get_reports().is_empty(),
 		"fresh campaign starts on scenario date with no inherited reports")
 	_check(main.simulation_runner.clock.is_paused(), "new campaign starts paused")
+	await _test_actual_display_rendering(flow, main)
 	await _capture_screen("game-hud-1600.png")
 	await _capture_screen("game-hud-1920.png", Vector2i(1920, 1080))
 
@@ -558,6 +614,145 @@ func _run() -> void:
 	fixture.cleanup()
 	print("Game-flow tests: %d passed, %d failed" % [_checks - _errors, _errors])
 	quit(1 if _errors else 0)
+
+
+func _test_actual_display_rendering(flow, main) -> void:
+	var window := root as Window
+	var original_graphics: Dictionary = flow._preferences.get_graphics()
+	var original_map_mode: int = main.map_mode_controller.get_current_mode()
+	var original_label_country_view: bool = main.map_label_layer._country_view
+	var original_camera_position: Vector2 = main.camera.camera_state.position
+	var original_camera_zoom: float = main.camera.camera_state.zoom
+	var render_resolutions: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1366, 768),
+		Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+	var display_modes: Array[String] = ["borderless", "fullscreen"]
+	for display_mode in display_modes:
+		for render_resolution in render_resolutions:
+			flow._apply_display_window(display_mode, render_resolution)
+			await _settle(4)
+			await create_timer(0.2).timeout
+			var render_texture: ViewportTexture = window.get_texture()
+			var rendered_image: Image
+			var actual_render_size: Vector2i = render_texture.get_size()
+			if DisplayServer.get_name() != "headless":
+				await RenderingServer.frame_post_draw
+				rendered_image = render_texture.get_image()
+				actual_render_size = rendered_image.get_size()
+			var expected_scale_mode := Window.CONTENT_SCALE_MODE_VIEWPORT \
+				if display_mode in ["borderless", "fullscreen"] \
+				else Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+			_check(window.content_scale_mode == expected_scale_mode
+				and actual_render_size == render_resolution
+				and (DisplayServer.get_name() == "headless" or not rendered_image.is_empty()),
+				"%s renders an actual %dx%d frame with scale mode %d (frame=%s)" % [
+					display_mode, render_resolution.x, render_resolution.y,
+					window.content_scale_mode, actual_render_size])
+			var map_center_for_fit: Vector2 = main.renderer.get_map_bounds().get_center()
+			var fit_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
+			var fit_zoom := original_camera_zoom
+			main.camera.restore_view(fit_center - map_center_for_fit \
+				* main.camera.camera_state.base_scale * fit_zoom, fit_zoom)
+
+			var viewport_rect := Rect2(Vector2.ZERO, Vector2(render_resolution))
+			var top_bar_rect: Rect2 = main._main_local_rect(main.get_node("TopBar"))
+			for hud_control in [main.get_node("TopBar"), main.map_mode_selector,
+					main.get_node("MapScaleOverlay"), main.region_info_panel]:
+				var hud_rect: Rect2 = main._main_local_rect(hud_control)
+				_check(viewport_rect.encloses(hud_rect),
+					"%s HUD remains inside the %dx%d rendered frame (%s)" % [
+						display_mode, render_resolution.x, render_resolution.y, hud_rect])
+			var readable_label_id := _find_readable_map_label(main, viewport_rect, top_bar_rect)
+			if readable_label_id.is_empty():
+				var map_center: Vector2 = main.renderer.get_map_bounds().get_center()
+				var label_zoom := 1.6
+				main.map_label_layer.set_country_view(false)
+				main.camera.restore_view(fit_center - map_center \
+					* main.camera.camera_state.base_scale * label_zoom, label_zoom)
+				await _settle(2)
+				await create_timer(0.2).timeout
+				main.map_label_layer.refresh_layout()
+				readable_label_id = _find_readable_map_label(main, viewport_rect, top_bar_rect)
+			_check(main.map_label_layer.visible and not readable_label_id.is_empty(),
+				"a map label stays visible outside HUD overlays at %s %dx%d" % [
+					display_mode, render_resolution.x, render_resolution.y])
+			if not readable_label_id.is_empty():
+				var map_label: Label = main.map_label_layer._labels[readable_label_id]
+				var map_label_rect: Rect2 = main.map_label_layer.get_label_rect(readable_label_id)
+				_check(not map_label.text.strip_edges().is_empty()
+					and viewport_rect.encloses(map_label_rect)
+					and map_label.get_theme_font_size("font_size") >= 12,
+					"visible map label text and placement remain legible at %s %dx%d" % [
+						display_mode, render_resolution.x, render_resolution.y])
+
+			if DisplayServer.get_name() != "headless":
+				await RenderingServer.frame_post_draw
+				rendered_image = render_texture.get_image()
+				_check(rendered_image.get_size() == render_resolution and not rendered_image.is_empty(),
+					"rendered image retains the requested dimensions after map-label layout")
+				if not readable_label_id.is_empty():
+					var pixel_rect: Rect2 = main.map_label_layer.get_label_rect(readable_label_id)
+					var rendered_label_rect: Rect2 = (main.map_label_layer._labels[readable_label_id] as Label).get_global_rect()
+					var hud_occlusions: Array[Rect2] = []
+					for hud_control in [main.get_node("TopBar"), main.map_mode_selector,
+							main.get_node("MapScaleOverlay"), main.region_info_panel,
+							main.status, main.region_action_window, main._event_journal_panel,
+							main._monthly_country_report_panel, main._active_investment_panel]:
+						if is_instance_valid(hud_control) and hud_control.is_visible_in_tree():
+							hud_occlusions.append(main._main_local_rect(hud_control))
+					var has_label_pixels := _rendered_label_has_text_pixels(rendered_image,
+						pixel_rect, rendered_label_rect, hud_occlusions)
+					_check(has_label_pixels,
+						"map-label glyphs appear in the rendered %s %dx%d image" % [
+							display_mode, render_resolution.x, render_resolution.y])
+			if "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless" \
+					and display_mode in ["borderless", "fullscreen"]:
+				var output_directory := ProjectSettings.globalize_path(SCREENSHOT_DIR)
+				var filename := "game-hud-render-%s-%dx%d.png" % [
+					display_mode, render_resolution.x, render_resolution.y]
+				var output_path := output_directory.path_join(filename)
+				var directory_error := DirAccess.make_dir_recursive_absolute(output_directory)
+				_check(directory_error == OK and rendered_image.save_png(output_path) == OK,
+					"capture actual %s render at %dx%d" % [
+						display_mode, render_resolution.x, render_resolution.y])
+
+			var population_button: Button = main.map_mode_selector.get_mode_button(
+				MapModeControllerScript.Mode.POPULATION)
+			var population_button_position: Vector2 = window.get_final_transform() \
+				* population_button.get_global_rect().get_center()
+			_push_embedder_click(window, population_button_position)
+			await _settle(2)
+			_check(main.map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION,
+				"mouse reaches the map mode button through %s viewport scaling" % display_mode)
+			var administrative_button: Button = main.map_mode_selector.get_mode_button(
+				MapModeControllerScript.Mode.ADMINISTRATIVE)
+			var administrative_button_position: Vector2 = window.get_final_transform() \
+				* administrative_button.get_global_rect().get_center()
+			_push_embedder_click(window, administrative_button_position)
+			await _settle(2)
+			_check(main.map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.ADMINISTRATIVE,
+				"mouse returns to the administrative map through %s viewport scaling" % display_mode)
+
+			var map_local_point: Vector2 = main.camera.size * 0.5
+			var expected_region_id: String = main.selection_controller.get_hit_tester().find_region(
+				main.camera.screen_to_map(map_local_point))
+			if main.renderer.is_country_view() and not expected_region_id.is_empty():
+				var country_id: String = main.selection_controller.get_hit_tester().get_region_country_id(expected_region_id)
+				expected_region_id = "ADM0-" + country_id
+			var map_viewport_point: Vector2 = main.camera.get_global_transform_with_canvas() * map_local_point
+			var map_embedder_point: Vector2 = window.get_final_transform() * map_viewport_point
+			_push_embedder_click(window, map_embedder_point)
+			await _settle(2)
+			_check(not expected_region_id.is_empty()
+				and main.selection_controller.get_selected_region_id() == expected_region_id,
+				"map selection follows the scaled mouse position in %s mode" % display_mode)
+			main.selection_controller.get_selection_state().clear()
+			await _settle(1)
+
+	flow._apply_display_preferences(original_graphics)
+	main.map_mode_controller.set_mode(original_map_mode)
+	main.map_label_layer.set_country_view(original_label_country_view)
+	main.camera.restore_view(original_camera_position, original_camera_zoom)
+	await _settle(3)
 
 
 func _page_text(flow) -> String:

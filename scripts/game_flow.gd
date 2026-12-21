@@ -1235,6 +1235,9 @@ func _apply_display_window(window_mode: String, resolution: Vector2i) -> void:
 	var root_window := get_tree().root
 	if root_window != null:
 		root_window.content_scale_size = resolution
+		root_window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT \
+			if window_mode in ["borderless", "fullscreen"] \
+			else Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	if window_mode == "fullscreen":
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
