@@ -1,5 +1,7 @@
 # Zapis i odczyt kampanii
 
+Aktualne zasady katalogu zapisów znajdują się w [SAVE_CATALOG.md](SAVE_CATALOG.md).
+
 ## Zakres i granice
 
 Zapis kampanii jest niezależnym od scen formatem danych. `SimulationEngine.export_save_state()` udostępnia kontrolowaną migawkę, a `restore_save_state()` waliduje i zatwierdza pełną paczkę aktywnych regionów. `SaveGameSnapshot`, `SaveGameCodec`, `SaveGameValidator`, `SaveGameRepository` i `SaveGameService` rozdzielają przygotowanie danych, kodowanie, walidację, pliki i koordynację. UI nie odczytuje pól prywatnych silnika.
@@ -46,7 +48,7 @@ Migawka raportu zapisywana jest w opcjonalnym polu `monthly_report_state`: wersj
 
 ## Bezpieczny zapis i kopie
 
-Sloty znajdują się w `user://saves/`: `slot_01`, `slot_02`, `slot_03` i `quicksave`, każdy z najwyżej jedną kopią `.bak`. Nazwa kampanii jest wyłącznie metadaną i nigdy nie tworzy ścieżki.
+Pliki legacy w katalogu user://saves/: slot_01, slot_02, slot_03 i quicksave nadal są rozpoznawane wraz z kopiami .bak. Nowe kampanie ręczne i autosave’y opisuje [SAVE_CATALOG.md](SAVE_CATALOG.md); nazwa kampanii nie tworzy ścieżki.
 
 Repository zapisuje plik `.tmp` w tym samym katalogu, zamyka go, ponownie parsuje i sprawdza checksumę. Dopiero wtedy kopiuje poprzedni poprawny plik do `.bak`, zastępuje plik główny i weryfikuje wynik. Zapis przez `SaveGameService` sprawdza przed kopiowaniem również semantykę stanu na odizolowanym silniku; strukturalnie poprawny, lecz domenowo błędny plik nie nadpisze backupu. Wadliwy plik główny nie zastępuje poprawnego backupu. Odczyt najpierw sprawdza dokument główny oraz kopię, a gdy może użyć backupu, pokazuje jego metadane i wymaga świadomego potwierdzenia gracza. Brak lub uszkodzenie pliku głównego nie powoduje automatycznego odtworzenia backupu. Operacje używają `DirAccess` i ścieżek absolutnych Godota, także na Windows.
 

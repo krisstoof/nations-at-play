@@ -3,13 +3,6 @@ extends Control
 const MainScene = preload("res://scenes/main.tscn")
 const SaveRepository = preload("res://scripts/save/save_game_repository.gd")
 
-const SAVE_SLOTS := ["slot_01", "slot_02", "slot_03", "quicksave"]
-const SAVE_SLOT_LABELS := {
-	"slot_01": "Zapis ręczny 1",
-	"slot_02": "Zapis ręczny 2",
-	"slot_03": "Zapis ręczny 3",
-	"quicksave": "Szybki zapis",
-}
 const MAIN_MENU_TITLE := "NATIONS AT PLAY"
 const PROJECT_REPOSITORY := "https://github.com/krisstoof/nations-at-play"
 
@@ -31,6 +24,8 @@ var _continue_button: Button
 var _exit_confirmation: ConfirmationDialog
 var _discard_button: Button
 var _load_confirmation: ConfirmationDialog
+var _delete_confirmation: ConfirmationDialog
+var _pending_delete_save_id := ""
 var _save_before_load_button: Button
 
 
@@ -95,6 +90,14 @@ func _build_confirmations() -> void:
 	_load_confirmation.custom_action.connect(_on_load_custom_action)
 	_load_confirmation.canceled.connect(_on_load_canceled)
 	add_child(_load_confirmation)
+
+	_delete_confirmation = ConfirmationDialog.new()
+	_delete_confirmation.title = "Usuń zapis"
+	_delete_confirmation.get_ok_button().text = "Usuń"
+	_delete_confirmation.get_cancel_button().text = "Anuluj"
+	_delete_confirmation.confirmed.connect(_confirm_delete_save)
+	_delete_confirmation.canceled.connect(func(): _pending_delete_save_id = "")
+	add_child(_delete_confirmation)
 
 
 func _show_page(title: String, subtitle: String, width: float = 680.0) -> VBoxContainer:
@@ -223,8 +226,8 @@ func _button_style(fill: Color, border: Color) -> StyleBoxFlat:
 
 
 func _has_save_candidate() -> bool:
-	for slot in SAVE_SLOTS:
-		if _save_repository.slot_metadata(slot).get("available", false):
+	for record in _save_repository.list_saves():
+		if record.get("available", false):
 			return true
 	return false
 
@@ -249,7 +252,11 @@ func continue_latest_save() -> void:
 		_discard_main()
 		_show_main_page("Nie znaleziono poprawnego i zgodnego zapisu. Żaden plik nie został zmieniony.")
 		return
-	var result: Dictionary = _main.restore_campaign(str(latest.slot), true)
+	if latest.get("recovery_required", false):
+		_show_load_page()
+		_request_load(str(latest.save_id), true)
+		return
+	var result: Dictionary = _main.restore_campaign(str(latest.save_id), false)
 	if not result.get("success", false):
 		_discard_main()
 		_show_main_page("Nie udało się wczytać kampanii. Istniejące zapisy pozostały bez zmian.")
@@ -273,50 +280,104 @@ func _show_load_page(notice: String = "") -> void:
 	_current_page = "load"
 	_overlay.show()
 	var column := _show_page("WCZYTAJ KAMPANIĘ",
-		"Wybierz zapis. Niepoprawna kampania nie zmieni bieżącego stanu gry.", 760.0)
-	for state in _main.get_save_slot_states():
+		"Wybierz kampanię. Szczegóły listy pochodzą z metadanych zapisów.", 860.0)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 400)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(scroll)
+	var records_column := VBoxContainer.new()
+	records_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	records_column.add_theme_constant_override("separation", 8)
+	scroll.add_child(records_column)
+	var records: Array[Dictionary] = _main.get_save_records()
+	if records.is_empty():
+		_add_note(records_column, "Nie ma jeszcze zapisanych kampanii.")
+	for record in records:
+		var card := PanelContainer.new()
+		card.custom_minimum_size.y = 92.0
+		card.add_theme_stylebox_override("panel", _button_style(Color("#111e2f"), Color("#34475f")))
+		records_column.add_child(card)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
+		card.add_child(row)
+		var thumbnail := TextureRect.new()
+		thumbnail.custom_minimum_size = Vector2(136, 76)
+		thumbnail.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		thumbnail.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		row.add_child(thumbnail)
+		var image: Image = _main.get_save_thumbnail(str(record.save_id))
+		var has_thumbnail := image != null and not image.is_empty()
+		thumbnail.texture = ImageTexture.create_from_image(image) if has_thumbnail else _fallback_save_thumbnail()
+		thumbnail.tooltip_text = "Miniatura zapisu" if has_thumbnail else "Miniatura niedostępna — podgląd zastępczy"
+		var fallback_label := Label.new()
+		fallback_label.text = "PODGLĄD MAPY"
+		fallback_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		fallback_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		fallback_label.add_theme_font_size_override("font_size", 11)
+		fallback_label.visible = not has_thumbnail
+		thumbnail.add_child(fallback_label)
+		fallback_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var info := Label.new()
-		info.text = _save_state_label(state)
+		info.text = _save_state_label(record)
 		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.custom_minimum_size.x = 390.0
 		row.add_child(info)
 		var load_button := Button.new()
 		load_button.text = "Wczytaj"
-		load_button.disabled = not state.get("success", false)
+		load_button.disabled = not record.get("available", false)
 		load_button.custom_minimum_size = Vector2(100.0, 42.0)
-		load_button.pressed.connect(_request_load.bind(str(state.slot), bool(state.recovery_required)))
+		load_button.pressed.connect(_request_load.bind(str(record.save_id), bool(record.get("recovery_available", false))))
 		row.add_child(load_button)
-		column.add_child(row)
+		var delete_button := Button.new()
+		delete_button.text = "Usuń"
+		delete_button.custom_minimum_size = Vector2(72.0, 42.0)
+		delete_button.pressed.connect(_request_delete_save.bind(str(record.save_id)))
+		row.add_child(delete_button)
 	if not notice.is_empty():
 		_add_note(column, notice, true)
-	else:
-		_add_note(column, "Kopia bezpieczeństwa jest dostępna do świadomego odzyskania. Uszkodzony zapis główny pozostaje na dysku.")
+	_add_note(column, "Wersja, państwo, data gry i miniatura są odczytywane bez odtwarzania kampanii.")
 	_add_menu_button(column, "Wróć", Callable(self, "_back_from_load_page"), false, "BackButton")
 
 
+func _fallback_save_thumbnail() -> Texture2D:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color("#142338"))
+	gradient.set_color(1, Color("#31465b"))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.width = 320
+	texture.height = 180
+	texture.fill_from = Vector2(0.0, 0.0)
+	texture.fill_to = Vector2(1.0, 1.0)
+	return texture
+
+
 func _save_state_label(state: Dictionary) -> String:
-	var slot := str(state.get("slot", ""))
-	var label: String = str(SAVE_SLOT_LABELS.get(slot, slot))
-	if not state.get("success", false):
-		if state.get("main_state", "missing") == "missing" \
-				and state.get("backup_state", "missing") == "missing":
-			return label + " — pusty"
-		if state.get("main_state", "") in ["corrupt", "invalid"]:
-			return label + " — zapis uszkodzony lub niezgodny"
-		return label + " — brak zgodnego zapisu"
 	var metadata: Dictionary = state.get("metadata", {})
-	var details := "%s — %s, %s, %s" % [label,
-		str(metadata.get("save_name", "Kampania")),
-		str(metadata.get("country_id", "")), str(metadata.get("game_date", ""))]
-	if state.get("recovery_required", false):
-		details += " — poprawna kopia bezpieczeństwa"
+	var kind_names := {"manual": "Zapis ręczny", "quick": "Szybki zapis", "autosave": "Autosave"}
+	var details := "%s — %s · państwo %s · data gry %s · wersja %s · format %s" % [
+		str(kind_names.get(state.get("kind", "manual"), "Zapis")),
+		str(state.get("save_name", metadata.get("save_name", "Kampania"))),
+		str(state.get("country_id", metadata.get("country_id", "—"))),
+		str(state.get("game_date", metadata.get("game_date", "—"))),
+		str(state.get("app_version", metadata.get("app_version", "unknown"))),
+		str(state.get("format_version", metadata.get("format_version", "1")))]
+	if state.get("recovery_available", false):
+		details += " · dostępna kopia .bak"
+	elif not state.get("available", false):
+		details += " · zapis uszkodzony"
+	var modified := str(state.get("modified_utc", metadata.get("modified_utc", "")))
+	if not modified.is_empty():
+		details += " · zapis %s" % modified
 	return details
 
 
 func _request_load(slot: String, recovery_required: bool) -> void:
+	var prepared: Dictionary = _main.prepare_campaign_load(slot)
+	if not prepared.get("success", false):
+		_show_load_page("Nie można przygotować zapisu. Pozostałe kampanie są nadal dostępne.")
+		return
+	recovery_required = bool(prepared.get("recovery_required", false))
 	_pending_load_slot = slot
 	_pending_load_recovery = recovery_required
 	var has_unsaved_changes: bool = _campaign_active and _main != null and _main.has_unsaved_changes()
@@ -339,6 +400,37 @@ func _request_load(slot: String, recovery_required: bool) -> void:
 		_save_before_load_button.grab_focus()
 	else:
 		_load_confirmation.get_ok_button().grab_focus()
+
+
+func _request_delete_save(save_id: String) -> void:
+	var repository = _main._save_service.repository if _main != null else _save_repository
+	var record: Dictionary = repository.find_save(save_id)
+	if record.is_empty():
+		_show_load_page("Nie znaleziono zapisu. Lista została odświeżona.")
+		return
+	var metadata: Dictionary = record.get("metadata", {})
+	var save_name := str(metadata.get("save_name", record.get("save_name", "Kampania")))
+	var save_date := str(metadata.get("game_date", record.get("game_date", "")))
+	_pending_delete_save_id = save_id
+	var detail := "Usunąć zapis „%s”" % save_name
+	if not save_date.is_empty():
+		detail += " z dnia %s" % save_date
+	if record.get("backup_available", false):
+		detail += " wraz z kopią .bak"
+	_delete_confirmation.dialog_text = detail + "?"
+	_delete_confirmation.popup_centered()
+	_delete_confirmation.get_ok_button().grab_focus()
+
+
+func _confirm_delete_save() -> void:
+	var save_id := _pending_delete_save_id
+	_pending_delete_save_id = ""
+	if save_id.is_empty():
+		return
+	var repository = _main._save_service.repository if _main != null else _save_repository
+	var result: Dictionary = repository.delete_save(save_id)
+	_show_load_page("Zapis usunięto." if result.get("success", false) \
+		else "Nie udało się usunąć zapisu.")
 
 
 func _confirm_load() -> void:

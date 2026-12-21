@@ -70,6 +70,7 @@ var _notice_layout_count := 0
 var _label_layout_flush_count := 0
 var _save_service: SaveGameService
 var _save_panel: SaveGamePanel
+var _cached_save_thumbnail: Image
 var _save_compatibility := {}
 var _shell_menu_open := false
 var _campaign_dirty := false
@@ -340,7 +341,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_save_panel.name = "SaveGamePanel"
 	add_child(_save_panel)
 	_save_panel.configure(_save_service, simulation_engine, simulation_runner.clock,
-		_save_compatibility, Callable(self, "_capture_view_state"), Callable(self, "_restore_view_state"))
+		_save_compatibility, Callable(self, "_capture_view_state"),
+		Callable(self, "_restore_view_state"), Callable(self, "_capture_save_thumbnail"))
 	_save_panel.menu_visibility_changed.connect(_on_save_menu_visibility_changed)
 	_save_panel.game_loaded.connect(_on_game_loaded)
 	_save_panel.game_saved.connect(_on_game_saved)
@@ -902,6 +904,16 @@ func _sync_monthly_country_report() -> void:
 func _on_month_closed(_summary: Dictionary) -> void:
 	_refresh_population_change()
 	_sync_monthly_country_report()
+	if _save_service == null or simulation_runner == null or simulation_runner.clock == null:
+		return
+	var autosave_name := "Autosave — %s" % simulation_engine.get_current_date()
+	var autosave := _save_service.save_autosave(simulation_engine,
+		simulation_runner.clock, autosave_name, _save_compatibility,
+		_capture_view_state(), true, _capture_save_thumbnail())
+	if autosave.get("success", false):
+		_set_campaign_dirty(false)
+	elif status != null:
+		status.show_warning("Nie udało się utworzyć autosave’u.", "Zapis automatyczny")
 
 
 func _show_monthly_report_region(region_id: String) -> void:
@@ -1049,6 +1061,20 @@ func _capture_view_state() -> Dictionary:
 		"legend_expanded": not map_mode_selector.is_collapsed()}
 
 
+func _capture_save_thumbnail() -> Image:
+	if _cached_save_thumbnail != null and not _cached_save_thumbnail.is_empty():
+		return _cached_save_thumbnail.duplicate()
+	if DisplayServer.get_name() == "headless":
+		return null
+	var viewport := get_viewport()
+	if viewport == null or viewport.get_texture() == null:
+		return null
+	var image := viewport.get_texture().get_image()
+	if image == null or image.is_empty():
+		return null
+	return image
+
+
 func _restore_view_state(view: Dictionary) -> void:
 	var selected_before := selection_controller.get_selected_region_id()
 	var preserve_action_target := region_info_controller.is_action_window_open()
@@ -1128,6 +1154,10 @@ func set_shell_menu_open(is_open: bool, resume_after_menu: Variant = null) -> vo
 		if not is_open and resume_after_menu is bool:
 			simulation_runner.clock.set_paused(not resume_after_menu)
 		return
+	if is_open:
+		_cached_save_thumbnail = _capture_save_thumbnail()
+	else:
+		_cached_save_thumbnail = null
 	_shell_menu_open = is_open
 	if is_open:
 		simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed otwarciem menu gry.")
@@ -1148,7 +1178,7 @@ func save_campaign_for_exit() -> Dictionary:
 		return {"success": false, "error": "GAME_NOT_READY"}
 	var result: Dictionary = _save_service.save("quicksave", simulation_engine,
 		simulation_runner.clock, "Szybki zapis", _save_compatibility,
-		_capture_view_state(), true)
+		_capture_view_state(), true, _capture_save_thumbnail())
 	if result.get("success", false):
 		_set_campaign_dirty(false)
 	return result
@@ -1172,27 +1202,53 @@ func get_save_slot_states() -> Array[Dictionary]:
 	return states
 
 
+func get_save_records() -> Array[Dictionary]:
+	if _save_service == null:
+		return []
+	return _save_service.repository.list_saves()
+
+
+func get_save_thumbnail(save_id: String) -> Image:
+	if _save_service == null:
+		return null
+	return _save_service.repository.load_thumbnail(save_id)
+
+
 func find_latest_valid_save() -> Dictionary:
-	var latest: Dictionary = {}
-	var latest_timestamp := ""
-	for state in get_save_slot_states():
-		if not state.get("success", false):
+	for record in get_save_records():
+		if not record.get("available", false):
 			continue
-		var metadata: Dictionary = state.get("metadata", {})
-		var timestamp := str(metadata.get("modified_utc", metadata.get("created_utc", "")))
-		if timestamp.is_empty():
-			timestamp = str(metadata.get("game_date", ""))
-		if latest.is_empty() or timestamp > latest_timestamp:
-			latest = state.duplicate(true)
-			latest_timestamp = timestamp
-	return latest
+		var prepared := _save_service.prepare_load_save(str(record.save_id),
+			simulation_engine, _save_compatibility)
+		if not prepared.get("success", false):
+			continue
+		var latest := record.duplicate(true)
+		latest["success"] = true
+		latest["recovery_required"] = prepared.get("recovery_required", false)
+		latest["main_state"] = prepared.get("main_state", record.get("main_state", "missing"))
+		latest["backup_state"] = prepared.get("backup_state", record.get("backup_state", "missing"))
+		return latest
+	return {}
+
+
+func prepare_campaign_load(save_id: String) -> Dictionary:
+	if not is_campaign_ready():
+		return {"success": false, "error": "GAME_NOT_READY"}
+	if save_id in ["slot_01", "slot_02", "slot_03", "quicksave"]:
+		return _save_service.prepare_load(save_id, simulation_engine, _save_compatibility)
+	return _save_service.prepare_load_save(save_id, simulation_engine, _save_compatibility)
 
 
 func restore_campaign(slot: String, allow_backup_recovery: bool = false) -> Dictionary:
 	if not is_campaign_ready():
 		return {"success": false, "error": "GAME_NOT_READY"}
-	var result: Dictionary = _save_service.restore(slot, simulation_engine,
-		simulation_runner.clock, _save_compatibility, allow_backup_recovery)
+	var result: Dictionary
+	if slot in ["slot_01", "slot_02", "slot_03", "quicksave"]:
+		result = _save_service.restore(slot, simulation_engine,
+			simulation_runner.clock, _save_compatibility, allow_backup_recovery)
+	else:
+		result = _save_service.restore_save(slot, simulation_engine,
+			simulation_runner.clock, _save_compatibility, allow_backup_recovery)
 	if not result.get("success", false):
 		return result
 	_restore_view_state(result.get("view", {}))
@@ -1242,7 +1298,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_F5:
 		var result: Dictionary = _save_service.save("quicksave", simulation_engine, simulation_runner.clock,
-			"Szybki zapis", _save_compatibility, _capture_view_state())
+			"Szybki zapis", _save_compatibility, _capture_view_state(), null,
+			_capture_save_thumbnail())
 		if result.get("success", false):
 			_set_campaign_dirty(false)
 		status.show_warning("Gra została zapisana." if result.success else "Nie udało się zapisać gry.",
@@ -1305,6 +1362,7 @@ func _on_save_menu_visibility_changed(is_open: bool) -> void:
 
 
 func _on_game_loaded() -> void:
+	_cached_save_thumbnail = null
 	_set_campaign_dirty(false)
 	if simulation_runner != null:
 		simulation_runner.synchronize_after_load()
