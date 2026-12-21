@@ -4,6 +4,8 @@
 
 ## Milestones
 
+Plan synchronizacji obejmuje M2.3 „Grywalność Polski” (#107–#112 i #121) oraz M3.1 „Pierwsza kadencja” (#128–#139). Oba etapy pozostają bez daty. Odbiór M3.1 po #54 opisuje [#139](https://github.com/krisstoof/nations-at-play/issues/139).
+
 Po scaleniu zmiany tools/release/milestones.py do main workflow „Synchronizuj milestones” tworzy brakujące etapy i przypisuje wskazane zadania, także ukończone. #52 jest wspólnym indeksem i pozostaje bez przypisania. Skrypt nie przenosi zadań z innych etapów, nie otwiera ponownie zamkniętych etapów i zachowuje ręcznie ustawione terminy spoza poprzedniego planu. Dla aktywnych etapów aktualizuje poprzednie daty M2 i M3 oraz pusty termin M4 zgodnie z #52. Konflikty wymagają przeglądu logu. Ponowienie jest bezpieczne.
 
 W Actions można uruchomić podgląd ręcznie na main. Pole apply włącza zapis z uprawnieniem issues: write. Alternatywnie po zalogowaniu w GitHub CLI uruchom z katalogu repozytorium:

@@ -9,6 +9,7 @@ Gracz zarządza terytoriami, ludnością i instytucjami poprzez decyzje strategi
 > **Status:** prototyp M2. Pierwsza pętla rozgrywki obejmuje zegar, inwestycje, gospodarkę, migrację i wersjonowany zapis kampanii. Wartości balansu pozostają parametrami scenariusza.
 
 ## Wizja
+- W planowanej [kampanii politycznej M3.1](https://github.com/krisstoof/nations-at-play/issues/139) wybierzesz kraj, gotową lub własną partię i program. Po zwycięstwie rozpoczniesz kolejną kadencję. Utrata władzy zakończy kampanię. Gra swobodna pozostanie dostępna.
 - Mapa 2D rzeczywistej Ziemi: państwa → regiony pierwszego poziomu → powiaty / jednostki lokalne (tam, gdzie dane są dostępne).
 - Płynny zoom i przesuwanie mapy; wybór obszaru i podgląd liczby mieszkańców oraz statystyk.
 - Warstwy tematyczne: administracyjna, ludność, gospodarka, infrastruktura, polityka, dyplomacja, wojna.

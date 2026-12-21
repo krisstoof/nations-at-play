@@ -7,8 +7,10 @@ REPO = "krisstoof/nations-at-play"
 PLAN = [
     ("M2", "v0.1.0", "Polska", [15,16,17,18,19,20,21,53], "2026-12-17"),
     ("M2.1", "v0.1.1", "Skutki decyzji i tempo gry", list(range(77, 85)), None),
-    ("M2.2", "v0.1.2", "Menu, zapisy i ustawienia", [85, 86, 87], None),
-    ("M3", "v0.2.0", "Europa", [22,23,24,25,26,27,28,54,88], "2026-12-23"),
+    ("M2.2", "v0.1.2", "Menu, zapisy i ustawienia", [117, 118, 119, 120, 85, 86, 87], None),
+    ("M2.3", "v0.1.3", "Grywalność Polski", [107, 121, 108, 109, 110, 111, 112], None),
+    ("M3", "v0.2.0", "Europa", [22,23,24,25,26,27,28,54,88,104,105,106], "2026-12-23"),
+    ("M3.1", "v0.2.1", "Pierwsza kadencja", list(range(128, 140)), None),
     ("M4", "v0.3.0", "Gospodarka i przemysł", list(range(55,61)), "2027-01-08"),
     ("M5", "v0.4.0", "Ludność i miasta", [61], None),
     ("M6", "v0.5.0", "Polityka", [62], None),
