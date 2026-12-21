@@ -22,4 +22,4 @@ Automatyczne pauzy dotyczą utraty fokusu, ukończenia inwestycji i rozpoczęcia
 
 ## Weryfikacja
 
-Test `tests/settings/run_user_preferences_tests.gd` sprawdza wartości domyślne, zapis i ponowne wczytanie przez nowy obiekt, walidację konfliktów skrótów, aktywny `InputMap`, reset oraz bezpieczny odczyt uszkodzonej konfiguracji. Test przepływu UI sprawdza zakładki Ekran, Mapa, Sterowanie i Pauzy, potwierdzanie oraz cofanie podglądu trybu ekranu, a także obecność skrótów i typów pauz.
+Test `tests/settings/run_user_preferences_tests.gd` sprawdza wartości domyślne, zapis i ponowne wczytanie przez nowy obiekt, walidację konfliktów skrótów, aktywny `InputMap`, reset oraz bezpieczny odczyt uszkodzonej konfiguracji. Test przepływu UI sprawdza zakładki Ekran, Mapa, Sterowanie i Pauzy, potwierdzanie oraz cofanie podglądu trybu ekranu, zachowanie preferencji przy wczytaniu innego zapisu kampanii, a także obecność skrótów i typów pauz.

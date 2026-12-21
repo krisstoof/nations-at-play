@@ -314,10 +314,24 @@ func _run() -> void:
 			"Continue skips the corrupt newer save and finds the older compatible save")
 		_check(FileAccess.file_exists(service.repository.slot_path("slot_02")),
 			"corrupt save remains on disk after Continue selection")
+		var map_preference_saved: bool = flow._preferences.set_map_value("labels", false) == OK
+		var scale_preference_saved: bool = flow._preferences.set_graphics_value("ui_scale", 1.1) == OK
+		flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
+		flow._apply_preferences_to_main()
 		await flow.continue_latest_save()
 		_check(flow._campaign_active and flow._current_page == "game"
 			and main.simulation_engine.get_current_date() == "2025-01-01",
 			"Continue restores the older valid campaign")
+		_check(map_preference_saved and scale_preference_saved
+			and not flow._preferences.get_settings().map.labels
+			and is_equal_approx(float(flow._preferences.get_graphics().ui_scale), 1.1)
+			and not main._user_preferences.map.labels
+			and is_equal_approx(main._user_ui_scale, 1.1),
+			"loading another campaign preserves confirmed preferences and reapplies them to the HUD")
+		flow._preferences.reset_to_defaults()
+		flow._preferences.apply_shortcuts()
+		flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
+		flow._apply_preferences_to_main()
 		_check(FileAccess.file_exists(service.repository.slot_path("slot_02")),
 			"Continue does not delete a corrupt save")
 	_check(FileAccess.file_exists(service.repository.slot_path("slot_03")),
