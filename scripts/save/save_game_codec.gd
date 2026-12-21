@@ -6,15 +6,16 @@ const MAX_NODES := 1000000
 
 
 static func encode(document: Dictionary) -> Dictionary:
-	var without_checksum := document.duplicate(true)
-	without_checksum.erase("checksum")
-	var canonical := _canonical_json(_pack_ints(without_checksum))
-	if canonical.is_empty():
+	var packed: Dictionary = _pack_ints(document)
+	packed.erase("checksum")
+	# The JSON reader can round a float differently from its in-memory value.
+	# Hash what the reader will see, then write the original numeric spelling.
+	var parsed: Variant = JSON.parse_string(JSON.stringify(packed, "", true, true))
+	if not parsed is Dictionary:
 		return {"success": false, "error": "INVALID_FORMAT"}
-	var digest := _sha256(canonical)
-	var output := document.duplicate(true)
-	output["checksum"] = {"algorithm": "SHA-256", "value": digest}
-	return {"success": true, "text": _canonical_json(_pack_ints(output))}
+	var digest := _sha256(JSON.stringify(parsed, "", true, true))
+	packed["checksum"] = {"algorithm": "SHA-256", "value": digest}
+	return {"success": true, "text": JSON.stringify(packed, "", true, true)}
 
 
 static func decode(text: String) -> Dictionary:

@@ -16,6 +16,8 @@ Ręczne kampanie nie mają limitu katalogowego. Nadpisanie i usunięcie wymagaj�
 
 Po zamknięciu miesiąca gra zapisuje autosave z datą gry w nazwie po zakończeniu bieżącej aktualizacji zegara. Limit produkcyjny wynosi 10 pozycji. Repository najpierw zapisuje i weryfikuje nowy plik, a dopiero po sukcesie usuwa najstarszy poprawny autosave razem z jego miniaturą, jeśli limit został przekroczony. Nieudany zapis nie zmienia wcześniejszego zestawu. Rotacja nie przegląda ani nie usuwa zapisów ręcznych i szybkiego zapisu.
 
+„Zapisz i wyjdź” oraz „Zapisz i wróć” zapisują kampanię do `quicksave`. Każde otwarcie dialogu pozwala potwierdzić zapis jeden raz. Gra kończy proces lub wraca do menu po potwierdzonym zapisie. Gdy zapis się nie powiedzie, kampania pozostaje w menu pauzy z niezapisanymi zmianami i kodem błędu. Gracz może ponownie otworzyć dialog po usunięciu przyczyny.
+
 ## Weryfikacja
 
 Testy `run_save_game_tests.gd`, `run_save_game_integration_tests.gd` oraz `run_game_flow_tests.gd` pokrywają cztery zapisy ręczne, powtórzone nazwy z polskimi znakami, sortowanie i skan legacy slotów, uszkodzony plik, miniaturę zastępczą, potwierdzenia nadpisania i usunięcia, rotację N+1, nieudany zapis oraz zachowanie backupu. Testy używają katalogów tymczasowych i izolowanej kopii projektu.
