@@ -55,7 +55,7 @@ Kolejność z [planu wydań #52](https://github.com/krisstoof/nations-at-play/is
 - [x] [#120](https://github.com/krisstoof/nations-at-play/issues/120) · P1 · Nazwy państw i poziomy widoku mapy przy oddaleniu
 - [ ] [#85](https://github.com/krisstoof/nations-at-play/issues/85) · P1 · Ekran startowy i menu pauzy
 - [ ] [#86](https://github.com/krisstoof/nations-at-play/issues/86) · P1 · Rozbudowana lista zapisów i rotacja autozapisów
-- [ ] [#87](https://github.com/krisstoof/nations-at-play/issues/87) · P1 · Ustawienia grafiki, mapy, skrótów i automatycznych pauz
+- [x] [#87](https://github.com/krisstoof/nations-at-play/issues/87) · P1 · Ustawienia grafiki, mapy, sterowania i automatycznych pauz
 
 ## M2.3 — Grywalność Polski · v0.1.3
 

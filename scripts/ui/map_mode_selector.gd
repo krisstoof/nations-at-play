@@ -102,6 +102,10 @@ func get_legend_panel() -> LegendPanel:
 	return _legend
 
 
+func set_change_animations_enabled(enabled: bool) -> void:
+	_animations.set_pressed_no_signal(enabled)
+
+
 func _update_legend_visibility() -> void:
 	_scroll.visible = not _collapsed and _active_mode != MapMode.Mode.ADMINISTRATIVE
 	_legend.visible = _scroll.visible

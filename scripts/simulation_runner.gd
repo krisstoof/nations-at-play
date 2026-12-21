@@ -16,6 +16,10 @@ var _event_target_region_name := ""
 var _event_target_dirty := true
 var _target_refresh_queued := false
 var _event_countdown_refresh_queued := false
+var _auto_pause_on_focus_lost := true
+var _auto_pause_on_investment_completed := false
+var _auto_pause_on_month_changed := false
+var _last_observed_month := ""
 
 
 func configure(engine, top_bar) -> Error:
@@ -23,12 +27,12 @@ func configure(engine, top_bar) -> Error:
 			["time_speed_2", KEY_2], ["time_speed_3", KEY_3],
 			["time_speed_4", KEY_4], ["time_speed_5", KEY_5],
 			["time_step", KEY_N], ["time_advance_event", KEY_E],
-			["toggle_event_journal", KEY_J]]:
+			["toggle_event_journal", KEY_J], ["map_home", KEY_HOME]]:
 		if not InputMap.has_action(binding[0]):
 			InputMap.add_action(binding[0])
-		var key := InputEventKey.new()
-		key.physical_keycode = binding[1]
-		if not InputMap.action_has_event(binding[0], key):
+		if InputMap.action_get_events(binding[0]).is_empty():
+			var key := InputEventKey.new()
+			key.physical_keycode = binding[1]
 			InputMap.action_add_event(binding[0], key)
 	clock = Clock.new()
 	var error := clock.configure(engine)
@@ -36,6 +40,7 @@ func configure(engine, top_bar) -> Error:
 		return error
 	_engine = engine
 	_country_id = engine.get_country_id()
+	_last_observed_month = _month_key(engine.get_current_date())
 	_top_bar = top_bar
 	engine.date_changed.connect(_on_date_changed)
 	engine.investment_started.connect(_on_investment_started)
@@ -62,6 +67,12 @@ func set_input_blocker(blocker: Callable) -> void:
 	_input_blocker = blocker
 
 
+func set_auto_pause_options(options: Dictionary) -> void:
+	_auto_pause_on_focus_lost = bool(options.get("focus_lost", true))
+	_auto_pause_on_investment_completed = bool(options.get("investment_completed", false))
+	_auto_pause_on_month_changed = bool(options.get("month_changed", false))
+
+
 func interrupt_event_scroll(message: String = "Przewijanie zatrzymano.") -> void:
 	if _event_active:
 		_stop_event_scroll(message)
@@ -79,6 +90,7 @@ func handle_escape() -> bool:
 func synchronize_after_load() -> void:
 	if clock == null or _engine == null or _top_bar == null:
 		return
+	_last_observed_month = _month_key(_engine.get_current_date())
 	_event_active = false
 	_event_target.clear()
 	_event_target_region_name = ""
@@ -120,7 +132,7 @@ func _process(delta: float) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and clock != null:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and clock != null and _auto_pause_on_focus_lost:
 		if _event_active:
 			_stop_event_scroll("Przewijanie zatrzymano po utracie fokusu.")
 		else:
@@ -348,6 +360,12 @@ func _count_word(count: int, singular: String, few: String, many: String) -> Str
 
 func _on_date_changed(date: String) -> void:
 	_top_bar.set_game_date(date)
+	var current_month := _month_key(date)
+	var month_changed := not _last_observed_month.is_empty() \
+		and not current_month.is_empty() and current_month != _last_observed_month
+	_last_observed_month = current_month
+	if month_changed and _auto_pause_on_month_changed:
+		_pause_for_automatic_event("Pauza automatyczna · rozpoczął się nowy miesiąc.")
 	if _event_countdown_refresh_queued:
 		return
 	_event_countdown_refresh_queued = true
@@ -365,7 +383,20 @@ func _on_investment_started(_order: Dictionary) -> void:
 
 func _on_investment_completed(_order: Dictionary) -> void:
 	_queue_event_target_refresh()
+	if _auto_pause_on_investment_completed:
+		_pause_for_automatic_event("Pauza automatyczna · ukończono inwestycję.")
 
 
 func _on_investment_report_created(_report: Dictionary) -> void:
 	_queue_event_target_refresh()
+
+
+func _pause_for_automatic_event(message: String) -> void:
+	if _event_active:
+		_stop_event_scroll(message)
+	elif clock != null:
+		clock.set_paused(true)
+
+
+func _month_key(date: String) -> String:
+	return date.substr(0, 7) if date.length() >= 7 else ""

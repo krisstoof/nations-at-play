@@ -14,6 +14,9 @@ const MapModeSpy = preload("res://tests/ui/map_mode_refresh_spy.gd")
 const InvestmentEngineSpy = preload("res://tests/ui/investment_engine_spy.gd")
 const InvestmentPanelSpy = preload("res://tests/ui/infrastructure_panel_spy.gd")
 const SimulationTests = preload("res://tests/simulation/run_simulation_tests.gd")
+const ACTION_WINDOW_TEST_RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1366, 768),
+	Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+const ACTION_WINDOW_TEST_SCALES := [0.8, 0.9, 1.0, 1.1, 1.2]
 const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(1366, 768)]
 
 var _checks := 0
@@ -47,6 +50,13 @@ func _region_detail(territory, field: String) -> Control:
 func _settle() -> void:
 	for frame in 5:
 		await process_frame
+
+
+func _await_layout_observation_frame() -> void:
+	if DisplayServer.get_name() == "headless":
+		await process_frame
+	else:
+		await RenderingServer.frame_post_draw
 
 
 func _run() -> void:
@@ -266,6 +276,7 @@ func _run() -> void:
 			await _verify_window_resize()
 	selection.select(region_id)
 	await _settle()
+	await _test_action_window_position_stability(viewport, main, region_id)
 	await _verify_three_click_investment(viewport, main, territory, region_id)
 	var investment = main.region_info_controller._infrastructure_panel
 	investment._scale_buttons[0].pressed.emit()
@@ -607,6 +618,67 @@ func _diag(stage: String, main) -> void:
 		main._event_journal_panel.get_reports().size(),
 		main._investment_notice.get_child_count(),
 		main.map_change_overlay._effects.size(), main._event_journal_panel._table.get_child_count()])
+
+
+func _test_action_window_position_stability(viewport: SubViewport, main, region_id: String) -> void:
+	var action_window: RegionActionWindow = main.region_action_window
+	var selection = main.selection_controller.get_selection_state()
+	var initial_viewport_size := viewport.size
+	var initial_ui_scale: float = main._user_ui_scale
+	var region = main.simulation_engine._catalog.get_region(region_id)
+	_check(region != null and not action_window.visible,
+		"investment action window is closed before its first campaign opening")
+	if region == null:
+		return
+
+	for resolution: Vector2i in ACTION_WINDOW_TEST_RESOLUTIONS:
+		viewport.size = resolution
+		for ui_scale: float in ACTION_WINDOW_TEST_SCALES:
+			main._user_ui_scale = ui_scale
+			main._on_main_resized()
+			await _settle()
+			action_window.set_region(region_id, region.name, true)
+			_check(action_window.open_for_region(region_id, region.name),
+				"action window opens at %s with UI scale %.1f" % [resolution, ui_scale])
+			await _await_layout_observation_frame()
+			var first_display_rect: Rect2 = action_window.get_global_rect()
+			await _await_layout_observation_frame()
+			_check(first_display_rect.is_equal_approx(action_window.get_global_rect()),
+				"action window does not jump after display at %s, UI scale %.1f" % [resolution, ui_scale])
+			_check(viewport.get_visible_rect().encloses(first_display_rect),
+				"first action window position is on screen at %s, UI scale %.1f" % [resolution, ui_scale])
+			for obstacle: Control in [main.get_node("TopBar"), main.map_mode_selector,
+				main.region_info_panel, main.get_node("MapScaleOverlay")]:
+				if obstacle.is_visible_in_tree():
+					_check(not first_display_rect.intersects(obstacle.get_global_rect()),
+						"first action window position avoids %s at %s, UI scale %.1f" % [
+							obstacle.name, resolution, ui_scale])
+
+			for reopen_index in 10:
+				action_window.close_window()
+				selection.select(region_id)
+				await _settle()
+				action_window.set_region(region_id, region.name, true)
+				_check(action_window.open_for_region(region_id, region.name),
+					"action window reopens cycle %d at %s, UI scale %.1f" % [
+						reopen_index + 1, resolution, ui_scale])
+				await _await_layout_observation_frame()
+				var reopen_rect: Rect2 = action_window.get_global_rect()
+				_check(first_display_rect.is_equal_approx(reopen_rect),
+					"action window position matches first opening after cycle %d at %s, UI scale %.1f" % [
+						reopen_index + 1, resolution, ui_scale])
+				await _await_layout_observation_frame()
+				_check(reopen_rect.is_equal_approx(action_window.get_global_rect()),
+					"action window position stays stable after reopen %d at %s, UI scale %.1f" % [
+						reopen_index + 1, resolution, ui_scale])
+		action_window.close_window()
+		selection.select(region_id)
+		await _settle()
+
+	main._user_ui_scale = initial_ui_scale
+	viewport.size = initial_viewport_size
+	main._on_main_resized()
+	await _settle()
 
 
 func _verify_three_click_investment(viewport: SubViewport, main, territory, region_id: String) -> void:

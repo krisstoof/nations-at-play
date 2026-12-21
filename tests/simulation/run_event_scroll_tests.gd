@@ -73,6 +73,7 @@ func _initialize() -> void:
 	_test_staggered_and_next_day_events()
 	_test_calendar_boundaries()
 	_test_lost_target_and_focus()
+	_test_auto_pause_options()
 	_test_invalid_target_and_missing_report()
 	print("Event scroll tests: %d failures" % failures)
 	quit(1 if failures else 0)
@@ -480,6 +481,47 @@ func _test_invalid_target_and_missing_report() -> void:
 	pair.top_bar.queue_free()
 	failed_pair.runner.queue_free()
 	failed_pair.top_bar.queue_free()
+
+
+func _test_auto_pause_options() -> void:
+	var engine := TestEngine.new()
+	var pair: Dictionary = make_runner(engine)
+	var runner: Runner = pair.runner
+	runner.set_auto_pause_options({"focus_lost": false})
+	runner.clock.set_paused(false)
+	runner._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not runner.clock.is_paused(), "disabled focus-loss pause keeps the clock running")
+	runner.set_auto_pause_options({"focus_lost": true})
+	runner._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(runner.clock.is_paused(), "enabled focus-loss pause stops the clock")
+
+	runner.set_auto_pause_options({"focus_lost": false, "month_changed": false})
+	runner.clock.set_paused(false)
+	runner._on_date_changed("2025-01-02")
+	check(not runner.clock.is_paused(), "disabled month-change pause leaves the clock running")
+	runner.set_auto_pause_options({"focus_lost": false, "month_changed": true})
+	runner._on_date_changed("2025-02-01")
+	check(runner.clock.is_paused(), "enabled month-change pause stops on the new month")
+	runner.set_auto_pause_options({"focus_lost": false, "month_changed": true})
+	engine.current_date = "2026-02-01"
+	runner.synchronize_after_load()
+	runner.clock.set_paused(false)
+	runner._on_date_changed("2026-02-02")
+	check(not runner.clock.is_paused(),
+		"loading a campaign resets the month-change pause baseline to its saved month")
+	runner._on_date_changed("2026-03-01")
+	check(runner.clock.is_paused(),
+		"month-change pause still triggers after the first loaded month")
+
+	runner.set_auto_pause_options({"focus_lost": false, "investment_completed": false})
+	runner.clock.set_paused(false)
+	runner._on_investment_completed({})
+	check(not runner.clock.is_paused(), "disabled investment pause leaves the clock running")
+	runner.set_auto_pause_options({"focus_lost": false, "investment_completed": true})
+	runner._on_investment_completed({})
+	check(runner.clock.is_paused(), "enabled investment pause stops after completion")
+	runner.queue_free()
+	pair.top_bar.queue_free()
 
 
 func _is_blocked(state: Dictionary) -> bool:

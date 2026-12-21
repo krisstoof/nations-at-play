@@ -62,6 +62,8 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 
 ### Sterowanie mapą
 
+Skrót Home oraz ustawienia mapy są dostępne w **Ustawienia → Sterowanie** i **Ustawienia → Mapa**.
+
 - Kółko myszy przybliża i oddala mapę względem położenia kursora. Widok początkowy skupia się na Polsce; oddal mapę do 1×, by zobaczyć Europę z nazwami państw i zewnętrznymi granicami ADM0. W tym widoku Polska ma jednolite wypełnienie, a granice i nazwy województw oraz powiatów są ukryte. Powyżej 1,65× wracają województwa; od 4× pojawiają się uproszczone granice powiatów, od 8× dokładniejszy wariant i pierwszeństwo nazw miast, a zoom sięga 24×.
 - Przytrzymaj prawy lub środkowy przycisk myszy i przeciągnij, aby przesunąć mapę.
 - Kliknij region lub państwo lewym przyciskiem, aby je wyróżnić; kliknięcie pustego miejsca czyści wybór. Państwa bez danych ADM1 lub ludności nadal można wybrać.
@@ -74,6 +76,8 @@ Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę g�
 - Escape anuluje aktywne przeciąganie; przy bezczynnej kamerze czyści zaznaczenie.
 
 ### Sterowanie symulacją
+
+Skróty można zmienić w **Ustawienia → Sterowanie**. Preferencje ekranu, mapy, sterowania i automatycznych pauz zapisują się osobno od kampanii; ten sam ekran ustawień jest dostępny z menu pauzy.
 
 - **Raport państwa** w Dzienniku pokazuje zamknięty miesiąc: zmiany produkcji modelowej, przepływy migracji, ukończone projekty i rozliczenie środków. Raport i przejście do regionu nie wymuszają pauzy.
 

@@ -26,6 +26,7 @@ var _count_label := Label.new()
 var _close_button := Button.new()
 var _layout_viewport_size := Vector2.ZERO
 var _layout_refresh_queued := false
+var _layout_ui_scale := 1.0
 var _refresh_queued := false
 var _refresh_count := 0
 var _row_update_count := 0
@@ -280,8 +281,9 @@ func close_panel() -> void:
 	hide()
 
 
-func layout_in_viewport(viewport_size: Vector2) -> void:
+func layout_in_viewport(viewport_size: Vector2, ui_scale: float = 1.0) -> void:
 	_layout_viewport_size = viewport_size
+	_layout_ui_scale = maxf(ui_scale, 0.01)
 	_apply_viewport_layout()
 
 
@@ -313,12 +315,15 @@ func _apply_viewport_layout() -> void:
 		if is_instance_valid(map_scale) and map_scale.visible:
 			safe_bottom = minf(safe_bottom, map_scale.get_global_rect().position.y - 8.0)
 	var available_height := maxf(0.0, safe_bottom - safe_top)
-	var panel_size := Vector2(minf(1120.0, viewport_size.x - 48.0), minf(700.0, available_height))
+	var available_width := maxf(0.0, viewport_size.x - 48.0)
+	var panel_size := Vector2(minf(1120.0, available_width / _layout_ui_scale),
+		minf(700.0, available_height / _layout_ui_scale))
 	panel_size.x = maxf(0.0, panel_size.x)
 	panel_size.y = maxf(0.0, panel_size.y)
+	custom_minimum_size = panel_size
 	size = panel_size
-	position = Vector2((viewport_size.x - panel_size.x) * 0.5,
-		safe_top + (available_height - panel_size.y) * 0.5)
+	position = Vector2((viewport_size.x - panel_size.x * _layout_ui_scale) * 0.5,
+		safe_top + (available_height - panel_size.y * _layout_ui_scale) * 0.5)
 
 
 func get_active_count() -> int:

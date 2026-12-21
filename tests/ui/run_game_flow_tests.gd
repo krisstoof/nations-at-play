@@ -2,13 +2,16 @@ extends SceneTree
 
 const GameFlowScene = preload("res://scenes/game_flow.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
-const SCREENSHOT_DIR := "res://artifacts/pr-86-save-catalog"
+const UserPreferencesScript = preload("res://scripts/settings/user_preferences.gd")
+const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
+const SCREENSHOT_DIR := "res://artifacts/pr-87-settings"
 
 var _checks := 0
 var _errors := 0
 var _empty_save_directory := ""
 var _test_directory := ""
 var _blocking_file := ""
+var _settings_config_path := ""
 
 
 func _initialize() -> void:
@@ -43,9 +46,63 @@ func _capture_screen(file_name: String, size: Vector2i = Vector2i(1600, 900)) ->
 	await _settle(2)
 
 
+func _push_embedder_click(viewport: Viewport, point: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = point
+		event.global_position = point
+		viewport.push_input(event, false)
+
+
+func _find_readable_map_label(main, viewport_rect: Rect2, top_bar_rect: Rect2) -> String:
+	for label_id in main.map_label_layer.get_visible_label_ids():
+		var label_rect: Rect2 = main.map_label_layer.get_label_rect(label_id)
+		if not viewport_rect.encloses(label_rect) or top_bar_rect.intersects(label_rect):
+			continue
+		var overlaps_map_overlay := false
+		for exclusion in main.map_label_layer._active_exclusions:
+			if exclusion.intersects(label_rect):
+				overlaps_map_overlay = true
+				break
+		if not overlaps_map_overlay:
+			return label_id
+	return ""
+
+
+func _rendered_label_has_text_pixels(image: Image, label_rect: Rect2,
+		rendered_label_rect: Rect2, occlusions: Array[Rect2]) -> bool:
+	if image.is_empty():
+		return false
+	var label_scan_rect := Rect2(label_rect.position - Vector2(32.0, 192.0),
+		label_rect.size + Vector2(64.0, 384.0))
+	var rendered_scan_rect := Rect2(rendered_label_rect.position - Vector2(32.0, 192.0),
+		rendered_label_rect.size + Vector2(64.0, 384.0))
+	var scan_rect := label_scan_rect.merge(rendered_scan_rect).intersection(
+		Rect2(Vector2.ZERO, Vector2(image.get_size())))
+	if not scan_rect.has_area():
+		return false
+	var text_pixel_count := 0
+	for y in range(floori(scan_rect.position.y), ceili(scan_rect.end.y)):
+		for x in range(floori(scan_rect.position.x), ceili(scan_rect.end.x)):
+			var pixel_position := Vector2(x + 0.5, y + 0.5)
+			var occluded := false
+			for exclusion in occlusions:
+				if exclusion.has_point(pixel_position):
+					occluded = true
+					break
+			if occluded:
+				continue
+			var pixel := image.get_pixel(x, y)
+			if pixel.r >= 0.72 and pixel.g >= 0.72 and pixel.b >= 0.72:
+				text_pixel_count += 1
+	return text_pixel_count >= 4
+
+
 func _run() -> void:
 	var flow = GameFlowScene.instantiate()
-	_empty_save_directory = "user://game-flow-empty-%d" % Time.get_ticks_usec()
+	_empty_save_directory = "res://.godot/game-flow-empty-%d" % Time.get_ticks_usec()
 	flow._save_repository.directory = _empty_save_directory
 	root.add_child(flow)
 	await _settle()
@@ -68,11 +125,53 @@ func _run() -> void:
 			and rect.end.x <= size.x and rect.end.y <= size.y,
 			"title card stays inside the %dx%d viewport" % [size.x, size.y])
 
+	_settings_config_path = "res://.godot/game-flow-preferences-%d.cfg" % Time.get_ticks_usec()
+	flow._preferences = UserPreferencesScript.new(_settings_config_path)
+	flow._preferences.load_from_disk()
+	flow._reset_settings_state_from_preferences()
+	flow._preferences.apply_shortcuts(flow._applied_settings)
+	flow._apply_graphics_preferences(flow._preferences.get_graphics(), true)
 	flow.open_settings_page()
 	await _settle()
+	var settings_tab_titles := []
+	for index in flow._settings_tabs.get_tab_count():
+		settings_tab_titles.append(flow._settings_tabs.get_tab_title(index))
 	_check(flow._current_page == "settings"
-		and _page_text(flow).contains("#87"),
-		"settings route clearly identifies the follow-up settings issue")
+		and settings_tab_titles == ["Ekran", "Mapa", "Sterowanie", "Pauzy"],
+		"settings are split into the four requested tabs")
+	_check(flow.find_child("Shortcut_time_pause", true, false) != null
+		and flow.find_child("AutoPause_month_changed", true, false) != null,
+		"shortcut and automatic pause controls are present in their tabs")
+	for tab_index in flow._settings_tabs.get_tab_count():
+		flow._settings_tabs.current_tab = tab_index
+		_check(flow.find_child("ApplySettingsButton", true, false) != null
+			and flow.find_child("CancelSettingsButton", true, false) != null
+			and flow.find_child("RestoreSettingsButton", true, false) != null,
+			"settings actions stay available from tab %d" % tab_index)
+	await _test_settings_scale_layout()
+	_check(flow._preferences.set_graphics_value("ui_scale", 1.0) == OK,
+		"restore default UI scale after settings matrix")
+	flow._reset_settings_state_from_preferences()
+	root.size = Vector2i(1600, 900)
+	await _settle(2)
+	flow.open_settings_page()
+	await _settle()
+	for mode_index in flow._settings_window_mode.item_count:
+		flow._settings_window_mode.select(mode_index)
+		flow._on_settings_window_mode_selected(mode_index)
+		_check(not flow._settings_resolution.disabled
+			and flow._edited_settings.graphics.window_mode == flow._settings_window_mode.get_item_metadata(mode_index),
+			"resolution selection stays enabled for display mode %s" % flow._settings_window_mode.get_item_metadata(mode_index))
+	flow._reset_settings_state_from_preferences()
+	flow._render_settings_page()
+	flow._settings_tabs.current_tab = 0
+	await _settle(2)
+	await _capture_screen("settings-display-1600.png")
+	await _capture_screen("settings-display-1920.png", Vector2i(1920, 1080))
+	flow._settings_tabs.current_tab = 2
+	await _settle()
+	await _capture_screen("settings-controls-1600.png")
+	await _capture_screen("settings-controls-1920.png", Vector2i(1920, 1080))
 	flow.open_credits_page()
 	await _settle()
 	_check(flow._current_page == "credits"
@@ -114,6 +213,9 @@ func _run() -> void:
 		and main._event_journal_panel.get_reports().is_empty(),
 		"fresh campaign starts on scenario date with no inherited reports")
 	_check(main.simulation_runner.clock.is_paused(), "new campaign starts paused")
+	await _test_actual_display_rendering(flow, main)
+	await _capture_screen("game-hud-1600.png")
+	await _capture_screen("game-hud-1920.png", Vector2i(1920, 1080))
 
 	flow._open_pause_menu()
 	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused()
@@ -123,6 +225,131 @@ func _run() -> void:
 		and pause_rect.end.x <= root.size.x and pause_rect.end.y <= root.size.y,
 		"pause menu stays inside the 1920x1080 viewport")
 	await _capture_screen("pause-menu-1600.png")
+	flow.open_settings_page()
+	await _settle()
+	var committed_display: Dictionary = flow._preferences.get_graphics()
+	var saved_before_display: Dictionary = flow._saved_settings.duplicate(true)
+	var preview_resolution := Vector2i(1280, 720)
+	var root_window := root as Window
+	for mode in UserPreferencesScript.WINDOW_MODES:
+		flow._apply_display_window(str(mode), preview_resolution)
+		_check(root_window.content_scale_size == preview_resolution,
+			"display mode %s uses the selected base resolution" % mode)
+		if DisplayServer.get_name() != "headless":
+			var expected_mode := DisplayServer.WINDOW_MODE_WINDOWED
+			if mode == "fullscreen":
+				expected_mode = DisplayServer.WINDOW_MODE_FULLSCREEN
+			var window_mode_matches: bool = DisplayServer.window_get_mode() == expected_mode
+			var borderless_matches: bool = mode == "fullscreen" or \
+				DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS) == (mode == "borderless")
+			_check(window_mode_matches and borderless_matches,
+				"display mode %s reaches its requested native window state (mode %d)" % [
+					mode, DisplayServer.window_get_mode()])
+	flow._apply_display_preferences(committed_display)
+	flow._edited_settings.graphics.resolution = preview_resolution
+	flow._render_settings_page()
+	flow._settings_apply_button.pressed.emit()
+	_check(flow._display_preview_active and flow._display_preview_remaining == 15
+		and flow._display_preview_timer.process_mode == Node.PROCESS_MODE_ALWAYS
+		and flow._settings_window_mode.disabled
+		and flow._settings_apply_button.text == "Zachowaj"
+		and flow.find_child("RevertDisplayButton", true, false) != null
+		and flow._applied_settings.graphics.resolution == preview_resolution
+		and flow._saved_settings.graphics.resolution == saved_before_display.graphics.resolution
+		and main.simulation_runner.clock.is_paused(),
+		"applying display changes starts a 15-second confirmation without changing saved settings (%s / %s / %s / %s / %s)" % [
+			flow._settings_window_mode.disabled,
+			flow._settings_apply_button.text,
+			flow.find_child("RevertDisplayButton", true, false) != null,
+			flow._applied_settings.graphics.resolution,
+			flow._saved_settings.graphics.resolution])
+	flow._settings_tabs.current_tab = 2
+	_check(flow._settings_apply_button.text == "Zachowaj"
+		and not flow._settings_apply_button.disabled
+		and flow.find_child("RevertDisplayButton", true, false) != null,
+		"display confirmation actions stay visible from another settings tab")
+	var attempted_mode_index := 0
+	for index in flow._settings_window_mode.item_count:
+		if flow._settings_window_mode.get_item_metadata(index) == "borderless":
+			attempted_mode_index = index
+	flow._settings_window_mode.select(attempted_mode_index)
+	flow._on_settings_window_mode_selected(attempted_mode_index)
+	_check(flow._settings_window_mode.disabled
+		and flow._settings_window_mode.get_item_metadata(flow._settings_window_mode.selected) == "windowed"
+		and flow._display_preview_mode == "windowed",
+		"window mode stays locked to the displayed preview until it is confirmed or reverted")
+	flow._rollback_display_preview("Testowe cofnięcie podglądu.")
+	_check(not flow._display_preview_active
+		and flow._preferences.get_graphics().resolution == committed_display.resolution
+		and flow._preferences.get_graphics().window_mode == committed_display.window_mode
+		and flow._applied_settings.graphics.resolution == committed_display.resolution
+		and flow._edited_settings.graphics.resolution == preview_resolution
+		and main.simulation_runner.clock.is_paused(),
+		"canceling the display preview restores applied settings and keeps the draft for another apply")
+	flow._settings_apply_button.pressed.emit()
+	for _tick in 14:
+		flow._on_display_preview_tick()
+	_check(flow._display_preview_active and flow._display_preview_remaining == 1,
+		"display preview remains available until the final confirmation second")
+	flow._on_display_preview_tick()
+	_check(not flow._display_preview_active
+		and flow._preferences.get_graphics().resolution == committed_display.resolution
+		and flow._preferences.get_graphics().window_mode == committed_display.window_mode
+		and flow._applied_settings.graphics.resolution == committed_display.resolution
+		and main.simulation_runner.clock.is_paused(),
+		"unconfirmed display preview rolls back after 15 seconds without advancing simulation")
+	flow._settings_apply_button.pressed.emit()
+	flow._settings_apply_button.pressed.emit()
+	_check(not flow._display_preview_active
+		and flow._preferences.get_graphics().resolution == preview_resolution
+		and flow._saved_settings.graphics.resolution == preview_resolution
+		and flow._preferences.get_graphics().window_mode == "windowed"
+		and main.simulation_runner.clock.is_paused(),
+		"confirming a display preview persists it while the campaign remains paused")
+	if committed_display.resolution != preview_resolution:
+		_check(flow._preferences.commit_display(str(committed_display.window_mode),
+			committed_display.resolution) == OK,
+			"restore isolated display preference after confirmation test")
+		flow._reset_settings_state_from_preferences()
+		flow._apply_graphics_preferences(flow._preferences.get_graphics(), true)
+	_check(flow._preferences.set_map_value("labels", false) == OK
+		and flow._preferences.set_shortcut_value("time_step", KEY_P).get("success", false),
+		"create custom saved settings for the restore-defaults regression")
+	flow._reset_settings_state_from_preferences()
+	flow._preferences.apply_shortcuts(flow._applied_settings)
+	flow._render_settings_page()
+	flow._settings_restore_button.pressed.emit()
+	_check(flow._edited_settings == UserPreferencesScript.default_settings()
+		and not flow._saved_settings.map.labels
+		and not flow._applied_settings.map.labels
+		and InputMap.action_get_events("time_step")[0].physical_keycode == KEY_P,
+		"restore defaults changes only the draft before Apply")
+	flow._apply_edited_settings()
+	_check(flow._preferences.get_settings() == UserPreferencesScript.default_settings()
+		and flow._saved_settings == UserPreferencesScript.default_settings()
+		and InputMap.action_get_events("time_step")[0].physical_keycode == KEY_N,
+		"Apply saves defaults and updates active shortcuts")
+	flow._set_map_preference("labels", false)
+	flow._back_from_information_page()
+	_check(flow._settings_leave_confirmation.visible and flow._current_page == "settings",
+		"leaving settings with unapplied changes asks what to do")
+	flow._settings_leave_confirmation.get_cancel_button().pressed.emit()
+	flow._settings_leave_confirmation.hide()
+	flow._cancel_settings_leave()
+	_check(flow._current_page == "settings" and flow._saved_settings.map.labels,
+		"staying in settings preserves the draft without saving it")
+	flow._back_from_information_page()
+	flow._settings_leave_confirmation.get_ok_button().pressed.emit()
+	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused(),
+		"applying from the leave confirmation saves the draft and returns to the paused campaign")
+	_check(not flow._saved_settings.map.labels and not flow._applied_settings.map.labels,
+		"leave confirmation applies and persists non-display settings")
+	flow.open_settings_page()
+	flow._set_map_preference("labels", true)
+	flow._settings_cancel_button.pressed.emit()
+	_check(flow._current_page == "pause" and not flow._saved_settings.map.labels
+		and not flow._applied_settings.map.labels,
+		"Anuluj discards the edited settings and leaves the prior saved value active")
 	var escape_key := InputEventKey.new()
 	escape_key.keycode = KEY_ESCAPE
 	escape_key.pressed = true
@@ -130,7 +357,7 @@ func _run() -> void:
 	_check(flow._current_page == "game" and not flow._overlay.visible
 		and main.simulation_runner.clock.is_paused(),
 		"Escape returns to an already paused campaign")
-	_test_directory = "user://game-flow-tests-%d" % Time.get_ticks_usec()
+	_test_directory = "res://.godot/game-flow-tests-%d" % Time.get_ticks_usec()
 	main._save_service.repository.directory = _test_directory
 	flow._open_pause_menu()
 	await flow.open_load_page()
@@ -142,22 +369,44 @@ func _run() -> void:
 	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused(),
 		"Escape leaves Load without changing the campaign")
 	flow.resume_campaign()
-	main.simulation_runner.clock.set_paused(false)
-	var speed_before_pause: int = main.simulation_runner.clock.get_speed()
+	var campaign_clock = main.simulation_runner.clock
+	campaign_clock.set_speed(3)
+	campaign_clock.set_paused(false)
+	var speed_before_pause: int = campaign_clock.get_speed()
 	var date_before_pause: String = main.simulation_engine.get_current_date()
-	flow._open_pause_menu()
-	var blocked_advance: Dictionary = main.simulation_runner.clock.advance(1.0)
+	var speed_three_advance: Dictionary = campaign_clock.advance(1.0)
+	var speed_three_steps: int = speed_three_advance.get("steps", 0)
+	var day_duration_usec: int = int(campaign_clock.export_save_state().get("day_usec", 0))
+	for _attempt in 8:
+		if day_duration_usec < 1 or campaign_clock.get_accumulated_usec() < day_duration_usec:
+			break
+		var catch_up: Dictionary = campaign_clock.advance(0.0)
+		if not catch_up.get("success", false):
+			break
+		speed_three_steps += int(catch_up.get("steps", 0))
+	var date_after_speed_three: String = main.simulation_engine.get_current_date()
+	var menu_button: Button = main.get_node("TopBar")._game_menu
+	_push_embedder_click(root, menu_button.get_global_rect().get_center())
+	await _settle(2)
+	_check(speed_three_advance.get("success", false)
+		and speed_three_steps == 7
+		and main.simulation_engine.get_current_date() != date_before_pause,
+		"maximum speed advances seven days before the menu is requested")
+	_check(flow._current_page == "pause" and main._shell_menu_open
+		and campaign_clock.is_paused() and campaign_clock.get_speed() == 3,
+		"TopBar Menu opens and pauses the campaign at maximum speed")
+	var blocked_advance: Dictionary = campaign_clock.advance(1.0)
 	_check(blocked_advance.get("steps", -1) == 0
-		and main.simulation_engine.get_current_date() == date_before_pause,
+		and main.simulation_engine.get_current_date() == date_after_speed_three,
 		"campaign time does not advance while the pause menu is open")
 	flow.resume_campaign()
-	_check(not main.simulation_runner.clock.is_paused()
-		and main.simulation_runner.clock.get_speed() == speed_before_pause,
+	_check(not campaign_clock.is_paused()
+		and campaign_clock.get_speed() == speed_before_pause,
 		"pause menu resumes a previously running campaign without changing speed")
 	flow._open_pause_menu()
 	flow.resume_campaign()
 	_check(not main.simulation_runner.clock.is_paused()
-		and main.simulation_engine.get_current_date() == date_before_pause,
+		and main.simulation_engine.get_current_date() == date_after_speed_three,
 		"repeated pause cycles do not add simulation days")
 
 	var service = main._save_service
@@ -185,9 +434,18 @@ func _run() -> void:
 			second_document.document)
 		var incompatible_saved: Dictionary = service.repository.save_document("slot_03",
 			incompatible_document.document)
-		_check(first_saved.get("success", false) and second_saved.get("success", false)
-			and incompatible_saved.get("success", false),
-			"older, newer, and incompatible save slots are written to an isolated test directory")
+		var saves_written: bool = bool(first_saved.get("success", false)) \
+			and bool(second_saved.get("success", false)) \
+			and bool(incompatible_saved.get("success", false))
+		_check(saves_written,
+			"older, newer, and incompatible save slots are written to an isolated test directory (%s / %s / %s)" %
+			[str(first_saved), str(second_saved), str(incompatible_saved)])
+		if not saves_written:
+			fixture.cleanup()
+			_cleanup_user_data()
+			print("Game-flow tests: %d passed, %d failed" % [_checks - _errors, _errors])
+			quit(1)
+			return
 		_check(service.repository.slot_metadata("slot_03").available,
 			"the newer incompatible save passes structural validation")
 		var latest: Dictionary = main.find_latest_valid_save()
@@ -227,10 +485,27 @@ func _run() -> void:
 			"Continue skips the corrupt newer save and finds the older compatible save")
 		_check(FileAccess.file_exists(service.repository.slot_path("slot_02")),
 			"corrupt save remains on disk after Continue selection")
+		var map_preference_saved: bool = flow._preferences.set_map_value("labels", false) == OK
+		var scale_preference_saved: bool = flow._preferences.set_graphics_value("ui_scale", 1.1) == OK
+		flow._reset_settings_state_from_preferences()
+		flow._preferences.apply_shortcuts(flow._applied_settings)
+		flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
+		flow._apply_preferences_to_main(flow._applied_settings)
 		await flow.continue_latest_save()
 		_check(flow._campaign_active and flow._current_page == "game"
-			and main.simulation_engine.get_current_date() == "2025-01-01",
+			and main.simulation_engine.get_current_date() == date_after_speed_three,
 			"Continue restores the older valid campaign")
+		_check(map_preference_saved and scale_preference_saved
+			and not flow._preferences.get_settings().map.labels
+			and is_equal_approx(float(flow._preferences.get_graphics().ui_scale), 1.1)
+			and not main._user_preferences.map.labels
+			and is_equal_approx(main._user_ui_scale, 1.1),
+			"loading another campaign preserves confirmed preferences and reapplies them to the HUD")
+		flow._preferences.reset_to_defaults()
+		flow._reset_settings_state_from_preferences()
+		flow._preferences.apply_shortcuts(flow._applied_settings)
+		flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
+		flow._apply_preferences_to_main(flow._applied_settings)
 		_check(FileAccess.file_exists(service.repository.slot_path("slot_02")),
 			"Continue does not delete a corrupt save")
 	_check(FileAccess.file_exists(service.repository.slot_path("slot_03")),
@@ -304,7 +579,7 @@ func _run() -> void:
 	flow._confirm_load()
 	flow._load_confirmation.hide()
 	await _settle()
-	_check(flow._campaign_active and main.simulation_engine.get_current_date() == "2025-01-01"
+	_check(flow._campaign_active and main.simulation_engine.get_current_date() == date_after_speed_three
 		and FileAccess.file_exists(service.repository.slot_path("quicksave")),
 		"confirmed load replaces the campaign after the previous state was saved")
 
@@ -340,7 +615,7 @@ func _run() -> void:
 	_check(flow._campaign_active and flow._main == main and main.has_unsaved_changes(),
 		"cancel keeps the unsaved campaign active")
 
-	_blocking_file = "user://game-flow-blocking-file-%d" % Time.get_ticks_usec()
+	_blocking_file = "res://.godot/game-flow-blocking-file-%d" % Time.get_ticks_usec()
 	var blocker := FileAccess.open(_blocking_file, FileAccess.WRITE)
 	if blocker != null:
 		blocker.store_string("block directory creation")
@@ -352,14 +627,154 @@ func _run() -> void:
 	await _settle()
 	_check(flow._campaign_active and flow._main == main and main.has_unsaved_changes(),
 		"failed exit save keeps the campaign and unsaved changes")
+	await _test_hud_scale_layout(main)
 
-	main._save_service.repository.directory = "user://saves"
+	main._save_service.repository.directory = _test_directory
 	_cleanup_user_data()
 	flow.queue_free()
 	await _settle()
 	fixture.cleanup()
 	print("Game-flow tests: %d passed, %d failed" % [_checks - _errors, _errors])
 	quit(1 if _errors else 0)
+
+
+func _test_actual_display_rendering(flow, main) -> void:
+	var window := root as Window
+	var original_graphics: Dictionary = flow._preferences.get_graphics()
+	var original_map_mode: int = main.map_mode_controller.get_current_mode()
+	var original_label_country_view: bool = main.map_label_layer._country_view
+	var original_camera_position: Vector2 = main.camera.camera_state.position
+	var original_camera_zoom: float = main.camera.camera_state.zoom
+	var render_resolutions: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1366, 768),
+		Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+	var display_modes: Array[String] = ["borderless", "fullscreen"]
+	for display_mode in display_modes:
+		for render_resolution in render_resolutions:
+			flow._apply_display_window(display_mode, render_resolution)
+			await _settle(4)
+			await create_timer(0.2).timeout
+			var render_texture: ViewportTexture = window.get_texture()
+			var rendered_image: Image
+			var actual_render_size: Vector2i = render_texture.get_size()
+			if DisplayServer.get_name() != "headless":
+				await RenderingServer.frame_post_draw
+				rendered_image = render_texture.get_image()
+				actual_render_size = rendered_image.get_size()
+			var expected_scale_mode := Window.CONTENT_SCALE_MODE_VIEWPORT \
+				if display_mode in ["borderless", "fullscreen"] \
+				else Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+			_check(window.content_scale_mode == expected_scale_mode
+				and actual_render_size == render_resolution
+				and (DisplayServer.get_name() == "headless" or not rendered_image.is_empty()),
+				"%s renders an actual %dx%d frame with scale mode %d (frame=%s)" % [
+					display_mode, render_resolution.x, render_resolution.y,
+					window.content_scale_mode, actual_render_size])
+			var map_center_for_fit: Vector2 = main.renderer.get_map_bounds().get_center()
+			var fit_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
+			var fit_zoom := original_camera_zoom
+			main.camera.restore_view(fit_center - map_center_for_fit \
+				* main.camera.camera_state.base_scale * fit_zoom, fit_zoom)
+
+			var viewport_rect := Rect2(Vector2.ZERO, Vector2(render_resolution))
+			var top_bar_rect: Rect2 = main._main_local_rect(main.get_node("TopBar"))
+			for hud_control in [main.get_node("TopBar"), main.map_mode_selector,
+					main.get_node("MapScaleOverlay"), main.region_info_panel]:
+				var hud_rect: Rect2 = main._main_local_rect(hud_control)
+				_check(viewport_rect.encloses(hud_rect),
+					"%s HUD remains inside the %dx%d rendered frame (%s)" % [
+						display_mode, render_resolution.x, render_resolution.y, hud_rect])
+			var readable_label_id := _find_readable_map_label(main, viewport_rect, top_bar_rect)
+			if readable_label_id.is_empty():
+				var map_center: Vector2 = main.renderer.get_map_bounds().get_center()
+				var label_zoom := 1.6
+				main.map_label_layer.set_country_view(false)
+				main.camera.restore_view(fit_center - map_center \
+					* main.camera.camera_state.base_scale * label_zoom, label_zoom)
+				await _settle(2)
+				await create_timer(0.2).timeout
+				main.map_label_layer.refresh_layout()
+				readable_label_id = _find_readable_map_label(main, viewport_rect, top_bar_rect)
+			_check(main.map_label_layer.visible and not readable_label_id.is_empty(),
+				"a map label stays visible outside HUD overlays at %s %dx%d" % [
+					display_mode, render_resolution.x, render_resolution.y])
+			if not readable_label_id.is_empty():
+				var map_label: Label = main.map_label_layer._labels[readable_label_id]
+				var map_label_rect: Rect2 = main.map_label_layer.get_label_rect(readable_label_id)
+				_check(not map_label.text.strip_edges().is_empty()
+					and viewport_rect.encloses(map_label_rect)
+					and map_label.get_theme_font_size("font_size") >= 12,
+					"visible map label text and placement remain legible at %s %dx%d" % [
+						display_mode, render_resolution.x, render_resolution.y])
+
+			if DisplayServer.get_name() != "headless":
+				await RenderingServer.frame_post_draw
+				rendered_image = render_texture.get_image()
+				_check(rendered_image.get_size() == render_resolution and not rendered_image.is_empty(),
+					"rendered image retains the requested dimensions after map-label layout")
+				if not readable_label_id.is_empty():
+					var pixel_rect: Rect2 = main.map_label_layer.get_label_rect(readable_label_id)
+					var rendered_label_rect: Rect2 = (main.map_label_layer._labels[readable_label_id] as Label).get_global_rect()
+					var hud_occlusions: Array[Rect2] = []
+					for hud_control in [main.get_node("TopBar"), main.map_mode_selector,
+							main.get_node("MapScaleOverlay"), main.region_info_panel,
+							main.status, main.region_action_window, main._event_journal_panel,
+							main._monthly_country_report_panel, main._active_investment_panel]:
+						if is_instance_valid(hud_control) and hud_control.is_visible_in_tree():
+							hud_occlusions.append(main._main_local_rect(hud_control))
+					var has_label_pixels := _rendered_label_has_text_pixels(rendered_image,
+						pixel_rect, rendered_label_rect, hud_occlusions)
+					_check(has_label_pixels,
+						"map-label glyphs appear in the rendered %s %dx%d image" % [
+							display_mode, render_resolution.x, render_resolution.y])
+			if "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless" \
+					and display_mode in ["borderless", "fullscreen"]:
+				var output_directory := ProjectSettings.globalize_path(SCREENSHOT_DIR)
+				var filename := "game-hud-render-%s-%dx%d.png" % [
+					display_mode, render_resolution.x, render_resolution.y]
+				var output_path := output_directory.path_join(filename)
+				var directory_error := DirAccess.make_dir_recursive_absolute(output_directory)
+				_check(directory_error == OK and rendered_image.save_png(output_path) == OK,
+					"capture actual %s render at %dx%d" % [
+						display_mode, render_resolution.x, render_resolution.y])
+
+			var population_button: Button = main.map_mode_selector.get_mode_button(
+				MapModeControllerScript.Mode.POPULATION)
+			var population_button_position: Vector2 = window.get_final_transform() \
+				* population_button.get_global_rect().get_center()
+			_push_embedder_click(window, population_button_position)
+			await _settle(2)
+			_check(main.map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION,
+				"mouse reaches the map mode button through %s viewport scaling" % display_mode)
+			var administrative_button: Button = main.map_mode_selector.get_mode_button(
+				MapModeControllerScript.Mode.ADMINISTRATIVE)
+			var administrative_button_position: Vector2 = window.get_final_transform() \
+				* administrative_button.get_global_rect().get_center()
+			_push_embedder_click(window, administrative_button_position)
+			await _settle(2)
+			_check(main.map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.ADMINISTRATIVE,
+				"mouse returns to the administrative map through %s viewport scaling" % display_mode)
+
+			var map_local_point: Vector2 = main.camera.size * 0.5
+			var expected_region_id: String = main.selection_controller.get_hit_tester().find_region(
+				main.camera.screen_to_map(map_local_point))
+			if main.renderer.is_country_view() and not expected_region_id.is_empty():
+				var country_id: String = main.selection_controller.get_hit_tester().get_region_country_id(expected_region_id)
+				expected_region_id = "ADM0-" + country_id
+			var map_viewport_point: Vector2 = main.camera.get_global_transform_with_canvas() * map_local_point
+			var map_embedder_point: Vector2 = window.get_final_transform() * map_viewport_point
+			_push_embedder_click(window, map_embedder_point)
+			await _settle(2)
+			_check(not expected_region_id.is_empty()
+				and main.selection_controller.get_selected_region_id() == expected_region_id,
+				"map selection follows the scaled mouse position in %s mode" % display_mode)
+			main.selection_controller.get_selection_state().clear()
+			await _settle(1)
+
+	flow._apply_display_preferences(original_graphics)
+	main.map_mode_controller.set_mode(original_map_mode)
+	main.map_label_layer.set_country_view(original_label_country_view)
+	main.camera.restore_view(original_camera_position, original_camera_zoom)
+	await _settle(3)
 
 
 func _page_text(flow) -> String:
@@ -374,6 +789,107 @@ func _page_text(flow) -> String:
 		for child in node.get_children():
 			pending.append(child)
 	return text
+
+
+func _test_settings_scale_layout() -> void:
+	var test_viewport := SubViewport.new()
+	test_viewport.size = Vector2i(1280, 720)
+	test_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	root.add_child(test_viewport)
+	var flow = GameFlowScene.instantiate()
+	test_viewport.add_child(flow)
+	await _settle(2)
+	var settings_path := "res://.godot/game-flow-scale-preferences-%d.cfg" % Time.get_ticks_usec()
+	flow._preferences = UserPreferencesScript.new(settings_path)
+	_check(flow._preferences.load_from_disk() == OK,
+		"isolated scale preferences load defaults")
+	var resolutions: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1366, 768),
+		Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+	for resolution in resolutions:
+		test_viewport.size = resolution
+		await _settle(1)
+		for scale_value in UserPreferencesScript.UI_SCALE_VALUES:
+			_check(flow._preferences.set_graphics_value("ui_scale", scale_value) == OK,
+				"UI scale %d%% persists" % roundi(float(scale_value) * 100.0))
+			flow._reset_settings_state_from_preferences()
+			flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
+			flow.open_settings_page()
+			await _settle(1)
+			var settings_card: Control = flow._page_center.get_child(0)
+			var settings_rect := settings_card.get_global_rect()
+			var viewport_rect := Rect2(Vector2.ZERO, test_viewport.size)
+			_check(viewport_rect.encloses(settings_rect),
+				"settings card stays inside %dx%d at %d%% UI scale" % [resolution.x, resolution.y,
+					roundi(float(scale_value) * 100.0)])
+	flow.queue_free()
+	test_viewport.queue_free()
+	await _settle(2)
+	var absolute_path := ProjectSettings.globalize_path(settings_path)
+	if FileAccess.file_exists(absolute_path):
+		_check(DirAccess.remove_absolute(absolute_path) == OK,
+			"remove isolated UI scale preferences")
+
+
+func _test_hud_scale_layout(main) -> void:
+	var original_preferences: Dictionary = main._user_preferences.duplicate(true)
+	var original_camera_state = main.camera.get_camera_state()
+	var original_offsets := Vector4(main.offset_left, main.offset_top, main.offset_right, main.offset_bottom)
+	main.region_action_window.show()
+	main._event_journal_panel.show()
+	main._monthly_country_report_panel.show()
+	main._active_investment_panel.show()
+	var resolutions: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1366, 768),
+		Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+	var hud_controls: Array[Control] = [main.get_node("TopBar"), main.atlas_overlay,
+		main.map_mode_selector, main.get_node("MapScaleOverlay"), main.region_info_panel,
+		main.region_action_window, main._event_journal_panel,
+		main._monthly_country_report_panel, main._active_investment_panel]
+	var control_names := ["TopBar", "AtlasOverlay", "MapModeSelector", "MapScaleOverlay",
+		"RegionInfoPanel", "RegionActionWindow", "EventJournalPanel",
+		"MonthlyCountryReportPanel", "ActiveInvestmentPanel"]
+	for resolution in resolutions:
+		main.offset_left = 0.0
+		main.offset_top = 0.0
+		main.offset_right = float(resolution.x - root.size.x)
+		main.offset_bottom = float(resolution.y - root.size.y)
+		main._on_main_resized()
+		await _settle(1)
+		for scale_value in UserPreferencesScript.UI_SCALE_VALUES:
+			var settings := original_preferences.duplicate(true)
+			settings.graphics.ui_scale = scale_value
+			main.apply_user_preferences(settings)
+			main.map_mode_selector._fit_to_visible_content()
+			main._position_scale_overlay()
+			main._apply_panel_layout(false, false)
+			main._layout_action_window()
+			var viewport_rect := Rect2(Vector2.ZERO, Vector2(resolution))
+			for index in hud_controls.size():
+				var rect: Rect2 = main._main_local_rect(hud_controls[index])
+				var is_inside_viewport := rect.position.x >= -0.5 and rect.position.y >= -0.5 \
+					and rect.end.x <= viewport_rect.end.x + 0.5 \
+					and rect.end.y <= viewport_rect.end.y + 0.5
+				_check(is_inside_viewport,
+					"%s stays inside %dx%d at %d%% UI scale (rect=%s main=%s)" % [control_names[index],
+						resolution.x, resolution.y, roundi(float(scale_value) * 100.0), rect, main.size])
+			var atlas_rect: Rect2 = main._main_local_rect(main.atlas_overlay)
+			var atlas_covers_viewport: bool = atlas_rect.position.length() <= 0.5 \
+				and absf(atlas_rect.size.x - resolution.x) <= 0.5 \
+				and absf(atlas_rect.size.y - resolution.y) <= 0.5
+			_check(atlas_covers_viewport,
+				"AtlasOverlay fills %dx%d at %d%% UI scale (rect=%s)" % [resolution.x, resolution.y,
+					roundi(float(scale_value) * 100.0), atlas_rect])
+	main._event_journal_panel.hide()
+	main._monthly_country_report_panel.hide()
+	main._active_investment_panel.hide()
+	main.region_action_window.hide()
+	main.offset_left = original_offsets.x
+	main.offset_top = original_offsets.y
+	main.offset_right = original_offsets.z
+	main.offset_bottom = original_offsets.w
+	main.apply_user_preferences(original_preferences)
+	main._apply_panel_layout(false, false)
+	main.camera.restore_view(original_camera_state.position, original_camera_state.zoom)
+	await _settle(2)
 
 
 func _cleanup_user_data() -> void:
@@ -394,3 +910,7 @@ func _cleanup_user_data() -> void:
 		var path := ProjectSettings.globalize_path(_blocking_file)
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
+	if not _settings_config_path.is_empty():
+		var settings_path := ProjectSettings.globalize_path(_settings_config_path)
+		if FileAccess.file_exists(settings_path):
+			DirAccess.remove_absolute(settings_path)
