@@ -87,6 +87,8 @@ jobs:
         run: |
           dest="$RUNNER_TEMP/game"
           cp ATTRIBUTIONS.md THIRD_PARTY_NOTICES.md "$dest"
+          mkdir -p "$dest/third_party/certifi"
+          cp third_party/certifi/LICENSE "$dest/third_party/certifi/LICENSE"
           for file in LICENSE.txt AUTHORS.md COPYRIGHT.txt; do
             curl -fsSL --retry 3 "https://raw.githubusercontent.com/godotengine/godot/4.8-stable/$file" -o "$dest/GODOT-$file"
           done

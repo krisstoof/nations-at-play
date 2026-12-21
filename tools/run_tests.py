@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -170,11 +171,12 @@ def should_include_generated_data(real_tests: bool, copy_generated: bool, data_a
 
 
 def run_process(label: str, command: list[str], cwd: Path, log_path: Path,
-                timeout: int = 300) -> tuple[str, bool]:
+                timeout: int = 300, env: dict[str, str] | None = None) -> tuple[str, bool]:
     try:
         result = subprocess.run(
             command,
             cwd=cwd,
+            env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -209,6 +211,41 @@ def run_process(label: str, command: list[str], cwd: Path, log_path: Path,
         log_path.write_text(output + "\n", encoding="utf-8")
         print(f"FAIL {output}")
         return output, False
+
+
+def build_godot_environment(temp_root: Path, project: Path, godot_version: str | None,
+                            *, windows: bool | None = None) -> dict[str, str]:
+    """Isolate Windows Godot user data and give the headless editor the project CA bundle."""
+    if windows is None:
+        windows = os.name == "nt"
+    environment = os.environ.copy()
+    if not windows:
+        return environment
+
+    version_match = re.match(r"(\d+\.\d+)", godot_version or "")
+    if version_match is None:
+        raise RuntimeError(f"Could not determine Godot editor settings version from {godot_version!r}")
+
+    app_data = temp_root / "godot-appdata"
+    local_app_data = temp_root / "godot-localappdata"
+    editor_settings_dir = app_data / "Godot"
+    editor_settings_dir.mkdir(parents=True, exist_ok=True)
+    local_app_data.mkdir(parents=True, exist_ok=True)
+
+    bundle_path = (project / "third_party" / "certifi" / "cacert.pem").resolve()
+    if not bundle_path.is_file():
+        raise RuntimeError(f"Godot CA bundle is missing: {bundle_path}")
+    editor_settings = editor_settings_dir / f"editor_settings-{version_match.group(1)}.tres"
+    editor_settings.write_text(
+        "[gd_resource type=\"EditorSettings\" format=3]\n\n"
+        "[resource]\n"
+        f"network/tls/editor_tls_certificates = {json.dumps(bundle_path.as_posix())}\n",
+        encoding="utf-8",
+    )
+
+    environment["APPDATA"] = str(app_data)
+    environment["LOCALAPPDATA"] = str(local_app_data)
+    return environment
 
 
 def main() -> int:
@@ -266,6 +303,11 @@ def main() -> int:
         include_generated = should_include_generated_data(
             args.real, args.include_generated, generated_data_available())
         copy_project(project, include_generated)
+        godot_environment = (
+            build_godot_environment(temp_root, project, godot_version)
+            if godot is not None
+            else os.environ.copy()
+        )
 
         if godot is None:
             print("SKIP Godot import, smoke test, and Godot test suites (Godot 4 unavailable)")
@@ -273,13 +315,15 @@ def main() -> int:
         else:
             import_log = temp_root / "godot-import.log"
             _, ok = run_process("Godot headless import", [godot, "--headless", "--path", str(project),
-                "--editor", "--import", "--quit", "--log-file", str(import_log)], project, import_log)
+                "--editor", "--import", "--quit", "--log-file", str(import_log)], project, import_log,
+                env=godot_environment)
             passed += int(ok)
             failed += int(not ok)
 
             smoke_log = temp_root / "godot-main-smoke.log"
             _, ok = run_process("main-scene smoke (120 frames)", [godot, "--headless", "--path", str(project),
-                "--quit-after", "120", "--log-file", str(smoke_log)], project, smoke_log)
+                "--quit-after", "120", "--log-file", str(smoke_log)], project, smoke_log,
+                env=godot_environment)
             passed += int(ok)
             failed += int(not ok)
 
@@ -288,7 +332,8 @@ def main() -> int:
                 log = temp_root / (relative.replace("/", "_") + ".log")
                 tests_run += 1
                 _, ok = run_process(relative, [godot, "--headless", "--path", str(project),
-                    "--script", f"res://{relative}", "--log-file", str(log)], project, log)
+                    "--script", f"res://{relative}", "--log-file", str(log)], project, log,
+                    env=godot_environment)
                 passed += int(ok)
                 failed += int(not ok)
 
@@ -315,7 +360,8 @@ def main() -> int:
                         log = temp_root / (relative.replace("/", "_") + "_real.log")
                         tests_run += 1
                         _, ok = run_process(relative + " --real", [godot, "--headless", "--path", str(project),
-                            "--script", f"res://{relative}", "--log-file", str(log), "--", "--real"], project, log)
+                            "--script", f"res://{relative}", "--log-file", str(log), "--", "--real"], project, log,
+                            env=godot_environment)
                         passed += int(ok)
                         failed += int(not ok)
 
@@ -337,7 +383,7 @@ def main() -> int:
                 log = temp_root / (relative.replace("/", "_") + "_benchmark.log")
                 _, ok = run_process(relative + " benchmark", [godot, "--headless", "--path", str(project),
                     "--script", f"res://{relative}", "--log-file", str(log), *( ["--", *extra_args] if extra_args else [])],
-                    project, log, timeout=600)
+                    project, log, timeout=600, env=godot_environment)
                 passed += int(ok)
                 failed += int(not ok)
 
