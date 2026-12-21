@@ -18,12 +18,17 @@ var _pending_unsaved_action := ""
 var _pending_load_slot := ""
 var _pending_load_recovery := false
 var _preferences := UserPreferencesScript.new()
+var _saved_settings: Dictionary = {}
+var _applied_settings: Dictionary = {}
+var _edited_settings: Dictionary = {}
 var _shortcut_capture_action := ""
 var _display_preview_active := false
 var _display_preview_remaining := 0
 var _display_preview_mode := "windowed"
 var _display_preview_resolution := UserPreferencesScript.DEFAULT_RESOLUTION
-var _display_preview_is_reset := false
+var _display_preview_previous_settings: Dictionary = {}
+var _settings_leave_after_preview := false
+var _settings_leave_action := ""
 
 var _overlay: Control
 var _page_center: CenterContainer
@@ -34,8 +39,10 @@ var _settings_resolution: OptionButton
 var _settings_shortcut_buttons: Dictionary = {}
 var _settings_auto_pause_buttons: Dictionary = {}
 var _settings_map_buttons: Dictionary = {}
+var _settings_apply_button: Button
+var _settings_cancel_button: Button
+var _settings_restore_button: Button
 var _display_preview_timer: Timer
-var _display_preview_keep_button: Button
 var _display_preview_revert_button: Button
 var _save_repository := SaveRepository.new()
 var _continue_button: Button
@@ -45,14 +52,15 @@ var _load_confirmation: ConfirmationDialog
 var _delete_confirmation: ConfirmationDialog
 var _pending_delete_save_id := ""
 var _save_before_load_button: Button
-var _settings_reset_confirmation: ConfirmationDialog
+var _settings_leave_confirmation: ConfirmationDialog
 
 
 func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
 	_preferences.load_from_disk()
-	_preferences.apply_shortcuts()
-	_apply_graphics_preferences(_preferences.get_graphics(), true)
+	_reset_settings_state_from_preferences()
+	_preferences.apply_shortcuts(_applied_settings)
+	_apply_graphics_preferences(_applied_settings.graphics, true)
 	_build_overlay()
 	_build_confirmations()
 	_build_display_preview_timer()
@@ -124,13 +132,37 @@ func _build_confirmations() -> void:
 	_delete_confirmation.canceled.connect(func(): _pending_delete_save_id = "")
 	add_child(_delete_confirmation)
 
-	_settings_reset_confirmation = ConfirmationDialog.new()
-	_settings_reset_confirmation.title = "Przywrócić ustawienia?"
-	_settings_reset_confirmation.dialog_text = "Wszystkie preferencje wrócą do wartości domyślnych. Tryb ekranu zostanie najpierw sprawdzony i cofnięty po 15 sekundach, jeśli go nie potwierdzisz."
-	_settings_reset_confirmation.get_ok_button().text = "Przywróć ustawienia"
-	_settings_reset_confirmation.get_cancel_button().text = "Anuluj"
-	_settings_reset_confirmation.confirmed.connect(_reset_preferences_after_confirmation)
-	add_child(_settings_reset_confirmation)
+	_settings_leave_confirmation = ConfirmationDialog.new()
+	_settings_leave_confirmation.title = "Niezastosowane ustawienia"
+	_settings_leave_confirmation.dialog_text = "Masz zmiany ustawień, które nie zostały zastosowane."
+	_settings_leave_confirmation.get_ok_button().text = "Zastosuj i wyjdź"
+	_settings_leave_confirmation.get_cancel_button().text = "Zostań"
+	_settings_leave_confirmation.add_button("Odrzuć zmiany", true, "discard")
+	_settings_leave_confirmation.confirmed.connect(_apply_settings_before_leaving)
+	_settings_leave_confirmation.custom_action.connect(_discard_settings_before_leaving)
+	_settings_leave_confirmation.canceled.connect(_cancel_settings_leave)
+	add_child(_settings_leave_confirmation)
+
+
+func _reset_settings_state_from_preferences() -> void:
+	_saved_settings = _preferences.get_settings()
+	_applied_settings = _saved_settings.duplicate(true)
+	_edited_settings = _saved_settings.duplicate(true)
+	_display_preview_previous_settings.clear()
+	_display_preview_active = false
+	_settings_leave_after_preview = false
+	_settings_leave_action = ""
+
+
+func _settings_are_dirty() -> bool:
+	return _edited_settings != _saved_settings or _applied_settings != _saved_settings
+
+
+func _update_settings_action_buttons() -> void:
+	if _settings_apply_button != null and is_instance_valid(_settings_apply_button):
+		_settings_apply_button.disabled = not _display_preview_active and not _settings_are_dirty()
+	if _settings_restore_button != null and is_instance_valid(_settings_restore_button):
+		_settings_restore_button.disabled = _display_preview_active
 
 
 func _show_page(title: String, subtitle: String, width: float = 680.0) -> VBoxContainer:
@@ -554,6 +586,8 @@ func _on_main_user_preference_changed(section: String, key: String, value: Varia
 		error = _preferences.set_map_value(key, value)
 	if error != OK:
 		_set_settings_status("Nie udało się zapisać ustawienia mapy.", true)
+	else:
+		_reset_settings_state_from_preferences()
 
 
 func _discard_main() -> void:
@@ -618,6 +652,8 @@ func _finish_return_to_main_menu() -> void:
 
 
 func open_settings_page() -> void:
+	if _saved_settings.is_empty():
+		_reset_settings_state_from_preferences()
 	_current_page = "settings"
 	_overlay.show()
 	_render_settings_page()
@@ -629,9 +665,11 @@ func _render_settings_page(notice: String = "") -> void:
 	_settings_auto_pause_buttons.clear()
 	_settings_map_buttons.clear()
 	var column := _show_page("USTAWIENIA",
-		"Preferencje zapisują się osobno od kampanii i działają w menu oraz podczas gry.", 840.0)
-	var graphics := _preferences.get_graphics()
-	var ui_scale := clampf(float(graphics.get("ui_scale", 1.0)), 0.8, 1.2)
+		"Ustawienia zmieniają się dopiero po ich zastosowaniu. Zapis ekranu wymaga potwierdzenia.", 840.0)
+	var settings: Dictionary = _edited_settings
+	var graphics: Dictionary = settings.graphics
+	var applied_graphics: Dictionary = _applied_settings.graphics
+	var ui_scale := clampf(float(applied_graphics.get("ui_scale", 1.0)), 0.8, 1.2)
 	_settings_tabs = TabContainer.new()
 	_settings_tabs.name = "SettingsTabs"
 	_settings_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -642,58 +680,29 @@ func _render_settings_page(notice: String = "") -> void:
 	var map_content := _add_settings_tab("Mapa")
 	var shortcut_content := _add_settings_tab("Sterowanie")
 	var pause_content := _add_settings_tab("Pauzy")
-	_add_note(screen_content, "Zmiana trybu ekranu i rozdzielczości wymaga potwierdzenia. Bez potwierdzenia poprzedni widok wróci po 15 sekundach.")
-
-	if not _display_preview_active:
-		_display_preview_mode = str(graphics.window_mode)
-		_display_preview_resolution = graphics.resolution
+	_add_note(screen_content, "Po zastosowaniu tryb ekranu będzie można zachować przez 15 s. Bez potwierdzenia wróci poprzedni widok.")
+	_add_note(screen_content, "W oknie rozdzielczość określa rozmiar okna. Bez ramek i pełny ekran dopasowują się do monitora, a wybrana rozdzielczość określa bazowy rozmiar treści.")
 	var display_section := _add_settings_section(screen_content, "EKRAN I GRAFIKA",
 		"Renderer GL Compatibility udostępnia liniowe lub pikselowe filtrowanie tekstur. Wygładzanie MSAA 2D nie jest dostępne w tym rendererze.")
 	_settings_window_mode = OptionButton.new()
 	for mode in UserPreferencesScript.WINDOW_MODES:
 		_settings_window_mode.add_item(_window_mode_label(mode))
 		_settings_window_mode.set_item_metadata(_settings_window_mode.item_count - 1, mode)
-	_select_option_metadata(_settings_window_mode, _display_preview_mode if _display_preview_active else graphics.window_mode)
+	_select_option_metadata(_settings_window_mode, graphics.window_mode)
 	_settings_window_mode.item_selected.connect(_on_settings_window_mode_selected)
 	_settings_window_mode.disabled = _display_preview_active
 	_add_settings_row(display_section, "Tryb okna", _settings_window_mode)
 
 	_settings_resolution = OptionButton.new()
-	var current_resolution: Vector2i = _display_preview_resolution if _display_preview_active else graphics.resolution
+	var current_resolution: Vector2i = graphics.resolution
 	for resolution in _available_resolutions(current_resolution):
 		_settings_resolution.add_item(_resolution_label(resolution))
 		_settings_resolution.set_item_metadata(_settings_resolution.item_count - 1, resolution)
 	_select_option_metadata(_settings_resolution, current_resolution)
 	_settings_resolution.item_selected.connect(_on_settings_resolution_selected)
-	_add_settings_row(display_section, "Rozdzielczość okna", _settings_resolution)
-	_settings_resolution.disabled = _display_preview_active or _display_preview_mode != "windowed"
+	_add_settings_row(display_section, "Rozdzielczość", _settings_resolution)
+	_settings_resolution.disabled = _display_preview_active
 
-	var preview_row := HBoxContainer.new()
-	preview_row.add_theme_constant_override("separation", 8)
-	display_section.add_child(preview_row)
-	var preview_button := Button.new()
-	preview_button.name = "PreviewDisplayButton"
-	preview_button.text = "Podgląd trybu i rozdzielczości"
-	preview_button.custom_minimum_size.y = 42.0
-	preview_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preview_button.pressed.connect(_begin_display_preview_from_controls)
-	preview_row.add_child(preview_button)
-	_display_preview_keep_button = Button.new()
-	_display_preview_keep_button.name = "KeepDisplayButton"
-	_display_preview_keep_button.text = "Zachowaj"
-	_display_preview_keep_button.custom_minimum_size.y = 42.0
-	_display_preview_keep_button.visible = _display_preview_active
-	_display_preview_keep_button.pressed.connect(_confirm_display_preview)
-	preview_row.add_child(_display_preview_keep_button)
-	_display_preview_revert_button = Button.new()
-	_display_preview_revert_button.name = "RevertDisplayButton"
-	_display_preview_revert_button.text = "Cofnij teraz"
-	_display_preview_revert_button.custom_minimum_size.y = 42.0
-	_display_preview_revert_button.visible = _display_preview_active
-	_display_preview_revert_button.pressed.connect(_rollback_display_preview.bind("Przywrócono poprzedni tryb ekranu."))
-	preview_row.add_child(_display_preview_revert_button)
-	if _display_preview_active:
-		preview_button.disabled = true
 	_add_boolean_settings_row(display_section, "VSync", bool(graphics.vsync),
 		func(enabled: bool): _set_graphics_preference("vsync", enabled), "VSyncToggle")
 
@@ -724,7 +733,7 @@ func _render_settings_page(notice: String = "") -> void:
 		_set_graphics_preference("texture_filter", str(filter_option.get_item_metadata(index))))
 	_add_settings_row(display_section, "Filtrowanie tekstur", filter_option)
 
-	var map_settings: Dictionary = _preferences.get_settings().map
+	var map_settings: Dictionary = settings.map
 	var map_section := _add_settings_section(map_content, "MAPA", "Ustawienia zmieniają wyłącznie warstwy prezentacji mapy.")
 	_add_boolean_settings_row(map_section, "Etykiety geograficzne", bool(map_settings.labels),
 		func(enabled: bool): _set_map_preference("labels", enabled), "MapLabelsToggle")
@@ -752,7 +761,7 @@ func _render_settings_page(notice: String = "") -> void:
 
 	var pause_section := _add_settings_section(pause_content, "AUTOMATYCZNE PAUZY",
 		"Dostępne zdarzenia są obsługiwane przez bieżącą symulację.")
-	var auto_pause: Dictionary = _preferences.get_settings().auto_pause
+	var auto_pause: Dictionary = settings.auto_pause
 	for definition in UserPreferencesScript.AUTO_PAUSE_DEFINITIONS:
 		var action_id: String = definition.id
 		var toggle := _add_boolean_settings_row(pause_section, str(definition.label),
@@ -763,17 +772,61 @@ func _render_settings_page(notice: String = "") -> void:
 
 	if _display_preview_active:
 		_settings_tabs.current_tab = 0
+		_set_settings_tab_controls_disabled(_settings_tabs, true)
 		_settings_status = _add_note(column,
 			"Zachowaj nowy widok w ciągu %d s. Po upływie czasu poprzedni tryb ekranu i rozdzielczość wrócą." % _display_preview_remaining,
 			true)
 	else:
 		var status_text := notice if not notice.is_empty() else _preferences.load_warning
-		if status_text.is_empty():
-			status_text = ""
+		if status_text.is_empty() and _settings_are_dirty():
+			status_text = "Masz niezastosowane zmiany."
 		_settings_status = _add_note(column, status_text, not _preferences.load_warning.is_empty())
 
-	_add_menu_button(column, "Przywróć wszystkie ustawienia", Callable(self, "_ask_to_reset_preferences"), false, "RestoreSettingsButton")
+	var action_row := HBoxContainer.new()
+	action_row.add_theme_constant_override("separation", 8)
+	column.add_child(action_row)
+	_settings_cancel_button = Button.new()
+	_settings_cancel_button.name = "CancelSettingsButton"
+	_settings_cancel_button.text = "Anuluj"
+	_settings_cancel_button.custom_minimum_size.y = 42.0
+	_settings_cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_cancel_button.pressed.connect(_cancel_settings_and_leave)
+	action_row.add_child(_settings_cancel_button)
+	_settings_restore_button = Button.new()
+	_settings_restore_button.name = "RestoreSettingsButton"
+	_settings_restore_button.text = "Przywróć domyślne"
+	_settings_restore_button.custom_minimum_size.y = 42.0
+	_settings_restore_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_restore_button.disabled = _display_preview_active
+	_settings_restore_button.pressed.connect(_restore_default_settings_draft)
+	action_row.add_child(_settings_restore_button)
+	if _display_preview_active:
+		_display_preview_revert_button = Button.new()
+		_display_preview_revert_button.name = "RevertDisplayButton"
+		_display_preview_revert_button.text = "Cofnij teraz"
+		_display_preview_revert_button.custom_minimum_size.y = 42.0
+		_display_preview_revert_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_display_preview_revert_button.pressed.connect(_rollback_display_preview.bind("Przywrócono poprzedni tryb ekranu."))
+		action_row.add_child(_display_preview_revert_button)
+	_settings_apply_button = Button.new()
+	_settings_apply_button.name = "ApplySettingsButton"
+	_settings_apply_button.text = "Zachowaj" if _display_preview_active else "Zastosuj"
+	_settings_apply_button.custom_minimum_size.y = 42.0
+	_settings_apply_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _display_preview_active:
+		_settings_apply_button.pressed.connect(_confirm_display_preview)
+	else:
+		_settings_apply_button.pressed.connect(_apply_edited_settings)
+	action_row.add_child(_settings_apply_button)
+	_update_settings_action_buttons()
 	_add_menu_button(column, "Wróć", Callable(self, "_back_from_information_page"), false, "BackButton")
+
+
+func _set_settings_tab_controls_disabled(parent: Node, disabled: bool) -> void:
+	for child in parent.get_children():
+		if child is BaseButton:
+			(child as BaseButton).disabled = disabled
+		_set_settings_tab_controls_disabled(child, disabled)
 
 
 func _add_settings_tab(title: String) -> VBoxContainer:
@@ -877,41 +930,49 @@ func _on_settings_window_mode_selected(index: int) -> void:
 		_settings_window_mode.disabled = true
 		return
 	_display_preview_mode = str(_settings_window_mode.get_item_metadata(index))
-	_settings_resolution.disabled = _display_preview_active or _display_preview_mode != "windowed"
+	_edited_settings.graphics.window_mode = _display_preview_mode
+	_settings_resolution.disabled = false
+	_update_settings_action_buttons()
+	_set_settings_status("Masz niezastosowane zmiany.")
 
 
 func _on_settings_resolution_selected(index: int) -> void:
+	if _display_preview_active:
+		_select_option_metadata(_settings_resolution, _display_preview_resolution)
+		return
 	var value: Variant = _settings_resolution.get_item_metadata(index)
-	if value is Vector2i:
+	if value is Vector2i and _preferences.is_valid_graphics_value("resolution", value):
 		_display_preview_resolution = value
+		_edited_settings.graphics.resolution = value
+		_update_settings_action_buttons()
+		_set_settings_status("Masz niezastosowane zmiany.")
 
 
 func _set_graphics_preference(key: String, value: Variant) -> void:
-	var error := _preferences.set_graphics_value(key, value)
-	if error != OK:
-		_set_settings_status("Nie udało się zapisać ustawienia grafiki.", true)
+	if not _preferences.is_valid_graphics_value(key, value):
+		_set_settings_status("Nieprawidłowa wartość ustawienia grafiki.", true)
 		return
-	_apply_graphics_preferences(_preferences.get_graphics(), false)
-	_apply_preferences_to_main()
-	_set_settings_status("Ustawienie zapisano.")
+	_edited_settings.graphics[key] = value
+	_update_settings_action_buttons()
+	_set_settings_status("Masz niezastosowane zmiany.")
 
 
 func _set_map_preference(key: String, enabled: bool) -> void:
-	var error := _preferences.set_map_value(key, enabled)
-	if error != OK:
-		_set_settings_status("Nie udało się zapisać ustawienia mapy.", true)
+	if not _edited_settings.map.has(key):
+		_set_settings_status("Nieznane ustawienie mapy.", true)
 		return
-	_apply_preferences_to_main()
-	_set_settings_status("Ustawienie mapy zapisano.")
+	_edited_settings.map[key] = enabled
+	_update_settings_action_buttons()
+	_set_settings_status("Masz niezastosowane zmiany.")
 
 
 func _set_auto_pause_preference(key: String, enabled: bool) -> void:
-	var error := _preferences.set_auto_pause_value(key, enabled)
-	if error != OK:
-		_set_settings_status("Nie udało się zapisać automatycznej pauzy.", true)
+	if not _edited_settings.auto_pause.has(key):
+		_set_settings_status("Nieznane ustawienie pauzy.", true)
 		return
-	_apply_preferences_to_main()
-	_set_settings_status("Ustawienie pauzy zapisano.")
+	_edited_settings.auto_pause[key] = enabled
+	_update_settings_action_buttons()
+	_set_settings_status("Masz niezastosowane zmiany.")
 
 
 func _set_settings_status(message: String, is_error: bool = false) -> void:
@@ -922,7 +983,7 @@ func _set_settings_status(message: String, is_error: bool = false) -> void:
 
 
 func _refresh_shortcut_buttons() -> void:
-	var settings: Dictionary = _preferences.get_settings()
+	var settings: Dictionary = _edited_settings
 	for definition in UserPreferencesScript.SHORTCUT_DEFINITIONS:
 		var action_id: String = definition.id
 		var button: Button = _settings_shortcut_buttons.get(action_id)
@@ -939,45 +1000,122 @@ func _begin_shortcut_capture(action_id: String) -> void:
 
 
 func _restore_default_shortcuts() -> void:
-	var error := _preferences.restore_default_shortcuts()
-	if error != OK:
-		_set_settings_status("Nie udało się zapisać domyślnych skrótów.", true)
-		return
+	_edited_settings.shortcuts = UserPreferencesScript.default_shortcuts()
 	_shortcut_capture_action = ""
-	_preferences.apply_shortcuts()
 	_refresh_shortcut_buttons()
-	_set_settings_status("Przywrócono domyślne skróty.")
+	_update_settings_action_buttons()
+	_set_settings_status("Przywrócono domyślne skróty. Zastosuj zmiany, aby ich użyć.")
 
 
-func _ask_to_reset_preferences() -> void:
-	_settings_reset_confirmation.popup_centered()
-
-
-func _reset_preferences_after_confirmation() -> void:
-	var defaults: Dictionary = UserPreferencesScript.default_settings()
-	var default_graphics: Dictionary = defaults.graphics
-	var current_graphics := _preferences.get_graphics()
-	if current_graphics.window_mode == default_graphics.window_mode \
-			and current_graphics.resolution == default_graphics.resolution:
-		if _preferences.reset_to_defaults() != OK:
-			_set_settings_status("Nie udało się zapisać domyślnych ustawień.", true)
-			return
-		_preferences.apply_shortcuts()
-		_apply_graphics_preferences(_preferences.get_graphics(), false)
-		_apply_preferences_to_main()
-		_render_settings_page("Przywrócono domyślne ustawienia.")
+func _restore_default_settings_draft() -> void:
+	if _display_preview_active:
 		return
-	_begin_display_preview(str(default_graphics.window_mode), default_graphics.resolution, true)
+	_edited_settings = UserPreferencesScript.default_settings()
+	_shortcut_capture_action = ""
+	_refresh_shortcut_buttons()
+	_update_settings_action_buttons()
+	_render_settings_page("Przywrócono domyślne wartości w edytowanych ustawieniach. Zastosuj, aby je zapisać.")
 
 
-func _begin_display_preview_from_controls() -> void:
-	if _settings_window_mode == null or _settings_resolution == null:
+func _apply_edited_settings() -> void:
+	if _display_preview_active or not _settings_are_dirty():
 		return
-	var mode := str(_settings_window_mode.get_item_metadata(_settings_window_mode.selected))
-	var resolution: Variant = _settings_resolution.get_item_metadata(_settings_resolution.selected)
-	if not resolution is Vector2i:
+	var candidate := _edited_settings.duplicate(true)
+	var current_graphics: Dictionary = _applied_settings.graphics
+	var next_graphics: Dictionary = candidate.graphics
+	var display_changed: bool = current_graphics.window_mode != next_graphics.window_mode \
+		or current_graphics.resolution != next_graphics.resolution
+	if display_changed:
+		_start_display_preview(candidate)
 		return
-	_begin_display_preview(mode, resolution)
+	_commit_settings(candidate)
+
+
+func _commit_settings(candidate: Dictionary) -> void:
+	var previous_settings := _applied_settings.duplicate(true)
+	_applied_settings = candidate.duplicate(true)
+	_preferences.apply_shortcuts(_applied_settings)
+	_apply_graphics_preferences(_applied_settings.graphics, false)
+	_apply_preferences_to_main(_applied_settings)
+	var error := _preferences.persist_settings(_applied_settings)
+	if error != OK:
+		_applied_settings = previous_settings
+		_preferences.apply_shortcuts(_applied_settings)
+		_apply_graphics_preferences(_applied_settings.graphics, false)
+		_apply_preferences_to_main(_applied_settings)
+		_set_settings_status("Nie udało się zapisać ustawień. Zmiany pozostają edytowane.", true)
+		return
+	_saved_settings = _preferences.get_settings()
+	_applied_settings = _saved_settings.duplicate(true)
+	_edited_settings = _saved_settings.duplicate(true)
+	var leave_action := _settings_leave_action
+	_settings_leave_action = ""
+	if not leave_action.is_empty():
+		_finish_settings_leave(leave_action)
+	else:
+		_render_settings_page("Ustawienia zastosowano i zapisano.")
+
+
+func _cancel_settings_and_leave() -> void:
+	if _display_preview_active:
+		_rollback_display_preview("Przywrócono zapisane ustawienia.")
+	_restore_saved_settings()
+	_finish_settings_leave("back")
+
+
+func _restore_saved_settings() -> void:
+	_applied_settings = _saved_settings.duplicate(true)
+	_edited_settings = _saved_settings.duplicate(true)
+	_shortcut_capture_action = ""
+	_settings_leave_after_preview = false
+	_settings_leave_action = ""
+	_preferences.apply_shortcuts(_applied_settings)
+	_apply_graphics_preferences(_applied_settings.graphics, true)
+	_apply_preferences_to_main(_applied_settings)
+
+
+func _request_settings_leave(action: String) -> void:
+	if _display_preview_active:
+		_rollback_display_preview("Przywrócono poprzedni widok ekranu.")
+	if not _settings_are_dirty():
+		_finish_settings_leave(action)
+		return
+	_settings_leave_action = action
+	_settings_leave_confirmation.title = "Zamknąć grę?" if action == "quit" else "Opuścić ustawienia?"
+	_settings_leave_confirmation.dialog_text = "Masz niezapisane zmiany ustawień. Możesz je zastosować, odrzucić albo wrócić do edycji."
+	_settings_leave_confirmation.get_ok_button().text = "Zastosuj i wyjdź"
+	_settings_leave_confirmation.get_cancel_button().text = "Zostań"
+	_settings_leave_confirmation.popup_centered()
+	_settings_leave_confirmation.get_ok_button().grab_focus()
+
+
+func _apply_settings_before_leaving() -> void:
+	_apply_edited_settings()
+	if _display_preview_active:
+		_settings_leave_after_preview = true
+
+
+func _discard_settings_before_leaving(action: StringName) -> void:
+	if action != &"discard":
+		return
+	var leave_action := _settings_leave_action
+	_restore_saved_settings()
+	_finish_settings_leave(leave_action)
+
+
+func _cancel_settings_leave() -> void:
+	_settings_leave_action = ""
+
+
+func _finish_settings_leave(action: String) -> void:
+	_settings_leave_action = ""
+	if action == "quit":
+		_request_quit()
+		return
+	if _campaign_active:
+		_show_pause_page()
+	else:
+		_show_main_page()
 
 
 func _begin_display_preview(window_mode: String, resolution: Vector2i,
@@ -985,12 +1123,24 @@ func _begin_display_preview(window_mode: String, resolution: Vector2i,
 	if _display_preview_active or window_mode not in UserPreferencesScript.WINDOW_MODES \
 			or resolution.x < 640 or resolution.y < 480:
 		return
+	var candidate: Dictionary = UserPreferencesScript.default_settings() if reset_after_confirmation \
+		else _edited_settings.duplicate(true)
+	candidate.graphics.window_mode = window_mode
+	candidate.graphics.resolution = resolution
+	_edited_settings = candidate.duplicate(true)
+	_start_display_preview(candidate)
+
+
+func _start_display_preview(candidate: Dictionary) -> void:
+	_display_preview_previous_settings = _applied_settings.duplicate(true)
 	_display_preview_active = true
-	_display_preview_is_reset = reset_after_confirmation
-	_display_preview_mode = window_mode
-	_display_preview_resolution = resolution
+	_display_preview_mode = str(candidate.graphics.window_mode)
+	_display_preview_resolution = candidate.graphics.resolution
 	_display_preview_remaining = 15
-	_apply_display_window(window_mode, resolution)
+	_applied_settings = candidate.duplicate(true)
+	_preferences.apply_shortcuts(_applied_settings)
+	_apply_graphics_preferences(_applied_settings.graphics, true)
+	_apply_preferences_to_main(_applied_settings)
 	_display_preview_timer.start()
 	_render_settings_page()
 	_set_settings_status("Potwierdź tryb ekranu w ciągu 15 s. W przeciwnym razie wróci poprzedni widok.", true)
@@ -999,20 +1149,26 @@ func _begin_display_preview(window_mode: String, resolution: Vector2i,
 func _confirm_display_preview() -> void:
 	if not _display_preview_active:
 		return
-	var error := _preferences.reset_to_defaults() if _display_preview_is_reset \
-		else _preferences.commit_display(_display_preview_mode, _display_preview_resolution)
+	var error := _preferences.persist_settings(_applied_settings)
 	if error != OK:
 		_rollback_display_preview("Nie udało się zapisać ustawień. Przywrócono poprzedni widok.")
 		return
 	_display_preview_timer.stop()
 	_display_preview_active = false
-	var was_reset := _display_preview_is_reset
-	_display_preview_is_reset = false
-	if was_reset:
-		_preferences.apply_shortcuts()
-	_apply_graphics_preferences(_preferences.get_graphics(), false)
-	_apply_preferences_to_main()
-	_render_settings_page("Przywrócono domyślne ustawienia." if was_reset else "Tryb ekranu zapisano.")
+	_saved_settings = _preferences.get_settings()
+	_applied_settings = _saved_settings.duplicate(true)
+	_edited_settings = _saved_settings.duplicate(true)
+	_display_preview_previous_settings.clear()
+	_preferences.apply_shortcuts(_applied_settings)
+	_apply_graphics_preferences(_applied_settings.graphics, false)
+	_apply_preferences_to_main(_applied_settings)
+	var leave_action := _settings_leave_action if _settings_leave_after_preview else ""
+	_settings_leave_after_preview = false
+	_settings_leave_action = ""
+	if not leave_action.is_empty():
+		_finish_settings_leave(leave_action)
+	else:
+		_render_settings_page("Ustawienia zastosowano i zapisano.")
 
 
 func _rollback_display_preview(notice: String) -> void:
@@ -1020,8 +1176,13 @@ func _rollback_display_preview(notice: String) -> void:
 		return
 	_display_preview_timer.stop()
 	_display_preview_active = false
-	_display_preview_is_reset = false
-	_apply_display_preferences(_preferences.get_graphics())
+	_applied_settings = _display_preview_previous_settings.duplicate(true)
+	_display_preview_previous_settings.clear()
+	_settings_leave_after_preview = false
+	_settings_leave_action = ""
+	_preferences.apply_shortcuts(_applied_settings)
+	_apply_graphics_preferences(_applied_settings.graphics, true)
+	_apply_preferences_to_main(_applied_settings)
 	if _current_page == "settings":
 		_render_settings_page(notice)
 
@@ -1067,15 +1228,19 @@ func _apply_display_preferences(graphics: Dictionary) -> void:
 
 
 func _apply_display_window(window_mode: String, resolution: Vector2i) -> void:
+	var screen := DisplayServer.window_get_current_screen()
+	if screen < 0 or screen >= DisplayServer.get_screen_count():
+		screen = 0
+	DisplayServer.window_set_current_screen(screen)
+	var root_window := get_tree().root
+	if root_window != null:
+		root_window.content_scale_size = resolution
 	if window_mode == "fullscreen":
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, window_mode == "borderless")
-	var screen := DisplayServer.window_get_current_screen()
-	if screen < 0 or screen >= DisplayServer.get_screen_count():
-		screen = 0
 	var screen_position := DisplayServer.screen_get_position(screen)
 	if window_mode == "borderless":
 		DisplayServer.window_set_size(DisplayServer.screen_get_size(screen))
@@ -1090,15 +1255,18 @@ func _apply_display_window(window_mode: String, resolution: Vector2i) -> void:
 func _apply_menu_scale() -> void:
 	if _overlay == null or not is_instance_valid(_overlay):
 		return
-	var graphics := _preferences.get_graphics()
+	var graphics: Dictionary = _applied_settings.get("graphics", _preferences.get_graphics())
 	var factor := float(graphics.get("ui_scale", 1.0))
 	_overlay.pivot_offset = _overlay.size * 0.5
 	_overlay.scale = Vector2.ONE * factor
 
 
-func _apply_preferences_to_main() -> void:
+func _apply_preferences_to_main(settings: Dictionary = {}) -> void:
+	var active_settings := settings
+	if active_settings.is_empty():
+		active_settings = _applied_settings if not _applied_settings.is_empty() else _preferences.get_settings()
 	if _main != null and is_instance_valid(_main) and _main.has_method("apply_user_preferences"):
-		_main.apply_user_preferences(_preferences.get_settings())
+		_main.apply_user_preferences(active_settings)
 
 
 func open_credits_page() -> void:
@@ -1124,15 +1292,18 @@ func _open_software_notices() -> void:
 
 
 func _back_from_information_page() -> void:
-	if _display_preview_active:
-		_rollback_display_preview("Przywrócono poprzedni tryb ekranu przed opuszczeniem ustawień.")
-	if _campaign_active:
+	if _current_page == "settings":
+		_request_settings_leave("back")
+	elif _campaign_active:
 		_show_pause_page()
 	else:
 		_show_main_page()
 
 
 func _request_quit() -> void:
+	if _current_page == "settings" and _settings_are_dirty():
+		_request_settings_leave("quit")
+		return
 	if _main != null and _campaign_active and _main.has_unsaved_changes():
 		if _current_page != "pause":
 			_open_pause_menu()
@@ -1194,12 +1365,15 @@ func _input(event: InputEvent) -> void:
 				_set_settings_status("Zmiana skrótu anulowana.")
 			else:
 				var keycode := key.physical_keycode if key.physical_keycode > 0 else key.keycode
-				var result: Dictionary = _preferences.set_shortcut_value(_shortcut_capture_action, keycode)
+				var result: Dictionary = _preferences.validate_shortcut_value(
+					_shortcut_capture_action, keycode, _edited_settings)
+				var action_id := _shortcut_capture_action
 				_shortcut_capture_action = ""
 				if result.get("success", false):
-					_preferences.apply_shortcuts()
+					_edited_settings.shortcuts[action_id] = keycode
 					_refresh_shortcut_buttons()
-					_set_settings_status("Skrót zapisano.")
+					_update_settings_action_buttons()
+					_set_settings_status("Skrót zmieniono. Zastosuj, aby go użyć.")
 				else:
 					_refresh_shortcut_buttons()
 					if result.get("error") == "KEY_CONFLICT":
@@ -1220,6 +1394,11 @@ func _input(event: InputEvent) -> void:
 	if _exit_confirmation.visible:
 		_exit_confirmation.hide()
 		_on_unsaved_canceled()
+		get_viewport().set_input_as_handled()
+		return
+	if _settings_leave_confirmation.visible:
+		_settings_leave_confirmation.hide()
+		_cancel_settings_leave()
 		get_viewport().set_input_as_handled()
 		return
 	if _current_page in ["settings", "credits"]:

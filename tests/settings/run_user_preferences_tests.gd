@@ -8,6 +8,7 @@ var _settings_directory := ""
 var _settings_path := ""
 var _corrupt_path := ""
 var _typed_path := ""
+var _transactional_path := ""
 
 
 func _initialize() -> void:
@@ -27,6 +28,7 @@ func _run() -> void:
 	_settings_path = _settings_directory.path_join("user_preferences.cfg")
 	_corrupt_path = _settings_directory.path_join("corrupt.cfg")
 	_typed_path = _settings_directory.path_join("typed.cfg")
+	_transactional_path = _settings_directory.path_join("transactional.cfg")
 	var directory_error := DirAccess.make_dir_recursive_absolute(
 		ProjectSettings.globalize_path(_settings_directory))
 	_check(directory_error == OK, "isolated preferences test directory can be created")
@@ -81,6 +83,21 @@ func _run() -> void:
 	_check(restarted_preferences.restore_default_shortcuts() == OK
 		and restarted_preferences.get_settings().shortcuts == UserPreferencesScript.default_shortcuts(),
 		"restore default shortcuts replaces custom bindings")
+	var transactional_preferences := UserPreferencesScript.new(_transactional_path)
+	var transactional_settings: Dictionary = UserPreferencesScript.default_settings()
+	transactional_settings.graphics.ui_scale = 1.2
+	transactional_settings.map.labels = false
+	transactional_settings.shortcuts.time_step = KEY_P
+	_check(transactional_preferences.persist_settings(transactional_settings) == OK,
+		"persist_settings writes one validated full settings snapshot")
+	var persisted_transaction := UserPreferencesScript.new(_transactional_path)
+	var invalid_transaction: Dictionary = transactional_settings.duplicate(true)
+	invalid_transaction.graphics.ui_scale = "1.2"
+	_check(persisted_transaction.load_from_disk() == OK
+		and persisted_transaction.get_settings() == transactional_settings
+		and persisted_transaction.persist_settings(invalid_transaction) == ERR_INVALID_DATA
+		and persisted_transaction.get_settings() == transactional_settings,
+		"invalid full settings snapshots are rejected without changing saved preferences")
 	_check(restarted_preferences.reset_to_defaults() == OK,
 		"restore all preferences succeeds")
 	var reset_preferences := UserPreferencesScript.new(_settings_path)
@@ -139,6 +156,7 @@ func _run() -> void:
 	_remove_test_file(_settings_path)
 	_remove_test_file(_corrupt_path)
 	_remove_test_file(_typed_path)
+	_remove_test_file(_transactional_path)
 	var absolute_directory := ProjectSettings.globalize_path(_settings_directory)
 	if DirAccess.dir_exists_absolute(absolute_directory):
 		_check(DirAccess.remove_absolute(absolute_directory) == OK,

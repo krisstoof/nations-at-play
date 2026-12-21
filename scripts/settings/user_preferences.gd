@@ -63,6 +63,23 @@ func get_graphics() -> Dictionary:
 	return _settings.graphics.duplicate(true)
 
 
+func persist_settings(settings: Dictionary) -> Error:
+	var previous_warning := load_warning
+	load_warning = ""
+	var validated_settings := _sanitize_settings(settings)
+	if not load_warning.is_empty() or validated_settings != settings:
+		if load_warning.is_empty():
+			_mark_invalid_value()
+		return ERR_INVALID_DATA
+	var previous_settings := _settings.duplicate(true)
+	_settings = validated_settings
+	var error := save()
+	if error != OK:
+		_settings = previous_settings
+		load_warning = previous_warning
+	return error
+
+
 func set_graphics_value(key: String, value: Variant) -> Error:
 	var graphics: Dictionary = _settings.graphics
 	if not graphics.has(key) or not _is_valid_graphics_value(key, value):
@@ -99,16 +116,25 @@ func set_auto_pause_value(key: String, value: bool) -> Error:
 	return error
 
 
-func set_shortcut_value(action_id: String, keycode: int) -> Dictionary:
+func validate_shortcut_value(action_id: String, keycode: int,
+		settings: Dictionary = {}) -> Dictionary:
+	var shortcut_settings: Dictionary = settings.get("shortcuts", _settings.shortcuts)
 	if not _has_shortcut(action_id) or not _is_valid_shortcut_key(keycode):
 		return {"success": false, "error": "INVALID_KEY"}
 	for definition in SHORTCUT_DEFINITIONS:
 		var other_id: String = definition.id
 		if other_id == action_id:
 			continue
-		if int(_settings.shortcuts.get(other_id, definition.default)) == keycode:
+		if int(shortcut_settings.get(other_id, definition.default)) == keycode:
 			return {"success": false, "error": "KEY_CONFLICT", "conflict_id": other_id,
 				"conflict_label": str(definition.label)}
+	return {"success": true, "error": OK}
+
+
+func set_shortcut_value(action_id: String, keycode: int) -> Dictionary:
+	var validation := validate_shortcut_value(action_id, keycode, _settings)
+	if not validation.get("success", false):
+		return validation
 	var previous: int = _settings.shortcuts[action_id]
 	_settings.shortcuts[action_id] = keycode
 	var error := save()
@@ -159,14 +185,15 @@ func save() -> Error:
 	return error
 
 
-func apply_shortcuts() -> void:
+func apply_shortcuts(settings: Dictionary = {}) -> void:
+	var shortcut_settings: Dictionary = settings.get("shortcuts", _settings.shortcuts)
 	for definition in SHORTCUT_DEFINITIONS:
 		var action_id: String = definition.id
 		if not InputMap.has_action(action_id):
 			InputMap.add_action(action_id)
 		InputMap.action_erase_events(action_id)
 		var key := InputEventKey.new()
-		key.physical_keycode = int(_settings.shortcuts.get(action_id, definition.default))
+		key.physical_keycode = int(shortcut_settings.get(action_id, definition.default))
 		InputMap.action_add_event(action_id, key)
 
 
@@ -300,7 +327,7 @@ func _mark_invalid_value() -> void:
 	load_warning = "Część ustawień była nieprawidłowa. Zastosowano bezpieczne wartości domyślne."
 
 
-func _is_valid_graphics_value(key: String, value: Variant) -> bool:
+func is_valid_graphics_value(key: String, value: Variant) -> bool:
 	match key:
 		"window_mode":
 			return value is String and value in WINDOW_MODES
@@ -315,6 +342,10 @@ func _is_valid_graphics_value(key: String, value: Variant) -> bool:
 		"texture_filter":
 			return value is String and value in TEXTURE_FILTERS
 	return false
+
+
+func _is_valid_graphics_value(key: String, value: Variant) -> bool:
+	return is_valid_graphics_value(key, value)
 
 
 func _is_valid_shortcut_key(keycode: int) -> bool:

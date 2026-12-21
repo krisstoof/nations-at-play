@@ -73,7 +73,8 @@ func _run() -> void:
 	_settings_config_path = "res://.godot/game-flow-preferences-%d.cfg" % Time.get_ticks_usec()
 	flow._preferences = UserPreferencesScript.new(_settings_config_path)
 	flow._preferences.load_from_disk()
-	flow._preferences.apply_shortcuts()
+	flow._reset_settings_state_from_preferences()
+	flow._preferences.apply_shortcuts(flow._applied_settings)
 	flow._apply_graphics_preferences(flow._preferences.get_graphics(), true)
 	flow.open_settings_page()
 	await _settle()
@@ -86,19 +87,32 @@ func _run() -> void:
 	_check(flow.find_child("Shortcut_time_pause", true, false) != null
 		and flow.find_child("AutoPause_month_changed", true, false) != null,
 		"shortcut and automatic pause controls are present in their tabs")
+	for tab_index in flow._settings_tabs.get_tab_count():
+		flow._settings_tabs.current_tab = tab_index
+		_check(flow.find_child("ApplySettingsButton", true, false) != null
+			and flow.find_child("CancelSettingsButton", true, false) != null
+			and flow.find_child("RestoreSettingsButton", true, false) != null,
+			"settings actions stay available from tab %d" % tab_index)
 	await _test_settings_scale_layout()
 	_check(flow._preferences.set_graphics_value("ui_scale", 1.0) == OK,
 		"restore default UI scale after settings matrix")
+	flow._reset_settings_state_from_preferences()
 	root.size = Vector2i(1600, 900)
 	await _settle(2)
 	flow.open_settings_page()
 	await _settle()
-	flow._settings_window_mode.select(1)
-	flow._on_settings_window_mode_selected(1)
-	_check(flow._settings_resolution.disabled,
-		"resolution is disabled when borderless mode uses the native screen size")
-	flow._settings_window_mode.select(0)
-	flow._on_settings_window_mode_selected(0)
+	for mode_index in flow._settings_window_mode.item_count:
+		flow._settings_window_mode.select(mode_index)
+		flow._on_settings_window_mode_selected(mode_index)
+		_check(not flow._settings_resolution.disabled
+			and flow._edited_settings.graphics.window_mode == flow._settings_window_mode.get_item_metadata(mode_index),
+			"resolution selection stays enabled for display mode %s" % flow._settings_window_mode.get_item_metadata(mode_index))
+	flow._reset_settings_state_from_preferences()
+	flow._render_settings_page()
+	flow._settings_tabs.current_tab = 0
+	await _settle(2)
+	await _capture_screen("settings-display-1600.png")
+	await _capture_screen("settings-display-1920.png", Vector2i(1920, 1080))
 	flow._settings_tabs.current_tab = 2
 	await _settle()
 	await _capture_screen("settings-controls-1600.png")
@@ -158,13 +172,46 @@ func _run() -> void:
 	flow.open_settings_page()
 	await _settle()
 	var committed_display: Dictionary = flow._preferences.get_graphics()
+	var saved_before_display: Dictionary = flow._saved_settings.duplicate(true)
 	var preview_resolution := Vector2i(1280, 720)
-	flow._begin_display_preview("windowed", preview_resolution)
+	var root_window := root as Window
+	for mode in UserPreferencesScript.WINDOW_MODES:
+		flow._apply_display_window(str(mode), preview_resolution)
+		_check(root_window.content_scale_size == preview_resolution,
+			"display mode %s uses the selected base resolution" % mode)
+		if DisplayServer.get_name() != "headless":
+			var expected_mode := DisplayServer.WINDOW_MODE_WINDOWED
+			if mode == "fullscreen":
+				expected_mode = DisplayServer.WINDOW_MODE_FULLSCREEN
+			var window_mode_matches: bool = DisplayServer.window_get_mode() == expected_mode
+			var borderless_matches: bool = mode == "fullscreen" or \
+				DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS) == (mode == "borderless")
+			_check(window_mode_matches and borderless_matches,
+				"display mode %s reaches its requested native window state (mode %d)" % [
+					mode, DisplayServer.window_get_mode()])
+	flow._apply_display_preferences(committed_display)
+	flow._edited_settings.graphics.resolution = preview_resolution
+	flow._render_settings_page()
+	flow._settings_apply_button.pressed.emit()
 	_check(flow._display_preview_active and flow._display_preview_remaining == 15
 		and flow._display_preview_timer.process_mode == Node.PROCESS_MODE_ALWAYS
 		and flow._settings_window_mode.disabled
+		and flow._settings_apply_button.text == "Zachowaj"
+		and flow.find_child("RevertDisplayButton", true, false) != null
+		and flow._applied_settings.graphics.resolution == preview_resolution
+		and flow._saved_settings.graphics.resolution == saved_before_display.graphics.resolution
 		and main.simulation_runner.clock.is_paused(),
-		"display preview starts a 15-second confirmation while the campaign is paused")
+		"applying display changes starts a 15-second confirmation without changing saved settings (%s / %s / %s / %s / %s)" % [
+			flow._settings_window_mode.disabled,
+			flow._settings_apply_button.text,
+			flow.find_child("RevertDisplayButton", true, false) != null,
+			flow._applied_settings.graphics.resolution,
+			flow._saved_settings.graphics.resolution])
+	flow._settings_tabs.current_tab = 2
+	_check(flow._settings_apply_button.text == "Zachowaj"
+		and not flow._settings_apply_button.disabled
+		and flow.find_child("RevertDisplayButton", true, false) != null,
+		"display confirmation actions stay visible from another settings tab")
 	var attempted_mode_index := 0
 	for index in flow._settings_window_mode.item_count:
 		if flow._settings_window_mode.get_item_metadata(index) == "borderless":
@@ -179,9 +226,11 @@ func _run() -> void:
 	_check(not flow._display_preview_active
 		and flow._preferences.get_graphics().resolution == committed_display.resolution
 		and flow._preferences.get_graphics().window_mode == committed_display.window_mode
+		and flow._applied_settings.graphics.resolution == committed_display.resolution
+		and flow._edited_settings.graphics.resolution == preview_resolution
 		and main.simulation_runner.clock.is_paused(),
-		"canceling a display preview restores the last confirmed settings and keeps the campaign paused")
-	flow._begin_display_preview("windowed", preview_resolution)
+		"canceling the display preview restores applied settings and keeps the draft for another apply")
+	flow._settings_apply_button.pressed.emit()
 	for _tick in 14:
 		flow._on_display_preview_tick()
 	_check(flow._display_preview_active and flow._display_preview_remaining == 1,
@@ -190,12 +239,14 @@ func _run() -> void:
 	_check(not flow._display_preview_active
 		and flow._preferences.get_graphics().resolution == committed_display.resolution
 		and flow._preferences.get_graphics().window_mode == committed_display.window_mode
+		and flow._applied_settings.graphics.resolution == committed_display.resolution
 		and main.simulation_runner.clock.is_paused(),
 		"unconfirmed display preview rolls back after 15 seconds without advancing simulation")
-	flow._begin_display_preview("windowed", preview_resolution)
-	flow._confirm_display_preview()
+	flow._settings_apply_button.pressed.emit()
+	flow._settings_apply_button.pressed.emit()
 	_check(not flow._display_preview_active
 		and flow._preferences.get_graphics().resolution == preview_resolution
+		and flow._saved_settings.graphics.resolution == preview_resolution
 		and flow._preferences.get_graphics().window_mode == "windowed"
 		and main.simulation_runner.clock.is_paused(),
 		"confirming a display preview persists it while the campaign remains paused")
@@ -203,29 +254,46 @@ func _run() -> void:
 		_check(flow._preferences.commit_display(str(committed_display.window_mode),
 			committed_display.resolution) == OK,
 			"restore isolated display preference after confirmation test")
+		flow._reset_settings_state_from_preferences()
 		flow._apply_graphics_preferences(flow._preferences.get_graphics(), true)
-	flow._preferences.set_map_value("labels", false)
-	flow._preferences.set_shortcut_value("time_step", KEY_P)
-	flow._preferences.apply_shortcuts()
-	flow._ask_to_reset_preferences()
-	_check(flow._settings_reset_confirmation.visible,
-		"restoring all settings asks for confirmation")
-	flow._settings_reset_confirmation.get_cancel_button().pressed.emit()
-	flow._settings_reset_confirmation.hide()
-	_check(not flow._settings_reset_confirmation.visible,
-		"canceling the reset closes its confirmation")
-	_check(not flow._preferences.get_settings().map.labels,
-		"canceling the reset keeps custom map settings")
-	_check(flow._preferences.get_settings().shortcuts.time_step == KEY_P,
-		"canceling the reset keeps custom shortcuts")
-	flow._ask_to_reset_preferences()
-	flow._settings_reset_confirmation.get_ok_button().pressed.emit()
+	_check(flow._preferences.set_map_value("labels", false) == OK
+		and flow._preferences.set_shortcut_value("time_step", KEY_P).get("success", false),
+		"create custom saved settings for the restore-defaults regression")
+	flow._reset_settings_state_from_preferences()
+	flow._preferences.apply_shortcuts(flow._applied_settings)
+	flow._render_settings_page()
+	flow._settings_restore_button.pressed.emit()
+	_check(flow._edited_settings == UserPreferencesScript.default_settings()
+		and not flow._saved_settings.map.labels
+		and not flow._applied_settings.map.labels
+		and InputMap.action_get_events("time_step")[0].physical_keycode == KEY_P,
+		"restore defaults changes only the draft before Apply")
+	flow._apply_edited_settings()
 	_check(flow._preferences.get_settings() == UserPreferencesScript.default_settings()
+		and flow._saved_settings == UserPreferencesScript.default_settings()
 		and InputMap.action_get_events("time_step")[0].physical_keycode == KEY_N,
-		"confirming the reset restores and applies every default preference")
+		"Apply saves defaults and updates active shortcuts")
+	flow._set_map_preference("labels", false)
 	flow._back_from_information_page()
+	_check(flow._settings_leave_confirmation.visible and flow._current_page == "settings",
+		"leaving settings with unapplied changes asks what to do")
+	flow._settings_leave_confirmation.get_cancel_button().pressed.emit()
+	flow._settings_leave_confirmation.hide()
+	flow._cancel_settings_leave()
+	_check(flow._current_page == "settings" and flow._saved_settings.map.labels,
+		"staying in settings preserves the draft without saving it")
+	flow._back_from_information_page()
+	flow._settings_leave_confirmation.get_ok_button().pressed.emit()
 	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused(),
-		"leaving settings returns to the paused campaign")
+		"applying from the leave confirmation saves the draft and returns to the paused campaign")
+	_check(not flow._saved_settings.map.labels and not flow._applied_settings.map.labels,
+		"leave confirmation applies and persists non-display settings")
+	flow.open_settings_page()
+	flow._set_map_preference("labels", true)
+	flow._settings_cancel_button.pressed.emit()
+	_check(flow._current_page == "pause" and not flow._saved_settings.map.labels
+		and not flow._applied_settings.map.labels,
+		"Anuluj discards the edited settings and leaves the prior saved value active")
 	var escape_key := InputEventKey.new()
 	escape_key.keycode = KEY_ESCAPE
 	escape_key.pressed = true
@@ -341,8 +409,10 @@ func _run() -> void:
 			"corrupt save remains on disk after Continue selection")
 		var map_preference_saved: bool = flow._preferences.set_map_value("labels", false) == OK
 		var scale_preference_saved: bool = flow._preferences.set_graphics_value("ui_scale", 1.1) == OK
+		flow._reset_settings_state_from_preferences()
+		flow._preferences.apply_shortcuts(flow._applied_settings)
 		flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
-		flow._apply_preferences_to_main()
+		flow._apply_preferences_to_main(flow._applied_settings)
 		await flow.continue_latest_save()
 		_check(flow._campaign_active and flow._current_page == "game"
 			and main.simulation_engine.get_current_date() == "2025-01-01",
@@ -354,9 +424,10 @@ func _run() -> void:
 			and is_equal_approx(main._user_ui_scale, 1.1),
 			"loading another campaign preserves confirmed preferences and reapplies them to the HUD")
 		flow._preferences.reset_to_defaults()
-		flow._preferences.apply_shortcuts()
+		flow._reset_settings_state_from_preferences()
+		flow._preferences.apply_shortcuts(flow._applied_settings)
 		flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
-		flow._apply_preferences_to_main()
+		flow._apply_preferences_to_main(flow._applied_settings)
 		_check(FileAccess.file_exists(service.repository.slot_path("slot_02")),
 			"Continue does not delete a corrupt save")
 	_check(FileAccess.file_exists(service.repository.slot_path("slot_03")),
@@ -523,6 +594,7 @@ func _test_settings_scale_layout() -> void:
 		for scale_value in UserPreferencesScript.UI_SCALE_VALUES:
 			_check(flow._preferences.set_graphics_value("ui_scale", scale_value) == OK,
 				"UI scale %d%% persists" % roundi(float(scale_value) * 100.0))
+			flow._reset_settings_state_from_preferences()
 			flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
 			flow.open_settings_page()
 			await _settle(1)

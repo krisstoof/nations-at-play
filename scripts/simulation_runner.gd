@@ -90,6 +90,7 @@ func handle_escape() -> bool:
 func synchronize_after_load() -> void:
 	if clock == null or _engine == null or _top_bar == null:
 		return
+	_last_observed_month = _month_key(_engine.get_current_date())
 	_event_active = false
 	_event_target.clear()
 	_event_target_region_name = ""

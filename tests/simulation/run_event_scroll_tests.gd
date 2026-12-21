@@ -502,6 +502,16 @@ func _test_auto_pause_options() -> void:
 	runner.set_auto_pause_options({"focus_lost": false, "month_changed": true})
 	runner._on_date_changed("2025-02-01")
 	check(runner.clock.is_paused(), "enabled month-change pause stops on the new month")
+	runner.set_auto_pause_options({"focus_lost": false, "month_changed": true})
+	engine.current_date = "2026-02-01"
+	runner.synchronize_after_load()
+	runner.clock.set_paused(false)
+	runner._on_date_changed("2026-02-02")
+	check(not runner.clock.is_paused(),
+		"loading a campaign resets the month-change pause baseline to its saved month")
+	runner._on_date_changed("2026-03-01")
+	check(runner.clock.is_paused(),
+		"month-change pause still triggers after the first loaded month")
 
 	runner.set_auto_pause_options({"focus_lost": false, "investment_completed": false})
 	runner.clock.set_paused(false)
