@@ -23,6 +23,7 @@ var _pending_slot := ""
 var _resume_after_close := false
 var _allow_resume := true
 var _allow_load := true
+var _protected_save_slot := ""
 var _successful_load := false
 
 
@@ -85,10 +86,11 @@ func _build() -> void:
 	_confirm.canceled.connect(_on_confirmation_canceled)
 
 
-func open_menu(allow_load: bool = true) -> void:
+func open_menu(allow_load: bool = true, protected_save_slot: String = "") -> void:
 	_resume_after_close = _clock != null and not _clock.is_paused()
 	_allow_resume = true
 	_allow_load = allow_load
+	_protected_save_slot = protected_save_slot
 	_successful_load = false
 	if _clock != null:
 		_clock.set_paused(true)
@@ -147,6 +149,9 @@ func quick_load() -> void:
 
 
 func _request_save(slot: String) -> void:
+	if slot == _protected_save_slot and not _protected_save_slot.is_empty():
+		_status.text = "Slot wybrany do wczytania jest chroniony przed nadpisaniem."
+		return
 	if _line_edit.text.strip_edges().is_empty():
 		_status.text = "Wpisz nazwę kampanii."
 		_line_edit.grab_focus()
@@ -254,6 +259,11 @@ func _refresh_slots() -> void:
 	for slot in SLOTS:
 		var state: Dictionary = _service.prepare_load(slot, _engine, _compatibility)
 		var row: Dictionary = _slot_rows[slot]
+		var save_button: Button = row.save
+		var save_is_protected: bool = slot == _protected_save_slot and not _protected_save_slot.is_empty()
+		save_button.disabled = save_is_protected
+		save_button.tooltip_text = "Slot wybrany do wczytania jest chroniony przed nadpisaniem." \
+			if save_is_protected else ""
 		var load_button: Button = row.load
 		load_button.visible = _allow_load
 		load_button.disabled = not state.get("success", false)

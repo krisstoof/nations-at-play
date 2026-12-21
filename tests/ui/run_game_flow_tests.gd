@@ -217,6 +217,12 @@ func _run() -> void:
 	var unsaved_date: String = main.simulation_engine.get_current_date()
 	_check(main.has_unsaved_changes() and unsaved_date != "2025-01-01",
 		"advancing a loaded campaign creates detectable unsaved progress")
+	var target_before: Dictionary = service.repository.load_document("slot_01")
+	var target_before_document: Dictionary = target_before.get("document", {})
+	var target_before_checksum: Dictionary = target_before_document.get("checksum", {})
+	var protected_checksum: String = str(target_before_checksum.get("value", ""))
+	_check(target_before.get("success", false) and not protected_checksum.is_empty(),
+		"selected load target is available before opening the save panel")
 	flow._open_pause_menu()
 	await flow.open_load_page()
 	flow._request_load("slot_01", false)
@@ -243,6 +249,18 @@ func _run() -> void:
 		and not main._save_panel._slot_rows["quicksave"].load.visible,
 		"save-before-load hides alternate load actions until the warning is resolved")
 	main._save_panel._line_edit.text = "Zapis przed zmianą kampanii"
+	var protected_save_button: Button = main._save_panel._slot_rows["slot_01"].save
+	_check(protected_save_button.disabled,
+		"save panel disables the slot selected as the pending load target")
+	protected_save_button.pressed.emit()
+	await _settle()
+	var target_after_attempt: Dictionary = service.repository.load_document("slot_01")
+	var target_after_document: Dictionary = target_after_attempt.get("document", {})
+	var target_after_checksum: Dictionary = target_after_document.get("checksum", {})
+	_check(target_after_attempt.get("success", false)
+		and str(target_after_checksum.get("value", "")) == protected_checksum
+		and main.has_unsaved_changes(),
+		"attempting to save the protected slot leaves it and the dirty campaign unchanged")
 	main._save_panel._slot_rows["quicksave"].save.pressed.emit()
 	await _settle()
 	var saved_progress: Dictionary = service.prepare_load("quicksave", main.simulation_engine,

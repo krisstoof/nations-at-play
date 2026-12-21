@@ -362,7 +362,7 @@ func _on_load_custom_action(action: StringName) -> void:
 		_on_load_canceled()
 		return
 	_load_confirmation.hide()
-	_open_save_menu(true)
+	_open_save_menu(true, _pending_load_slot)
 
 
 func _on_load_canceled() -> void:
@@ -438,10 +438,10 @@ func resume_campaign() -> void:
 	_overlay.hide()
 
 
-func _open_save_menu(save_only: bool = false) -> void:
+func _open_save_menu(save_only: bool = false, protected_save_slot: String = "") -> void:
 	if not _campaign_active or _main == null:
 		return
-	_main.open_save_menu(save_only)
+	_main.open_save_menu(save_only, protected_save_slot)
 
 
 func _on_save_menu_visibility_changed(is_open: bool) -> void:
