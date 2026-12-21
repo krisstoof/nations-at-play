@@ -1,6 +1,6 @@
 # Nations at Play — oprogramowanie zewnętrzne
 
-Przegląd z 15.12.2026 obejmuje silnik i lokalny importer dla Windows x64. Wersje ustalono z [requirements.txt](tools/gis/requirements.txt), plików METADATA i licencji zainstalowanych pakietów, właściwości DLL i raportu importu. Wykaz nie zastępuje pełnych tekstów licencji, zastrzeżeń odpowiedzialności, atrybucji ani wymaganych ofert kodu źródłowego.
+Przegląd z 15.12.2026 obejmuje silnik i lokalny importer dla Windows x64. Wersje ustalono z [requirements.txt](tools/gis/requirements.txt), plików METADATA i licencji zainstalowanych pakietów, właściwości DLL i raportu importu. Wykaz nie zastępuje pełnych tekstów licencji, zastrzeżeń odpowiedzialności, atrybucji ani wymaganych ofert kodu źródłowego. Gra dołącza plik CA z certifi wskazany poniżej; nie dołącza środowiska Python ani pozostałych narzędzi GIS.
 
 ## Silnik i wydanie gry
 
@@ -13,18 +13,18 @@ Przy dystrybucji dołączyć pełny tekst MIT z powyższymi informacjami i zastr
 
 ## Narzędzia deweloperskie GIS
 
-Wszystkie pozycje w tej sekcji i następnej służą wyłącznie do przygotowania danych lub testów. Gra czyta JSON. Nie planujemy dostarczać środowiska Python z grą. Poniższe obowiązki dotyczą sytuacji, w której rozpowszechniamy same komponenty lub ich objęte licencją części. Sam wynik obliczeń nie przejmuje automatycznie licencji programu. [Warunki danych](docs/data/DATA_LICENSING.md) sprawdzamy osobno.
+Pozycje w tej sekcji i następnej służą do przygotowania danych lub testów. Gra czyta JSON i nie dostarcza środowiska Python ani narzędzi GIS. Wyjątkiem jest wyłącznie plik PEM z certifi, używany przez Godota jako magazyn zaufanych CA w kompilacjach Windows. Poniższe obowiązki dotyczą sytuacji, w której rozpowszechniamy komponenty lub ich objęte licencją części. Sam wynik obliczeń nie przejmuje automatycznie licencji programu. [Warunki danych](docs/data/DATA_LICENSING.md) sprawdzamy osobno.
 
-| Składnik i wersja | Licencja i autorzy | Co zachować przy dystrybucji narzędzi |
+| Składnik i wersja | Licencja i autorzy | Warunki dalszego udostępniania |
 | --- | --- | --- |
 | [CPython](https://www.python.org/) 3.12.14 | [PSF i licencje historyczne](https://github.com/python/cpython/blob/v3.12.14/LICENSE), Python Software Foundation, BeOpen, CNRI, CWI | Dołączyć LICENSE z dokładnej dystrybucji, noty o zmianach i warunki dołączonych bibliotek interpretera. |
 | [pyshp](https://github.com/GeospatialPython/pyshp) 3.2.0 | MIT, © 2013 Joel Lawhead | Zachować pełny LICENSE.TXT z prawami, zezwoleniem i wyłączeniem gwarancji. |
 | [pyproj](https://github.com/pyproj4/pyproj) 3.8.0 | MIT, © 2006–2018 Jeffrey Whitaker, 2019–2024 Open source contributors | Dołączyć LICENSE oraz odrębny LICENSE_proj i informacje o DLL. |
 | [Shapely](https://github.com/shapely/shapely) 2.2.0 | BSD-3-Clause, © 2007 Sean C. Gillies, 2019 Casper van der Wel, 2007–2022 Shapely Contributors | Zachować LICENSE.txt, LICENSE_GEOS i LICENSE_win32. Uwzględnić warunki GEOS poniżej. |
 | [NumPy](https://numpy.org/) 2.5.5 | © 2005–2025 NumPy Developers. METADATA podaje BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Dołączyć pełne drzewo licenses, także noty podmodułów, generatorów losowych, FFT i bibliotek numerycznych. |
-| [certifi](https://github.com/certifi/python-certifi) 2026.11.20 | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/), pakiet z opracowaniem zbioru certyfikatów Mozilla NSS | Zachować LICENSE i nagłówki pochodzenia certyfikatów. Zapewnić dostęp do licencji i źródeł plików objętych MPL wraz z ich zmianami, a przy postaci wykonywalnej wskazać sposób uzyskania źródeł. |
+| [certifi 2026.11.20](https://github.com/certifi/python-certifi/tree/2026.11.20) | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/), pakiet z opracowaniem zbioru certyfikatów Mozilla NSS | Niezmieniony plik [`cacert.pem`](third_party/certifi/cacert.pem) jest używany w Windows jako magazyn CA. Dołączać go oraz pełny tekst licencji [`LICENSE`](third_party/certifi/LICENSE); plik PEM jest też źródłem dostępnym w tym wydaniu certifi. |
 
-Dla BSD-3-Clause zachować prawa autorskie, warunki i wyłączenia odpowiedzialności w źródłach, a przy binariach w dokumentacji lub materiałach dystrybucji. Nie sugerować poparcia autorów. Teksty dla pięciu pakietów znajdują się w katalogach `*.dist-info/licenses/` instalacji.
+Dla BSD-3-Clause zachować prawa autorskie, warunki i wyłączenia odpowiedzialności w źródłach, a przy binariach w dokumentacji lub materiałach dystrybucji. Nie sugerować poparcia autorów. Licencja certifi znajduje się w `third_party/certifi/LICENSE`; pozostałe teksty licencji pakietów są w katalogach `*.dist-info/licenses/` instalacji.
 
 ## Komponenty natywne w sprawdzonych paczkach
 
