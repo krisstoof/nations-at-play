@@ -8,6 +8,14 @@ const SaveValidator = preload("res://scripts/save/save_game_validator.gd")
 const EventJournalFilter = preload("res://scripts/ui/event_journal_filter.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
+class FailingAutosaveRepository:
+	extends "res://scripts/save/save_game_repository.gd"
+
+	func save_autosave_document(_document: Dictionary,
+			_semantic_validator: Callable = Callable(), _capacity: int = 10) -> Dictionary:
+		return {"success": false, "error": "FILE_WRITE_FAILED"}
+
+
 var _passed := 0
 var _failed := 0
 
@@ -771,60 +779,381 @@ func _test_named_save_catalog(panel, main, viewport: SubViewport) -> void:
 	panel._confirm.get_ok_button().pressed.emit()
 	_check(repository.find_save(duplicate_id).is_empty(),
 		"confirmed named deletion removes only the selected campaign")
-	var autosaves_before: Array[Dictionary] = repository.list_saves("autosave")
-	var autosave_ids_before := {}
-	for record in autosaves_before:
-		autosave_ids_before[record.save_id] = true
-	var clock = main.simulation_runner.clock
+	await _test_monthly_autosave_lifecycle(panel, main, viewport)
+
+
+func _test_monthly_autosave_lifecycle(panel, main, viewport: SubViewport) -> void:
+	const QUICK_SAVE_ID := "legacy-quicksave"
+	var service = panel._service
+	var original_repository = service.repository
+	var engine = main.simulation_engine
+	var runner = main.simulation_runner
+	var clock = runner.clock
+	var runner_was_processing: bool = runner.is_processing()
 	clock.set_paused(true)
-	var current_parts: PackedStringArray = main.simulation_engine.get_current_date().split("-")
-	var year := int(current_parts[0])
-	var month := int(current_parts[1])
-	var day := int(current_parts[2])
-	var days_to_month_end := DomainDate.days_in_month(year, month) - day
-	var reached_month_end := true
-	for _index in days_to_month_end:
-		var day_step: Dictionary = clock.advance_one_day()
-		if not day_step.get("success", false):
-			reached_month_end = false
+	runner.set_process(false)
+	var country_id: String = engine.get_country_id()
+	var existing_investments: Array = engine.get_active_investments(country_id)
+	var days_to_finish := 0
+	for investment: Dictionary in existing_investments:
+		days_to_finish = maxi(days_to_finish,
+			int(investment.get("duration_days", 0)) - int(investment.get("completed_days", 0)))
+	for _day in days_to_finish:
+		var cleanup_step: Dictionary = clock.advance_one_day()
+		if not cleanup_step.get("success", false):
+			_check(false, "monthly autosave fixture finishes previous investments")
+			service.repository = original_repository
+			runner.set_process(runner_was_processing)
+			return
+		await process_frame
+	while not engine.get_current_date().ends_with("-15"):
+		var normalization_step: Dictionary = clock.advance_one_day()
+		if not normalization_step.get("success", false):
+			_check(false, "monthly autosave fixture reaches the middle of a month")
+			service.repository = original_repository
+			runner.set_process(runner_was_processing)
+			return
+		await process_frame
+
+	var monthly_repository := Repository.new(str(original_repository.directory).path_join("monthly-lifecycle"))
+	service.repository = monthly_repository
+	var active_regions := {}
+	for investment: Dictionary in engine.get_active_investments(country_id):
+		active_regions[str(investment.get("region_id", ""))] = true
+	var investment_region := ""
+	for candidate: String in engine.get_active_region_ids():
+		if not active_regions.has(candidate):
+			investment_region = candidate
 			break
-	var month_end_parts: PackedStringArray = main.simulation_engine.get_current_date().split("-")
-	_check(reached_month_end
-		and int(month_end_parts[2]) == DomainDate.days_in_month(int(month_end_parts[0]), int(month_end_parts[1])),
-		"monthly autosave fixture reaches the last day through paused clock updates")
-	clock.set_speed(3)
+	var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": investment_region, "scale": "LARGE"}) if not investment_region.is_empty() else {"success": false}
+	_check(started.get("success", false), "monthly autosave lifecycle has an active long investment")
+	if not started.get("success", false):
+		service.repository = original_repository
+		runner.set_process(runner_was_processing)
+		return
+
+	clock.set_speed(2)
+	var manual_result: Dictionary = service.save_named("", engine, clock, "Manual #145",
+		main._save_compatibility, {}, true)
+	var manual_id := str(manual_result.get("save_id", ""))
+	var manual_state: Dictionary = engine.export_save_state()
+	var manual_budget: int = engine.get_investment_budget(country_id)
+	var manual_investments: Array = engine.get_active_investments(country_id)
+	_check(manual_result.get("success", false) and not manual_id.is_empty()
+		and manual_investments.size() >= 1 and manual_investments[0].completed_days == 0,
+		"manual snapshot captures the budget and an active investment before time advances")
+
+	var days_to_close := _days_until_month_close(engine)
 	clock.set_paused(false)
-	var clock_update: Dictionary = clock.advance(1.0)
-	var clock_update_steps: int = clock_update.get("steps", 0)
-	var day_duration_usec: int = int(clock.export_save_state().get("day_usec", 0))
-	for _attempt in 8:
-		if day_duration_usec < 1 or clock.get_accumulated_usec() < day_duration_usec:
+	var partial_update := _advance_clock_days(clock, float(days_to_close) / 2.0)
+	clock.set_paused(true)
+	await process_frame
+	var quick_result: Dictionary = service.save("quicksave", engine, clock, "Quick #145",
+		main._save_compatibility, {}, true)
+	var quick_state: Dictionary = engine.export_save_state()
+	var quick_budget: int = engine.get_investment_budget(country_id)
+	var quick_investments: Array = engine.get_active_investments(country_id)
+	var quick_day := int(engine.get_current_date().split("-")[2])
+	_check(partial_update.get("success", false) and quick_day >= 15
+		and quick_result.get("success", false) and quick_investments[0].completed_days > 0,
+		"quick save captures a paused mid-month investment after the player pauses and resumes time")
+
+	await _load_save_from_catalog(panel, main, QUICK_SAVE_ID, quick_state, quick_budget,
+		quick_investments, "quick save reloads the mid-month checkpoint without a restart")
+	var first_run: Array[Dictionary] = await _advance_months_and_check_autosaves(
+		main, monthly_repository, 3, "resumed quick save")
+	_check(first_run.size() == 3, "three resumed month closures each create one autosave")
+
+	var autosaves_before_failure: Array[Dictionary] = monthly_repository.list_saves("autosave")
+	service.repository = FailingAutosaveRepository.new()
+	_check(service.repository != null, "monthly failure fixture rejects the repository write")
+	clock.set_paused(false)
+	var failed_close: Dictionary = _advance_to_month_close(engine, clock)
+	clock.set_paused(true)
+	await process_frame
+	var preserved_after_failure: Array[Dictionary] = monthly_repository.list_saves("autosave")
+	var every_previous_autosave_preserved := preserved_after_failure.size() == autosaves_before_failure.size()
+	for record in autosaves_before_failure:
+		every_previous_autosave_preserved = every_previous_autosave_preserved \
+			and preserved_after_failure.any(func(candidate: Dictionary) -> bool:
+				return candidate.save_id == record.save_id and candidate.available)
+	_check(failed_close.get("success", false) and every_previous_autosave_preserved
+		and not main._month_autosave_pending,
+		"failed monthly autosave preserves all previous files and clears the pending month")
+	_check(main.status.is_warning() and main.status._message.text.contains("FILE_WRITE_FAILED")
+		and main.status._message.tooltip_text.contains("write_verify"),
+		"failed monthly autosave shows its error code and write/verify stage")
+	service.repository = monthly_repository
+	clock.set_paused(false)
+	var retry_close: Dictionary = _advance_to_month_close(engine, clock)
+	clock.set_paused(true)
+	await process_frame
+	var after_retry: Array[Dictionary] = monthly_repository.list_saves("autosave")
+	_check(retry_close.get("success", false)
+		and after_retry.size() == preserved_after_failure.size() + 1
+		and not main._month_autosave_pending,
+		"the month after a failed write creates one new autosave")
+
+	panel.open_menu()
+	await process_frame
+	_check(panel._record_rows.has(manual_id) and panel._record_rows.has(QUICK_SAVE_ID)
+		and first_run.size() == 3 and panel._record_rows.has(first_run[0].save_id),
+		"manual, quick and automatic saves are visible together in the live catalog")
+	await _capture_monthly_autosave_screenshots(viewport, panel)
+
+	await _load_save_from_catalog(panel, main, manual_id, manual_state, manual_budget,
+		manual_investments, "manual save reloads its own date, budget and investment progress")
+	await _load_save_from_catalog(panel, main, QUICK_SAVE_ID, quick_state, quick_budget,
+		quick_investments, "quick save reloads its own date, budget and investment progress")
+	var first_auto_state: Dictionary = first_run[0].state
+	await _load_save_from_catalog(panel, main, str(first_run[0].save_id), first_auto_state,
+		int(first_run[0].budget), first_run[0].investments,
+		"autosave reloads its own monthly snapshot")
+	await _load_save_from_catalog(panel, main, QUICK_SAVE_ID, quick_state, quick_budget,
+		quick_investments, "mid-month quick save can be loaded again to replay the same boundaries")
+	var second_run: Array[Dictionary] = await _advance_months_and_check_autosaves(
+		main, monthly_repository, 3, "replayed quick save")
+	_check(second_run.size() == 3 and monthly_repository.list_saves("autosave").size() == 7,
+		"loading the same mid-month snapshot repeats three later closes without missed or duplicate saves")
+	for record in second_run:
+		_check(not str(record.get("game_date", "")).is_empty() and record.get("available", false),
+			"replayed monthly autosave is valid and catalogued at " + str(record.get("game_date", "")))
+
+	await _load_save_from_catalog(panel, main, QUICK_SAVE_ID, quick_state, quick_budget,
+		quick_investments, "event jump starts from the same paused mid-month checkpoint")
+	var ids_before_event := {}
+	for record in monthly_repository.list_saves("autosave"):
+		ids_before_event[record.save_id] = true
+	var event_month_closes := {"count": 0}
+	var count_event_month := func(_summary: Dictionary) -> void: event_month_closes.count += 1
+	engine.month_closed.connect(count_event_month)
+	runner._toggle_event_scroll()
+	var event_frames := 0
+	var event_saved_count := 0
+	var rotation_checked := false
+	var observed_event_ids := ids_before_event.duplicate()
+	while runner._event_active and event_frames < 100:
+		var closes_before_frame: int = event_month_closes.count
+		runner._process(0.0)
+		await process_frame
+		event_frames += 1
+		var records_after_frame: Array[Dictionary] = monthly_repository.list_saves("autosave")
+		var added_this_frame: Array[Dictionary] = records_after_frame.filter(
+			func(record: Dictionary) -> bool: return not observed_event_ids.has(record.save_id))
+		var closes_this_frame: int = event_month_closes.count - closes_before_frame
+		_check(closes_this_frame <= 1 and added_this_frame.size() == closes_this_frame,
+			"one rendered event-scroll frame creates one autosave per crossed month")
+		event_saved_count += added_this_frame.size()
+		for record in records_after_frame:
+			observed_event_ids[record.save_id] = true
+		if event_saved_count == 4 and not rotation_checked:
+			rotation_checked = true
+			_check(records_after_frame.size() == Repository.AUTOSAVE_LIMIT
+				and monthly_repository.find_save(manual_id).get("available", false)
+				and monthly_repository.find_save(QUICK_SAVE_ID).get("available", false),
+				"the eleventh successful monthly save keeps ten autosaves and the manual and quick saves")
+	await process_frame
+	engine.month_closed.disconnect(count_event_month)
+	var after_event: Array[Dictionary] = monthly_repository.list_saves("autosave")
+	_check(not runner._event_active and clock.is_paused() and event_month_closes.count >= 5
+		and event_saved_count == event_month_closes.count,
+		"event scrolling writes exactly one autosave for each month boundary it passes")
+	_check(after_event.size() == Repository.AUTOSAVE_LIMIT
+		and monthly_repository.find_save(manual_id).get("available", false)
+		and monthly_repository.find_save(QUICK_SAVE_ID).get("available", false),
+		"event-scroll autosaves stay within the ten-save limit and preserve manual and quick saves")
+	_check(_catalog_document(monthly_repository, manual_id).checksum.value == manual_result.document.checksum.value
+		and _catalog_document(monthly_repository, QUICK_SAVE_ID).checksum.value == quick_result.document.checksum.value,
+		"autosave rotation leaves the manual and quick save bytes unchanged")
+
+	await _load_save_from_catalog(panel, main, manual_id, manual_state, manual_budget,
+		manual_investments, "rotated catalog still loads the manual snapshot")
+	await _load_save_from_catalog(panel, main, QUICK_SAVE_ID, quick_state, quick_budget,
+		quick_investments, "rotated catalog still loads the quick snapshot")
+	var latest_auto: Dictionary = after_event[0]
+	var latest_auto_document: Dictionary = _catalog_document(monthly_repository, str(latest_auto.save_id))
+	var latest_auto_state: Dictionary = latest_auto_document.payload.simulation
+	var latest_auto_investments: Array = latest_auto_state.get("orders", []).duplicate(true)
+	latest_auto_investments.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
+		return str(left.get("region_id", "")) < str(right.get("region_id", "")))
+	await _load_save_from_catalog(panel, main, str(latest_auto.save_id),
+		latest_auto_state, int(latest_auto_state.budget_pln), latest_auto_investments,
+		"rotated catalog loads its newest automatic snapshot")
+
+	if panel.visible:
+		panel.hide_menu()
+		await process_frame
+	service.repository = original_repository
+	runner.set_process(runner_was_processing)
+
+
+func _advance_months_and_check_autosaves(main, repository, count: int, label: String) -> Array[Dictionary]:
+	var engine = main.simulation_engine
+	var clock = main.simulation_runner.clock
+	var created_records: Array[Dictionary] = []
+	var initial_count: int = repository.list_saves("autosave").size()
+	for month_index in count:
+		clock.set_paused(false)
+		var pause_after_days := minf(1.5, float(_days_until_month_close(engine)) / 2.0)
+		var partial_update := _advance_clock_days(clock, pause_after_days)
+		clock.set_paused(true)
+		await process_frame
+		var before: Array[Dictionary] = repository.list_saves("autosave")
+		_check(partial_update.get("success", false)
+			and before.size() == initial_count + created_records.size(),
+			label + " pause before month close does not add an autosave")
+		clock.set_paused(false)
+		var boundary: Dictionary = _advance_to_month_close(engine, clock)
+		clock.set_paused(true)
+		var expected_state: Dictionary = engine.export_save_state()
+		var expected_budget: int = engine.get_investment_budget(engine.get_country_id())
+		var expected_investments: Array = engine.get_active_investments(engine.get_country_id())
+		await process_frame
+		var after: Array[Dictionary] = repository.list_saves("autosave")
+		var before_ids := {}
+		for record in before:
+			before_ids[record.save_id] = true
+		var added: Array[Dictionary] = after.filter(func(record: Dictionary) -> bool:
+			return not before_ids.has(record.save_id))
+		var valid_snapshot := false
+		var saved_file_exists := false
+		var catalog_load_available := false
+		if added.size() == 1:
+			var document: Dictionary = _catalog_document(repository, str(added[0].save_id))
+			valid_snapshot = not document.is_empty() \
+				and document.payload.simulation == expected_state \
+				and document.metadata.game_date == engine.get_current_date() \
+				and document.payload.clock.paused
+			saved_file_exists = FileAccess.file_exists(ProjectSettings.globalize_path(str(added[0].path)))
+			main._save_panel._refresh_catalog()
+			var row: Dictionary = main._save_panel._record_rows.get(str(added[0].save_id), {})
+			var load_button: Button = row.get("load")
+			catalog_load_available = load_button != null and not load_button.disabled
+		_check(boundary.get("success", false) and boundary.get("steps", 0) >= 1
+			and after.size() == before.size() + 1 and added.size() == 1 and valid_snapshot
+			and saved_file_exists and catalog_load_available
+			and not main._month_autosave_pending,
+			label + " month %d saves one post-clock file (%s) and exposes it in the live catalog" % [
+				month_index + 1, engine.get_current_date()])
+		if added.size() == 1:
+			print("Monthly autosave date: %s" % str(added[0].game_date))
+			created_records.append({"save_id": added[0].save_id, "game_date": added[0].game_date,
+				"available": added[0].available, "state": expected_state,
+				"budget": expected_budget, "investments": expected_investments})
+	return created_records
+
+
+func _advance_to_month_close(engine, clock) -> Dictionary:
+	var before_date: String = engine.get_current_date()
+	var state: Dictionary = clock.export_save_state()
+	var day_usec: int = int(state.get("day_usec", 0))
+	if day_usec < 1 or clock.get_days_per_second() < 1:
+		return {"success": false, "steps": 0}
+	var accumulated: float = float(clock.get_accumulated_usec()) + float(clock.get_fractional_usec())
+	var days_to_close: float = float(_days_until_month_close(engine)) - accumulated / float(day_usec)
+	var update: Dictionary = _advance_clock_days(clock, days_to_close)
+	var parts: PackedStringArray = engine.get_current_date().split("-")
+	var before_parts: PackedStringArray = before_date.split("-")
+	return {"success": update.get("success", false)
+		and (parts[0] != before_parts[0] or parts[1] != before_parts[1])
+		and int(parts[2]) == 1, "steps": update.get("steps", 0), "date": engine.get_current_date()}
+
+
+func _advance_clock_days(clock, days: float) -> Dictionary:
+	if days < 0.0 or clock.get_days_per_second() < 1:
+		return {"success": false, "steps": 0}
+	var result: Dictionary = clock.advance(days / float(clock.get_days_per_second()))
+	var steps := int(result.get("steps", 0))
+	if not result.get("success", false):
+		return {"success": false, "steps": steps}
+	var day_usec: int = int(clock.export_save_state().get("day_usec", 0))
+	for _attempt in 32:
+		if day_usec < 1 or clock.get_accumulated_usec() < day_usec:
 			break
 		var catch_up: Dictionary = clock.advance(0.0)
 		if not catch_up.get("success", false):
-			break
-		clock_update_steps += int(catch_up.get("steps", 0))
-	var clock_updated_date: String = main.simulation_engine.get_current_date()
-	var accumulator_after_update: int = clock.get_accumulated_usec()
-	clock.set_paused(true)
+			return {"success": false, "steps": steps}
+		steps += int(catch_up.get("steps", 0))
+	return {"success": true, "steps": steps}
+
+
+func _days_until_month_close(engine) -> int:
+	var parts: PackedStringArray = engine.get_current_date().split("-")
+	return DomainDate.days_in_month(int(parts[0]), int(parts[1])) - int(parts[2]) + 1
+
+
+func _catalog_document(repository, save_id: String) -> Dictionary:
+	var record: Dictionary = repository.find_save(save_id)
+	if record.is_empty() or not record.get("available", false):
+		return {}
+	var candidates: Dictionary = repository.read_path_candidates(str(record.path))
+	if not candidates.get("success", false):
+		return {}
+	var main: Dictionary = candidates.get("main", {})
+	if not main.get("success", false):
+		main = candidates.get("backup", {})
+	return main.get("document", {}) if main.get("success", false) else {}
+
+
+func _load_save_from_catalog(panel, main, save_id: String, expected_state: Dictionary,
+		expected_budget: int, expected_investments: Array, label: String) -> void:
+	if panel.visible:
+		panel.hide_menu()
+		await process_frame
+	panel.open_menu()
 	await process_frame
-	var autosaves_after: Array[Dictionary] = repository.list_saves("autosave")
-	var added_autosaves: Array[Dictionary] = autosaves_after.filter(
-		func(record: Dictionary) -> bool:
-			return not autosave_ids_before.has(record.save_id))
-	var saved_after_clock_update := false
-	if added_autosaves.size() == 1:
-		var candidates: Dictionary = repository.read_path_candidates(str(added_autosaves[0].path))
-		if candidates.get("success", false):
-			var saved_payload: Dictionary = candidates.main.document.payload
-			saved_after_clock_update = saved_payload.simulation.current_date == clock_updated_date \
-				and saved_payload.clock.accumulated_usec == accumulator_after_update \
-				and saved_payload.clock.paused
-	_check(clock_update.get("success", false) and clock_update_steps == 7
-		and accumulator_after_update == 0 and added_autosaves.size() == 1
-		and added_autosaves[0].get("save_name", "").contains(clock_updated_date)
-		and saved_after_clock_update,
-		"monthly autosave stores the completed engine date and clock accumulator at maximum speed")
+	var row: Dictionary = panel._record_rows.get(save_id, {})
+	var load_button: Button = row.get("load")
+	_check(not row.is_empty() and load_button != null and not load_button.disabled,
+		label + " is visible and available in the catalog")
+	if load_button == null or load_button.disabled:
+		return
+	load_button.pressed.emit()
+	_check(panel._confirm.visible, label + " requests confirmation through its catalog row")
+	if panel._confirm.visible:
+		panel._confirm.get_ok_button().pressed.emit()
+	await process_frame
+	var engine = main.simulation_engine
+	var country_id: String = engine.get_country_id()
+	_check(engine.export_save_state() == expected_state
+		and engine.get_current_date() == str(expected_state.get("current_date", ""))
+		and engine.get_investment_budget(country_id) == expected_budget
+		and engine.get_active_investments(country_id) == expected_investments,
+		label + " restores the exact date, budget and investment progress")
+
+
+func _capture_monthly_autosave_screenshots(viewport: SubViewport, panel: Window) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var scroll_node = panel.find_child("SaveCatalogScroll", true, false)
+	for screenshot_index in 2:
+		var size: Vector2i = Vector2i(1600, 900) if screenshot_index == 0 else Vector2i(1920, 1080)
+		if scroll_node is ScrollContainer:
+			var scroll: ScrollContainer = scroll_node
+			scroll.scroll_vertical = 0 if screenshot_index == 0 else int(scroll.get_v_scroll_bar().max_value)
+		viewport.size = size
+		await process_frame
+		await process_frame
+		var background_texture: ViewportTexture = viewport.get_texture()
+		var panel_texture: ViewportTexture = panel.get_texture()
+		if background_texture == null or panel_texture == null:
+			_check(false, "render monthly autosave catalog at %dx%d" % [size.x, size.y])
+			continue
+		var image: Image = background_texture.get_image()
+		var popup: Image = panel_texture.get_image()
+		var position := Vector2i((image.get_width() - popup.get_width()) / 2,
+			(image.get_height() - popup.get_height()) / 2)
+		image.blend_rect(popup, Rect2i(Vector2i.ZERO, popup.get_size()), position)
+		var absolute_directory := ProjectSettings.globalize_path("res://artifacts/pr-145-monthly-autosaves")
+		var directory_error := DirAccess.make_dir_recursive_absolute(absolute_directory)
+		_check(directory_error == OK or directory_error == ERR_ALREADY_EXISTS,
+			"create monthly autosave screenshot directory")
+		_check(image.get_size() == size and image.save_png(absolute_directory.path_join(
+			"autosave-catalog-%s-%dx%d.png" % ["top" if screenshot_index == 0 else "bottom", size.x, size.y])) == OK,
+			"save monthly autosave catalog screenshot at %dx%d" % [size.x, size.y])
+	viewport.size = Vector2i(1280, 720)
+	await process_frame
 
 
 func _test_zoom_label_layout(main, changes, region_id: String) -> void:

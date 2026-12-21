@@ -186,11 +186,7 @@ func list_saves(kind_filter: String = "") -> Array[Dictionary]:
 	for record in by_id.values():
 		records.append(record)
 	records.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
-		var left_date := str(left.get("modified_utc", ""))
-		var right_date := str(right.get("modified_utc", ""))
-		if left_date == right_date:
-			return str(left.get("save_id", "")) < str(right.get("save_id", ""))
-		return left_date > right_date
+		return _is_record_newer(left, right)
 	)
 	return records
 
@@ -351,6 +347,7 @@ func _save_record(info: Dictionary) -> Dictionary:
 		"format_version": metadata.get("format_version", 1),
 		"created_utc": str(metadata.get("created_utc", "")),
 		"modified_utc": str(metadata.get("modified_utc", "")),
+		"modified_utc_usec": _metadata_modified_utc_usec(metadata),
 		"thumbnail_path": thumbnail_path(save_id),
 		"source_priority": int(info.get("source_priority", 0))}
 
@@ -417,11 +414,34 @@ func _read_untrusted_metadata(path: String) -> Dictionary:
 
 
 func _prefer_record(candidate: Dictionary, current: Dictionary) -> bool:
-	var candidate_date := str(candidate.get("modified_utc", ""))
-	var current_date := str(current.get("modified_utc", ""))
-	if candidate_date != current_date:
-		return candidate_date > current_date
+	if _is_record_newer(candidate, current):
+		return true
+	if _is_record_newer(current, candidate):
+		return false
 	return int(candidate.get("source_priority", 0)) > int(current.get("source_priority", 0))
+
+
+func _is_record_newer(left: Dictionary, right: Dictionary) -> bool:
+	var left_date := str(left.get("modified_utc", ""))
+	var right_date := str(right.get("modified_utc", ""))
+	if left_date != right_date:
+		return left_date > right_date
+	var left_usec := str(left.get("modified_utc_usec", ""))
+	var right_usec := str(right.get("modified_utc_usec", ""))
+	if left_usec != right_usec:
+		if left_usec.is_empty():
+			return false
+		if right_usec.is_empty():
+			return true
+		return left_usec > right_usec
+	return str(left.get("save_id", "")) < str(right.get("save_id", ""))
+
+
+func _metadata_modified_utc_usec(metadata: Dictionary) -> String:
+	var value: Variant = metadata.get("modified_utc_usec", "")
+	if not Validator.is_valid_modified_utc_usec(value):
+		return ""
+	return value
 
 
 func _rotate_autosaves(capacity: int, newest_id: String) -> Dictionary:
@@ -431,14 +451,11 @@ func _rotate_autosaves(capacity: int, newest_id: String) -> Dictionary:
 	)
 	while autosaves.size() > capacity:
 		var oldest_index := -1
-		var oldest_date := ""
 		for index in autosaves.size():
 			if autosaves[index].save_id == newest_id:
 				continue
-			var modified := str(autosaves[index].get("modified_utc", ""))
-			if oldest_index < 0 or modified < oldest_date:
+			if oldest_index < 0 or _is_record_newer(autosaves[oldest_index], autosaves[index]):
 				oldest_index = index
-				oldest_date = modified
 		if oldest_index < 0:
 			break
 		var oldest: Dictionary = autosaves[oldest_index]

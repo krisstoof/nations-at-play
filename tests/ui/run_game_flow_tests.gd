@@ -412,20 +412,29 @@ func _run() -> void:
 	var first_document: Dictionary = service.create_document(main.simulation_engine,
 		main.simulation_runner.clock, "Starsza kampania", main._save_compatibility,
 		main._capture_view_state())
+	var advanced_for_newer_save: Dictionary = main.simulation_engine.step()
 	var second_document: Dictionary = service.create_document(main.simulation_engine,
 		main.simulation_runner.clock, "Nowsza kampania", main._save_compatibility,
 		main._capture_view_state())
+	var advanced_for_incompatible_save: Dictionary = main.simulation_engine.step()
 	var incompatible_document: Dictionary = service.create_document(main.simulation_engine,
 		main.simulation_runner.clock, "Niezgodna kampania", main._save_compatibility,
 		main._capture_view_state())
 	_check(first_document.get("success", false) and second_document.get("success", false)
+		and advanced_for_newer_save.get("success", false)
+		and advanced_for_incompatible_save.get("success", false)
 		and incompatible_document.get("success", false),
 		"valid and incompatible campaign documents can be prepared for Continue testing")
 	if first_document.get("success", false) and second_document.get("success", false) \
+			and advanced_for_newer_save.get("success", false) \
+			and advanced_for_incompatible_save.get("success", false) \
 			and incompatible_document.get("success", false):
 		first_document.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
-		second_document.document.metadata.modified_utc = "2025-01-02T00:00:00Z"
-		incompatible_document.document.metadata.modified_utc = "2025-01-03T00:00:00Z"
+		first_document.document.metadata.erase("modified_utc_usec")
+		second_document.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
+		second_document.document.metadata.modified_utc_usec = str(2).pad_zeros(20)
+		incompatible_document.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
+		incompatible_document.document.metadata.modified_utc_usec = str(3).pad_zeros(20)
 		incompatible_document.document.compatibility.simulation_rules_version = "obsolete-rules"
 		var first_saved: Dictionary = service.repository.save_document("slot_01",
 			first_document.document)
@@ -447,9 +456,30 @@ func _run() -> void:
 			return
 		_check(service.repository.slot_metadata("slot_03").available,
 			"the newer incompatible save passes structural validation")
+		var same_second_records: Array[Dictionary] = main.get_save_records().filter(
+			func(record: Dictionary) -> bool:
+				return record.get("modified_utc", "") == "2025-01-01T00:00:00Z"
+		)
+		var same_second_names: Array = same_second_records.map(
+			func(record: Dictionary) -> String: return str(record.get("save_name", "")))
+		_check(same_second_names == ["Niezgodna kampania", "Nowsza kampania", "Starsza kampania"]
+			and not service.repository.load_document("slot_01").document.metadata.has("modified_utc_usec"),
+			"same-second ordering keeps legacy saves readable and places the precise newer saves first")
 		var latest: Dictionary = main.find_latest_valid_save()
 		_check(latest.get("metadata", {}).get("save_name", "") == "Nowsza kampania",
 			"Continue rejects the newer incompatible save and selects the latest compatible save")
+		flow._save_repository.directory = service.repository.directory
+		flow._show_main_page()
+		await _settle()
+		_check(flow._continue_button != null and not flow._continue_button.disabled,
+			"Continue is available for the latest compatible save after same-second ordering")
+		if flow._continue_button != null and not flow._continue_button.disabled:
+			flow._continue_button.pressed.emit()
+			await _settle()
+		_check(flow._campaign_active and main.simulation_engine.get_current_date()
+			== str(second_document.document.metadata.game_date)
+			and main.simulation_engine.get_current_date() != str(first_document.document.metadata.game_date),
+			"the actual Continue button restores the newest compatible same-second save")
 		flow._open_pause_menu()
 		await flow.open_load_page()
 		await _settle()

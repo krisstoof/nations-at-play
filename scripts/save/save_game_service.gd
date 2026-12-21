@@ -13,6 +13,7 @@ const SIMULATION_RULES_VERSION := "m2-2026-12-17"
 const AUTOSAVE_LIMIT := Repository.AUTOSAVE_LIMIT
 
 var repository := Repository.new()
+var _last_modified_utc_usec := 0
 
 
 func create_document(engine, clock, save_name: String, compatibility: Dictionary,
@@ -26,6 +27,9 @@ func create_document(engine, clock, save_name: String, compatibility: Dictionary
 		return capture
 	var simulation: Dictionary = capture.simulation
 	var now := Time.get_datetime_string_from_system(true)
+	var modified_utc_usec := maxi(int(round(Time.get_unix_time_from_system() * 1_000_000.0)),
+		_last_modified_utc_usec + 1)
+	_last_modified_utc_usec = modified_utc_usec
 	var metadata := existing_metadata.duplicate(true)
 	var stable_id := save_id if not save_id.is_empty() else str(metadata.get("save_id", ""))
 	if stable_id.is_empty():
@@ -39,7 +43,8 @@ func create_document(engine, clock, save_name: String, compatibility: Dictionary
 		"app_version": app_version,
 		"scenario_id": simulation.scenario_id, "country_id": simulation.country_id,
 		"game_date": simulation.current_date, "step_index": simulation.step_index,
-		"created_utc": metadata.get("created_utc", now), "modified_utc": now}, true)
+		"created_utc": metadata.get("created_utc", now), "modified_utc": now,
+		"modified_utc_usec": str(modified_utc_usec).pad_zeros(20)}, true)
 	var normalized_view := view_state.duplicate(true)
 	for key in {"camera_x": 0.0, "camera_y": 0.0, "zoom": 1.0, "map_mode": 0,
 			"selected_region_id": "", "legend_expanded": false}:
@@ -93,13 +98,20 @@ func save_autosave(engine, clock, save_name: String, compatibility: Dictionary,
 	var save_id := _new_save_id()
 	var created := create_document(engine, clock, save_name, compatibility, view_state, {}, save_id, "autosave")
 	if not created.success:
+		created["stage"] = "snapshot"
 		return created
 	if saved_pause_state is bool:
 		created.document.payload.clock.paused = saved_pause_state
 	if not _document_is_restorable(created.document, engine, compatibility):
-		return {"success": false, "error": "INVALID_SAVE_STATE"}
+		return {"success": false, "error": "INVALID_SAVE_STATE", "stage": "restorability"}
 	var validator := Callable(self, "_document_passes_domain_validation").bind(engine, compatibility)
 	var saved := repository.save_autosave_document(created.document, validator, capacity)
+	if not saved.get("success", false):
+		saved["stage"] = "write_verify"
+	elif not str(saved.get("rotation_warning", "")).is_empty():
+		saved["stage"] = "rotation"
+	else:
+		saved["stage"] = "complete"
 	if saved.success:
 		saved["save_id"] = save_id
 		if thumbnail != null:

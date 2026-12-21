@@ -12,7 +12,7 @@ Nie zapisuje się katalogu świata, geometrii, siatek, scen, węzłów, sygnał�
 
 Plik ma rozszerzenie `.napsave`, jest tekstem JSON UTF-8 i zawiera `format_version`, `metadata`, `compatibility`, `payload` i `checksum`. Wersja v1 nie wykonuje fikcyjnych migracji; nieznana wersja zwraca `UNSUPPORTED_VERSION`. Jeden punkt (`SaveGameService`) będzie właścicielem przyszłych migracji.
 
-Metadane zawierają ID i nazwę zapisu, wersję formatu i aplikacji, scenariusz, kraj, datę i krok gry oraz znaczniki UTC utworzenia i modyfikacji. Czas systemowy nie trafia do symulacji.
+Metadane zawierają ID i nazwę zapisu, wersję formatu i aplikacji, scenariusz, kraj, datę i krok gry oraz znaczniki UTC utworzenia i modyfikacji. Nowe zapisy dodają opcjonalne `modified_utc_usec`: 20-cyfrowy, uzupełniony zerami znacznik UTC w mikrosekundach, który porządkuje zapisy utworzone w tej samej sekundzie. Starsze zapisy v1 bez tego pola pozostają poprawne; pole wpływa wyłącznie na kolejność katalogu i nie trafia do stanu symulacji. Czas systemowy nie trafia do symulacji.
 
 Każda wartość typu `int` w payloadzie jest kodowana jako obiekt `{"$int64":"-123"}`. Parser sprawdza kanoniczny zapis dziesiętny oraz zakres signed int64 przed konwersją. Zapobiega to pośredniemu zaokrągleniu liczb powyżej 2^53. Ułamkowa reszta zegara pozostaje skończonym `float`, gdyż jest wielkością ułamkową. Klucze słowników są sortowane do kanonicznej reprezentacji; kolejność tablic, m.in. regionów i zleceń, jest stabilna.
 
