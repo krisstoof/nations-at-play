@@ -75,8 +75,8 @@ func open_for_region(region_id: String, region_name: String) -> bool:
 	if not _can_manage or region_id.is_empty() or region_id != _region_id:
 		return false
 	_region_label.text = "Inwestycje · %s" % region_name
-	show()
 	_infrastructure_panel.set_region(region_id, region_name)
+	show()
 	return _infrastructure_panel.open_form()
 
 

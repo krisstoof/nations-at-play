@@ -70,6 +70,7 @@ var _finance_refresh_queued := false
 var _population_mode_refresh_queued := false
 var _notice_layout_queued := false
 var _label_layout_queued := false
+var _action_window_layout_queued := false
 var _report_batch_count := 0
 var _notice_layout_count := 0
 var _label_layout_flush_count := 0
@@ -88,7 +89,9 @@ func _ready() -> void:
 	$TopBar._finance_panel.visibility_changed.connect(_on_finance_panel_visibility_changed)
 	$MapScaleOverlay.resized.connect(_layout_hud)
 	region_action_window.visibility_changed.connect(_on_action_window_visibility_changed)
+	region_info_panel.resized.connect(_queue_action_window_layout)
 	map_mode_selector.resized.connect(_on_map_area_resized)
+	map_mode_selector.resized.connect(_queue_action_window_layout)
 	map_mode_selector.resized.connect(_position_scale_overlay)
 	map_mode_selector.collapse_changing.connect(_schedule_layout_reveal)
 	status.exclusions_changed.connect(_refresh_labels_after_layout)
@@ -637,11 +640,11 @@ func _on_main_resized() -> void:
 	_apply_ui_scale()
 	if region_info_panel == null:
 		return
-	_layout_hud()
 	region_info_panel.set_panel_width(_panel_width())
 	region_info_panel.pivot_offset = Vector2(region_info_panel.size.x, 0.0)
 	if region_info_controller != null:
 		_apply_panel_layout(region_info_controller.is_open(), false)
+	_layout_hud()
 	var ui_scale := _ui_scale_factor()
 	if _event_journal_panel != null:
 		_event_journal_panel.layout_in_viewport(size, ui_scale)
@@ -712,14 +715,20 @@ func _layout_hud() -> void:
 		status.position = Vector2((size.x - status.size.x * _ui_scale_factor()) * 0.5,
 			(size.y - status.size.y * _ui_scale_factor()) * 0.5)
 	_on_map_area_resized()
-	_layout_action_window()
+	_queue_action_window_layout()
 	_queue_investment_notice_layout()
 
 
 func _queue_action_window_layout() -> void:
-	if region_action_window == null or not region_action_window.visible:
+	if region_action_window == null or not region_action_window.visible or _action_window_layout_queued:
 		return
-	call_deferred("_layout_action_window")
+	_action_window_layout_queued = true
+	call_deferred("_flush_action_window_layout")
+
+
+func _flush_action_window_layout() -> void:
+	_action_window_layout_queued = false
+	_layout_action_window()
 
 
 func _layout_action_window() -> void:
@@ -737,17 +746,28 @@ func _layout_action_window() -> void:
 	var top_edge: float = _main_local_rect($TopBar).end.y + margin
 	var max_height := maxf(0.0, size.y - top_edge - margin)
 	var height := minf(480.0, max_height / factor)
-	var actual_width := width * factor
-	var actual_height := height * factor
-	var x := left_edge + maxf(0.0, (available_width - actual_width) * 0.5)
-	var y := size.y - margin - actual_height
-	var scale_overlay := $MapScaleOverlay as Control
-	var actual_action_rect := Rect2(Vector2(x, y), Vector2(actual_width, actual_height))
-	if actual_action_rect.intersects(_main_local_rect(scale_overlay)):
-		y = maxf(top_edge, _main_local_rect(scale_overlay).position.y - margin - actual_height)
-	region_action_window.custom_minimum_size = Vector2(minf(420.0, width), minf(230.0, height))
-	region_action_window.position = Vector2(x, y)
+	var minimum_size := Vector2(minf(420.0, width), minf(230.0, height))
+	if region_action_window.custom_minimum_size != minimum_size:
+		region_action_window.custom_minimum_size = minimum_size
 	region_action_window.size = Vector2(width, height)
+	var actual_size := _main_local_rect(region_action_window).size
+	var x := left_edge + maxf(0.0, (available_width - actual_size.x) * 0.5)
+	var y := size.y - margin - actual_size.y
+	var scale_overlay := $MapScaleOverlay as Control
+	var scale_overlay_rect := _main_local_rect(scale_overlay)
+	var actual_action_rect := Rect2(Vector2(x, y), actual_size)
+	if actual_action_rect.intersects(scale_overlay_rect):
+		var available_height_above_overlay := maxf(0.0,
+			scale_overlay_rect.position.y - top_edge - margin)
+		if actual_size.y > available_height_above_overlay:
+			height = minf(height, available_height_above_overlay / factor)
+			minimum_size.y = minf(230.0, height)
+			region_action_window.custom_minimum_size = minimum_size
+			region_action_window.size = Vector2(width, height)
+			actual_size = _main_local_rect(region_action_window).size
+			x = left_edge + maxf(0.0, (available_width - actual_size.x) * 0.5)
+		y = maxf(top_edge, scale_overlay_rect.position.y - margin - actual_size.y)
+	region_action_window.position = Vector2(x, y)
 	_queue_investment_notice_layout()
 	_refresh_labels_after_layout()
 
@@ -770,7 +790,7 @@ func _position_scale_overlay() -> void:
 
 func _on_panel_open_changed(is_open: bool) -> void:
 	_apply_panel_layout(is_open, is_open)
-	_layout_action_window()
+	_queue_action_window_layout()
 	_refresh_labels_after_layout()
 
 
