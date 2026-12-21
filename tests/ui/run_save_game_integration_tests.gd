@@ -678,6 +678,19 @@ func _capture_save_catalog_screenshot(viewport: SubViewport, panel: Window, file
 
 func _test_named_save_catalog(panel, main, viewport: SubViewport) -> void:
 	var repository = panel._service.repository
+	var legacy_save: Dictionary = panel._save("slot_01", true)
+	_check(legacy_save.get("success", false)
+		and repository.find_save("legacy-slot_01").get("available", false),
+		"legacy slot is available under its catalog ID before save-before-load protection")
+	panel.open_menu(false, "slot_01")
+	var protected_legacy_row: Dictionary = panel._record_rows.get("legacy-slot_01", {})
+	var protected_legacy_delete: Button = protected_legacy_row.get("delete")
+	_check(protected_legacy_delete != null and protected_legacy_delete.disabled,
+		"save-before-load disables delete for the protected legacy catalog ID")
+	if protected_legacy_delete != null:
+		protected_legacy_delete.pressed.emit()
+	_check(not panel._confirm.visible and repository.find_save("legacy-slot_01").get("available", false),
+		"protected legacy campaign remains after a direct delete request")
 	var name := "Polska — #86"
 	if panel.visible:
 		panel.hide_menu()

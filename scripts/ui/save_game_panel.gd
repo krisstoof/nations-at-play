@@ -203,7 +203,7 @@ func _request_new_save() -> void:
 
 
 func _request_overwrite(save_id: String) -> void:
-	if save_id == _protected_save_slot and not _protected_save_slot.is_empty():
+	if _is_protected_save(save_id):
 		_status.text = "Zapis wybrany do wczytania jest chroniony przed nadpisaniem."
 		return
 	if _line_edit.text.strip_edges().is_empty():
@@ -220,7 +220,18 @@ func _request_overwrite(save_id: String) -> void:
 	_show_confirmation("Potwierdź nadpisanie", _overwrite_confirmation_text("", record), "Zastąp")
 
 
+func _is_protected_save(save_id: String) -> bool:
+	if _protected_save_slot.is_empty():
+		return false
+	return save_id == _protected_save_slot \
+		or save_id == "legacy-" + _protected_save_slot \
+		or _protected_save_slot == "legacy-" + save_id
+
+
 func _request_delete(save_id: String) -> void:
+	if _is_protected_save(save_id):
+		_status.text = "Zapis wybrany do wczytania jest chroniony przed usunięciem."
+		return
 	var record := _service.repository.find_save(save_id)
 	if record.is_empty():
 		_status.text = "Nie znaleziono zapisu. Odświeżono listę kampanii."
@@ -238,7 +249,7 @@ func _request_delete(save_id: String) -> void:
 
 
 func _request_save(slot: String) -> void:
-	if slot == _protected_save_slot and not _protected_save_slot.is_empty():
+	if _is_protected_save(slot):
 		_status.text = "Slot wybrany do wczytania jest chroniony przed nadpisaniem."
 		return
 	if _line_edit.text.strip_edges().is_empty():
@@ -339,6 +350,11 @@ func _confirm_pending() -> void:
 	_pending_slot = ""
 	_pending_save_id = ""
 	_confirm.hide()
+	if action == "delete" and _is_protected_save(save_id):
+		_status.text = "Zapis wybrany do wczytania jest chroniony przed usunięciem."
+		_refresh_slots()
+		_focus_save_name()
+		return
 	if action == "save":
 		_save(slot, false)
 		_focus_save_name()
@@ -419,7 +435,7 @@ func _refresh_slots() -> void:
 		var state: Dictionary = _service.prepare_load(slot, _engine, _compatibility)
 		var row: Dictionary = _slot_rows[slot]
 		var save_button: Button = row.save
-		var save_is_protected: bool = slot == _protected_save_slot and not _protected_save_slot.is_empty()
+		var save_is_protected: bool = _is_protected_save(slot)
 		save_button.disabled = save_is_protected
 		save_button.tooltip_text = "Slot wybrany do wczytania jest chroniony przed nadpisaniem." \
 			if save_is_protected else ""
@@ -534,11 +550,14 @@ func _create_save_row(record: Dictionary) -> void:
 	if record.get("kind") == "manual":
 		overwrite_button = Button.new()
 		overwrite_button.text = "Nadpisz"
-		overwrite_button.disabled = save_id == _protected_save_slot and not _protected_save_slot.is_empty()
+		overwrite_button.disabled = _is_protected_save(save_id)
 		overwrite_button.pressed.connect(_request_overwrite.bind(save_id))
 		actions.add_child(overwrite_button)
 	var delete_button := Button.new()
 	delete_button.text = "Usuń"
+	delete_button.disabled = _is_protected_save(save_id)
+	delete_button.tooltip_text = "Zapis wybrany do wczytania jest chroniony przed usunięciem." \
+		if delete_button.disabled else ""
 	delete_button.pressed.connect(_request_delete.bind(save_id))
 	actions.add_child(delete_button)
 	_record_rows[save_id] = {"card": card, "thumbnail": thumbnail, "title": title,

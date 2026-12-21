@@ -788,11 +788,44 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 		and legacy_ids.has("legacy-slot_01") and legacy_ids.has("legacy-slot_02")
 		and legacy_ids.has("legacy-quicksave"),
 		"identical embedded IDs in old slots and quicksave produce unique catalog IDs")
+	check(legacy_repository.save_thumbnail("old-duplicate-id", thumbnail)
+		and legacy_repository.save_thumbnail("slot_02", thumbnail)
+		and legacy_repository.save_thumbnail("quicksave", thumbnail),
+		"legacy thumbnail fixture uses prior embedded, slot, and quicksave IDs")
+	var legacy_embedded_thumbnail: Image = legacy_repository.load_thumbnail("legacy-slot_01")
+	var legacy_slot_thumbnail: Image = legacy_repository.load_thumbnail("legacy-slot_02")
+	var legacy_quick_thumbnail: Image = legacy_repository.load_thumbnail("legacy-quicksave")
+	check(legacy_embedded_thumbnail != null and not legacy_embedded_thumbnail.is_empty()
+		and legacy_slot_thumbnail != null and not legacy_slot_thumbnail.is_empty()
+		and legacy_quick_thumbnail != null and not legacy_quick_thumbnail.is_empty(),
+		"legacy catalog thumbnail IDs resolve prior embedded, slot, and quicksave IDs")
 	check(legacy_repository.delete_save("legacy-slot_01").success
 		and legacy_repository.find_save("legacy-slot_01").is_empty()
 		and legacy_repository.find_save("legacy-slot_02").get("available", false)
 		and legacy_repository.find_save("legacy-quicksave").get("available", false),
 		"deleting one same-ID legacy save leaves the other slot and quicksave intact")
+	var legacy_service := Service.new()
+	legacy_service.repository = legacy_repository
+	var saved_legacy_slot := legacy_service.save("slot_02", engine, clock,
+		"Canonical legacy slot", compatibility, {}, false, thumbnail)
+	var saved_legacy_quick := legacy_service.save("quicksave", engine, clock,
+		"Canonical quicksave", compatibility, {}, false, thumbnail)
+	var canonical_slot_document: Dictionary = legacy_repository.load_document("slot_02").document
+	var canonical_quick_document: Dictionary = legacy_repository.load_document("quicksave").document
+	var canonical_slot_thumbnail: Image = legacy_repository.load_thumbnail("legacy-slot_02")
+	var canonical_quick_thumbnail: Image = legacy_repository.load_thumbnail("legacy-quicksave")
+	check(saved_legacy_slot.get("success", false) and saved_legacy_quick.get("success", false)
+		and saved_legacy_slot.get("save_id", "") == "legacy-slot_02"
+		and saved_legacy_quick.get("save_id", "") == "legacy-quicksave"
+		and canonical_slot_document.metadata.save_id == "legacy-slot_02"
+		and canonical_slot_document.metadata.thumbnail_path == "thumbnails/legacy-slot_02.png"
+		and canonical_quick_document.metadata.save_id == "legacy-quicksave"
+		and canonical_quick_document.metadata.thumbnail_path == "thumbnails/legacy-quicksave.png"
+		and FileAccess.file_exists(legacy_repository.thumbnail_path("legacy-slot_02"))
+		and FileAccess.file_exists(legacy_repository.thumbnail_path("legacy-quicksave"))
+		and canonical_slot_thumbnail != null and not canonical_slot_thumbnail.is_empty()
+		and canonical_quick_thumbnail != null and not canonical_quick_thumbnail.is_empty(),
+		"new legacy slot and quicksave writes use their stable catalog ID for metadata and thumbnails")
 
 	check(service.save("slot_01", engine, clock, "Legacy A", compatibility).success
 		and service.save("slot_01", engine, clock, "Legacy B", compatibility).success,

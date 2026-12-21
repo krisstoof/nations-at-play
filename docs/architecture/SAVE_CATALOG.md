@@ -6,6 +6,8 @@ Katalog kampanii znajduje się w `user://saves/`. Nowe zapisy ręczne trafiają 
 
 Repository nadal odczytuje pliki starszego układu w katalogu głównym: `slot_01`, `slot_02`, `slot_03` oraz `quicksave`, wraz z ich kopiami `.bak`. Każdy stary slot dostaje katalogowe ID oparte na źródle (`legacy-slot_01` itd.), a stary quicksave ma ID `legacy-quicksave`. Dzięki temu różne stare pliki pozostają odrębnymi kampaniami nawet wtedy, gdy ich metadane zawierają to samo `save_id`. Kopia `.bak` należy do rekordu danego pliku i nie tworzy drugiej pozycji. Odczyt katalogu jest bez zapisu i nie uruchamia kampanii. Powtórne skanowanie nie tworzy duplikatów. Lista jest sortowana malejąco według `modified_utc`; przy równych znacznikach kolejność stabilizuje `save_id` rosnąco.
 
+Przy odczycie miniatury dla legacy repository sprawdza kanoniczne ID katalogu, dawną nazwę slotu lub quicksave oraz poprzednie `save_id` z metadanych. Nowe zapisy legacy slotów zapisują `save_id` i ścieżkę miniatury pod kanonicznym ID katalogu.
+
 Każda pozycja pokazuje nazwę kampanii, kraj, datę gry, wersję aplikacji, wersję formatu i czas zapisu. Brak lub uszkodzenie miniatury pokazuje oznaczony podgląd zastępczy. Plik miniatury jest ograniczony do 320 × 180 pikseli i 4 MiB przy odczycie.
 
 ## Kopie i autosave’y

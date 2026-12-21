@@ -64,7 +64,10 @@ func save(slot: String, engine, clock, save_name: String,
 	var existing := repository.slot_metadata(slot)
 	var metadata: Dictionary = existing.get("metadata", {})
 	var save_kind := "quick" if slot == "quicksave" else "manual"
-	return _save_to_path(repository.slot_path(slot), str(metadata.get("save_id", "")),
+	var save_id := str(metadata.get("save_id", ""))
+	if slot in Repository.MANUAL_SLOTS or slot == Repository.QUICK_SAVE_SLOT:
+		save_id = "legacy-" + slot
+	return _save_to_path(repository.slot_path(slot), save_id,
 		save_kind, engine, clock, save_name, compatibility, view_state,
 		metadata, saved_pause_state, thumbnail)
 

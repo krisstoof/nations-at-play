@@ -241,20 +241,44 @@ func save_thumbnail(save_id: String, image: Image) -> bool:
 
 
 func load_thumbnail(save_id: String) -> Image:
-	var target := thumbnail_path(save_id)
-	if target.is_empty() or not FileAccess.file_exists(target):
-		return null
-	var file := FileAccess.open(target, FileAccess.READ)
-	if file == null:
-		return null
-	var too_large := file.get_length() > MAX_THUMBNAIL_BYTES
-	file.close()
-	if too_large:
-		return null
-	var image := Image.load_from_file(ProjectSettings.globalize_path(target))
-	if image == null or image.is_empty():
-		return null
-	return image
+	for thumbnail_id in _thumbnail_id_candidates(save_id):
+		var target := thumbnail_path(thumbnail_id)
+		if target.is_empty() or not FileAccess.file_exists(target):
+			continue
+		var file := FileAccess.open(target, FileAccess.READ)
+		if file == null:
+			continue
+		var too_large := file.get_length() > MAX_THUMBNAIL_BYTES
+		file.close()
+		if too_large:
+			continue
+		var image := Image.load_from_file(ProjectSettings.globalize_path(target))
+		if image != null and not image.is_empty():
+			return image
+	return null
+
+
+func _thumbnail_id_candidates(save_id: String) -> Array[String]:
+	var candidate_ids: Array[String] = [save_id]
+	if not save_id.begins_with("legacy-"):
+		return candidate_ids
+	var record := find_save(save_id)
+	if record.is_empty() or not str(record.get("source", "")).begins_with("legacy"):
+		return candidate_ids
+	var legacy_slot := str(record.get("legacy_slot", ""))
+	if not legacy_slot.is_empty():
+		candidate_ids.append(legacy_slot)
+	elif record.get("source", "") == "legacy_quicksave":
+		candidate_ids.append(QUICK_SAVE_SLOT)
+	var metadata: Dictionary = record.get("metadata", {})
+	var embedded_id := str(metadata.get("save_id", ""))
+	if _is_valid_save_id(embedded_id):
+		candidate_ids.append(embedded_id)
+	var unique_ids: Array[String] = []
+	for candidate_id in candidate_ids:
+		if _is_valid_save_id(candidate_id) and candidate_id not in unique_ids:
+			unique_ids.append(candidate_id)
+	return unique_ids
 
 
 func _validated_candidate(path: String, expected_compatibility: Dictionary) -> Dictionary:
