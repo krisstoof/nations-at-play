@@ -60,7 +60,7 @@ func _ready() -> void:
 	row.add_child(_country)
 	var game_menu := _game_menu
 	game_menu.text = "Menu"
-	game_menu.tooltip_text = "Zapis i odczyt gry"
+	game_menu.tooltip_text = "Menu kampanii"
 	game_menu.pressed.connect(func() -> void: game_menu_requested.emit())
 	row.add_child(game_menu)
 	_event_journal_button.text = "Dziennik"
