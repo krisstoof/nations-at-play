@@ -12,7 +12,8 @@ class FailingAutosaveRepository:
 	extends "res://scripts/save/save_game_repository.gd"
 
 	func save_autosave_document(_document: Dictionary,
-			_semantic_validator: Callable = Callable(), _capacity: int = 10) -> Dictionary:
+			_semantic_validator: Callable = Callable(), _capacity: int = 10,
+			_encoded_text: String = "") -> Dictionary:
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
 
 

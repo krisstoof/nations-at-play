@@ -10,15 +10,17 @@ const Clock = preload("res://scripts/simulation/simulation_clock.gd")
 const Service = preload("res://scripts/save/save_game_service.gd")
 const Codec = preload("res://scripts/save/save_game_codec.gd")
 const Validator = preload("res://scripts/save/save_game_validator.gd")
+const RUNS := 3
 
 
 func _initialize() -> void:
 	for count in [16, 380, 1000]:
-		_run_benchmark(count)
+		for run_index in RUNS:
+			_run_benchmark(count, run_index)
 	quit()
 
 
-func _run_benchmark(count: int) -> void:
+func _run_benchmark(count: int, run_index: int) -> void:
 	var catalog := Catalog.new()
 	catalog.add_country(Country.new("PL", "Polska", "PL"))
 	var overrides := {}
@@ -99,8 +101,8 @@ func _run_benchmark(count: int) -> void:
 	assert(not serialized.contains("vertices") and not serialized.contains("mesh")
 		and not serialized.contains("geometry"))
 	var flow_count: int = engine.get_last_country_migration("PL").get("flows", []).size()
-	print("SAVE_BENCH regions=%d bytes=%d month_days_us=%d snapshot_us=%d serialize_us=%d checksum_us=%d write_us=%d read_us=%d decode_us=%d validation_us=%d restore_us=%d migration_flows=%d active_orders=%d" % [
-		count, file_size, month_usec, snapshot_usec, serialize_usec, checksum_usec, write_usec,
+	print("SAVE_BENCH run=%d regions=%d bytes=%d month_days_us=%d snapshot_us=%d serialize_us=%d checksum_us=%d write_us=%d read_us=%d decode_us=%d validation_us=%d restore_us=%d migration_flows=%d active_orders=%d" % [
+		run_index, count, file_size, month_usec, snapshot_usec, serialize_usec, checksum_usec, write_usec,
 		read_usec, decode_usec, validate_usec, restore_usec, flow_count,
 		engine.get_active_investments("PL").size()])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

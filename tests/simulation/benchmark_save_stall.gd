@@ -1,0 +1,487 @@
+extends SceneTree
+
+const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
+const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const Region = preload("res://scripts/domain/geography/region_definition.gd")
+const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
+const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
+const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const Clock = preload("res://scripts/simulation/simulation_clock.gd")
+const Service = preload("res://scripts/save/save_game_service.gd")
+const Repository = preload("res://scripts/save/save_game_repository.gd")
+const Snapshot = preload("res://scripts/save/save_game_snapshot.gd")
+const Codec = preload("res://scripts/save/save_game_codec.gd")
+const Validator = preload("res://scripts/save/save_game_validator.gd")
+const SavePanel = preload("res://scripts/ui/save_game_panel.gd")
+const EventPanel = preload("res://scripts/ui/event_journal_panel.gd")
+
+const RUNS := 3
+const REGION_COUNT := 16
+const PROJECT_COUNT := 48
+const SPEED_LEVEL := 2 # 3 days per second.
+
+var _failures := 0
+var _metrics := {}
+
+
+class FrameMonitor:
+	extends Node
+	var maximum_usec := 0
+	var maximum_phase := ""
+	var phase := "setup"
+
+	func _process(_delta: float) -> void:
+		var frame_usec := int(Performance.get_monitor(Performance.TIME_PROCESS) * 1_000_000.0)
+		if frame_usec > maximum_usec:
+			maximum_usec = frame_usec
+			maximum_phase = phase
+
+
+class ReportBatch:
+	extends RefCounted
+	var panel: EventPanel
+	var pending: Array[Dictionary] = []
+	var queued := false
+	var maximum_update_usec := 0
+	var update_count := 0
+
+	func queue_report(report: Dictionary) -> void:
+		pending.append(report.duplicate(true))
+		if queued:
+			return
+		queued = true
+		call_deferred("_flush")
+
+	func _flush() -> void:
+		queued = false
+		var batch := pending
+		pending = []
+		var started_usec := Time.get_ticks_usec()
+		panel.add_reports(batch)
+		maximum_update_usec = maxi(maximum_update_usec, Time.get_ticks_usec() - started_usec)
+		update_count += 1
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	if root is Window:
+		root.size = Vector2i(1280, 720)
+	var background := ColorRect.new()
+	background.color = Color("#172333")
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(background)
+	var frame_monitor := FrameMonitor.new()
+	root.add_child(frame_monitor)
+	_metrics = {"manual_ui": [], "quick": [], "exit": [], "month_autosave": [],
+		"rotation_autosave": [], "snapshot": [], "encode": [], "validation": [],
+		"thumbnail": [], "catalog": [], "ui_refresh": [], "load": [],
+		"repo_write": [], "repo_verify": [], "repo_rotation": [],
+		"max_speed_advance": [], "max_speed_save": [], "checkpoint32": [], "step_max": [],
+		"report_update_max": [], "frame_max": []}
+	print("SAVE_STALL_BENCH game_version=%s godot_version=%s os=%s display=%s renderer=%s runs=%d regions=%d projects=%d speed_days_s=3" % [
+		str(ProjectSettings.get_setting("application/config/version", "unversioned")),
+		str(Engine.get_version_info().string), OS.get_name(),
+		DisplayServer.get_name(), RenderingServer.get_current_rendering_driver_name(),
+		RUNS, REGION_COUNT, PROJECT_COUNT])
+	for run_index in RUNS:
+		await _run_once(run_index, frame_monitor)
+	for stage: String in _metrics:
+		var values: Array = _metrics[stage]
+		if values.is_empty():
+			continue
+		values.sort()
+		var median: float = float(values[values.size() / 2])
+		var worst: float = float(values.back())
+		print("SAVE_STALL_SUMMARY stage=%s runs=%d median_ms=%.3f worst_ms=%.3f" % [
+			stage, values.size(), median / 1000.0, worst / 1000.0])
+	quit(1 if _failures else 0)
+
+
+func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
+	var catalog := _make_catalog()
+	var engine := SimulationEngine.new()
+	var config := {"scenario_id": "save-stall-benchmark", "country_id": "PL",
+		"start_date": "2025-01-01", "admin_level": 1,
+		"infrastructure_index": 25, "expected_region_count": REGION_COUNT}
+	_check(engine.initialize(catalog, config) == OK, "engine initializes for run %d" % run_index)
+	_set_stress_budget(engine)
+	var clock := Clock.new()
+	_check(clock.configure(engine) == OK, "clock configures for run %d" % run_index)
+	clock.set_speed(SPEED_LEVEL)
+	clock.set_paused(false)
+	var compatibility := Service.build_compatibility(engine, catalog,
+		{"dataset_id": "save-stall-synthetic", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "save-stall-pop-v1")
+	var directory := "res://.godot/save-stall-benchmark-%d-%d" % [run_index, Time.get_ticks_usec()]
+	var service := Service.new()
+	service.repository = Repository.new(directory)
+	service.repository.set_save_diagnostics_enabled(true)
+	var max_speed_engine := _make_engine(catalog, config)
+	_set_stress_budget(max_speed_engine)
+	var max_speed_ids: Array[String] = max_speed_engine.get_active_region_ids()
+	_check(_start_batch(max_speed_engine, max_speed_ids, 0, REGION_COUNT),
+		"maximum-speed investment fixture starts")
+	var max_speed_clock := Clock.new()
+	_check(max_speed_clock.configure(max_speed_engine) == OK, "maximum-speed clock configures")
+	max_speed_clock.set_speed(3)
+	max_speed_clock.set_paused(false)
+	var max_advance_started := Time.get_ticks_usec()
+	var max_advance: Dictionary = max_speed_clock.advance(1.0)
+	var max_advance_usec := Time.get_ticks_usec() - max_advance_started
+	_metrics.max_speed_advance.append(max_advance_usec)
+	_check(max_advance.success and int(max_advance.steps) > 0
+		and max_speed_engine.get_active_investments("PL").size() == REGION_COUNT,
+		"seven-day-per-second clock advances active projects without skipping a day")
+	var max_speed_service := Service.new()
+	max_speed_service.repository = Repository.new(directory.path_join("max-speed"))
+	var max_save_started := Time.get_ticks_usec()
+	var max_speed_save: Dictionary = max_speed_service.save("quicksave", max_speed_engine,
+		max_speed_clock, "Maximum speed", compatibility, {}, true, _capture_thumbnail())
+	var max_speed_save_usec := Time.get_ticks_usec() - max_save_started
+	_metrics.max_speed_save.append(max_speed_save_usec)
+	_check(max_speed_save.success, "quick save succeeds at maximum simulation speed")
+	var max_restored_engine := _make_engine(catalog, config)
+	var max_restored_clock := Clock.new()
+	_check(max_restored_clock.configure(max_restored_engine) == OK,
+		"maximum-speed restore clock configures")
+	var max_restored := max_speed_service.restore("quicksave", max_restored_engine,
+		max_restored_clock, compatibility)
+	_check(max_restored.success and max_restored_engine.get_current_date()
+		== max_speed_engine.get_current_date()
+		and max_restored_engine.get_step_index() == max_speed_engine.get_step_index()
+		and max_restored_engine.get_active_investments("PL").size() == REGION_COUNT,
+		"maximum-speed save restores the current day and all active projects once")
+	print("SAVE_STALL_RUN run=%d phase=max-speed speed_days_s=7 steps=%d advance_ms=%.3f save_ms=%.3f date=%s" % [
+		run_index, int(max_advance.steps), max_advance_usec / 1000.0,
+		max_speed_save_usec / 1000.0, max_speed_engine.get_current_date()])
+	var event_panel := EventPanel.new()
+	root.add_child(event_panel)
+	event_panel.configure(catalog)
+	var report_batch := ReportBatch.new()
+	report_batch.panel = event_panel
+	engine.investment_report_created.connect(report_batch.queue_report)
+	var save_panel := SavePanel.new()
+	root.add_child(save_panel)
+	save_panel.configure(service, engine, clock, compatibility,
+		Callable(self, "_empty_view"), Callable(), Callable(self, "_capture_thumbnail"))
+	for _warmup_frame in 3:
+		await process_frame
+	frame_monitor.maximum_usec = 0
+
+	var thumbnail_usec := _measure_thumbnail()
+	if thumbnail_usec >= 0:
+		_metrics.thumbnail.append(thumbnail_usec)
+	frame_monitor.phase = "empty-save"
+	var empty_started := Time.get_ticks_usec()
+	var empty_saved: Dictionary = service.save_named("empty-%d" % run_index, engine,
+		clock, "Empty benchmark", compatibility, {}, true, _capture_thumbnail())
+	var empty_save_usec := Time.get_ticks_usec() - empty_started
+	_check(empty_saved.success, "empty campaign saves for run %d" % run_index)
+	print("SAVE_STALL_RUN run=%d phase=empty save_ms=%.3f bytes=%d" % [run_index,
+		empty_save_usec / 1000.0, _document_size(service, engine, clock, compatibility)])
+	await process_frame
+
+	var ids: Array[String] = engine.get_active_region_ids()
+	_check(ids.size() == REGION_COUNT, "fixture has sixteen investable regions")
+	_check(_start_batch(engine, ids, 0, REGION_COUNT), "same-day first investment round starts")
+	_check(engine.get_active_investments("PL").size() == REGION_COUNT,
+		"sixteen projects are simultaneously active")
+	frame_monitor.phase = "first-active-day"
+	var first_active_day := clock.advance(1.0 / float(clock.get_days_per_second()))
+	_check(first_active_day.success and int(first_active_day.steps) == 1,
+		"first active day advances at three days per second")
+	await process_frame
+	frame_monitor.phase = "manual-save"
+	var manual_started := Time.get_ticks_usec()
+	var manual_saved: Dictionary = save_panel._save("slot_01", false)
+	_metrics.manual_ui.append(Time.get_ticks_usec() - manual_started)
+	_check(manual_saved.success, "manual save with sixteen active projects succeeds")
+	await process_frame
+	frame_monitor.phase = "quick-save"
+	var quick_started := Time.get_ticks_usec()
+	var quick_saved: Dictionary = service.save("quicksave", engine, clock, "Quick benchmark",
+		compatibility, {}, true, _capture_thumbnail())
+	_metrics.quick.append(Time.get_ticks_usec() - quick_started)
+	_check(quick_saved.success, "quick save with sixteen active projects succeeds")
+	await process_frame
+	frame_monitor.phase = "exit-save"
+	var exit_started := Time.get_ticks_usec()
+	var exit_saved: Dictionary = service.save("quicksave", engine, clock, "Quick benchmark",
+		compatibility, {}, true, _capture_thumbnail())
+	_metrics.exit.append(Time.get_ticks_usec() - exit_started)
+	_check(exit_saved.success, "save-and-exit overwrite with sixteen active projects succeeds")
+	await process_frame
+
+	var maximum_step_usec := 0
+	var maximum_month_save_usec := 0
+	var expected_reports := {30: 16, 60: 24, 65: 32, 90: 40, 95: 48}
+	var prior_month_end_date := str(engine.get_last_month_summary().get("end_date", ""))
+	for day in range(2, 96):
+		frame_monitor.phase = "simulation-day-%d" % day
+		var step_started := Time.get_ticks_usec()
+		var step_result: Dictionary = clock.advance(1.0 / float(clock.get_days_per_second()))
+		maximum_step_usec = maxi(maximum_step_usec, Time.get_ticks_usec() - step_started)
+		_check(step_result.success and int(step_result.steps) == 1,
+			"simulation day %d advances at three days per second" % day)
+		var current_month_end_date := str(engine.get_last_month_summary().get("end_date", ""))
+		if not current_month_end_date.is_empty() and current_month_end_date != prior_month_end_date:
+			prior_month_end_date = current_month_end_date
+			frame_monitor.phase = "month-autosave"
+			var autosave_started := Time.get_ticks_usec()
+			var month_save: Dictionary = service.save_autosave(engine, clock,
+				"Autosave — %s" % engine.get_current_date(), compatibility, {}, true,
+				_capture_thumbnail())
+			var autosave_usec := Time.get_ticks_usec() - autosave_started
+			maximum_month_save_usec = maxi(maximum_month_save_usec, autosave_usec)
+			_check(month_save.success, "month-close autosave succeeds at %s" % engine.get_current_date())
+			await process_frame
+		if expected_reports.has(day):
+			var reports: Array = engine.get_investment_completion_reports()
+			_check(reports.size() == expected_reports[day],
+				"%d reports are preserved after day %d" % [expected_reports[day], day])
+		if day == 30:
+			_check(_start_batch(engine, ids, 0, 8), "staggered 32-project round starts")
+		elif day == 35:
+			_check(_start_batch(engine, ids, 8, 8), "second half of staggered 32-project round starts")
+		elif day == 60:
+			_check(_start_batch(engine, ids, 0, 8), "staggered 48-project round starts")
+		elif day == 65:
+			_check(_start_batch(engine, ids, 8, 8), "second half of staggered 48-project round starts")
+			var checkpoint_started_usec := Time.get_ticks_usec()
+			frame_monitor.phase = "checkpoint32-save"
+			var checkpoint: Dictionary = service.save_named("after-32-%d" % run_index,
+				engine, clock, "After 32 projects", compatibility, {}, true, _capture_thumbnail())
+			var checkpoint_usec := Time.get_ticks_usec() - checkpoint_started_usec
+			_metrics.checkpoint32.append(checkpoint_usec)
+			_check(checkpoint.success, "manual save at the staggered 32-project checkpoint succeeds")
+			await process_frame
+			var checkpoint_engine := _make_engine(catalog, config)
+			var checkpoint_clock := Clock.new()
+			_check(checkpoint_clock.configure(checkpoint_engine) == OK,
+				"32-project continuation clock configures")
+			var checkpoint_loaded := service.restore_save("after-32-%d" % run_index,
+				checkpoint_engine, checkpoint_clock, compatibility)
+			frame_monitor.phase = "checkpoint32-restore"
+			await process_frame
+			var checkpoint_date: String = checkpoint_engine.get_current_date()
+			var checkpoint_step: int = checkpoint_engine.get_step_index()
+			_check(checkpoint_loaded.success and checkpoint_engine.get_investment_budget("PL")
+				== engine.get_investment_budget("PL")
+				and checkpoint_engine.get_active_investments("PL").size() == REGION_COUNT
+				and checkpoint_engine.get_investment_completion_reports().size() == 32,
+				"32-project continuation restores budget, active orders and reports")
+			var continued := checkpoint_clock.advance_one_day()
+			frame_monitor.phase = "checkpoint32-continue"
+			_check(continued.success and checkpoint_engine.get_step_index() == checkpoint_step + 1
+				and checkpoint_engine.get_current_date() != checkpoint_date
+				and checkpoint_engine.get_investment_completion_reports().size() == 32,
+				"continuation advances one day without replaying or duplicating completion reports")
+			print("SAVE_STALL_RUN run=%d phase=checkpoint-32 save_ms=%.3f date=%s active=%d reports=%d" % [
+				run_index, checkpoint_usec / 1000.0, checkpoint_date,
+				checkpoint_engine.get_active_investments("PL").size(),
+				checkpoint_engine.get_investment_completion_reports().size()])
+		await process_frame
+		if day == 30 or day == 60 or day == 65 or day == 95:
+			print("SAVE_STALL_RUN run=%d phase=completion day=%d reports=%d date=%s budget_pln=%d" % [
+				run_index, day, engine.get_investment_completion_reports().size(),
+				engine.get_current_date(), engine.get_investment_budget("PL")])
+		if day == 95:
+			frame_monitor.phase = "after48-diagnostics"
+			var stage_started := Time.get_ticks_usec()
+			var captured := Snapshot.capture(engine, clock.export_save_state(), _empty_view())
+			_metrics.snapshot.append(Time.get_ticks_usec() - stage_started)
+			_check(captured.success, "snapshot captures all 48 projects for run %d" % run_index)
+			var created_doc: Dictionary = service.create_document(engine, clock,
+				"48-project benchmark", compatibility)
+			_check(created_doc.success, "save document builds for the 48-project snapshot")
+			stage_started = Time.get_ticks_usec()
+			var encoded := Codec.encode(created_doc.document)
+			_metrics.encode.append(Time.get_ticks_usec() - stage_started)
+			_check(encoded.success, "codec encodes the 48-project snapshot")
+			stage_started = Time.get_ticks_usec()
+			var validation := Validator.validate_document(created_doc.document, compatibility)
+			_metrics.validation.append(Time.get_ticks_usec() - stage_started)
+			_check(validation.success, "validator accepts the 48-project snapshot")
+			await process_frame
+			var final_save_started := Time.get_ticks_usec()
+			frame_monitor.phase = "after48-save"
+			var final_save: Dictionary = service.save_named("after-48-%d" % run_index,
+				engine, clock, "After 48 projects", compatibility, {}, true, _capture_thumbnail())
+			_check(final_save.success, "manual save after 48 completed projects succeeds")
+			var repository_diagnostics: Dictionary = service.repository.get_last_save_diagnostics()
+			_metrics.repo_write.append(int(repository_diagnostics.get("temporary_write", 0)))
+			_metrics.repo_verify.append(int(repository_diagnostics.get("temporary_verify", 0)))
+			var final_save_usec := Time.get_ticks_usec() - final_save_started
+			await process_frame
+			var restore_engine := _make_engine(catalog, config)
+			frame_monitor.phase = "after48-restore"
+			var restore_clock := Clock.new()
+			_check(restore_clock.configure(restore_engine) == OK, "restore clock configures")
+			var restore_started := Time.get_ticks_usec()
+			var restored := service.restore_save("after-48-%d" % run_index,
+				restore_engine, restore_clock, compatibility)
+			_metrics.load.append(Time.get_ticks_usec() - restore_started)
+			await process_frame
+			_check(restored.success and restore_engine.get_current_date() == engine.get_current_date()
+				and restore_engine.get_investment_budget("PL") == engine.get_investment_budget("PL")
+				and restore_engine.get_investment_completion_reports().size() == PROJECT_COUNT,
+				"48-project load preserves date, budget and each completion report")
+			_metrics.step_max.append(maximum_step_usec)
+			_metrics.month_autosave.append(maximum_month_save_usec)
+			_metrics.report_update_max.append(report_batch.maximum_update_usec)
+			print("SAVE_STALL_RUN run=%d phase=after-48 total_save_ms=%.3f snapshot_ms=%.3f encode_ms=%.3f validate_ms=%.3f repo_write_ms=%.3f repo_verify_ms=%.3f load_ms=%.3f reports=%d active=%d reports_ui_max_ms=%.3f step_max_ms=%.3f" % [
+				run_index, final_save_usec / 1000.0,
+				float(_metrics.snapshot.back()) / 1000.0,
+				float(_metrics.encode.back()) / 1000.0,
+				float(_metrics.validation.back()) / 1000.0,
+				float(_metrics.repo_write.back()) / 1000.0,
+				float(_metrics.repo_verify.back()) / 1000.0,
+				float(_metrics.load.back()) / 1000.0,
+				restore_engine.get_investment_completion_reports().size(),
+				restore_engine.get_active_investments("PL").size(),
+				report_batch.maximum_update_usec / 1000.0,
+				maximum_step_usec / 1000.0])
+
+	_check(engine.get_investment_completion_reports().size() == PROJECT_COUNT,
+		"three rounds finish exactly 48 projects")
+	var autosave_count: int = service.repository.list_saves("autosave").size()
+	while autosave_count < Repository.AUTOSAVE_LIMIT:
+		frame_monitor.phase = "rotation-fixture-save"
+		var filler := service.save_autosave(engine, clock, "Rotation fixture", compatibility,
+			{}, true, _capture_thumbnail())
+		_check(filler.success, "rotation fixture save succeeds")
+		autosave_count += 1
+		await process_frame
+	frame_monitor.phase = "rotation-save"
+	var rotation_started := Time.get_ticks_usec()
+	var rotated := service.save_autosave(engine, clock, "Rotation stress", compatibility,
+		{}, true, _capture_thumbnail())
+	var rotation_elapsed_usec := Time.get_ticks_usec() - rotation_started
+	_metrics.rotation_autosave.append(rotation_elapsed_usec)
+	var rotation_diagnostics: Dictionary = service.repository.get_last_save_diagnostics()
+	_metrics.repo_rotation.append(int(rotation_diagnostics.get("rotation", 0)))
+	_check(rotated.success and service.repository.list_saves("autosave").size() == Repository.AUTOSAVE_LIMIT,
+		"eleventh autosave rotates to ten without failing the campaign")
+	frame_monitor.phase = "catalog-scan"
+	var catalog_started := Time.get_ticks_usec()
+	var catalog_records := service.repository.list_saves()
+	_metrics.catalog.append(Time.get_ticks_usec() - catalog_started)
+	_check(catalog_records.size() >= Repository.AUTOSAVE_LIMIT + 2,
+		"catalog retains manual, quick and ten autosaves")
+	frame_monitor.phase = "catalog-ui-refresh"
+	var ui_started := Time.get_ticks_usec()
+	save_panel._refresh_slots()
+	_metrics.ui_refresh.append(Time.get_ticks_usec() - ui_started)
+	await process_frame
+	_metrics.frame_max.append(frame_monitor.maximum_usec)
+	print("SAVE_STALL_RUN run=%d phase=rotation autosaves=%d records=%d rotation_save_ms=%.3f rotation_scan_ms=%.3f catalog_scan_ms=%.3f ui_refresh_ms=%.3f thumbnail_ms=%.3f frame_max_ms=%.3f frame_max_phase=%s" % [
+		run_index, service.repository.list_saves("autosave").size(), catalog_records.size(),
+		float(rotation_elapsed_usec) / 1000.0,
+		float(_metrics.repo_rotation.back()) / 1000.0,
+		float(_metrics.catalog.back()) / 1000.0,
+		float(_metrics.ui_refresh.back()) / 1000.0,
+		float(_metrics.thumbnail.back()) / 1000.0 if not _metrics.thumbnail.is_empty() else -1.0,
+		frame_monitor.maximum_usec / 1000.0, frame_monitor.maximum_phase])
+	service.repository = null
+	save_panel.queue_free()
+	event_panel.queue_free()
+	await process_frame
+	_remove_absolute_tree(ProjectSettings.globalize_path(directory))
+
+
+func _make_catalog() -> Catalog:
+	var catalog := Catalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	for index in REGION_COUNT:
+		var id := "R%02d" % index
+		catalog.add_region(Region.new(id, "Województwo %d" % index, "PL", "PL", 1, id,
+			Geometry.new("synthetic", id, "EPSG:2180", "2025-01-01")))
+		catalog.add_population_snapshot(PopulationSnapshot.new(id, 1_000_000,
+			"synthetic", "2024-12-31", true))
+	return catalog
+
+
+func _make_engine(catalog: Catalog, config: Dictionary) -> SimulationEngine:
+	var copy := SimulationEngine.new()
+	if copy.initialize(catalog, config) != OK:
+		return null
+	return copy
+
+
+func _start_batch(engine: SimulationEngine, ids: Array[String], start: int, count: int) -> bool:
+	for index in range(start, start + count):
+		var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": ids[index], "scale": "SMALL"})
+		if not started.success:
+			printerr("Investment setup failed in %s: %s" % [ids[index], str(started.error)])
+			return false
+	return true
+
+
+func _set_stress_budget(engine: SimulationEngine) -> void:
+	var required_budget := 50_000_000 * PROJECT_COUNT
+	if engine.get_investment_budget("PL") < required_budget:
+		var extra: int = required_budget - engine.get_investment_budget("PL")
+		engine._budget += extra
+		engine._month_finances.opening_balance_pln += extra
+		engine._month_finances.closing_balance_pln += extra
+
+
+func _measure_thumbnail() -> int:
+	if DisplayServer.get_name() == "headless":
+		return -1
+	var started_usec := Time.get_ticks_usec()
+	var image := _capture_thumbnail()
+	if image == null or image.is_empty():
+		printerr("Rendered viewport did not provide an image for save thumbnail diagnostics")
+		_failures += 1
+		return -1
+	return Time.get_ticks_usec() - started_usec
+
+
+func _capture_thumbnail() -> Image:
+	if DisplayServer.get_name() == "headless":
+		return null
+	var texture: Texture2D = root.get_texture()
+	return texture.get_image() if texture != null else null
+
+
+func _empty_view() -> Dictionary:
+	return {}
+
+
+func _document_size(service: Service, engine: SimulationEngine, clock: Clock,
+		compatibility: Dictionary) -> int:
+	var created := service.create_document(engine, clock, "Size probe", compatibility)
+	if not created.success:
+		return 0
+	var encoded: Dictionary = Codec.encode(created.document)
+	return encoded.text.to_utf8_buffer().size() if encoded.success else 0
+
+
+func _check(value: bool, message: String) -> void:
+	if not value:
+		_failures += 1
+		printerr("FAIL: ", message)
+
+
+func _remove_absolute_tree(path: String) -> void:
+	var directory := DirAccess.open(path)
+	if directory == null:
+		return
+	directory.list_dir_begin()
+	var name := directory.get_next()
+	while not name.is_empty():
+		if name != "." and name != "..":
+			var child := path.path_join(name)
+			if directory.current_is_dir():
+				_remove_absolute_tree(child)
+			else:
+				DirAccess.remove_absolute(child)
+		name = directory.get_next()
+	directory.list_dir_end()
+	directory = null
+	DirAccess.remove_absolute(path)

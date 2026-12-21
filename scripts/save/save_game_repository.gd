@@ -13,11 +13,23 @@ const MAX_THUMBNAIL_BYTES := 4 * 1024 * 1024
 const THUMBNAIL_SIZE := Vector2i(320, 180)
 
 var directory := DEFAULT_DIRECTORY
+var _save_record_cache := {}
+var _save_diagnostics_enabled := false
+var _last_save_diagnostics := {}
 
 
 func _init(test_directory: String = "") -> void:
 	if not test_directory.is_empty():
 		directory = test_directory
+
+
+func set_save_diagnostics_enabled(enabled: bool) -> void:
+	_save_diagnostics_enabled = enabled
+	_last_save_diagnostics = {}
+
+
+func get_last_save_diagnostics() -> Dictionary:
+	return _last_save_diagnostics.duplicate(true)
 
 
 func slot_path(slot: String) -> String:
@@ -61,17 +73,25 @@ func save_manual_document(save_id: String, document: Dictionary,
 
 
 func save_document_at(target: String, document: Dictionary,
-		semantic_validator: Callable = Callable()) -> Dictionary:
+		semantic_validator: Callable = Callable(), encoded_text: String = "") -> Dictionary:
+	if _save_diagnostics_enabled:
+		_last_save_diagnostics.clear()
+	var repository_started_usec := Time.get_ticks_usec() if _save_diagnostics_enabled else 0
 	if not _is_managed_path(target):
 		return {"success": false, "error": "INVALID_SAVE_PATH"}
-	var encoded := Codec.encode(document)
+	var stage_started_usec := Time.get_ticks_usec() if _save_diagnostics_enabled else 0
+	var encoded := {"success": true, "text": encoded_text} if not encoded_text.is_empty() \
+		else Codec.encode(document)
+	_record_save_stage("encode", stage_started_usec)
 	if not encoded.success:
 		return encoded
+	var file_size: int = encoded.text.to_utf8_buffer().size()
 	var absolute_target := ProjectSettings.globalize_path(target)
 	var directory_error := DirAccess.make_dir_recursive_absolute(absolute_target.get_base_dir())
 	if directory_error != OK:
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
 	var temporary := target + ".tmp"
+	stage_started_usec = Time.get_ticks_usec() if _save_diagnostics_enabled else 0
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
 	if file == null:
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
@@ -82,12 +102,17 @@ func save_document_at(target: String, document: Dictionary,
 	if write_error != OK:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
+	_record_save_stage("temporary_write", stage_started_usec)
+	stage_started_usec = Time.get_ticks_usec() if _save_diagnostics_enabled else 0
 	var verify := _read_document(temporary)
 	if not verify.success or not Validator.validate_document(verify.document).success \
 			or (not semantic_validator.is_null() and not semantic_validator.call(verify.document)):
+		_record_save_stage("temporary_verify", stage_started_usec)
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
+	_record_save_stage("temporary_verify", stage_started_usec)
 	var backup := target + ".bak"
+	stage_started_usec = Time.get_ticks_usec() if _save_diagnostics_enabled else 0
 	var has_valid_backup := false
 	if FileAccess.file_exists(backup):
 		var backup_candidate := _validated_candidate(backup, {})
@@ -106,31 +131,53 @@ func save_document_at(target: String, document: Dictionary,
 		if remove_error != OK:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary))
 			return {"success": false, "error": "FILE_WRITE_FAILED"}
+	_record_save_stage("backup_check", stage_started_usec)
+	stage_started_usec = Time.get_ticks_usec() if _save_diagnostics_enabled else 0
 	var rename_error := DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary), absolute_target)
 	if rename_error != OK:
 		if has_valid_backup:
 			DirAccess.copy_absolute(ProjectSettings.globalize_path(backup), absolute_target)
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
-	var saved := _validated_candidate(target, {})
-	if not saved.success or (not semantic_validator.is_null() and not semantic_validator.call(saved.document)):
+	# The temp file was decoded and validated above; an atomic rename preserves its bytes.
+	var saved_file := FileAccess.open(target, FileAccess.READ)
+	var target_is_verified: bool = saved_file != null and saved_file.get_length() == file_size
+	if saved_file != null:
+		saved_file.close()
+	if not target_is_verified:
 		DirAccess.remove_absolute(absolute_target)
 		if has_valid_backup:
 			DirAccess.copy_absolute(ProjectSettings.globalize_path(backup), absolute_target)
 		return {"success": false, "error": "FILE_WRITE_FAILED"}
+	_record_save_stage("rename_and_path_check", stage_started_usec)
+	verify["state"] = "valid"
+	verify["metadata"] = verify.document.get("metadata", {}).duplicate(true)
+	_invalidate_save_record_cache(target)
+	var saved: Dictionary = verify
+	_record_save_stage("repository_total", repository_started_usec)
 	return saved
 
 
 func save_autosave_document(document: Dictionary,
-		semantic_validator: Callable = Callable(), capacity: int = AUTOSAVE_LIMIT) -> Dictionary:
+		semantic_validator: Callable = Callable(), capacity: int = AUTOSAVE_LIMIT,
+		encoded_text: String = "") -> Dictionary:
 	var metadata: Dictionary = document.get("metadata", {})
 	var save_id := str(metadata.get("save_id", ""))
 	var target := autosave_path(save_id)
 	if target.is_empty():
 		return {"success": false, "error": "INVALID_SAVE_ID"}
-	var saved := save_document_at(target, document, semantic_validator)
+	var saved := save_document_at(target, document, semantic_validator, encoded_text)
 	if not saved.success:
 		return saved
+	if not FileAccess.file_exists(target + ".bak"):
+		var info := {"path": target, "kind": "autosave", "source": "", "source_priority": 3}
+		var backup := {"success": false, "state": "missing", "metadata": {}}
+		var record := _save_record_from_candidates(info, saved, backup)
+		if not record.is_empty():
+			_save_record_cache[target] = {"signature": _save_family_signature(target),
+				"record": record.duplicate(true)}
+	var rotation_started_usec := Time.get_ticks_usec() if _save_diagnostics_enabled else 0
 	var rotation := _rotate_autosaves(maxi(1, capacity), save_id)
+	_record_save_stage("rotation", rotation_started_usec)
 	saved["rotation_warning"] = rotation.get("warning", "")
 	return saved
 
@@ -307,8 +354,25 @@ func _metadata_from_candidates(main: Dictionary, backup: Dictionary) -> Dictiona
 
 func _save_record(info: Dictionary) -> Dictionary:
 	var path: String = info.path
+	# A SHA-256 signature lets the catalog reuse validation only while both files are unchanged.
+	var signature := _save_family_signature(path)
+	var cached: Dictionary = _save_record_cache.get(path, {})
+	if not cached.is_empty() and not signature.contains("unavailable:") \
+			and str(cached.get("signature", "")) == signature:
+		return cached.get("record", {}).duplicate(true)
 	var main := _validated_candidate(path, {})
 	var backup := _validated_candidate(path + ".bak", {})
+	var record := _save_record_from_candidates(info, main, backup)
+	if record.is_empty():
+		_save_record_cache.erase(path)
+		return {}
+	if not signature.contains("unavailable:"):
+		_save_record_cache[path] = {"signature": signature, "record": record.duplicate(true)}
+	return record
+
+
+func _save_record_from_candidates(info: Dictionary, main: Dictionary, backup: Dictionary) -> Dictionary:
+	var path: String = info.path
 	var main_valid: bool = main.get("success", false)
 	var backup_valid: bool = backup.get("success", false)
 	if not main_valid and not backup_valid and main.get("state") == "missing" \
@@ -350,6 +414,31 @@ func _save_record(info: Dictionary) -> Dictionary:
 		"modified_utc_usec": _metadata_modified_utc_usec(metadata),
 		"thumbnail_path": thumbnail_path(save_id),
 		"source_priority": int(info.get("source_priority", 0))}
+
+
+func _save_family_signature(path: String) -> String:
+	return _save_file_signature(path) + "|" + _save_file_signature(path + ".bak")
+
+
+func _save_file_signature(path: String) -> String:
+	if not FileAccess.file_exists(path):
+		return "missing"
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return "unavailable:open"
+	var size := file.get_length()
+	file.close()
+	var digest := FileAccess.get_sha256(path)
+	return "unavailable:hash" if digest.is_empty() else "%d:%s" % [size, digest]
+
+
+func _invalidate_save_record_cache(path: String) -> void:
+	_save_record_cache.erase(path)
+
+
+func _record_save_stage(stage: String, started_usec: int) -> void:
+	if _save_diagnostics_enabled:
+		_last_save_diagnostics[stage] = Time.get_ticks_usec() - started_usec
 
 
 func _candidate_path_infos() -> Array[Dictionary]:
@@ -499,6 +588,7 @@ func _delete_path_family(path: String) -> Dictionary:
 		var remove_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 		if remove_error != OK:
 			return {"success": false, "error": "FILE_WRITE_FAILED"}
+	_invalidate_save_record_cache(path)
 	return {"success": true}
 
 

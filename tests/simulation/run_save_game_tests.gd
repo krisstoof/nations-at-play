@@ -883,6 +883,34 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 		and with_corrupt.size() == 9,
 		"a corrupt catalog row is visible and does not hide other campaigns")
 
+	var cache_repository := Repository.new(test_dir.path_join("record-cache"))
+	var cache_service := Service.new()
+	cache_service.repository = cache_repository
+	check(cache_service.save_named("cache-entry", engine, clock, "Cached record",
+		compatibility).success and cache_repository.list_saves("manual").size() == 1,
+		"catalog record cache starts from a verified manual save")
+	var cache_path: String = cache_repository.manual_path("cache-entry")
+	var original_text: String = FileAccess.get_file_as_string(cache_path)
+	var packed: Variant = JSON.parse_string(original_text)
+	var tampered_same_size := false
+	var tampering_written := false
+	if packed is Dictionary and packed.get("checksum") is Dictionary:
+		var digest: String = str(packed.checksum.value)
+		packed.checksum.value = ("0" if digest.substr(0, 1) != "0" else "1") + digest.substr(1)
+		var tampered_text: String = JSON.stringify(packed, "", true, true)
+		tampered_same_size = tampered_text.to_utf8_buffer().size() == original_text.to_utf8_buffer().size()
+		var tampered_file := FileAccess.open(cache_path, FileAccess.WRITE) if tampered_same_size else null
+		if tampered_file != null:
+			tampered_file.store_string(tampered_text)
+			tampered_file.flush()
+			tampering_written = tampered_file.get_error() == OK
+			tampered_file.close()
+	var tampered_records: Array[Dictionary] = cache_repository.list_saves("manual")
+	check(tampered_same_size and tampering_written and tampered_records.size() == 1
+		and not tampered_records[0].get("available", true)
+		and tampered_records[0].get("corrupt", false),
+		"catalog cache detects and revalidates same-size save tampering")
+
 	var autosave_ids: Array[String] = []
 	for index in Service.AUTOSAVE_LIMIT:
 		var auto_id := "auto-%02d" % (Service.AUTOSAVE_LIMIT - index)
