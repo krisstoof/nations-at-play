@@ -1332,25 +1332,36 @@ func _show_unsaved_confirmation(action: String) -> void:
 
 
 func _on_unsaved_save_confirmed() -> void:
-	if _main == null or not _campaign_active:
+	if _pending_unsaved_action.is_empty() or _main == null or not _campaign_active:
 		return
 	var action := _pending_unsaved_action
+	_pending_unsaved_action = ""
 	var result: Dictionary = _main.save_campaign_for_exit()
 	if not result.get("success", false):
-		_show_pause_page("Nie udało się zapisać kampanii. Pozostajesz w grze, a zmiany nie zostały usunięte.")
+		var error_code := str(result.get("error", "UNKNOWN"))
+		push_warning("Campaign exit save failed (%s): %s" % [action, error_code])
+		var retry_hint := "Spróbuj zapisać ponownie."
+		if error_code == "FILE_WRITE_FAILED":
+			retry_hint = "Sprawdź wolne miejsce i dostęp do katalogu zapisów, a potem ponów próbę."
+		_show_pause_page("Nie udało się zapisać kampanii (%s). Zmiany nadal są w grze. %s" %
+			[error_code, retry_hint])
 		return
-	if action == "main_menu":
-		_finish_return_to_main_menu()
-	else:
-		get_tree().quit()
+	_finish_unsaved_action(action)
 
 
 func _on_unsaved_custom_action(action: StringName) -> void:
-	if action != &"discard":
+	if action != &"discard" or _pending_unsaved_action.is_empty():
 		return
-	if _pending_unsaved_action == "main_menu":
+	var pending_action := _pending_unsaved_action
+	_pending_unsaved_action = ""
+	_exit_confirmation.hide()
+	_finish_unsaved_action(pending_action)
+
+
+func _finish_unsaved_action(action: String) -> void:
+	if action == "main_menu":
 		_finish_return_to_main_menu()
-	else:
+	elif action == "quit":
 		get_tree().quit()
 
 

@@ -84,6 +84,14 @@ func _test_codec() -> void:
 	var decoded: Dictionary = Codec.decode(encoded.text)
 	check(decoded.success and decoded.document.payload.simulation.money == large,
 		"64-bit integer round trips above 2^53")
+	var clock_document := document.duplicate(true)
+	var fraction := -2.1827872842550278e-11
+	clock_document.payload.clock["fractional_usec"] = fraction
+	var clock_encoded := Codec.encode(clock_document)
+	var clock_decoded := Codec.decode(clock_encoded.text)
+	check(clock_decoded.success
+		and absf(clock_decoded.document.payload.clock.fractional_usec - fraction) < 1.0e-24,
+		"the clock remainder from a live campaign survives JSON verification")
 	var damaged: String = encoded.text.replace("9007199254740993", "9007199254740992")
 	check(Codec.decode(damaged).error == "CHECKSUM_MISMATCH", "modified payload checksum rejected")
 	var unsupported := document.duplicate(true)

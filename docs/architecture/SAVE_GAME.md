@@ -16,7 +16,7 @@ Metadane zawierają ID i nazwę zapisu, wersję formatu i aplikacji, scenariusz,
 
 Każda wartość typu `int` w payloadzie jest kodowana jako obiekt `{"$int64":"-123"}`. Parser sprawdza kanoniczny zapis dziesiętny oraz zakres signed int64 przed konwersją. Zapobiega to pośredniemu zaokrągleniu liczb powyżej 2^53. Ułamkowa reszta zegara pozostaje skończonym `float`, gdyż jest wielkością ułamkową. Klucze słowników są sortowane do kanonicznej reprezentacji; kolejność tablic, m.in. regionów i zleceń, jest stabilna.
 
-SHA-256 obejmuje kanoniczny dokument bez pola `checksum`. Najpierw weryfikowana jest integralność, potem struktura, zgodność danych i semantyka domenowa. Hash wykrywa przypadkowe uszkodzenie, nie jest ochroną przed edycją zapisu przez gracza. Plik jest ograniczony do 64 MiB i 1 000 000 elementów.
+SHA-256 obejmuje kanoniczny dokument bez pola `checksum`. Zapis liczy sumę z wartości odczytanych z JSON, których użyje także późniejsza weryfikacja. Dzięki temu różnica zaokrąglenia ułamka mikrosekundy zegara nie unieważnia świeżo zapisanego pliku. Najpierw weryfikowana jest integralność, potem struktura, zgodność danych i semantyka domenowa. Hash wykrywa przypadkowe uszkodzenie, nie jest ochroną przed edycją zapisu przez gracza. Plik jest ograniczony do 64 MiB i 1 000 000 elementów.
 
 ## Zgodność zestawu danych
 

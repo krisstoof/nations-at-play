@@ -10,7 +10,6 @@ var _checks := 0
 var _errors := 0
 var _empty_save_directory := ""
 var _test_directory := ""
-var _blocking_file := ""
 var _settings_config_path := ""
 
 
@@ -605,37 +604,115 @@ func _run() -> void:
 	main._input(quicksave_key)
 	_check(not main.has_unsaved_changes(), "successful F5 quicksave clears unsaved campaign state")
 
-	main._campaign_dirty = true
-	flow.return_to_main_menu()
-	await _settle()
-	_check(flow._exit_confirmation.visible and flow._main == main
-		and flow._campaign_active, "return to title prompts before discarding unsaved changes")
-	flow._exit_confirmation.hide()
-	flow._on_unsaved_canceled()
-	_check(flow._campaign_active and flow._main == main and main.has_unsaved_changes(),
-		"cancel keeps the unsaved campaign active")
-
-	_blocking_file = "res://.godot/game-flow-blocking-file-%d" % Time.get_ticks_usec()
-	var blocker := FileAccess.open(_blocking_file, FileAccess.WRITE)
-	if blocker != null:
-		blocker.store_string("block directory creation")
-		blocker.close()
-	main._save_service.repository.directory = _blocking_file
-	flow.return_to_main_menu()
-	flow._exit_confirmation.hide()
-	flow._on_unsaved_save_confirmed()
-	await _settle()
-	_check(flow._campaign_active and flow._main == main and main.has_unsaved_changes(),
-		"failed exit save keeps the campaign and unsaved changes")
 	await _test_hud_scale_layout(main)
+	await _test_unsaved_exit(flow, main)
 
-	main._save_service.repository.directory = _test_directory
 	_cleanup_user_data()
 	flow.queue_free()
 	await _settle()
 	fixture.cleanup()
 	print("Game-flow tests: %d passed, %d failed" % [_checks - _errors, _errors])
 	quit(1 if _errors else 0)
+
+
+func _click_exit_dialog_button(dialog: Window, button: Button) -> void:
+	_push_embedder_click(root, Vector2(dialog.position) + button.get_global_rect().get_center())
+
+
+func _test_unsaved_exit(flow, main) -> void:
+	var dialog: ConfirmationDialog = flow._exit_confirmation
+	var repository = main._save_service.repository
+	var quicksave_path: String = repository.slot_path("quicksave")
+	var backup_path := quicksave_path + ".bak"
+	var main_hash := FileAccess.get_sha256(quicksave_path)
+	var backup_hash := FileAccess.get_sha256(backup_path)
+	_check(not main_hash.is_empty() and not backup_hash.is_empty(),
+		"exit regression starts with an existing quicksave and backup")
+
+	var engine = main.simulation_engine
+	var clock = main.simulation_runner.clock
+	var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": Fixture.ID, "scale": "SMALL"})
+	clock.set_speed(2)
+	clock.set_paused(false)
+	clock.advance(1.0)
+	flow._open_pause_menu()
+	var clock_state: Dictionary = clock.export_save_state()
+	clock_state.fractional_usec = -2.1827872842550278e-11
+	_check(clock.restore_save_state(clock_state) == OK,
+		"exit fixture restores the signed clock remainder observed in the failed save")
+	var expected_date: String = engine.get_current_date()
+	var expected_budget: int = engine.get_investment_budget("T")
+	var expected_orders: Array = engine.get_active_investments("T")
+	_check(started.success and not expected_orders.is_empty()
+		and expected_orders[0].completed_days > 0 and main.has_unsaved_changes(),
+		"exit fixture has unsaved construction progress")
+
+	flow.return_to_main_menu()
+	await _settle()
+	_check(dialog.visible and dialog.get_ok_button().text == "Zapisz i wróć",
+		"return to title offers to save the campaign")
+	_click_exit_dialog_button(dialog, dialog.get_cancel_button())
+	await _settle()
+	_check(not dialog.visible and flow._campaign_active and main.has_unsaved_changes(),
+		"cancel keeps the unsaved campaign active")
+
+	var temporary_path := ProjectSettings.globalize_path(quicksave_path + ".tmp")
+	var blocked := DirAccess.make_dir_absolute(temporary_path) == OK
+	_check(blocked, "block output at the real quicksave destination")
+	if not blocked:
+		return
+	flow.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	await _settle()
+	_check(dialog.visible and dialog.get_ok_button().text == "Zapisz i wyjdź",
+		"window close offers to save before quitting")
+	_click_exit_dialog_button(dialog, dialog.get_ok_button())
+	await _settle()
+	_check(not dialog.visible and flow._campaign_active and flow._main == main
+		and main.has_unsaved_changes() and engine.get_current_date() == expected_date
+		and _page_text(flow).contains("FILE_WRITE_FAILED"),
+		"failed exit save keeps the paused campaign and exposes the save error")
+	_check(FileAccess.get_sha256(quicksave_path) == main_hash
+		and FileAccess.get_sha256(backup_path) == backup_hash,
+		"failed exit save preserves quicksave and backup byte for byte")
+	_check(DirAccess.remove_absolute(temporary_path) == OK, "remove the write blocker")
+	_check(flow._pending_unsaved_action.is_empty(),
+		"the failed confirmation has been consumed and must be requested again")
+	flow.return_to_main_menu()
+	await _settle()
+	_click_exit_dialog_button(dialog, dialog.get_ok_button())
+	await _settle()
+	_check(not dialog.visible and not flow._campaign_active and flow._current_page == "main",
+		"clicking Save and Return retries the save and returns to title")
+	_check(FileAccess.get_sha256(quicksave_path) != main_hash
+		and FileAccess.get_sha256(backup_path) == main_hash,
+		"the retry writes one snapshot and rotates the previous quicksave to backup")
+
+	flow._save_repository.directory = _test_directory
+	if not await flow._ensure_main_ready():
+		_check(false, "initialize a fresh campaign for Continue")
+		return
+	flow._main._save_service.repository.directory = _test_directory
+	await flow.continue_latest_save()
+	if not flow._campaign_active:
+		_check(false, "Continue activates the saved campaign")
+		return
+	engine = flow._main.simulation_engine
+	_check(engine.get_current_date() == expected_date
+		and engine.get_investment_budget("T") == expected_budget
+		and engine.get_active_investments("T") == expected_orders,
+		"Continue restores date, budget and investment progress without charging again")
+	var saved_hash := FileAccess.get_sha256(quicksave_path)
+	flow._main._campaign_dirty = true
+	flow._open_pause_menu()
+	flow.return_to_main_menu()
+	await _settle()
+	_click_exit_dialog_button(dialog, flow._discard_button)
+	await _settle()
+	_check(not dialog.visible and flow._current_page == "main" and not flow._campaign_active
+		and FileAccess.get_sha256(quicksave_path) == saved_hash
+		and FileAccess.get_sha256(backup_path) == main_hash,
+		"discard returns to title without writing a save")
 
 
 func _test_actual_display_rendering(flow, main) -> void:
@@ -906,10 +983,6 @@ func _cleanup_user_data() -> void:
 		var directory_path := ProjectSettings.globalize_path(_test_directory)
 		if DirAccess.dir_exists_absolute(directory_path):
 			DirAccess.remove_absolute(directory_path)
-	if not _blocking_file.is_empty():
-		var path := ProjectSettings.globalize_path(_blocking_file)
-		if FileAccess.file_exists(path):
-			DirAccess.remove_absolute(path)
 	if not _settings_config_path.is_empty():
 		var settings_path := ProjectSettings.globalize_path(_settings_config_path)
 		if FileAccess.file_exists(settings_path):
