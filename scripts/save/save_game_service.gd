@@ -13,6 +13,7 @@ const SIMULATION_RULES_VERSION := "m2-2026-12-17"
 const AUTOSAVE_LIMIT := Repository.AUTOSAVE_LIMIT
 
 var repository := Repository.new()
+var _last_modified_utc_usec := 0
 
 
 func create_document(engine, clock, save_name: String, compatibility: Dictionary,
@@ -26,6 +27,9 @@ func create_document(engine, clock, save_name: String, compatibility: Dictionary
 		return capture
 	var simulation: Dictionary = capture.simulation
 	var now := Time.get_datetime_string_from_system(true)
+	var modified_utc_usec := maxi(int(round(Time.get_unix_time_from_system() * 1_000_000.0)),
+		_last_modified_utc_usec + 1)
+	_last_modified_utc_usec = modified_utc_usec
 	var metadata := existing_metadata.duplicate(true)
 	var stable_id := save_id if not save_id.is_empty() else str(metadata.get("save_id", ""))
 	if stable_id.is_empty():
@@ -39,7 +43,8 @@ func create_document(engine, clock, save_name: String, compatibility: Dictionary
 		"app_version": app_version,
 		"scenario_id": simulation.scenario_id, "country_id": simulation.country_id,
 		"game_date": simulation.current_date, "step_index": simulation.step_index,
-		"created_utc": metadata.get("created_utc", now), "modified_utc": now}, true)
+		"created_utc": metadata.get("created_utc", now), "modified_utc": now,
+		"modified_utc_usec": str(modified_utc_usec).pad_zeros(20)}, true)
 	var normalized_view := view_state.duplicate(true)
 	for key in {"camera_x": 0.0, "camera_y": 0.0, "zoom": 1.0, "map_mode": 0,
 			"selected_region_id": "", "legend_expanded": false}:

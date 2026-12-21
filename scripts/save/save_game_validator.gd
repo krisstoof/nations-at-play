@@ -73,6 +73,9 @@ static func validate_document(document: Dictionary, expected_compatibility: Dict
 			or not DomainDate.is_valid(metadata.game_date) \
 			or not metadata.get("app_version") is String:
 		return {"success": false, "error": "INVALID_METADATA"}
+	if metadata.has("modified_utc_usec") \
+			and not is_valid_modified_utc_usec(metadata.modified_utc_usec):
+		return {"success": false, "error": "INVALID_METADATA"}
 	var simulation: Dictionary = payload.simulation
 	var simulation_scenario_id: Variant = simulation.get("scenario_id")
 	var simulation_country_id: Variant = simulation.get("country_id")
@@ -88,3 +91,10 @@ static func validate_document(document: Dictionary, expected_compatibility: Dict
 	if simulation_step_index != metadata_step_index:
 		return {"success": false, "error": "INVALID_METADATA"}
 	return {"success": true, "error": ""}
+
+
+static func is_valid_modified_utc_usec(value: Variant) -> bool:
+	if not value is String or value.length() != 20 or not value.is_valid_int():
+		return false
+	var numeric_value := int(value)
+	return numeric_value >= 0 and str(numeric_value).pad_zeros(20) == value

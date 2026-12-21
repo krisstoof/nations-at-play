@@ -761,18 +761,33 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 	check(first_scan.size() == second_scan.size()
 		and first_scan.map(func(record: Dictionary) -> String: return record.save_id).size() == first_scan.size(),
 		"rescanning the save directory does not duplicate catalog records")
-	for save_id in ["equal-a", "equal-b"]:
+	var generated_modified_utc_usec: Array[String] = []
+	for index in 2:
+		var save_id := "equal-a" if index == 0 else "equal-b"
 		var equal_time: Dictionary = service.create_document(engine, clock, "Equal timestamp",
 			compatibility, {}, {}, save_id, "manual")
+		generated_modified_utc_usec.append(str(equal_time.document.metadata.modified_utc_usec))
 		equal_time.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
+		equal_time.document.metadata.modified_utc_usec = str(index + 1).pad_zeros(20)
 		check(repository.save_manual_document(save_id, equal_time.document).success,
 			"equal timestamp fixture is written for " + save_id)
+	check(generated_modified_utc_usec.size() == 2
+		and generated_modified_utc_usec[0].length() == 20
+		and generated_modified_utc_usec[1] > generated_modified_utc_usec[0],
+		"new saves receive strictly increasing, fixed-width UTC microsecond timestamps")
+	var legacy_equal_time: Dictionary = service.create_document(engine, clock, "Equal timestamp",
+		compatibility, {}, {}, "equal-legacy", "manual")
+	legacy_equal_time.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
+	legacy_equal_time.document.metadata.erase("modified_utc_usec")
+	check(Validator.validate_document(legacy_equal_time.document).success
+		and repository.save_manual_document("equal-legacy", legacy_equal_time.document).success,
+		"legacy v1 save without the precise ordering field remains valid")
 	var equal_records: Array[Dictionary] = repository.list_saves("manual").filter(
 		func(record: Dictionary) -> bool:
 			return record.get("save_name", "") == "Equal timestamp")
-	check(equal_records.size() == 2 and equal_records[0].save_id == "equal-a"
-		and equal_records[1].save_id == "equal-b",
-		"equal timestamps use a stable save ID tie-breaker")
+	check(equal_records.size() == 3 and equal_records[0].save_id == "equal-b"
+		and equal_records[1].save_id == "equal-a" and equal_records[2].save_id == "equal-legacy",
+		"same-second saves use precise modification order and retain stable ordering for legacy v1 saves")
 
 	var thumbnail := Image.create(64, 32, false, Image.FORMAT_RGBA8)
 	thumbnail.fill(Color("#385b8a"))
@@ -865,15 +880,16 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 		func(record: Dictionary) -> bool:
 			return record.get("save_id", "") == "corrupt-entry")
 	check(corrupt_matches.size() == 1 and corrupt_matches[0].get("corrupt", false)
-		and with_corrupt.size() == 8,
+		and with_corrupt.size() == 9,
 		"a corrupt catalog row is visible and does not hide other campaigns")
 
 	var autosave_ids: Array[String] = []
 	for index in Service.AUTOSAVE_LIMIT:
-		var auto_id := "auto-%02d" % (index + 1)
+		var auto_id := "auto-%02d" % (Service.AUTOSAVE_LIMIT - index)
 		var created: Dictionary = service.create_document(engine, clock, "Autosave %d" % (index + 1),
 			compatibility, {}, {}, auto_id, "autosave")
-		created.document.metadata.modified_utc = "2025-01-%02dT00:00:00Z" % (index + 1)
+		created.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
+		created.document.metadata.modified_utc_usec = str(index + 1).pad_zeros(20)
 		check(repository.save_autosave_document(created.document).success,
 			"autosave %d is stored in the rotating catalog" % (index + 1))
 		autosave_ids.append(auto_id)
@@ -892,7 +908,8 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 	DirAccess.remove_absolute(blocked_temp)
 	var newest := service.create_document(engine, clock, "Autosave 11", compatibility,
 		{}, {}, "auto-new", "autosave")
-	newest.document.metadata.modified_utc = "2025-01-11T00:00:00Z"
+	newest.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
+	newest.document.metadata.modified_utc_usec = str(Service.AUTOSAVE_LIMIT + 1).pad_zeros(20)
 	check(repository.save_autosave_document(newest.document).success,
 		"eleventh successful autosave writes before pruning")
 	var rotated: Array[Dictionary] = repository.list_saves("autosave")
@@ -903,10 +920,12 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 	check(rotated.size() == Service.AUTOSAVE_LIMIT
 		and rotated.all(func(record: Dictionary) -> bool: return record.save_id != autosave_ids[0])
 		and rotated.any(func(record: Dictionary) -> bool: return record.save_id == "auto-new")
+		and rotated[0].save_id == "auto-new"
+		and rotated[rotated.size() - 1].save_id == autosave_ids[1]
 		and all_intermediate_autosaves_present
 		and not FileAccess.file_exists(repository.thumbnail_path(autosave_ids[0])),
 		"eleventh successful autosave leaves the ten newest entries and removes only the oldest")
-	check(repository.list_saves("manual").size() == 8
+	check(repository.list_saves("manual").size() == 9
 		and repository.list_saves("quick").size() == 1
 		and Service.AUTOSAVE_LIMIT == 10 and Repository.AUTOSAVE_LIMIT == 10,
 		"autosave rotation leaves manual saves and quicksave unchanged")
