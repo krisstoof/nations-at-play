@@ -28,6 +28,7 @@ BENCHMARKS = (
     "tests/simulation/benchmark_economy.gd",
     "tests/simulation/benchmark_migration.gd",
     "tests/simulation/benchmark_save_game.gd",
+    "tests/simulation/benchmark_save_stall.gd",
     "tests/simulation/benchmark_simulation_speed.gd",
     "tests/simulation/benchmark_investment_report_ui.gd",
     "tests/simulation/benchmark_event_journal.gd",

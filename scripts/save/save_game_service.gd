@@ -18,13 +18,16 @@ var _last_modified_utc_usec := 0
 
 func create_document(engine, clock, save_name: String, compatibility: Dictionary,
 		view_state: Dictionary = {}, existing_metadata: Dictionary = {},
-		save_id: String = "", save_kind: String = "manual") -> Dictionary:
+		save_id: String = "", save_kind: String = "manual",
+		saved_pause_state: Variant = null, include_encoded: bool = false) -> Dictionary:
 	if save_name.strip_edges().is_empty() or save_name.length() > 80:
 		return {"success": false, "error": "INVALID_NAME"}
 	var clock_state: Dictionary = clock.export_save_state() if clock != null else {}
 	var capture := Snapshot.capture(engine, clock_state, view_state)
 	if not capture.success:
 		return capture
+	if saved_pause_state is bool:
+		capture.clock.paused = saved_pause_state
 	var simulation: Dictionary = capture.simulation
 	var now := Time.get_datetime_string_from_system(true)
 	var modified_utc_usec := maxi(int(round(Time.get_unix_time_from_system() * 1_000_000.0)),
@@ -57,10 +60,13 @@ func create_document(engine, clock, save_name: String, compatibility: Dictionary
 	var encoded := Codec.encode(document)
 	if not encoded.success:
 		return encoded
-	var validated := Validator.validate_document(document)
+	var validated := Validator.validate_document(document, compatibility)
 	if not validated.success:
 		return validated
-	return {"success": true, "document": document}
+	var result := {"success": true, "document": document}
+	if include_encoded:
+		result["encoded_text"] = encoded.text
+	return result
 
 
 func save(slot: String, engine, clock, save_name: String,
@@ -96,16 +102,16 @@ func save_autosave(engine, clock, save_name: String, compatibility: Dictionary,
 		view_state: Dictionary = {}, saved_pause_state: Variant = null,
 		thumbnail: Image = null, capacity: int = AUTOSAVE_LIMIT) -> Dictionary:
 	var save_id := _new_save_id()
-	var created := create_document(engine, clock, save_name, compatibility, view_state, {}, save_id, "autosave")
+	var created := create_document(engine, clock, save_name, compatibility,
+		view_state, {}, save_id, "autosave", saved_pause_state, true)
 	if not created.success:
 		created["stage"] = "snapshot"
 		return created
-	if saved_pause_state is bool:
-		created.document.payload.clock.paused = saved_pause_state
-	if not _document_is_restorable(created.document, engine, compatibility):
+	if not _payload_is_restorable(created.document, engine):
 		return {"success": false, "error": "INVALID_SAVE_STATE", "stage": "restorability"}
 	var validator := Callable(self, "_document_passes_domain_validation").bind(engine, compatibility)
-	var saved := repository.save_autosave_document(created.document, validator, capacity)
+	var saved := repository.save_autosave_document(created.document, validator, capacity,
+		str(created.get("encoded_text", "")))
 	if not saved.get("success", false):
 		saved["stage"] = "write_verify"
 	elif not str(saved.get("rotation_warning", "")).is_empty():
@@ -130,15 +136,14 @@ func _save_to_path(target: String, save_id: String, save_kind: String,
 	if target.is_empty():
 		return {"success": false, "error": "INVALID_SLOT"}
 	var created := create_document(engine, clock, save_name, compatibility,
-		view_state, existing_metadata, save_id, save_kind)
+		view_state, existing_metadata, save_id, save_kind, saved_pause_state, true)
 	if not created.success:
 		return created
-	if saved_pause_state is bool:
-		created.document.payload.clock.paused = saved_pause_state
-	if not _document_is_restorable(created.document, engine, compatibility):
+	if not _payload_is_restorable(created.document, engine):
 		return {"success": false, "error": "INVALID_SAVE_STATE"}
 	var validator := Callable(self, "_document_passes_domain_validation").bind(engine, compatibility)
-	var saved := repository.save_document_at(target, created.document, validator)
+	var saved := repository.save_document_at(target, created.document, validator,
+		str(created.get("encoded_text", "")))
 	if saved.success:
 		saved["save_id"] = str(created.document.metadata.save_id)
 		if thumbnail != null:
@@ -255,6 +260,12 @@ func _new_save_id() -> String:
 func _document_is_restorable(document: Dictionary, engine, expected_compatibility: Dictionary) -> bool:
 	if engine == null or not Validator.validate_document(document, expected_compatibility).success:
 		return false
+	return _payload_is_restorable(document, engine)
+
+
+func _payload_is_restorable(document: Dictionary, engine) -> bool:
+	if engine == null or not document.get("payload") is Dictionary:
+		return false
 	var payload: Dictionary = document.payload
 	return Clock.is_valid_save_state(payload.clock) \
 		and engine.validate_save_state(payload.simulation) == OK
@@ -262,7 +273,13 @@ func _document_is_restorable(document: Dictionary, engine, expected_compatibilit
 
 func _document_passes_domain_validation(document: Dictionary, engine,
 		expected_compatibility: Dictionary) -> bool:
-	return _document_is_restorable(document, engine, expected_compatibility)
+	if not document.get("compatibility") is Dictionary:
+		return false
+	var saved_compatibility: Dictionary = document.compatibility
+	for key in expected_compatibility:
+		if saved_compatibility.get(key) != expected_compatibility[key]:
+			return false
+	return _payload_is_restorable(document, engine)
 
 
 static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = {},

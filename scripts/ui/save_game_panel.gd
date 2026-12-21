@@ -466,18 +466,30 @@ func _refresh_catalog() -> void:
 	for child in _catalog_list.get_children():
 		_catalog_list.remove_child(child)
 		child.queue_free()
-	_add_save_group("ZAPISY RĘCZNE", "manual", "Brak zapisów ręcznych.")
-	_add_save_group("SZYBKI ZAPIS", "quick", "Brak szybkiego zapisu.")
-	_add_save_group("AUTOSAVE’Y", "autosave", "Brak autosave’ów.")
+	var records: Array[Dictionary] = _service.repository.list_saves()
+	_add_save_group("ZAPISY RĘCZNE", "Brak zapisów ręcznych.",
+		_records_of_kind(records, "manual"))
+	_add_save_group("SZYBKI ZAPIS", "Brak szybkiego zapisu.",
+		_records_of_kind(records, "quick"))
+	_add_save_group("AUTOSAVE’Y", "Brak autosave’ów.",
+		_records_of_kind(records, "autosave"))
 
 
-func _add_save_group(title: String, kind: String, empty_text: String) -> void:
+func _records_of_kind(records: Array[Dictionary], kind: String) -> Array[Dictionary]:
+	var filtered: Array[Dictionary] = []
+	for record in records:
+		if record.get("kind", "") == kind:
+			filtered.append(record)
+	return filtered
+
+
+func _add_save_group(title: String, empty_text: String,
+		records: Array[Dictionary]) -> void:
 	var heading := Label.new()
 	heading.text = title
 	heading.add_theme_color_override("font_color", Color("#f0d7a4"))
 	heading.add_theme_font_size_override("font_size", 14)
 	_catalog_list.add_child(heading)
-	var records: Array[Dictionary] = _service.repository.list_saves(kind)
 	if records.is_empty():
 		var empty := Label.new()
 		empty.text = empty_text
