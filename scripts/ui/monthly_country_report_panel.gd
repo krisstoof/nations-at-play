@@ -56,13 +56,27 @@ func close_panel() -> void:
 	hide()
 
 
-func layout_in_viewport(viewport_size: Vector2) -> void:
+func layout_in_viewport(viewport_size: Vector2, ui_scale: float = 1.0) -> void:
 	var margin := 16.0
-	var safe_top := 72.0
-	var available_width := maxf(320.0, viewport_size.x - margin * 2.0)
-	var available_height := maxf(300.0, viewport_size.y - safe_top - margin)
+	var factor := maxf(ui_scale, 0.01)
+	var safe_top := margin
+	var safe_bottom := viewport_size.y - margin
+	var parent := get_parent()
+	if parent != null:
+		var top_bar := parent.get_node_or_null("TopBar") as Control
+		if is_instance_valid(top_bar) and top_bar.visible:
+			safe_top = maxf(safe_top, top_bar.get_global_rect().end.y + 8.0)
+		var scale_overlay := parent.get_node_or_null("MapScaleOverlay") as Control
+		if is_instance_valid(scale_overlay) and scale_overlay.visible:
+			safe_bottom = minf(safe_bottom, scale_overlay.get_global_rect().position.y - 8.0)
+	var available_width := maxf(0.0, viewport_size.x - margin * 2.0)
+	var available_height := maxf(0.0, safe_bottom - safe_top)
+	var actual_width := minf(660.0 * factor, available_width)
+	var actual_height := minf(760.0 * factor, available_height)
 	position = Vector2(margin, safe_top)
-	size = Vector2(minf(660.0, available_width), minf(760.0, available_height))
+	var panel_size := Vector2(actual_width / factor, actual_height / factor)
+	custom_minimum_size = Vector2(minf(520.0, panel_size.x), minf(460.0, panel_size.y))
+	size = panel_size
 
 
 func get_region_buttons() -> Array[Button]:

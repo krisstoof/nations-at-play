@@ -635,24 +635,48 @@ func _panel_width() -> float:
 
 func _on_main_resized() -> void:
 	_apply_ui_scale()
-	if _event_journal_panel != null:
-		_event_journal_panel.layout_in_viewport(size)
-	if _monthly_country_report_panel != null:
-		_monthly_country_report_panel.layout_in_viewport(size)
-	if _active_investment_panel != null:
-		_active_investment_panel.layout_in_viewport(size)
 	if region_info_panel == null:
 		return
 	_layout_hud()
 	region_info_panel.set_panel_width(_panel_width())
+	region_info_panel.pivot_offset = Vector2(region_info_panel.size.x, 0.0)
 	if region_info_controller != null:
 		_apply_panel_layout(region_info_controller.is_open(), false)
+	var ui_scale := _ui_scale_factor()
+	if _event_journal_panel != null:
+		_event_journal_panel.layout_in_viewport(size, ui_scale)
+	if _monthly_country_report_panel != null:
+		_monthly_country_report_panel.layout_in_viewport(size, ui_scale)
+	if _active_investment_panel != null:
+		_active_investment_panel.layout_in_viewport(size, ui_scale)
+
+
+func _ui_scale_factor() -> float:
+	return clampf(_user_ui_scale, 0.8, 1.2)
 
 
 func _apply_ui_scale() -> void:
-	var factor := clampf(_user_ui_scale, 0.8, 1.2)
-	var controls: Array[Control] = [$TopBar, status, atlas_overlay, region_info_panel,
-		region_action_window, map_mode_selector, $MapScaleOverlay]
+	var factor := _ui_scale_factor()
+	var top_bar := $TopBar as Control
+	var top_bar_base_width := maxf(size.x / factor, top_bar.get_combined_minimum_size().x)
+	var top_bar_scale_x := minf(factor, size.x / top_bar_base_width)
+	var top_bar_inset := (size.x - top_bar_base_width) * 0.5
+	top_bar.offset_left = top_bar_inset
+	top_bar.offset_right = -top_bar_inset
+	top_bar.pivot_offset = Vector2(top_bar_base_width * 0.5, 0.0)
+	top_bar.scale = Vector2(top_bar_scale_x, factor)
+
+	var atlas_inset_x := (size.x - size.x / factor) * 0.5
+	var atlas_inset_y := (size.y - size.y / factor) * 0.5
+	atlas_overlay.offset_left = atlas_inset_x
+	atlas_overlay.offset_right = -atlas_inset_x
+	atlas_overlay.offset_top = atlas_inset_y
+	atlas_overlay.offset_bottom = -atlas_inset_y
+	atlas_overlay.pivot_offset = atlas_overlay.size * 0.5
+	atlas_overlay.scale = Vector2.ONE * factor
+
+	var controls: Array[Control] = [status, region_info_panel, region_action_window,
+		map_mode_selector, $MapScaleOverlay]
 	for control in [_investment_notice_scroll, _event_journal_panel,
 			_monthly_country_report_panel, _active_investment_panel]:
 		if control is Control:
@@ -660,25 +684,33 @@ func _apply_ui_scale() -> void:
 	for control in controls:
 		if not is_instance_valid(control):
 			continue
-		control.pivot_offset = control.size * 0.5
+		if control == region_info_panel:
+			control.pivot_offset = Vector2(control.size.x, 0.0)
+		elif control == $MapScaleOverlay:
+			control.pivot_offset = Vector2(0.0, control.size.y)
+		else:
+			control.pivot_offset = Vector2.ZERO
 		control.scale = Vector2.ONE * factor
 
 
 func _layout_hud() -> void:
-	var top: float = $TopBar.size.y
+	var top_bar_rect := _main_local_rect($TopBar)
+	var top: float = top_bar_rect.end.y
 	var bottom := 0.0
 	camera.offset_top = top
 	camera.offset_bottom = -bottom
 	region_info_panel.offset_top = top
-	region_info_panel.offset_bottom = -bottom
+	region_info_panel.offset_bottom = top + (size.y - top - bottom) / _ui_scale_factor() - size.y
 	map_mode_selector.position.y = top + CAMERA_LAYOUT_MARGIN
-	map_mode_selector.set_available_height(size.y - top - bottom - CAMERA_LAYOUT_MARGIN * 2.0)
+	map_mode_selector.set_available_height(maxf(0.0,
+		(size.y - top - bottom - CAMERA_LAYOUT_MARGIN * 2.0) / _ui_scale_factor()))
 	_position_scale_overlay()
 	if status.is_warning():
-		status.position = Vector2((size.x - status.MESSAGE_WIDTH) * 0.5, top + 8.0)
+		status.position = Vector2((size.x - status.size.x * _ui_scale_factor()) * 0.5, top + 8.0)
 	else:
 		status.size = Vector2(320.0, 0.0)
-		status.position = (size - status.size) * 0.5
+		status.position = Vector2((size.x - status.size.x * _ui_scale_factor()) * 0.5,
+			(size.y - status.size.y * _ui_scale_factor()) * 0.5)
 	_on_map_area_resized()
 	_layout_action_window()
 	_queue_investment_notice_layout()
@@ -695,21 +727,25 @@ func _layout_action_window() -> void:
 			or map_mode_selector == null or not is_inside_tree():
 		return
 	var margin := 16.0
-	var left_edge := map_mode_selector.position.x + map_mode_selector.size.x + margin
+	var left_edge := _main_local_rect(map_mode_selector).end.x + margin
 	var right_edge := size.x - margin
 	if region_info_controller != null and region_info_controller.is_open():
-		right_edge -= _panel_width()
+		right_edge = minf(right_edge, _main_local_rect(region_info_panel).position.x - margin)
 	var available_width := maxf(0.0, right_edge - left_edge)
-	var width := minf(520.0, available_width)
-	var top_edge: float = $TopBar.size.y + margin
-	var max_height := maxf(180.0, size.y - top_edge - margin)
-	var height := minf(480.0, max_height)
-	var x := left_edge + maxf(0.0, (available_width - width) * 0.5)
-	var y := size.y - margin - height
+	var factor := _ui_scale_factor()
+	var width := minf(520.0, available_width / factor)
+	var top_edge: float = _main_local_rect($TopBar).end.y + margin
+	var max_height := maxf(0.0, size.y - top_edge - margin)
+	var height := minf(480.0, max_height / factor)
+	var actual_width := width * factor
+	var actual_height := height * factor
+	var x := left_edge + maxf(0.0, (available_width - actual_width) * 0.5)
+	var y := size.y - margin - actual_height
 	var scale_overlay := $MapScaleOverlay as Control
-	var action_rect := Rect2(Vector2(x, y), Vector2(width, height))
-	if action_rect.intersects(scale_overlay.get_global_rect()):
-		y = maxf(top_edge, scale_overlay.position.y - margin - height)
+	var actual_action_rect := Rect2(Vector2(x, y), Vector2(actual_width, actual_height))
+	if actual_action_rect.intersects(_main_local_rect(scale_overlay)):
+		y = maxf(top_edge, _main_local_rect(scale_overlay).position.y - margin - actual_height)
+	region_action_window.custom_minimum_size = Vector2(minf(420.0, width), minf(230.0, height))
 	region_action_window.position = Vector2(x, y)
 	region_action_window.size = Vector2(width, height)
 	_queue_investment_notice_layout()
@@ -727,7 +763,8 @@ func _position_scale_overlay() -> void:
 		return
 	var scale_overlay := $MapScaleOverlay as Control
 	scale_overlay.size = scale_overlay.get_combined_minimum_size()
-	scale_overlay.position = Vector2(map_mode_selector.position.x + map_mode_selector.size.x + CAMERA_LAYOUT_MARGIN,
+	scale_overlay.pivot_offset = Vector2(0.0, scale_overlay.size.y)
+	scale_overlay.position = Vector2(_main_local_rect(map_mode_selector).end.x + CAMERA_LAYOUT_MARGIN,
 		size.y - scale_overlay.size.y - CAMERA_LAYOUT_MARGIN)
 
 
@@ -780,10 +817,13 @@ func _layout_investment_notices() -> void:
 		_refresh_labels_after_layout()
 		return
 	var margin := 12.0
-	var left := map_mode_selector.position.x + map_mode_selector.size.x + margin
-	var right := size.x - (_panel_width() if region_info_controller != null and region_info_controller.is_open() else 0.0) - margin
-	var top: float = $TopBar.size.y + margin
-	var safe_bottom: float = $MapScaleOverlay.position.y - margin
+	var factor := _ui_scale_factor()
+	var left := _main_local_rect(map_mode_selector).end.x + margin
+	var right := size.x - margin
+	if region_info_controller != null and region_info_controller.is_open():
+		right = minf(right, _main_local_rect(region_info_panel).position.x - margin)
+	var top: float = _main_local_rect($TopBar).end.y + margin
+	var safe_bottom: float = _main_local_rect($MapScaleOverlay).position.y - margin
 	var available_width := maxf(0.0, right - left)
 	var safe_rect := Rect2(left, top, available_width, maxf(0.0, safe_bottom - top))
 	var obstacles: Array[Rect2] = []
@@ -799,8 +839,9 @@ func _layout_investment_notices() -> void:
 		return
 	_investment_notice_scroll.show()
 	_investment_notice_scroll.position = notice_rect.position
-	var desired_height := maxf(32.0, _investment_notice.get_combined_minimum_size().y)
-	_investment_notice_scroll.size = Vector2(notice_rect.size.x, minf(notice_rect.size.y, desired_height))
+	var desired_height := maxf(32.0, _investment_notice.get_combined_minimum_size().y * factor)
+	_investment_notice_scroll.size = Vector2(notice_rect.size.x / factor,
+		minf(notice_rect.size.y, desired_height) / factor)
 	_refresh_labels_after_layout()
 
 
@@ -1088,7 +1129,8 @@ func _flush_label_layout_refresh() -> void:
 
 func _capture_view_state() -> Dictionary:
 	var state = camera.get_camera_state()
-	return {"camera_x": state.position.x, "camera_y": state.position.y,
+	return {"camera_x": snappedf(state.position.x, 0.25),
+		"camera_y": snappedf(state.position.y, 0.25),
 		"zoom": state.zoom, "map_mode": map_mode_controller.get_current_mode(),
 		"map_crs": _map_projected_crs,
 		"selected_region_id": selection_controller.get_selected_region_id(),

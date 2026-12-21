@@ -7,6 +7,7 @@ var _errors := 0
 var _settings_directory := ""
 var _settings_path := ""
 var _corrupt_path := ""
+var _typed_path := ""
 
 
 func _initialize() -> void:
@@ -25,6 +26,7 @@ func _run() -> void:
 	_settings_directory = "res://.godot/preferences-test-%s" % unique_id
 	_settings_path = _settings_directory.path_join("user_preferences.cfg")
 	_corrupt_path = _settings_directory.path_join("corrupt.cfg")
+	_typed_path = _settings_directory.path_join("typed.cfg")
 	var directory_error := DirAccess.make_dir_recursive_absolute(
 		ProjectSettings.globalize_path(_settings_directory))
 	_check(directory_error == OK, "isolated preferences test directory can be created")
@@ -88,19 +90,55 @@ func _run() -> void:
 
 	var corrupt_config := ConfigFile.new()
 	corrupt_config.set_value("preferences", "settings", {
-		"graphics": {"resolution": Vector2i(1, 1)},
-		"map": {"labels": "not-a-boolean"},
+		"graphics": {
+			"window_mode": 9,
+			"resolution": ["1280", 720],
+			"vsync": "false",
+			"fps_limit": "60",
+			"ui_scale": "1.2",
+			"texture_filter": 1,
+		},
+		"map": {"labels": "false", "effects": false},
+		"auto_pause": {"month_changed": 1},
+		"shortcuts": {"time_pause": str(KEY_SPACE)},
 	})
 	_check(corrupt_config.save(_corrupt_path) == OK,
 		"invalid preferences fixture can be created")
 	var corrupt_preferences := UserPreferencesScript.new(_corrupt_path)
-	_check(corrupt_preferences.load_from_disk() == OK
-		and not corrupt_preferences.load_warning.is_empty()
-		and corrupt_preferences.get_settings() == UserPreferencesScript.default_settings(),
-		"invalid preferences start with safe defaults")
+	var corrupt_load_error: Error = corrupt_preferences.load_from_disk()
+	var corrupt_settings: Dictionary = corrupt_preferences.get_settings()
+	var default_settings: Dictionary = UserPreferencesScript.default_settings()
+	_check(corrupt_load_error == OK and not corrupt_preferences.load_warning.is_empty()
+		and corrupt_settings.graphics == default_settings.graphics
+		and corrupt_settings.shortcuts == default_settings.shortcuts,
+		"invalid graphics and shortcut types fall back to their defaults")
+	_check(corrupt_settings.map.labels and not corrupt_settings.map.effects
+		and not corrupt_settings.auto_pause.month_changed,
+		"invalid booleans fall back individually while valid preferences survive")
+
+	var typed_config := ConfigFile.new()
+	typed_config.set_value("preferences", "settings", {
+		"graphics": {
+			"window_mode": "borderless",
+			"resolution": [1280, 720],
+			"fps_limit": 60,
+			"ui_scale": 1.1,
+		},
+	})
+	_check(typed_config.save(_typed_path) == OK,
+		"typed preferences fixture can be created")
+	var typed_preferences := UserPreferencesScript.new(_typed_path)
+	_check(typed_preferences.load_from_disk() == OK
+		and typed_preferences.get_graphics().window_mode == "borderless"
+		and typed_preferences.get_graphics().resolution == Vector2i(1280, 720)
+		and typed_preferences.get_graphics().fps_limit == 60
+		and is_equal_approx(typed_preferences.get_graphics().ui_scale, 1.1)
+		and typed_preferences.load_warning.is_empty(),
+		"valid serialized integer arrays and numeric preference types still load")
 
 	_remove_test_file(_settings_path)
 	_remove_test_file(_corrupt_path)
+	_remove_test_file(_typed_path)
 	var absolute_directory := ProjectSettings.globalize_path(_settings_directory)
 	if DirAccess.dir_exists_absolute(absolute_directory):
 		_check(DirAccess.remove_absolute(absolute_directory) == OK,

@@ -208,14 +208,16 @@ func _sanitize_settings(raw: Dictionary) -> Dictionary:
 	var result := default_settings()
 	var raw_graphics: Variant = raw.get("graphics", {})
 	if raw_graphics is Dictionary:
-		if raw_graphics.get("window_mode", "windowed") in WINDOW_MODES:
-			result.graphics.window_mode = raw_graphics.get("window_mode", "windowed")
+		var window_mode: Variant = raw_graphics.get("window_mode", "windowed")
+		if window_mode is String and window_mode in WINDOW_MODES:
+			result.graphics.window_mode = window_mode
 		else:
 			_mark_invalid_value()
 		var resolution: Variant = raw_graphics.get("resolution", DEFAULT_RESOLUTION)
 		if resolution is Vector2i and _is_supported_resolution(resolution):
 			result.graphics.resolution = resolution
-		elif resolution is Array and resolution.size() == 2:
+		elif resolution is Array and resolution.size() == 2 \
+				and resolution[0] is int and resolution[1] is int:
 			var parsed_resolution := Vector2i(int(resolution[0]), int(resolution[1]))
 			if _is_supported_resolution(parsed_resolution):
 				result.graphics.resolution = parsed_resolution
@@ -223,22 +225,23 @@ func _sanitize_settings(raw: Dictionary) -> Dictionary:
 				_mark_invalid_value()
 		else:
 			_mark_invalid_value()
-		if raw_graphics.get("vsync", true) is bool:
-			result.graphics.vsync = raw_graphics.get("vsync", true)
+		var vsync: Variant = raw_graphics.get("vsync", true)
+		if vsync is bool:
+			result.graphics.vsync = vsync
 		else:
 			_mark_invalid_value()
-		var fps_limit := int(raw_graphics.get("fps_limit", 0))
-		if fps_limit in FPS_LIMITS:
+		var fps_limit: Variant = raw_graphics.get("fps_limit", 0)
+		if fps_limit is int and fps_limit in FPS_LIMITS:
 			result.graphics.fps_limit = fps_limit
 		else:
 			_mark_invalid_value()
-		var ui_scale := float(raw_graphics.get("ui_scale", 1.0))
-		if ui_scale in UI_SCALE_VALUES:
+		var ui_scale: Variant = raw_graphics.get("ui_scale", 1.0)
+		if ui_scale is float and ui_scale in UI_SCALE_VALUES:
 			result.graphics.ui_scale = ui_scale
 		else:
 			_mark_invalid_value()
 		var texture_filter: Variant = raw_graphics.get("texture_filter", "linear")
-		if texture_filter in TEXTURE_FILTERS:
+		if texture_filter is String and texture_filter in TEXTURE_FILTERS:
 			result.graphics.texture_filter = texture_filter
 		else:
 			_mark_invalid_value()
@@ -274,7 +277,11 @@ func _sanitize_settings(raw: Dictionary) -> Dictionary:
 		var invalid_shortcut := false
 		for definition in SHORTCUT_DEFINITIONS:
 			var action_id: String = definition.id
-			var keycode := int(raw_shortcuts.get(action_id, definition.default))
+			var raw_keycode: Variant = raw_shortcuts.get(action_id, definition.default)
+			if not raw_keycode is int:
+				invalid_shortcut = true
+				break
+			var keycode: int = raw_keycode
 			if not _is_valid_shortcut_key(keycode) or seen_keys.has(keycode):
 				invalid_shortcut = true
 				break

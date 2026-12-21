@@ -87,6 +87,8 @@ func _run() -> void:
 		and flow.find_child("AutoPause_month_changed", true, false) != null,
 		"shortcut and automatic pause controls are present in their tabs")
 	await _test_settings_scale_layout()
+	_check(flow._preferences.set_graphics_value("ui_scale", 1.0) == OK,
+		"restore default UI scale after settings matrix")
 	root.size = Vector2i(1600, 900)
 	await _settle(2)
 	flow.open_settings_page()
@@ -142,6 +144,8 @@ func _run() -> void:
 		and main._event_journal_panel.get_reports().is_empty(),
 		"fresh campaign starts on scenario date with no inherited reports")
 	_check(main.simulation_runner.clock.is_paused(), "new campaign starts paused")
+	await _capture_screen("game-hud-1600.png")
+	await _capture_screen("game-hud-1920.png", Vector2i(1920, 1080))
 
 	flow._open_pause_menu()
 	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused()
@@ -158,8 +162,19 @@ func _run() -> void:
 	flow._begin_display_preview("windowed", preview_resolution)
 	_check(flow._display_preview_active and flow._display_preview_remaining == 15
 		and flow._display_preview_timer.process_mode == Node.PROCESS_MODE_ALWAYS
+		and flow._settings_window_mode.disabled
 		and main.simulation_runner.clock.is_paused(),
 		"display preview starts a 15-second confirmation while the campaign is paused")
+	var attempted_mode_index := 0
+	for index in flow._settings_window_mode.item_count:
+		if flow._settings_window_mode.get_item_metadata(index) == "borderless":
+			attempted_mode_index = index
+	flow._settings_window_mode.select(attempted_mode_index)
+	flow._on_settings_window_mode_selected(attempted_mode_index)
+	_check(flow._settings_window_mode.disabled
+		and flow._settings_window_mode.get_item_metadata(flow._settings_window_mode.selected) == "windowed"
+		and flow._display_preview_mode == "windowed",
+		"window mode stays locked to the displayed preview until it is confirmed or reverted")
 	flow._rollback_display_preview("Testowe cofnięcie podglądu.")
 	_check(not flow._display_preview_active
 		and flow._preferences.get_graphics().resolution == committed_display.resolution
@@ -181,6 +196,7 @@ func _run() -> void:
 	flow._confirm_display_preview()
 	_check(not flow._display_preview_active
 		and flow._preferences.get_graphics().resolution == preview_resolution
+		and flow._preferences.get_graphics().window_mode == "windowed"
 		and main.simulation_runner.clock.is_paused(),
 		"confirming a display preview persists it while the campaign remains paused")
 	if committed_display.resolution != preview_resolution:
@@ -272,9 +288,18 @@ func _run() -> void:
 			second_document.document)
 		var incompatible_saved: Dictionary = service.repository.save_document("slot_03",
 			incompatible_document.document)
-		_check(first_saved.get("success", false) and second_saved.get("success", false)
-			and incompatible_saved.get("success", false),
-			"older, newer, and incompatible save slots are written to an isolated test directory")
+		var saves_written: bool = bool(first_saved.get("success", false)) \
+			and bool(second_saved.get("success", false)) \
+			and bool(incompatible_saved.get("success", false))
+		_check(saves_written,
+			"older, newer, and incompatible save slots are written to an isolated test directory (%s / %s / %s)" %
+			[str(first_saved), str(second_saved), str(incompatible_saved)])
+		if not saves_written:
+			fixture.cleanup()
+			_cleanup_user_data()
+			print("Game-flow tests: %d passed, %d failed" % [_checks - _errors, _errors])
+			quit(1)
+			return
 		_check(service.repository.slot_metadata("slot_03").available,
 			"the newer incompatible save passes structural validation")
 		var latest: Dictionary = main.find_latest_valid_save()
@@ -453,6 +478,7 @@ func _run() -> void:
 	await _settle()
 	_check(flow._campaign_active and flow._main == main and main.has_unsaved_changes(),
 		"failed exit save keeps the campaign and unsaved changes")
+	await _test_hud_scale_layout(main)
 
 	main._save_service.repository.directory = _test_directory
 	_cleanup_user_data()
@@ -480,7 +506,7 @@ func _page_text(flow) -> String:
 func _test_settings_scale_layout() -> void:
 	var test_viewport := SubViewport.new()
 	test_viewport.size = Vector2i(1280, 720)
-	test_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	test_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	root.add_child(test_viewport)
 	var flow = GameFlowScene.instantiate()
 	test_viewport.add_child(flow)
@@ -489,17 +515,23 @@ func _test_settings_scale_layout() -> void:
 	flow._preferences = UserPreferencesScript.new(settings_path)
 	_check(flow._preferences.load_from_disk() == OK,
 		"isolated scale preferences load defaults")
-	for scale_value in UserPreferencesScript.UI_SCALE_VALUES:
-		_check(flow._preferences.set_graphics_value("ui_scale", scale_value) == OK,
-			"UI scale %d%% persists" % roundi(float(scale_value) * 100.0))
-		flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
-		flow.open_settings_page()
-		await _settle()
-		var settings_card: Control = flow._page_center.get_child(0)
-		var settings_rect := settings_card.get_global_rect()
-		var viewport_rect := Rect2(Vector2.ZERO, test_viewport.size)
-		_check(viewport_rect.encloses(settings_rect),
-			"settings card stays inside 1280x720 at %d%% UI scale" % roundi(float(scale_value) * 100.0))
+	var resolutions: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1366, 768),
+		Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+	for resolution in resolutions:
+		test_viewport.size = resolution
+		await _settle(1)
+		for scale_value in UserPreferencesScript.UI_SCALE_VALUES:
+			_check(flow._preferences.set_graphics_value("ui_scale", scale_value) == OK,
+				"UI scale %d%% persists" % roundi(float(scale_value) * 100.0))
+			flow._apply_graphics_preferences(flow._preferences.get_graphics(), false)
+			flow.open_settings_page()
+			await _settle(1)
+			var settings_card: Control = flow._page_center.get_child(0)
+			var settings_rect := settings_card.get_global_rect()
+			var viewport_rect := Rect2(Vector2.ZERO, test_viewport.size)
+			_check(viewport_rect.encloses(settings_rect),
+				"settings card stays inside %dx%d at %d%% UI scale" % [resolution.x, resolution.y,
+					roundi(float(scale_value) * 100.0)])
 	flow.queue_free()
 	test_viewport.queue_free()
 	await _settle(2)
@@ -507,6 +539,68 @@ func _test_settings_scale_layout() -> void:
 	if FileAccess.file_exists(absolute_path):
 		_check(DirAccess.remove_absolute(absolute_path) == OK,
 			"remove isolated UI scale preferences")
+
+
+func _test_hud_scale_layout(main) -> void:
+	var original_preferences: Dictionary = main._user_preferences.duplicate(true)
+	var original_camera_state = main.camera.get_camera_state()
+	var original_offsets := Vector4(main.offset_left, main.offset_top, main.offset_right, main.offset_bottom)
+	main.region_action_window.show()
+	main._event_journal_panel.show()
+	main._monthly_country_report_panel.show()
+	main._active_investment_panel.show()
+	var resolutions: Array[Vector2i] = [Vector2i(1280, 720), Vector2i(1366, 768),
+		Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+	var hud_controls: Array[Control] = [main.get_node("TopBar"), main.atlas_overlay,
+		main.map_mode_selector, main.get_node("MapScaleOverlay"), main.region_info_panel,
+		main.region_action_window, main._event_journal_panel,
+		main._monthly_country_report_panel, main._active_investment_panel]
+	var control_names := ["TopBar", "AtlasOverlay", "MapModeSelector", "MapScaleOverlay",
+		"RegionInfoPanel", "RegionActionWindow", "EventJournalPanel",
+		"MonthlyCountryReportPanel", "ActiveInvestmentPanel"]
+	for resolution in resolutions:
+		main.offset_left = 0.0
+		main.offset_top = 0.0
+		main.offset_right = float(resolution.x - root.size.x)
+		main.offset_bottom = float(resolution.y - root.size.y)
+		main._on_main_resized()
+		await _settle(1)
+		for scale_value in UserPreferencesScript.UI_SCALE_VALUES:
+			var settings := original_preferences.duplicate(true)
+			settings.graphics.ui_scale = scale_value
+			main.apply_user_preferences(settings)
+			main.map_mode_selector._fit_to_visible_content()
+			main._position_scale_overlay()
+			main._apply_panel_layout(false, false)
+			main._layout_action_window()
+			var viewport_rect := Rect2(Vector2.ZERO, Vector2(resolution))
+			for index in hud_controls.size():
+				var rect: Rect2 = main._main_local_rect(hud_controls[index])
+				var is_inside_viewport := rect.position.x >= -0.5 and rect.position.y >= -0.5 \
+					and rect.end.x <= viewport_rect.end.x + 0.5 \
+					and rect.end.y <= viewport_rect.end.y + 0.5
+				_check(is_inside_viewport,
+					"%s stays inside %dx%d at %d%% UI scale (rect=%s main=%s)" % [control_names[index],
+						resolution.x, resolution.y, roundi(float(scale_value) * 100.0), rect, main.size])
+			var atlas_rect: Rect2 = main._main_local_rect(main.atlas_overlay)
+			var atlas_covers_viewport: bool = atlas_rect.position.length() <= 0.5 \
+				and absf(atlas_rect.size.x - resolution.x) <= 0.5 \
+				and absf(atlas_rect.size.y - resolution.y) <= 0.5
+			_check(atlas_covers_viewport,
+				"AtlasOverlay fills %dx%d at %d%% UI scale (rect=%s)" % [resolution.x, resolution.y,
+					roundi(float(scale_value) * 100.0), atlas_rect])
+	main._event_journal_panel.hide()
+	main._monthly_country_report_panel.hide()
+	main._active_investment_panel.hide()
+	main.region_action_window.hide()
+	main.offset_left = original_offsets.x
+	main.offset_top = original_offsets.y
+	main.offset_right = original_offsets.z
+	main.offset_bottom = original_offsets.w
+	main.apply_user_preferences(original_preferences)
+	main._apply_panel_layout(false, false)
+	main.camera.restore_view(original_camera_state.position, original_camera_state.zoom)
+	await _settle(2)
 
 
 func _cleanup_user_data() -> void:

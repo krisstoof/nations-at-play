@@ -655,6 +655,7 @@ func _render_settings_page(notice: String = "") -> void:
 		_settings_window_mode.set_item_metadata(_settings_window_mode.item_count - 1, mode)
 	_select_option_metadata(_settings_window_mode, _display_preview_mode if _display_preview_active else graphics.window_mode)
 	_settings_window_mode.item_selected.connect(_on_settings_window_mode_selected)
+	_settings_window_mode.disabled = _display_preview_active
 	_add_settings_row(display_section, "Tryb okna", _settings_window_mode)
 
 	_settings_resolution = OptionButton.new()
@@ -871,6 +872,10 @@ func _select_option_metadata(option: OptionButton, value: Variant) -> void:
 
 
 func _on_settings_window_mode_selected(index: int) -> void:
+	if _display_preview_active:
+		_select_option_metadata(_settings_window_mode, _display_preview_mode)
+		_settings_window_mode.disabled = true
+		return
 	_display_preview_mode = str(_settings_window_mode.get_item_metadata(index))
 	_settings_resolution.disabled = _display_preview_active or _display_preview_mode != "windowed"
 
