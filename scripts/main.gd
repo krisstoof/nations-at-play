@@ -1007,8 +1007,19 @@ func _save_closed_month_autosave() -> void:
 		_capture_view_state(), true, _capture_save_thumbnail())
 	if autosave.get("success", false):
 		_set_campaign_dirty(false)
-	elif status != null:
-		status.show_warning("Nie udało się utworzyć autosave’u.", "Zapis automatyczny")
+		var rotation_warning := str(autosave.get("rotation_warning", ""))
+		if not rotation_warning.is_empty():
+			push_warning("Monthly autosave rotation failed (stage=rotation, code=%s)." % rotation_warning)
+			if status != null:
+				status.show_warning("Autosave zapisany, ale rotacja nie powiodła się (%s)." % rotation_warning,
+					"Najnowszy zapis jest dostępny; starsze autosave’y zachowano.")
+	else:
+		var error_code := str(autosave.get("error", "UNKNOWN"))
+		var error_stage := str(autosave.get("stage", "unknown"))
+		push_warning("Monthly autosave failed (stage=%s, code=%s)." % [error_stage, error_code])
+		if status != null:
+			status.show_warning("Nie udało się utworzyć autosave’u (%s)." % error_code,
+				"Etap: %s. Wcześniejsze zapisy zachowano. Próba ponowi się po kolejnym zamknięciu miesiąca." % error_stage)
 
 
 func _show_monthly_report_region(region_id: String) -> void:

@@ -93,13 +93,20 @@ func save_autosave(engine, clock, save_name: String, compatibility: Dictionary,
 	var save_id := _new_save_id()
 	var created := create_document(engine, clock, save_name, compatibility, view_state, {}, save_id, "autosave")
 	if not created.success:
+		created["stage"] = "snapshot"
 		return created
 	if saved_pause_state is bool:
 		created.document.payload.clock.paused = saved_pause_state
 	if not _document_is_restorable(created.document, engine, compatibility):
-		return {"success": false, "error": "INVALID_SAVE_STATE"}
+		return {"success": false, "error": "INVALID_SAVE_STATE", "stage": "restorability"}
 	var validator := Callable(self, "_document_passes_domain_validation").bind(engine, compatibility)
 	var saved := repository.save_autosave_document(created.document, validator, capacity)
+	if not saved.get("success", false):
+		saved["stage"] = "write_verify"
+	elif not str(saved.get("rotation_warning", "")).is_empty():
+		saved["stage"] = "rotation"
+	else:
+		saved["stage"] = "complete"
 	if saved.success:
 		saved["save_id"] = save_id
 		if thumbnail != null:

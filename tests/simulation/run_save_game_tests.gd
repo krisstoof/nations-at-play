@@ -869,12 +869,12 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 		"a corrupt catalog row is visible and does not hide other campaigns")
 
 	var autosave_ids: Array[String] = []
-	for index in 3:
-		var auto_id := "auto-%d" % (index + 1)
+	for index in Service.AUTOSAVE_LIMIT:
+		var auto_id := "auto-%02d" % (index + 1)
 		var created: Dictionary = service.create_document(engine, clock, "Autosave %d" % (index + 1),
 			compatibility, {}, {}, auto_id, "autosave")
 		created.document.metadata.modified_utc = "2025-01-%02dT00:00:00Z" % (index + 1)
-		check(repository.save_autosave_document(created.document, Callable(), 3).success,
+		check(repository.save_autosave_document(created.document).success,
 			"autosave %d is stored in the rotating catalog" % (index + 1))
 		autosave_ids.append(auto_id)
 	check(repository.save_thumbnail(autosave_ids[0], thumbnail),
@@ -884,23 +884,28 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 	var blocked_temp := ProjectSettings.globalize_path(repository.autosave_path("auto-failed") + ".tmp")
 	check(DirAccess.make_dir_absolute(blocked_temp) == OK,
 		"autosave failure fixture blocks its temporary file")
-	var failed_rotation := repository.save_autosave_document(blocked.document, Callable(), 3)
+	var failed_rotation := repository.save_autosave_document(blocked.document)
 	var after_failed_rotation: Array[Dictionary] = repository.list_saves("autosave")
-	check(not failed_rotation.success and after_failed_rotation.size() == 3
+	check(not failed_rotation.success and after_failed_rotation.size() == Service.AUTOSAVE_LIMIT
 		and after_failed_rotation.any(func(record: Dictionary) -> bool: return record.save_id == autosave_ids[0]),
-		"failed autosave write keeps all three previous autosaves")
+		"failed eleventh autosave write preserves all ten previous autosaves")
 	DirAccess.remove_absolute(blocked_temp)
-	var newest := service.create_document(engine, clock, "Autosave 4", compatibility,
+	var newest := service.create_document(engine, clock, "Autosave 11", compatibility,
 		{}, {}, "auto-new", "autosave")
-	newest.document.metadata.modified_utc = "2025-01-04T00:00:00Z"
-	check(repository.save_autosave_document(newest.document, Callable(), 3).success,
-		"fourth autosave writes before pruning")
+	newest.document.metadata.modified_utc = "2025-01-11T00:00:00Z"
+	check(repository.save_autosave_document(newest.document).success,
+		"eleventh successful autosave writes before pruning")
 	var rotated: Array[Dictionary] = repository.list_saves("autosave")
-	check(rotated.size() == 3
+	var all_intermediate_autosaves_present := true
+	for index in range(1, autosave_ids.size()):
+		all_intermediate_autosaves_present = all_intermediate_autosaves_present \
+			and rotated.any(func(record: Dictionary) -> bool: return record.save_id == autosave_ids[index])
+	check(rotated.size() == Service.AUTOSAVE_LIMIT
 		and rotated.all(func(record: Dictionary) -> bool: return record.save_id != autosave_ids[0])
 		and rotated.any(func(record: Dictionary) -> bool: return record.save_id == "auto-new")
+		and all_intermediate_autosaves_present
 		and not FileAccess.file_exists(repository.thumbnail_path(autosave_ids[0])),
-		"N+1 autosave rotation removes only the oldest autosave after successful write")
+		"eleventh successful autosave leaves the ten newest entries and removes only the oldest")
 	check(repository.list_saves("manual").size() == 8
 		and repository.list_saves("quick").size() == 1
 		and Service.AUTOSAVE_LIMIT == 10 and Repository.AUTOSAVE_LIMIT == 10,
