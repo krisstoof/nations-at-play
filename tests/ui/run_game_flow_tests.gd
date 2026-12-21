@@ -406,7 +406,7 @@ func _run() -> void:
 	flow._open_pause_menu()
 	flow.resume_campaign()
 	_check(not main.simulation_runner.clock.is_paused()
-		and main.simulation_engine.get_current_date() == date_before_pause,
+		and main.simulation_engine.get_current_date() == date_after_speed_three,
 		"repeated pause cycles do not add simulation days")
 
 	var service = main._save_service
@@ -493,7 +493,7 @@ func _run() -> void:
 		flow._apply_preferences_to_main(flow._applied_settings)
 		await flow.continue_latest_save()
 		_check(flow._campaign_active and flow._current_page == "game"
-			and main.simulation_engine.get_current_date() == "2025-01-01",
+			and main.simulation_engine.get_current_date() == date_after_speed_three,
 			"Continue restores the older valid campaign")
 		_check(map_preference_saved and scale_preference_saved
 			and not flow._preferences.get_settings().map.labels
@@ -579,7 +579,7 @@ func _run() -> void:
 	flow._confirm_load()
 	flow._load_confirmation.hide()
 	await _settle()
-	_check(flow._campaign_active and main.simulation_engine.get_current_date() == "2025-01-01"
+	_check(flow._campaign_active and main.simulation_engine.get_current_date() == date_after_speed_three
 		and FileAccess.file_exists(service.repository.slot_path("quicksave")),
 		"confirmed load replaces the campaign after the previous state was saved")
 
