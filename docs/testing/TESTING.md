@@ -44,6 +44,8 @@ Interpreter Python wybierany jest w kolejności: jawne `--python`, interpreter p
 
 Runner sprawdza wersję silnika (Godot 4), importuje projekt headless, wykonuje 120-klatkowy smoke test sceny głównej i odkrywa wszystkie `tests/**/run_*_tests.gd`. Uruchamia też regresyjne testy samego runnera z `tests/python` i próbuje uruchomić `unittest` z `tests/gis`. Wynik każdej czynności jest oznaczony jako PASS, FAIL albo SKIP. Niezerowy kod procesu, linia `FAIL:`, diagnostyka `SCRIPT ERROR` lub `ERROR:` (w tym błędy zasobów) albo wycieki RID/ObjectDB oznaczają FAIL, nawet gdy proces kończy się kodem 0. Runner zwraca FAIL, jeśli nie wykonał żadnego testu.
 
+Wyjątek dotyczy wyłącznie importu headless na Windows po skonfigurowaniu izolowanego edytora z dołączonym bundle'em CA. Jeżeli import kończy się kodem 0, komunikat o niedostępnym systemowym magazynie ROOT oraz bezpośrednio powiązany błąd wypisywania komunikatu w RichTextLabel są raportowane jako WARN. Pełny tekst pozostaje w logu procesu. Inne błędy importu, niezerowy kod wyjścia, diagnostyka poza tym przebiegiem oraz samodzielny błąd obrazu nadal oznaczają FAIL. Smoke test i wszystkie testy zachowują dotychczasowe zasady.
+
 Runner kopiuje projekt do katalogu tymczasowego, pomija `.git`, `.godot`, `.venv` i dane surowe, a kopii nadaje odrębną nazwę aplikacji. Testowe zapisy i `user://` pozostają poza working tree i danymi użytkownika. Kopia jest usuwana po zakończeniu. Bazowy zestaw nie pobiera PRG ani TERC i nie potrzebuje produkcyjnej mapy.
 
 Opcjonalne testy produkcyjnych danych i pełne benchmarki są jawnie oddzielone:

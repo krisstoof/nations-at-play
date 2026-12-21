@@ -13,15 +13,16 @@ from tools import run_tests
 
 
 class TestRunnerDiagnostics(unittest.TestCase):
-    def _run_text(self, text: str) -> tuple[str, bool]:
+    def _run_text(self, text: str, *, windows_import: bool = False, exit_code: int = 0) -> tuple[str, bool]:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         log = Path(temporary.name) / "runner.log"
         output = io.StringIO()
         with redirect_stdout(output):
             result = run_tests.run_process("synthetic process", [
-                sys.executable, "-c", f"print({text!r})"
-            ], Path.cwd(), log)
+                sys.executable, "-c", f"print({text!r}); raise SystemExit({exit_code})"
+            ], Path.cwd(), log, allow_windows_import_diagnostic=windows_import)
+        self.assertEqual(log.read_text(encoding="utf-8").rstrip("\n"), text)
         return output.getvalue(), result[1]
 
     def test_script_error_with_zero_exit_is_failure(self) -> None:
@@ -42,6 +43,63 @@ class TestRunnerDiagnostics(unittest.TestCase):
         output, success = self._run_text("all good")
         self.assertTrue(success)
         self.assertIn("PASS synthetic process (exit 0)", output)
+
+    CA_ERROR = "ERROR: Failed to read the root certificate store.\n   at: get_system_ca_certificates (platform/windows/os_windows.cpp:123)"
+    NESTED_IMAGE_ERROR = (
+        'While attempting to print an error, another error was printed:\n'
+        'ERROR: Condition "p_image.is_null()" is true.\n'
+        '   at: RichTextLabel::add_image (scene\\gui\\rich_text_label.cpp:4565)'
+    )
+
+    def test_windows_import_root_ca_warning_and_nested_console_error(self) -> None:
+        for diagnostic in (self.CA_ERROR, self.CA_ERROR + "\n" + self.NESTED_IMAGE_ERROR,
+                           self.NESTED_IMAGE_ERROR + "\n" + self.CA_ERROR):
+            with self.subTest(diagnostic=diagnostic):
+                output, success = self._run_text(diagnostic + "\nImport complete", windows_import=True)
+                self.assertTrue(success)
+                self.assertIn("WARN synthetic process:", output)
+                self.assertIn("PASS synthetic process (exit 0)", output)
+
+    def test_root_ca_error_outside_windows_import_is_failure(self) -> None:
+        _, success = self._run_text(self.CA_ERROR)
+        self.assertFalse(success)
+
+    def test_windows_import_nonzero_exit_is_failure(self) -> None:
+        _, success = self._run_text(self.CA_ERROR, windows_import=True, exit_code=1)
+        self.assertFalse(success)
+
+    def test_windows_import_unrelated_errors_remain_failures(self) -> None:
+        for diagnostic in (
+            'ERROR: Failed loading resource: res://missing.tscn',
+            'ERROR: Condition "p_image.is_null()" is true.',
+            'SCRIPT ERROR: bad resource',
+            'FAIL: import assertion',
+            'ObjectDB instances leaked',
+            self.NESTED_IMAGE_ERROR,
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                _, success = self._run_text(self.CA_ERROR + "\nImporting resources\n" + diagnostic,
+                                            windows_import=True)
+                self.assertFalse(success)
+
+    def test_image_error_without_nested_marker_is_failure(self) -> None:
+        _, success = self._run_text(self.CA_ERROR + "\n" + self.NESTED_IMAGE_ERROR.split("\n", 1)[1],
+                                    windows_import=True)
+        self.assertFalse(success)
+
+    def test_missing_nested_trace_is_failure(self) -> None:
+        _, success = self._run_text(self.CA_ERROR + "\n" + self.NESTED_IMAGE_ERROR.rsplit("\n", 1)[0],
+                                    windows_import=True)
+        self.assertFalse(success)
+
+    def test_nested_console_error_without_ca_error_is_failure(self) -> None:
+        _, success = self._run_text(self.NESTED_IMAGE_ERROR, windows_import=True)
+        self.assertFalse(success)
+
+    def test_other_error_even_inside_ca_diagnostic_remains_failure(self) -> None:
+        _, success = self._run_text(self.CA_ERROR + "\nERROR: TLS bundle could not be loaded\n"
+                                    + self.NESTED_IMAGE_ERROR, windows_import=True)
+        self.assertFalse(success)
 
 
 class TestRunnerPathsAndSkips(unittest.TestCase):
