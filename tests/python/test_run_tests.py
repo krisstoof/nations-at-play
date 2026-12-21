@@ -103,6 +103,24 @@ class TestRunnerPathsAndSkips(unittest.TestCase):
                 selected = run_tests.choose_python(None, virtualenv_python, sys.executable)
             self.assertEqual(selected, os.path.abspath(str(virtualenv_python)))
 
+    def test_windows_godot_uses_isolated_editor_settings_and_project_ca_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            temp_root = Path(temporary)
+            project = temp_root / "project"
+            bundle = project / "third_party" / "certifi" / "cacert.pem"
+            bundle.parent.mkdir(parents=True)
+            bundle.write_text("test bundle", encoding="utf-8")
+
+            environment = run_tests.build_godot_environment(
+                temp_root, project, "4.8.stable.official", windows=True)
+
+            self.assertEqual(environment["APPDATA"], str(temp_root / "godot-appdata"))
+            self.assertEqual(environment["LOCALAPPDATA"], str(temp_root / "godot-localappdata"))
+            settings = temp_root / "godot-appdata" / "Godot" / "editor_settings-4.8.tres"
+            settings_text = settings.read_text(encoding="utf-8")
+            self.assertIn(bundle.resolve().as_posix(), settings_text)
+            self.assertIn("network/tls/editor_tls_certificates", settings_text)
+
     def test_explicit_python_is_preferred_to_project_virtualenv(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             explicit = Path(temporary) / "custom-python"

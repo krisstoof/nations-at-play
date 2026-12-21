@@ -2,6 +2,7 @@ extends SceneTree
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+const CERTIFICATE_BUNDLE := "res://third_party/certifi/cacert.pem"
 
 
 func _initialize() -> void:
@@ -9,6 +10,20 @@ func _initialize() -> void:
 
 
 func _verify() -> void:
+	if OS.get_name() == "Windows" and ProjectSettings.get_setting_with_override(
+		"network/tls/certificate_bundle_override"
+	) != CERTIFICATE_BUNDLE:
+		_fail("Windows TLS CA bundle setting is missing from PCK")
+		return
+	var certificate_file := FileAccess.open(CERTIFICATE_BUNDLE, FileAccess.READ)
+	if certificate_file == null:
+		_fail("TLS CA bundle is missing from PCK")
+		return
+	if certificate_file.get_as_text().count("-----BEGIN CERTIFICATE-----") < 50:
+		_fail("TLS CA bundle is incomplete in PCK")
+		return
+	certificate_file.close()
+
 	var directory := "res://data/generated/europe-game-5.1.1-prg-2025"
 	if not FileAccess.file_exists(directory.path_join("region_catalog.json")):
 		_fail("composite dataset is missing from PCK")
