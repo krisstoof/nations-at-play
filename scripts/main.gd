@@ -71,6 +71,7 @@ var _label_layout_flush_count := 0
 var _save_service: SaveGameService
 var _save_panel: SaveGamePanel
 var _cached_save_thumbnail: Image
+var _month_autosave_pending := false
 var _save_compatibility := {}
 var _shell_menu_open := false
 var _campaign_dirty := false
@@ -904,6 +905,16 @@ func _sync_monthly_country_report() -> void:
 func _on_month_closed(_summary: Dictionary) -> void:
 	_refresh_population_change()
 	_sync_monthly_country_report()
+	if _save_service == null or simulation_runner == null or simulation_runner.clock == null:
+		return
+	if _month_autosave_pending:
+		return
+	_month_autosave_pending = true
+	call_deferred("_save_closed_month_autosave")
+
+
+func _save_closed_month_autosave() -> void:
+	_month_autosave_pending = false
 	if _save_service == null or simulation_runner == null or simulation_runner.clock == null:
 		return
 	var autosave_name := "Autosave — %s" % simulation_engine.get_current_date()

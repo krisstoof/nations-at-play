@@ -6,6 +6,7 @@ const Repository = preload("res://scripts/save/save_game_repository.gd")
 const Mode = preload("res://scripts/map/modes/map_mode_controller.gd").Mode
 const SaveValidator = preload("res://scripts/save/save_game_validator.gd")
 const EventJournalFilter = preload("res://scripts/ui/event_journal_filter.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 var _passed := 0
 var _failed := 0
@@ -757,12 +758,51 @@ func _test_named_save_catalog(panel, main, viewport: SubViewport) -> void:
 	panel._confirm.get_ok_button().pressed.emit()
 	_check(repository.find_save(duplicate_id).is_empty(),
 		"confirmed named deletion removes only the selected campaign")
-	var autosaves_before: int = repository.list_saves("autosave").size()
-	main.simulation_engine.month_closed.emit({"test": true})
+	var autosaves_before: Array[Dictionary] = repository.list_saves("autosave")
+	var autosave_ids_before := {}
+	for record in autosaves_before:
+		autosave_ids_before[record.save_id] = true
+	var clock = main.simulation_runner.clock
+	clock.set_paused(true)
+	var current_parts: PackedStringArray = main.simulation_engine.get_current_date().split("-")
+	var year := int(current_parts[0])
+	var month := int(current_parts[1])
+	var day := int(current_parts[2])
+	var days_to_month_end := DomainDate.days_in_month(year, month) - day
+	var reached_month_end := true
+	for _index in days_to_month_end:
+		var day_step: Dictionary = clock.advance_one_day()
+		if not day_step.get("success", false):
+			reached_month_end = false
+			break
+	var month_end_parts: PackedStringArray = main.simulation_engine.get_current_date().split("-")
+	_check(reached_month_end
+		and int(month_end_parts[2]) == DomainDate.days_in_month(int(month_end_parts[0]), int(month_end_parts[1])),
+		"monthly autosave fixture reaches the last day through paused clock updates")
+	clock.set_speed(1)
+	clock.set_paused(false)
+	var clock_update: Dictionary = clock.advance(2.0)
+	var clock_updated_date: String = main.simulation_engine.get_current_date()
+	var accumulator_after_update: int = clock.get_accumulated_usec()
+	clock.set_paused(true)
+	await process_frame
 	var autosaves_after: Array[Dictionary] = repository.list_saves("autosave")
-	_check(autosaves_after.size() == autosaves_before + 1
-		and autosaves_after[0].get("save_name", "").contains(main.simulation_engine.get_current_date()),
-		"closing a campaign month automatically creates a dated autosave")
+	var added_autosaves: Array[Dictionary] = autosaves_after.filter(
+		func(record: Dictionary) -> bool:
+			return not autosave_ids_before.has(record.save_id))
+	var saved_after_clock_update := false
+	if added_autosaves.size() == 1:
+		var candidates: Dictionary = repository.read_path_candidates(str(added_autosaves[0].path))
+		if candidates.get("success", false):
+			var saved_payload: Dictionary = candidates.main.document.payload
+			saved_after_clock_update = saved_payload.simulation.current_date == clock_updated_date \
+				and saved_payload.clock.accumulated_usec == accumulator_after_update \
+				and saved_payload.clock.paused
+	_check(clock_update.get("success", false) and clock_update.get("steps", 0) == 2
+		and accumulator_after_update == 0 and added_autosaves.size() == 1
+		and added_autosaves[0].get("save_name", "").contains(clock_updated_date)
+		and saved_after_clock_update,
+		"monthly autosave stores the completed engine date and clock accumulator after its update")
 
 
 func _test_zoom_label_layout(main, changes, region_id: String) -> void:

@@ -772,6 +772,28 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 		and repository.load_thumbnail(duplicate_ids[0]).get_size() == Vector2i(320, 180),
 		"campaign thumbnail is stored at the catalog size")
 
+	var legacy_dir := test_dir.path_join("legacy-identity")
+	var legacy_repository := Repository.new(legacy_dir)
+	var legacy_document: Dictionary = service.create_document(engine, clock,
+		"Copied legacy save", compatibility, {}, {}, "old-duplicate-id", "manual").document
+	check(legacy_repository.save_document("slot_01", legacy_document).success
+		and legacy_repository.save_document("slot_02", legacy_document).success
+		and legacy_repository.save_document("quicksave", legacy_document).success,
+		"legacy slots and quicksave can contain the same embedded save ID")
+	var duplicate_legacy_records: Array[Dictionary] = legacy_repository.list_saves()
+	var legacy_ids: Array[String] = []
+	for record in duplicate_legacy_records:
+		legacy_ids.append(str(record.save_id))
+	check(duplicate_legacy_records.size() == 3
+		and legacy_ids.has("legacy-slot_01") and legacy_ids.has("legacy-slot_02")
+		and legacy_ids.has("legacy-quicksave"),
+		"identical embedded IDs in old slots and quicksave produce unique catalog IDs")
+	check(legacy_repository.delete_save("legacy-slot_01").success
+		and legacy_repository.find_save("legacy-slot_01").is_empty()
+		and legacy_repository.find_save("legacy-slot_02").get("available", false)
+		and legacy_repository.find_save("legacy-quicksave").get("available", false),
+		"deleting one same-ID legacy save leaves the other slot and quicksave intact")
+
 	check(service.save("slot_01", engine, clock, "Legacy A", compatibility).success
 		and service.save("slot_01", engine, clock, "Legacy B", compatibility).success,
 		"legacy slot overwrite keeps a readable backup")
@@ -814,6 +836,8 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 		check(repository.save_autosave_document(created.document, Callable(), 3).success,
 			"autosave %d is stored in the rotating catalog" % (index + 1))
 		autosave_ids.append(auto_id)
+	check(repository.save_thumbnail(autosave_ids[0], thumbnail),
+		"oldest autosave thumbnail is present before rotation")
 	var blocked := service.create_document(engine, clock, "Autosave failure", compatibility,
 		{}, {}, "auto-failed", "autosave")
 	var blocked_temp := ProjectSettings.globalize_path(repository.autosave_path("auto-failed") + ".tmp")
@@ -833,7 +857,8 @@ func _test_save_catalog_and_autosave_rotation() -> void:
 	var rotated: Array[Dictionary] = repository.list_saves("autosave")
 	check(rotated.size() == 3
 		and rotated.all(func(record: Dictionary) -> bool: return record.save_id != autosave_ids[0])
-		and rotated.any(func(record: Dictionary) -> bool: return record.save_id == "auto-new"),
+		and rotated.any(func(record: Dictionary) -> bool: return record.save_id == "auto-new")
+		and not FileAccess.file_exists(repository.thumbnail_path(autosave_ids[0])),
 		"N+1 autosave rotation removes only the oldest autosave after successful write")
 	check(repository.list_saves("manual").size() == 8
 		and repository.list_saves("quick").size() == 1

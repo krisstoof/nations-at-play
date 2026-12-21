@@ -301,9 +301,12 @@ func _save_record(info: Dictionary) -> Dictionary:
 	var fallback_id: String = info.get("legacy_slot", "")
 	if fallback_id.is_empty():
 		fallback_id = path.get_file().trim_suffix(".napsave")
-	if info.kind == "legacy" and not fallback_id.is_empty():
-		fallback_id = "legacy-" + fallback_id
+	var legacy_slot := str(info.get("legacy_slot", ""))
 	var save_id := str(metadata.get("save_id", fallback_id))
+	if not legacy_slot.is_empty():
+		save_id = "legacy-" + legacy_slot
+	elif info.get("source", "") == "legacy_quicksave":
+		save_id = "legacy-quicksave"
 	if save_id.is_empty():
 		return {}
 	var display_name := str(metadata.get("save_name", ""))
@@ -418,6 +421,8 @@ func _rotate_autosaves(capacity: int, newest_id: String) -> Dictionary:
 		var removed := _delete_path_family(str(oldest.path))
 		if not removed.success:
 			return {"warning": "FILE_WRITE_FAILED"}
+		if not _delete_thumbnail(str(oldest.save_id)):
+			return {"warning": "FILE_WRITE_FAILED"}
 		autosaves.remove_at(oldest_index)
 	return {"warning": ""}
 
@@ -434,6 +439,8 @@ func _paths_for_save_id(save_id: String) -> Array[String]:
 			and str(backup.document.get("metadata", {}).get("save_id", "")) == save_id)
 		if not matches and info.get("legacy_slot", "") != "":
 			matches = "legacy-" + str(info.legacy_slot) == save_id
+		if not matches and info.get("source", "") == "legacy_quicksave":
+			matches = save_id == "legacy-quicksave"
 		if matches:
 			paths.append(path)
 	return paths
@@ -452,6 +459,13 @@ func _delete_path_family(path: String) -> Dictionary:
 		if remove_error != OK:
 			return {"success": false, "error": "FILE_WRITE_FAILED"}
 	return {"success": true}
+
+
+func _delete_thumbnail(save_id: String) -> bool:
+	var thumbnail := thumbnail_path(save_id)
+	if thumbnail.is_empty() or not FileAccess.file_exists(thumbnail):
+		return true
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(thumbnail)) == OK
 
 
 func _is_managed_path(path: String) -> bool:

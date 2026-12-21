@@ -4,7 +4,7 @@
 
 Katalog kampanii znajduje się w `user://saves/`. Nowe zapisy ręczne trafiają do `manual/<save_id>.napsave`, autosave’y do `autosaves/<save_id>.napsave`, a miniatury do `thumbnails/<save_id>.png`. `save_id` jest stabilnym identyfikatorem niezależnym od nazwy widocznej dla gracza. Nazwy mogą się powtarzać i nie są używane do budowania ścieżek.
 
-Repository nadal odczytuje pliki starszego układu w katalogu głównym: `slot_01`, `slot_02`, `slot_03` oraz `quicksave`, wraz z ich kopiami `.bak`. Odczyt katalogu jest bez zapisu i nie uruchamia kampanii. Rekordy o tym samym `save_id` są łączone, więc wielokrotne skanowanie ani obecność kopii zapasowej nie tworzą kolejnych pozycji. Lista jest sortowana malejąco według `modified_utc`; przy równych znacznikach kolejność stabilizuje `save_id` rosnąco.
+Repository nadal odczytuje pliki starszego układu w katalogu głównym: `slot_01`, `slot_02`, `slot_03` oraz `quicksave`, wraz z ich kopiami `.bak`. Każdy stary slot dostaje katalogowe ID oparte na źródle (`legacy-slot_01` itd.), a stary quicksave ma ID `legacy-quicksave`. Dzięki temu różne stare pliki pozostają odrębnymi kampaniami nawet wtedy, gdy ich metadane zawierają to samo `save_id`. Kopia `.bak` należy do rekordu danego pliku i nie tworzy drugiej pozycji. Odczyt katalogu jest bez zapisu i nie uruchamia kampanii. Powtórne skanowanie nie tworzy duplikatów. Lista jest sortowana malejąco według `modified_utc`; przy równych znacznikach kolejność stabilizuje `save_id` rosnąco.
 
 Każda pozycja pokazuje nazwę kampanii, kraj, datę gry, wersję aplikacji, wersję formatu i czas zapisu. Brak lub uszkodzenie miniatury pokazuje oznaczony podgląd zastępczy. Plik miniatury jest ograniczony do 320 × 180 pikseli i 4 MiB przy odczycie.
 
@@ -12,7 +12,7 @@ Każda pozycja pokazuje nazwę kampanii, kraj, datę gry, wersję aplikacji, wer
 
 Ręczne kampanie nie mają limitu katalogowego. Nadpisanie i usunięcie wymagają potwierdzenia. Udane nadpisanie zachowuje ostatni poprawny zapis jako `.bak`; odczyt kopii wymaga osobnego potwierdzenia. Szybki zapis pozostaje osobnym, nadpisywanym plikiem `quicksave` i nie uczestniczy w rotacji autosave’ów.
 
-Po zamknięciu miesiąca gra zapisuje autosave z datą gry w nazwie. Limit produkcyjny wynosi 10 pozycji. Repository najpierw zapisuje i weryfikuje nowy plik, a dopiero po sukcesie usuwa najstarszy poprawny autosave, jeśli limit został przekroczony. Nieudany zapis nie zmienia wcześniejszego zestawu. Rotacja nie przegląda ani nie usuwa zapisów ręcznych i szybkiego zapisu.
+Po zamknięciu miesiąca gra zapisuje autosave z datą gry w nazwie po zakończeniu bieżącej aktualizacji zegara. Limit produkcyjny wynosi 10 pozycji. Repository najpierw zapisuje i weryfikuje nowy plik, a dopiero po sukcesie usuwa najstarszy poprawny autosave razem z jego miniaturą, jeśli limit został przekroczony. Nieudany zapis nie zmienia wcześniejszego zestawu. Rotacja nie przegląda ani nie usuwa zapisów ręcznych i szybkiego zapisu.
 
 ## Weryfikacja
 
