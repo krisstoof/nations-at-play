@@ -170,8 +170,52 @@ def should_include_generated_data(real_tests: bool, copy_generated: bool, data_a
     return data_available and (real_tests or copy_generated)
 
 
+WINDOWS_ROOT_CA_ERROR = "ERROR: Failed to read the root certificate store."
+NESTED_ERROR_MARKER = "While attempting to print an error, another error was printed:"
+RICH_TEXT_IMAGE_ERROR = 'ERROR: Condition "p_image.is_null()" is true.'
+ROOT_CA_TRACE = re.compile(r"at: (?:OS_Windows::)?get_system_ca_certificates \(platform[/\\]windows[/\\]os_windows\.cpp:\d+\)")
+RICH_TEXT_IMAGE_TRACE = re.compile(r"at: (?:RichTextLabel::)?add_image \(scene[/\\]gui[/\\]rich_text_label\.cpp:\d+\)")
+
+
+def windows_import_diagnostics(output: str) -> tuple[str, list[str]]:
+    """Separate the Windows editor startup CA diagnostic from real import errors.
+
+    The caller has already configured the isolated editor with the bundled CA
+    file. Only contiguous, recognizable diagnostics are considered together.
+    A RichTextLabel error elsewhere (or without the nested-error marker and
+    its source location) is still a failure.
+    """
+    lines = output.splitlines(keepends=True)
+    tolerated: set[int] = set()
+    index = 0
+    while index < len(lines):
+        start = index
+        while index < len(lines):
+            line = lines[index].strip()
+            if line in ("", WINDOWS_ROOT_CA_ERROR, NESTED_ERROR_MARKER, RICH_TEXT_IMAGE_ERROR) \
+                    or ROOT_CA_TRACE.fullmatch(line) or RICH_TEXT_IMAGE_TRACE.fullmatch(line):
+                index += 1
+            else:
+                break
+        if start == index:
+            index += 1
+            continue
+        block = [line.strip() for line in lines[start:index]]
+        if WINDOWS_ROOT_CA_ERROR not in block:
+            continue
+        for offset, line in enumerate(block):
+            if line == WINDOWS_ROOT_CA_ERROR:
+                tolerated.add(start + offset)
+            elif (line == RICH_TEXT_IMAGE_ERROR and offset > 0 and block[offset - 1] == NESTED_ERROR_MARKER
+                  and offset + 1 < len(block) and RICH_TEXT_IMAGE_TRACE.fullmatch(block[offset + 1])):
+                tolerated.add(start + offset)
+    return ("".join(line for i, line in enumerate(lines) if i not in tolerated),
+            [lines[i].strip() for i in sorted(tolerated)])
+
+
 def run_process(label: str, command: list[str], cwd: Path, log_path: Path,
-                timeout: int = 300, env: dict[str, str] | None = None) -> tuple[str, bool]:
+                timeout: int = 300, env: dict[str, str] | None = None,
+                *, allow_windows_import_diagnostic: bool = False) -> tuple[str, bool]:
     try:
         result = subprocess.run(
             command,
@@ -187,7 +231,13 @@ def run_process(label: str, command: list[str], cwd: Path, log_path: Path,
         )
         output = result.stdout or ""
         log_path.write_text(output, encoding="utf-8")
-        marker = any(pattern.search(output) for pattern in ERROR_PATTERNS)
+        diagnostics = output
+        if result.returncode == 0 and allow_windows_import_diagnostic:
+            diagnostics, tolerated = windows_import_diagnostics(output)
+            if tolerated:
+                for line in dict.fromkeys(tolerated):
+                    print(f"WARN {label}: {line} (Windows editor startup; bundled CA configured)")
+        marker = any(pattern.search(diagnostics) for pattern in ERROR_PATTERNS)
         success = result.returncode == 0 and not marker
         summaries = [line.strip() for line in output.splitlines()
                      if re.search(r"\b\d+\s+(?:passed|failed|skipped|tests?)\b", line, re.I)]
@@ -316,7 +366,7 @@ def main() -> int:
             import_log = temp_root / "godot-import.log"
             _, ok = run_process("Godot headless import", [godot, "--headless", "--path", str(project),
                 "--editor", "--import", "--quit", "--log-file", str(import_log)], project, import_log,
-                env=godot_environment)
+                env=godot_environment, allow_windows_import_diagnostic=os.name == "nt")
             passed += int(ok)
             failed += int(not ok)
 
