@@ -18,6 +18,8 @@
 
 **M3 · Europa.** Pierwszy krok to wybór państwa również wtedy, gdy brakuje dokładniejszych granic. Dalej powstaną podstawy relacji, polityki, autonomicznych decyzji oraz zmiany kontroli nad terytorium. Zobacz [plan #52](https://github.com/krisstoof/nations-at-play/issues/52).
 
+**M3.1 · Pierwsza kadencja (plan).** Wybierzesz partię lub stworzysz własną, określisz program i obejmiesz rządy. Po wyborach rozpoczniesz nową kadencję albo zobaczysz podsumowanie zakończonej kampanii. [Plan prób w Polsce](Wydania.md) obejmuje też grę swobodną.
+
 **Kryterium grywalności.** Po pół godzinie gracz chce zostać, żeby poznać wynik kolejnej decyzji. Przy pierwszej próbie warto zapisać, co skłoniło Cię do wyboru drugiego regionu.
 
 ---

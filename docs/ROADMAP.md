@@ -49,17 +49,17 @@ Celem jest geopolityczna strategia na **prawdziwej Ziemi w administracyjnym wido
 
 Kolejność z [planu wydań #52](https://github.com/krisstoof/nations-at-play/issues/52): #117 → #118 → #119; #120 może przebiegać niezależnie.
 
-- [ ] [#117](https://github.com/krisstoof/nations-at-play/issues/117) · P0 · Trzy poziomy prędkości i skala mapy
-- [ ] [#118](https://github.com/krisstoof/nations-at-play/issues/118) · P0 · Zwijane informacje oraz osobne okno akcji regionu
-- [ ] [#119](https://github.com/krisstoof/nations-at-play/issues/119) · P1 · Centralna lista aktywnych inwestycji
-- [ ] [#120](https://github.com/krisstoof/nations-at-play/issues/120) · P1 · Nazwy państw i poziomy widoku mapy przy oddaleniu
+- [x] [#117](https://github.com/krisstoof/nations-at-play/issues/117) · P0 · Trzy poziomy prędkości i skala mapy
+- [x] [#118](https://github.com/krisstoof/nations-at-play/issues/118) · P0 · Zwijane informacje oraz osobne okno akcji regionu
+- [x] [#119](https://github.com/krisstoof/nations-at-play/issues/119) · P1 · Centralna lista aktywnych inwestycji
+- [x] [#120](https://github.com/krisstoof/nations-at-play/issues/120) · P1 · Nazwy państw i poziomy widoku mapy przy oddaleniu
 - [ ] [#85](https://github.com/krisstoof/nations-at-play/issues/85) · P1 · Ekran startowy i menu pauzy
 - [ ] [#86](https://github.com/krisstoof/nations-at-play/issues/86) · P1 · Rozbudowana lista zapisów i rotacja autozapisów
 - [ ] [#87](https://github.com/krisstoof/nations-at-play/issues/87) · P1 · Ustawienia grafiki, mapy, skrótów i automatycznych pauz
 
 ## M2.3 — Grywalność Polski · v0.1.3
 
-Realizacja: #107 → #121 → #108 → #109 → #110 → #111 → #112. M2.3 rozwija decyzje regionalne i odbiór grywalności Polski.
+Realizacja: #107 → #121 → #108 → #109 → #110 → #111 → #112. M2.3 zachowuje jeden dobrowolny program. Pomiar postępu #109, problemy regionalne #110 i zamknięte okresy #111 posłużą później do rozliczenia obietnic. Bez wyborów i kar politycznych.
 
 - [ ] [#107](https://github.com/krisstoof/nations-at-play/issues/107) · P1 · Ranking i porównanie województw
 - [ ] [#121](https://github.com/krisstoof/nations-at-play/issues/121) · P1 · Anulowanie aktywnej inwestycji i częściowy zwrot
@@ -79,31 +79,52 @@ Realizacja: #107 → #121 → #108 → #109 → #110 → #111 → #112. M2.3 roz
 
 Pierwszy import obejmuje Europę. Pełne kryteria [#22](https://github.com/krisstoof/nations-at-play/issues/22) i [#28](https://github.com/krisstoof/nations-at-play/issues/28) sprawdzamy osobno, w tym ładowanie danych dużego świata na żądanie. Odbiór [#54](https://github.com/krisstoof/nations-at-play/issues/54) wymaga zaakceptowanego M2. Glob i pełne pokrycie świata należą do M11.
 
+W #24 rozróżniamy zadowolenie, ocenę rządu, zaufanie i stabilność. Sprawdzamy przeciwstawne reakcje dwóch grup. Przed #54 integrujemy też trzy typy projektów [#104](https://github.com/krisstoof/nations-at-play/issues/104) → [#105](https://github.com/krisstoof/nations-at-play/issues/105) → [#106](https://github.com/krisstoof/nations-at-play/issues/106) i odbiór Polski [#112](https://github.com/krisstoof/nations-at-play/issues/112).
+
+## M3.1 — Pierwsza kadencja · v0.2.1
+
+Po #54 sprawdzamy na Polsce, czy program wyborczy zmienia decyzje gracza. Kampania polityczna będzie domyślna w obsługiwanych scenariuszach. Sandbox zachowa dobrowolne cele i zgodność ze starszymi zapisami.
+
+- [ ] [#128](https://github.com/krisstoof/nations-at-play/issues/128) · P0 · Konfigurator nowej kampanii i wybór państwa
+- [ ] [#129](https://github.com/krisstoof/nations-at-play/issues/129) · P0 · Model fikcyjnych partii i poparcia w kraju
+- [ ] [#130](https://github.com/krisstoof/nations-at-play/issues/130) · P0 · Wybór istniejącej partii i porównanie elektoratów
+- [ ] [#131](https://github.com/krisstoof/nations-at-play/issues/131) · P0 · Kreator własnej partii i określanie poglądów
+- [ ] [#132](https://github.com/krisstoof/nations-at-play/issues/132) · P0 · Program wyborczy i zatwierdzenie obietnic
+- [ ] [#133](https://github.com/krisstoof/nations-at-play/issues/133) · P0 · Kadencja, kalendarz wyborczy i zapis kampanii
+- [ ] [#134](https://github.com/krisstoof/nations-at-play/issues/134) · P0 · Wpływ obietnic i warunków życia na zaufanie i poparcie
+- [ ] [#135](https://github.com/krisstoof/nations-at-play/issues/135) · P1 · Sondaże i historia poparcia
+- [ ] [#136](https://github.com/krisstoof/nations-at-play/issues/136) · P0 · Uproszczone wybory krajowe
+- [ ] [#137](https://github.com/krisstoof/nations-at-play/issues/137) · P0 · Kolejna kadencja lub zakończenie kampanii
+- [ ] [#138](https://github.com/krisstoof/nations-at-play/issues/138) · P1 · Podsumowanie rządów i historia kadencji
+- [ ] [#139](https://github.com/krisstoof/nations-at-play/issues/139) · P0 · Odbiór „Pierwszej kadencji” w Polsce
+
+**Odbiór przed M4.** W próbach T13–T15 porównujemy wygraną mimo częściowego wykonania programu i porażkę mimo spełnienia obietnic. Powtarzamy głosowanie po odczycie, sprawdzamy drugą kadencję oraz zakończenie kampanii. W osobnej sesji gracz wyjaśnia wynik i ocenia, czy chce grać dalej.
+
 ## M4 — Produkcja i finanse · v0.3.0
 
 Po zbilansowaniu zasobów i towarów ([#55](https://github.com/krisstoof/nations-at-play/issues/55)) obliczamy energię, przyłącza i transport ([#56](https://github.com/krisstoof/nations-at-play/issues/56)), a następnie zatrudnienie, płace i wynik producentów ([#57](https://github.com/krisstoof/nations-at-play/issues/57)). Po [#55](https://github.com/krisstoof/nations-at-play/issues/55) można równolegle wdrożyć budżet, podatki, inflację i dług ([#58](https://github.com/krisstoof/nations-at-play/issues/58)). Łączymy finanse z wynikiem producentów przed strefami ekonomicznymi i inwestorami ([#59](https://github.com/krisstoof/nations-at-play/issues/59)).
 
-**Odbiór [#60](https://github.com/krisstoof/nations-at-play/issues/60).** Gracz porównuje prognozę dla śląskiej kopalni z wynikiem po uruchomieniu produkcji i sprzedaży. Może wyjaśnić różnicę za pomocą kosztów i przychodów.
+**Odbiór [#60](https://github.com/krisstoof/nations-at-play/issues/60).** Gracz porównuje prognozę dla śląskiej kopalni z wynikiem po uruchomieniu produkcji i sprzedaży. Może wyjaśnić różnicę za pomocą kosztów i przychodów. Porównujemy rentowność z wykonaniem obietnicy zatrudnienia i oceną wyborców. W #58 dodajemy cele podatkowe i związane z długiem.
 
 ## M5 — Ludność, miasta i praca · v0.4.0
 
-**Odbiór [#61](https://github.com/krisstoof/nations-at-play/issues/61).** W programie rozwoju powiatu gracz odróżnia wzrost zatrudnienia od spadku bezrobocia wskutek wyjazdów. Sprawdzamy kompletność danych, budżety miast i agregację bez podwójnego liczenia mieszkańców.
+**Odbiór [#61](https://github.com/krisstoof/nations-at-play/issues/61).** W programie rozwoju powiatu gracz odróżnia wzrost zatrudnienia od spadku bezrobocia wskutek wyjazdów. Sprawdzamy kompletność danych, budżety miast i agregację bez podwójnego liczenia mieszkańców. Grupy ludności zastępują testowe grupy wyborców. Na wynik wpływają ich preferencje i udział w głosowaniu.
 
 ## M6 — Rząd i administracja · v0.5.0
 
-**Odbiór [#62](https://github.com/krisstoof/nations-at-play/issues/62).** W trakcie kadencji gracz negocjuje koalicję i przeprowadza reformę szkolnictwa. Można prześledzić głosowanie, finansowanie oraz realizację obietnic.
+**Odbiór [#62](https://github.com/krisstoof/nations-at-play/issues/62).** Rozwijamy wybory z M3.1 o ordynacje, progi, mandaty, opozycję, koalicje, wotum nieufności i wybory przedterminowe. O dalszej grze decyduje możliwość utworzenia rządu. Gracz negocjuje koalicję i przeprowadza reformę szkolnictwa. Można prześledzić głosowanie, finansowanie oraz realizację obietnic.
 
 ## M7 — Handel i dyplomacja · v0.6.0
 
-**Odbiór [#63](https://github.com/krisstoof/nations-at-play/issues/63).** Gracz zawiera kontrakt eksportowy ze Śląska, reaguje na zakłócenie dostaw i ocenia wpływ cen, ceł, rezerw oraz zaufania partnera.
+**Odbiór [#63](https://github.com/krisstoof/nations-at-play/issues/63).** Gracz zawiera kontrakt eksportowy ze Śląska, reaguje na zakłócenie dostaw i ocenia wpływ cen, ceł, rezerw oraz zaufania partnera. Sprawdzamy reakcje wyborców na ceny i zatrudnienie.
 
 ## M8 — Konflikty i pokój · v0.7.0
 
-**Odbiór [#64](https://github.com/krisstoof/nations-at-play/issues/64).** Szef rządu podejmuje decyzje o obronie i kosztach działań. Sprawdzamy pauzę przy ataku, głosowanie w sprawie pomocy sojusznikowi i regionalne skutki pokoju.
+**Odbiór [#64](https://github.com/krisstoof/nations-at-play/issues/64).** Szef rządu podejmuje decyzje o obronie i kosztach działań. Sprawdzamy pauzę przy ataku, głosowanie w sprawie pomocy sojusznikowi i regionalne skutki pokoju oraz wpływ kosztów wojny i bezpieczeństwa na poparcie.
 
 ## M9 — AI państw · v0.8.0
 
-**Odbiór [#65](https://github.com/krisstoof/nations-at-play/issues/65).** W 20-letniej symulacji bez ingerencji gracza analizujemy roczne plany państw, ciągłość strategii i reakcje na zagrożenia. Wynik kampanii musi dać się wyjaśnić na podstawie decyzji i dostępnych informacji.
+**Odbiór [#65](https://github.com/krisstoof/nations-at-play/issues/65).** W 20-letniej symulacji bez ingerencji gracza analizujemy roczne plany państw, ciągłość strategii i reakcje na zagrożenia. Po wyborach sprawdzamy zmianę priorytetów partii rządzących przy zachowaniu umów państwa. Wynik kampanii musi dać się wyjaśnić na podstawie decyzji i dostępnych informacji.
 
 ## M10 — Interfejs i historia kampanii · v0.9.0
 
