@@ -22,6 +22,7 @@ var _pending_action := ""
 var _pending_slot := ""
 var _resume_after_close := false
 var _allow_resume := true
+var _allow_load := true
 var _successful_load := false
 
 
@@ -84,9 +85,10 @@ func _build() -> void:
 	_confirm.canceled.connect(_on_confirmation_canceled)
 
 
-func open_menu() -> void:
+func open_menu(allow_load: bool = true) -> void:
 	_resume_after_close = _clock != null and not _clock.is_paused()
 	_allow_resume = true
+	_allow_load = allow_load
 	_successful_load = false
 	if _clock != null:
 		_clock.set_paused(true)
@@ -253,6 +255,7 @@ func _refresh_slots() -> void:
 		var state: Dictionary = _service.prepare_load(slot, _engine, _compatibility)
 		var row: Dictionary = _slot_rows[slot]
 		var load_button: Button = row.load
+		load_button.visible = _allow_load
 		load_button.disabled = not state.get("success", false)
 		if state.get("success", false):
 			var metadata: Dictionary = state.document.metadata

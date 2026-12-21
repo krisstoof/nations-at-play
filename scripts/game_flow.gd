@@ -18,6 +18,7 @@ var _main_initialization_result: Variant = null
 var _campaign_active := false
 var _current_page := "main"
 var _load_return_page := "main"
+var _save_return_page := ""
 var _resume_after_pause_menu := false
 var _pending_unsaved_action := ""
 var _pending_load_slot := ""
@@ -30,6 +31,7 @@ var _continue_button: Button
 var _exit_confirmation: ConfirmationDialog
 var _discard_button: Button
 var _load_confirmation: ConfirmationDialog
+var _save_before_load_button: Button
 
 
 func _ready() -> void:
@@ -87,6 +89,10 @@ func _build_confirmations() -> void:
 	_load_confirmation.get_ok_button().text = "Wczytaj"
 	_load_confirmation.get_cancel_button().text = "Anuluj"
 	_load_confirmation.confirmed.connect(_confirm_load)
+	_save_before_load_button = _load_confirmation.add_button("Zapisz przed wczytaniem", true,
+		"save_before_load")
+	_save_before_load_button.name = "SaveBeforeLoadButton"
+	_load_confirmation.custom_action.connect(_on_load_custom_action)
 	_load_confirmation.canceled.connect(_on_load_canceled)
 	add_child(_load_confirmation)
 
@@ -131,7 +137,7 @@ func _show_main_page(notice: String = "") -> void:
 	var column := _show_page(MAIN_MENU_TITLE,
 		"Decyzje regionalne. Skutki w skali państwa.", 700.0)
 	_continue_button = _add_menu_button(column, "Kontynuuj", Callable(self, "continue_latest_save"),
-		not _has_structurally_valid_save(), "ContinueButton")
+		not _has_save_candidate(), "ContinueButton")
 	_add_menu_button(column, "Nowa gra", Callable(self, "start_new_game"), false, "NewGameButton")
 	_add_menu_button(column, "Wczytaj", Callable(self, "open_load_page"), false, "LoadButton")
 	_add_menu_button(column, "Ustawienia", Callable(self, "open_settings_page"), false, "SettingsButton")
@@ -142,7 +148,7 @@ func _show_main_page(notice: String = "") -> void:
 		if _continue_button.disabled:
 			note = "Brak poprawnego zapisu kampanii. Kontynuuj jest niedostępne."
 		else:
-			note = "Kontynuuj otworzy najnowszy poprawny zapis, a uszkodzone pliki pozostaną zachowane."
+			note = "Kontynuuj sprawdzi pełną zgodność kampanii i wybierze najnowszy zgodny zapis. Uszkodzone i niezgodne pliki pozostaną zachowane."
 	_add_note(column, note)
 
 
@@ -216,7 +222,7 @@ func _button_style(fill: Color, border: Color) -> StyleBoxFlat:
 	return style
 
 
-func _has_structurally_valid_save() -> bool:
+func _has_save_candidate() -> bool:
 	for slot in SAVE_SLOTS:
 		if _save_repository.slot_metadata(slot).get("available", false):
 			return true
@@ -313,27 +319,50 @@ func _save_state_label(state: Dictionary) -> String:
 func _request_load(slot: String, recovery_required: bool) -> void:
 	_pending_load_slot = slot
 	_pending_load_recovery = recovery_required
-	if recovery_required:
-		_load_confirmation.title = "Odzyskaj kampanię"
-		_load_confirmation.dialog_text = "Główny zapis jest uszkodzony lub niezgodny. Wczytać poprawną kopię bezpieczeństwa? Uszkodzony plik pozostanie zachowany."
-		_load_confirmation.get_ok_button().text = "Odzyskaj"
+	var has_unsaved_changes: bool = _campaign_active and _main != null and _main.has_unsaved_changes()
+	_save_before_load_button.visible = has_unsaved_changes
+	if has_unsaved_changes:
+		_load_confirmation.title = "Niezapisane zmiany"
+		_load_confirmation.dialog_text = "Wczytanie innej kampanii zastąpi bieżącą i odrzuci\nwszystkie niezapisane zmiany.\n\nZapisz bieżącą kampanię przed wczytaniem albo wybierz\n„Wczytaj bez zapisu”."
+		_load_confirmation.get_ok_button().text = "Wczytaj bez zapisu"
 	else:
-		_load_confirmation.title = "Wczytaj kampanię"
-		_load_confirmation.dialog_text = "Wczytać wybraną kampanię? W razie błędu bieżący stan pozostanie bez zmian."
-		_load_confirmation.get_ok_button().text = "Wczytaj"
-	_load_confirmation.popup_centered()
-	_load_confirmation.get_ok_button().grab_focus()
+		_load_confirmation.title = "Odzyskaj kampanię" if recovery_required else "Wczytaj kampanię"
+		_load_confirmation.dialog_text = "Główny zapis jest uszkodzony lub niezgodny. Wczytać poprawną kopię bezpieczeństwa? Uszkodzony plik pozostanie zachowany." if recovery_required else "Wczytać wybraną kampanię? W razie błędu bieżący stan pozostanie bez zmian."
+		_load_confirmation.get_ok_button().text = "Odzyskaj" if recovery_required else "Wczytaj"
+	if has_unsaved_changes and recovery_required:
+		_load_confirmation.dialog_text += "\n\nGłówny zapis jest uszkodzony lub niezgodny. Wczytana zostanie poprawna kopia bezpieczeństwa."
+	if has_unsaved_changes:
+		_load_confirmation.popup_centered(Vector2i(760, 250))
+	else:
+		_load_confirmation.popup_centered()
+	if has_unsaved_changes:
+		_save_before_load_button.grab_focus()
+	else:
+		_load_confirmation.get_ok_button().grab_focus()
 
 
 func _confirm_load() -> void:
-	if _main == null:
+	if _main == null or _pending_load_slot.is_empty():
 		return
-	var result: Dictionary = _main.restore_campaign(_pending_load_slot, _pending_load_recovery)
+	var slot := _pending_load_slot
+	var allow_recovery := _pending_load_recovery
 	_pending_load_slot = ""
+	_pending_load_recovery = false
+	var result: Dictionary = _main.restore_campaign(slot, allow_recovery)
 	if not result.get("success", false):
 		_show_load_page("Nie udało się wczytać kampanii. Bieżący stan i pliki pozostały bez zmian.")
 		return
 	_activate_loaded_campaign()
+
+
+func _on_load_custom_action(action: StringName) -> void:
+	if action != &"save_before_load":
+		return
+	if _main == null or not _campaign_active or _pending_load_slot.is_empty():
+		_on_load_canceled()
+		return
+	_load_confirmation.hide()
+	_open_save_menu(true)
 
 
 func _on_load_canceled() -> void:
@@ -409,18 +438,26 @@ func resume_campaign() -> void:
 	_overlay.hide()
 
 
-func _open_save_menu() -> void:
+func _open_save_menu(save_only: bool = false) -> void:
 	if not _campaign_active or _main == null:
 		return
-	_main.open_save_menu()
+	_main.open_save_menu(save_only)
 
 
 func _on_save_menu_visibility_changed(is_open: bool) -> void:
-	if is_open and _current_page == "pause":
+	if is_open and _current_page in ["pause", "load"]:
+		_save_return_page = _current_page
 		_current_page = "save"
 		_overlay.hide()
 	elif not is_open and _current_page == "save" and _campaign_active:
-		_show_pause_page()
+		var return_page := _save_return_page
+		_save_return_page = ""
+		if return_page == "load":
+			_show_load_page()
+			if not _pending_load_slot.is_empty():
+				_request_load(_pending_load_slot, _pending_load_recovery)
+		else:
+			_show_pause_page()
 
 
 func return_to_main_menu() -> void:
@@ -558,5 +595,3 @@ func _input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_request_quit()
-
-\n

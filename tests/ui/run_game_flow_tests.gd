@@ -2,6 +2,7 @@ extends SceneTree
 
 const GameFlowScene = preload("res://scenes/game_flow.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
+const SCREENSHOT_DIR := "res://artifacts/pr-127-start-menu-pause"
 
 var _checks := 0
 var _errors := 0
@@ -26,6 +27,22 @@ func _settle(frame_count: int = 4) -> void:
 		await process_frame
 
 
+func _capture_screen(file_name: String) -> void:
+	if not OS.get_cmdline_user_args().has("--capture"):
+		return
+	var previous_size := root.size
+	root.size = Vector2i(1600, 900)
+	await _settle(2)
+	var output_directory := ProjectSettings.globalize_path(SCREENSHOT_DIR)
+	var output_path := output_directory.path_join(file_name)
+	var dir_error := DirAccess.make_dir_recursive_absolute(output_directory)
+	var image := root.get_texture().get_image()
+	_check(dir_error == OK and not image.is_empty() and image.save_png(output_path) == OK,
+		"capture UI screenshot " + file_name)
+	root.size = previous_size
+	await _settle(2)
+
+
 func _run() -> void:
 	var flow = GameFlowScene.instantiate()
 	_empty_save_directory = "user://game-flow-empty-%d" % Time.get_ticks_usec()
@@ -40,6 +57,7 @@ func _run() -> void:
 		"clean installation explains that Continue is unavailable")
 	_check(flow._page_center.get_child_count() == 1,
 		"title screen has one active card")
+	await _capture_screen("start-menu-1600.png")
 
 	for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		root.size = size
@@ -104,6 +122,7 @@ func _run() -> void:
 	_check(pause_rect.position.x >= 0.0 and pause_rect.position.y >= 0.0
 		and pause_rect.end.x <= root.size.x and pause_rect.end.y <= root.size.y,
 		"pause menu stays inside the 1920x1080 viewport")
+	await _capture_screen("pause-menu-1600.png")
 	var escape_key := InputEventKey.new()
 	escape_key.keycode = KEY_ESCAPE
 	escape_key.pressed = true
@@ -147,20 +166,32 @@ func _run() -> void:
 	var second_document: Dictionary = service.create_document(main.simulation_engine,
 		main.simulation_runner.clock, "Nowsza kampania", main._save_compatibility,
 		main._capture_view_state())
-	_check(first_document.get("success", false) and second_document.get("success", false),
-		"valid campaign documents can be prepared for Continue testing")
-	if first_document.get("success", false) and second_document.get("success", false):
+	var incompatible_document: Dictionary = service.create_document(main.simulation_engine,
+		main.simulation_runner.clock, "Niezgodna kampania", main._save_compatibility,
+		main._capture_view_state())
+	_check(first_document.get("success", false) and second_document.get("success", false)
+		and incompatible_document.get("success", false),
+		"valid and incompatible campaign documents can be prepared for Continue testing")
+	if first_document.get("success", false) and second_document.get("success", false) \
+			and incompatible_document.get("success", false):
 		first_document.document.metadata.modified_utc = "2025-01-01T00:00:00Z"
 		second_document.document.metadata.modified_utc = "2025-01-02T00:00:00Z"
+		incompatible_document.document.metadata.modified_utc = "2025-01-03T00:00:00Z"
+		incompatible_document.document.compatibility.simulation_rules_version = "obsolete-rules"
 		var first_saved: Dictionary = service.repository.save_document("slot_01",
 			first_document.document)
 		var second_saved: Dictionary = service.repository.save_document("slot_02",
 			second_document.document)
-		_check(first_saved.get("success", false) and second_saved.get("success", false),
-			"older and newer save slots are written to an isolated test directory")
+		var incompatible_saved: Dictionary = service.repository.save_document("slot_03",
+			incompatible_document.document)
+		_check(first_saved.get("success", false) and second_saved.get("success", false)
+			and incompatible_saved.get("success", false),
+			"older, newer, and incompatible save slots are written to an isolated test directory")
+		_check(service.repository.slot_metadata("slot_03").available,
+			"the newer incompatible save passes structural validation")
 		var latest: Dictionary = main.find_latest_valid_save()
 		_check(latest.get("slot", "") == "slot_02",
-			"Continue selects the latest compatible save")
+			"Continue rejects the newer incompatible save and selects the latest compatible save")
 		var corrupt_file := FileAccess.open(service.repository.slot_path("slot_02"), FileAccess.WRITE)
 		if corrupt_file != null:
 			corrupt_file.store_string("{broken save")
@@ -176,6 +207,77 @@ func _run() -> void:
 			"Continue restores the older valid campaign")
 		_check(FileAccess.file_exists(service.repository.slot_path("slot_02")),
 			"Continue does not delete a corrupt save")
+	_check(FileAccess.file_exists(service.repository.slot_path("slot_03")),
+		"Continue does not delete the structurally valid but incompatible save")
+
+	main.simulation_runner.clock.set_paused(false)
+	main.simulation_runner.clock.advance(1.0)
+	main.simulation_runner.clock.set_paused(true)
+	await _settle()
+	var unsaved_date: String = main.simulation_engine.get_current_date()
+	_check(main.has_unsaved_changes() and unsaved_date != "2025-01-01",
+		"advancing a loaded campaign creates detectable unsaved progress")
+	flow._open_pause_menu()
+	await flow.open_load_page()
+	flow._request_load("slot_01", false)
+	await _settle()
+	_check(flow._load_confirmation.visible
+		and flow._load_confirmation.title == "Niezapisane zmiany"
+		and flow._load_confirmation.dialog_text.contains("wszystkie niezapisane zmiany")
+		and flow._load_confirmation.get_ok_button().text == "Wczytaj bez zapisu"
+		and flow._save_before_load_button.visible,
+		"loading over unsaved progress warns and offers save, discard, and cancel")
+	await _capture_screen("unsaved-load-warning-1600.png")
+	flow._load_confirmation.hide()
+	flow._on_load_canceled()
+	_check(flow._campaign_active and main.has_unsaved_changes()
+		and main.simulation_engine.get_current_date() == unsaved_date,
+		"canceling the load warning preserves the active campaign")
+
+	flow._request_load("slot_01", false)
+	flow._save_before_load_button.pressed.emit()
+	await _settle()
+	_check(flow._current_page == "save" and main._save_panel.visible,
+		"save-before-load opens the existing save panel")
+	_check(not main._save_panel._slot_rows["slot_01"].load.visible
+		and not main._save_panel._slot_rows["quicksave"].load.visible,
+		"save-before-load hides alternate load actions until the warning is resolved")
+	main._save_panel._line_edit.text = "Zapis przed zmianą kampanii"
+	main._save_panel._slot_rows["quicksave"].save.pressed.emit()
+	await _settle()
+	var saved_progress: Dictionary = service.prepare_load("quicksave", main.simulation_engine,
+		main._save_compatibility)
+	_check(saved_progress.get("success", false)
+		and saved_progress.document.metadata.game_date == unsaved_date
+		and not main.has_unsaved_changes(),
+		"saving before load stores the current campaign and clears its dirty state")
+	main._save_panel.hide_menu()
+	await _settle()
+	_check(flow._current_page == "load" and flow._load_confirmation.visible
+		and not flow._save_before_load_button.visible
+		and flow._pending_load_slot == "slot_01",
+		"closing Save returns to the pending load without repeating the dirty warning")
+	flow._confirm_load()
+	flow._load_confirmation.hide()
+	await _settle()
+	_check(flow._campaign_active and main.simulation_engine.get_current_date() == "2025-01-01"
+		and FileAccess.file_exists(service.repository.slot_path("quicksave")),
+		"confirmed load replaces the campaign after the previous state was saved")
+
+	main.simulation_runner.clock.set_paused(false)
+	main.simulation_runner.clock.advance(1.0)
+	main.simulation_runner.clock.set_paused(true)
+	await _settle()
+	flow._open_pause_menu()
+	await flow.open_load_page()
+	flow._request_load("quicksave", false)
+	_check(flow._load_confirmation.get_ok_button().text == "Wczytaj bez zapisu",
+		"discard action stays explicit while campaign progress is unsaved")
+	flow._confirm_load()
+	flow._load_confirmation.hide()
+	await _settle()
+	_check(main.simulation_engine.get_current_date() == unsaved_date,
+		"explicit Wczytaj bez zapisu restores the selected saved campaign")
 
 	var quicksave_key := InputEventKey.new()
 	quicksave_key.keycode = KEY_F5

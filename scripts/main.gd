@@ -1099,12 +1099,12 @@ func _request_game_menu() -> void:
 	game_menu_requested.emit()
 
 
-func open_save_menu() -> void:
+func open_save_menu(save_only: bool = false) -> void:
 	if _save_panel == null:
 		return
 	if simulation_runner != null:
 		simulation_runner.interrupt_event_scroll("Przewijanie zatrzymano przed otwarciem menu zapisu.")
-	_save_panel.open_menu()
+	_save_panel.open_menu(not save_only)
 
 
 func is_campaign_ready() -> bool:
