@@ -35,18 +35,24 @@ jobs:
           Expand-Archive $zip game
           Set-Location game
           if ((Get-Content BUILD.txt)[1] -ne $env:SOURCE) { throw "wrong build" }
-          function Test-GameStartup($name, $scene, $expectMap) {
+          function Test-GameStartup($name, $expectMap) {
             $log = Join-Path $PWD "$name.log"
             $arguments = "--headless --quit-after 120 --log-file `"$log`""
-            if ($scene) { $arguments += " $scene" }
             $p = Start-Process .\NationsAtPlay.exe -ArgumentList $arguments -PassThru -Wait
             if (!(Test-Path $log)) { throw "$name log missing" }
             Get-Content $log
             if ($p.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'Godot Engine') -or (Select-String -Path $log -Pattern 'SCRIPT ERROR:|^ERROR:|Dane ludnościowe są niedostępne')) { throw "$name smoke failed" }
             if ($expectMap -and !(Select-String -Path $log -Pattern 'Map load:')) { throw "Gameplay scene did not load the map" }
           }
-          Test-GameStartup "menu" "" $false
-          Test-GameStartup "campaign" "res://scenes/main.tscn" $true
+          Test-GameStartup "menu" $false
+          # Godot release templates disallow command-line scene path overrides.
+          # Use a documented project-settings override only in the extracted test copy.
+          try {
+            Set-Content -Path override.cfg -Encoding ascii -Value @('[application]', 'run/main_scene="res://scenes/main.tscn"')
+            Test-GameStartup "campaign" $true
+          } finally {
+            Remove-Item override.cfg -ErrorAction SilentlyContinue
+          }
   publish:
     needs: verify
     runs-on: ubuntu-24.04
