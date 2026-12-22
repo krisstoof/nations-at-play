@@ -299,8 +299,9 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_region_comparison_panel.layout_in_viewport(size)
 	_region_comparison_panel.configure(simulation_engine.get_reader(), data.get_catalog(), country_id)
 	$TopBar.region_comparison_requested.connect(_open_region_comparison_panel)
-	simulation_engine.regions_changed.connect(func(_region_ids: Array[String]) -> void:
-		_region_comparison_panel.queue_reader_refresh())
+	simulation_engine.regions_changed.connect(func(region_ids: Array[String]) -> void:
+		if not region_ids.is_empty():
+			_region_comparison_panel.queue_reader_refresh())
 	simulation_engine.investment_started.connect(func(_order: Dictionary) -> void:
 		_active_investment_panel.queue_reader_refresh())
 	simulation_engine.investment_progressed.connect(func(_order: Dictionary) -> void:
@@ -1582,5 +1583,5 @@ func _on_game_loaded() -> void:
 	if simulation_runner != null:
 		simulation_runner.synchronize_after_load()
 	if _region_comparison_panel != null:
-		_region_comparison_panel.refresh_from_reader()
+		_region_comparison_panel.queue_reader_refresh()
 	_sync_monthly_country_report()

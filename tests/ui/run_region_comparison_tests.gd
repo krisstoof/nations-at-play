@@ -3,6 +3,7 @@ extends SceneTree
 const MainScene = preload("res://scenes/main.tscn")
 const MapFixture = preload("res://tests/map/map_fixture.gd")
 const ViewModel = preload("res://scripts/ui/region_comparison_view_model.gd")
+const Repository = preload("res://scripts/save/save_game_repository.gd")
 
 const SIZES := [Vector2i(1600, 900), Vector2i(1920, 1080)]
 
@@ -28,6 +29,7 @@ class TestCatalog extends RefCounted:
 
 
 class TestReader extends RefCounted:
+	var read_count := 0
 	var region_ids: Array[String] = []
 	var populations := {}
 	var infrastructure := {}
@@ -37,24 +39,31 @@ class TestReader extends RefCounted:
 	var monthly_report := {}
 
 	func get_active_region_ids() -> Array[String]:
+		read_count += 1
 		return region_ids.duplicate()
 
 	func get_region_population(region_id: String):
+		read_count += 1
 		return populations.get(region_id)
 
 	func get_infrastructure_index(region_id: String):
+		read_count += 1
 		return infrastructure.get(region_id)
 
 	func get_region_economy(region_id: String) -> Dictionary:
+		read_count += 1
 		return economies.get(region_id, {}).duplicate(true)
 
 	func get_region_housing(region_id: String) -> Dictionary:
+		read_count += 1
 		return housing.get(region_id, {}).duplicate(true)
 
 	func get_last_region_migration(region_id: String) -> Dictionary:
+		read_count += 1
 		return migration.get(region_id, {}).duplicate(true)
 
 	func get_last_month_summary() -> Dictionary:
+		read_count += 1
 		return monthly_report.duplicate(true)
 
 
@@ -207,6 +216,12 @@ func _test_panel_and_main_integration() -> void:
 		for key in ViewModel.SORTABLE_KEYS:
 			_check(is_instance_valid(panel.get_sort_button(key)),
 				"header exposes sort control for %s" % key)
+		var housing_header: Button = panel.get_sort_button("available_housing_people")
+		_check(housing_header.text.contains("Wolne miejsca dla mieszkańców")
+			and housing_header.size.x >= 245.0,
+			"housing capacity header names people and fits without clipping at %dx%d" % [size.x, size.y])
+		_check(panel._content.size.x >= 1512.0,
+			"comparison table keeps all columns readable at %dx%d" % [size.x, size.y])
 		if "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
 			var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-107-region-comparison")
@@ -226,24 +241,79 @@ func _test_panel_and_main_integration() -> void:
 	_check(initial_sort == "population_people", "population ranking is the initial sort")
 
 	if not real:
+		panel.get_sort_button("population_people").pressed.emit()
+		panel.get_sort_button("population_people").pressed.emit()
+		_check(panel.get_sort_key() == "population_people" and panel.is_sort_ascending(),
+			"active table sorts low to high before it is hidden")
+		panel.close_panel()
 		var refresh_data := _make_test_data(true)
+		refresh_data.reader.populations["TEST-01"] = null
+		var hidden_refresh_count: int = panel.get_refresh_count()
 		panel.configure(refresh_data.reader, refresh_data.catalog, "T")
-		var refresh_count: int = panel.get_refresh_count()
+		_check(refresh_data.reader.read_count == 0 and panel.get_refresh_count() == hidden_refresh_count,
+			"configuring a hidden table marks it stale without reading data or rebuilding rows")
 		main.simulation_engine.date_changed.emit("2025-01-02")
 		main.simulation_engine.economy_changed.emit("T")
-		await _settle()
-		_check(panel.get_refresh_count() == refresh_count,
-			"date and economy notifications alone do not refresh the ranking every day")
 		refresh_data.reader.populations["TEST-02"] = 999_999
 		var first_changed_ids: Array[String] = ["TEST-02"]
 		var second_changed_ids: Array[String] = ["TEST-03"]
-		main.simulation_engine.regions_changed.emit(first_changed_ids)
+		for _notification in 32:
+			main.simulation_engine.regions_changed.emit(first_changed_ids)
+		await _settle()
+		_check(panel.is_data_dirty() and refresh_data.reader.read_count == 0
+			and panel.get_refresh_count() == hidden_refresh_count,
+			"hidden date, economy and region notifications only mark the ranking stale")
+		main.get_node("TopBar")._region_comparison_button.pressed.emit()
+		await _settle()
+		var sorted_ids := _visible_row_ids(panel)
+		_check(not panel.is_data_dirty() and panel.get_refresh_count() == hidden_refresh_count + 1
+			and refresh_data.reader.read_count > 0
+			and _find_row(panel.get_rows(), "TEST-02").population_people == 999_999,
+			"opening a stale table reads current values and rebuilds it exactly once")
+		_check(panel.get_sort_key() == "population_people" and panel.is_sort_ascending()
+			and sorted_ids.size() == 16 and sorted_ids[0] == "TEST-00"
+			and sorted_ids[-2] == "TEST-02" and sorted_ids[-1] == "TEST-01",
+			"opening the refreshed table preserves ascending sort and null-last row order")
+
+		var visible_refresh_count: int = panel.get_refresh_count()
+		var visible_read_count: int = refresh_data.reader.read_count
+		main.simulation_engine.date_changed.emit("2025-01-03")
+		main.simulation_engine.economy_changed.emit("T")
+		var empty_changed_ids: Array[String] = []
+		main.simulation_engine.regions_changed.emit(empty_changed_ids)
+		await _settle()
+		_check(panel.get_refresh_count() == visible_refresh_count
+			and refresh_data.reader.read_count == visible_read_count and not panel.is_data_dirty(),
+			"date, economy and empty-region notifications do not refresh a visible table")
+		refresh_data.reader.populations["TEST-03"] = 90_000
+		for _notification in 32:
+			main.simulation_engine.regions_changed.emit(first_changed_ids)
 		main.simulation_engine.regions_changed.emit(second_changed_ids)
 		await _settle()
-		_check(panel.get_refresh_count() == refresh_count + 1
-			and _find_row(panel.get_rows(), "TEST-02").population_people == 999_999,
-			"meaningful region changes refresh reader values once after coalescing")
+		_check(panel.get_refresh_count() == visible_refresh_count + 1
+			and refresh_data.reader.read_count > visible_read_count
+			and _find_row(panel.get_rows(), "TEST-03").population_people == 90_000
+			and panel.get_sort_key() == "population_people" and panel.is_sort_ascending(),
+			"visible meaningful notifications coalesce into one refresh and retain sorting")
 
+		panel.close_panel()
+		var second_hidden_count: int = panel.get_refresh_count()
+		var second_hidden_read_count: int = refresh_data.reader.read_count
+		refresh_data.reader.populations["TEST-02"] = 1
+		for _notification in 32:
+			main.simulation_engine.regions_changed.emit(first_changed_ids)
+		await _settle()
+		_check(panel.is_data_dirty() and panel.get_refresh_count() == second_hidden_count
+			and refresh_data.reader.read_count == second_hidden_read_count,
+			"closing the table prevents later changes from reading or rebuilding it")
+		main.get_node("TopBar")._region_comparison_button.pressed.emit()
+		await _settle()
+		_check(panel.get_refresh_count() == second_hidden_count + 1
+			and _find_row(panel.get_rows(), "TEST-02").population_people == 1
+			and panel.get_sort_key() == "population_people" and panel.is_sort_ascending(),
+			"reopening after hidden changes refreshes data once without changing sort")
+
+	panel.close_panel()
 	panel.configure(reader, catalog, country_id)
 	var active_ids: Array[String] = reader.get_active_region_ids()
 	var region_id: String = active_ids[0]
@@ -286,10 +356,128 @@ func _test_panel_and_main_integration() -> void:
 		and same_region_view.camera_y == reopened_view.camera_y
 		and is_equal_approx(same_region_scale, main.camera.get_effective_scale()),
 		"clicking the already selected region reopens its details without moving the camera")
+	await _test_camera_navigation_and_resize(main, panel, viewport, region_id)
+	await _test_loaded_save_refresh(main, panel, reader, catalog, country_id, region_id)
 
 	if not real:
 		fixture.cleanup()
 	quit(0 if _failures == 0 else 1)
+
+
+func _test_camera_navigation_and_resize(main, panel, viewport: SubViewport, region_id: String) -> void:
+	var top = main.get_node("TopBar")
+	for index in [0, 1, 2, 3, 4]:
+		if main.region_info_controller.is_open():
+			main.region_info_controller.close_panel()
+			await _settle()
+		var camera_state = main.camera.camera_state
+		var zoom_values := [1.0, 2.0, 8.0, 16.0, 24.0]
+		var target_zoom: float = zoom_values[index]
+		var center_screen: Vector2 = camera_state.viewport_size * 0.5
+		var center_map: Vector2 = camera_state.map_bounds.get_center()
+		var target_position: Vector2 = center_screen - center_map * camera_state.base_scale * target_zoom
+		main.camera.restore_view(target_position, target_zoom)
+		if target_zoom > 1.0:
+			var before_pan: Vector2 = camera_state.position
+			main.camera.pan_by(Vector2(28.0, -18.0))
+			_check(not camera_state.position.is_equal_approx(before_pan),
+				"manual pan is applied at zoom %.1fx" % target_zoom)
+		var before_selection_center: Vector2 = main.camera.screen_to_map(camera_state.viewport_size * 0.5)
+		var before_selection_scale: float = main.camera.get_effective_scale()
+		top._region_comparison_button.pressed.emit()
+		await _settle()
+		var row_button: Button = panel.get_row_button(region_id)
+		if is_instance_valid(row_button):
+			row_button.pressed.emit()
+		await _settle()
+		_check(main.camera.screen_to_map(camera_state.viewport_size * 0.5).is_equal_approx(before_selection_center)
+			and is_equal_approx(main.camera.get_effective_scale(), before_selection_scale),
+			"ranking selection preserves center and scale at %.1fx zoom" % target_zoom)
+		if main.region_info_controller.is_open():
+			main.region_info_controller.close_panel()
+		await _settle()
+		_check(main.camera.screen_to_map(camera_state.viewport_size * 0.5).is_equal_approx(before_selection_center)
+			and is_equal_approx(main.camera.get_effective_scale(), before_selection_scale),
+			"closing region details preserves the camera at %.1fx zoom" % target_zoom)
+
+		var next_size: Vector2i = SIZES[1] if index % 2 == 0 else SIZES[0]
+		var old_camera_zoom: float = camera_state.zoom
+		viewport.size = next_size
+		main.size = Vector2(next_size)
+		await _settle()
+		var after_resize_center: Vector2 = main.camera.screen_to_map(camera_state.viewport_size * 0.5)
+		_check(after_resize_center.is_equal_approx(before_selection_center)
+			and is_equal_approx(camera_state.zoom, old_camera_zoom),
+			"resolution change preserves map center and relative zoom at %.1fx" % target_zoom)
+		var before_reopen_position: Vector2 = camera_state.position
+		var before_reopen_scale: float = main.camera.get_effective_scale()
+		top._region_comparison_button.pressed.emit()
+		await _settle()
+		_check(panel.visible and camera_state.position.is_equal_approx(before_reopen_position)
+			and is_equal_approx(main.camera.get_effective_scale(), before_reopen_scale),
+			"reopening comparison preserves camera after resize at %.1fx" % target_zoom)
+		panel.close_panel()
+		main.size = Vector2(SIZES[0])
+		viewport.size = SIZES[0]
+		await _settle()
+
+
+func _test_loaded_save_refresh(main, panel, reader, catalog, country_id: String, region_id: String) -> void:
+	var save_directory := "res://.godot/region-comparison-save-%d" % Time.get_ticks_usec()
+	var repository = Repository.new(save_directory)
+	main._save_service.repository = repository
+	var original_state: Dictionary = main.simulation_engine.export_save_state()
+	var saved_state: Dictionary = original_state.duplicate(true)
+	var saved_infrastructure := -1
+	for row in saved_state.regions:
+		if row.get("region_id") != region_id:
+			continue
+		var current_value: int = row.infrastructure_index
+		saved_infrastructure = current_value + 1 if current_value < 100 else current_value - 1
+		row.infrastructure_index = saved_infrastructure
+		break
+	var changed_state_result: Error = main.simulation_engine.restore_save_state(saved_state)
+	_check(saved_infrastructure >= 0 and changed_state_result == OK,
+		"save-load regression fixture prepares one changed regional metric")
+	var saved: Dictionary = main._save_service.save("slot_01", main.simulation_engine,
+		main.simulation_runner.clock, "Test porównania", main._save_compatibility,
+		main._capture_view_state())
+	_check(saved.get("success", false), "comparison save-load fixture writes a valid campaign save")
+	var original_restore_result: Error = main.simulation_engine.restore_save_state(original_state)
+	_check(original_restore_result == OK, "comparison save-load fixture restores its starting campaign")
+	panel.close_panel()
+	panel.configure(reader, catalog, country_id)
+	panel.open_panel()
+	await _settle()
+	panel.close_panel()
+	var refresh_count_before_load: int = panel.get_refresh_count()
+	var loaded: Dictionary = main.restore_campaign("slot_01")
+	await _settle()
+	_check(loaded.get("success", false) and panel.is_data_dirty()
+		and panel.get_refresh_count() == refresh_count_before_load,
+		"loading a campaign marks a hidden comparison stale without rebuilding rows")
+	panel.open_panel()
+	await _settle()
+	var loaded_row := _find_row(panel.get_rows(), region_id)
+	_check(panel.get_refresh_count() == refresh_count_before_load + 1
+		and loaded_row.get("infrastructure_index") == saved_infrastructure,
+		"opening comparison after save load displays the restored regional value")
+	main._save_service.repository = Repository.new()
+	for path in [repository.slot_path("slot_01"), repository.slot_path("slot_01") + ".tmp",
+			repository.slot_path("slot_01") + ".bak"]:
+		var absolute_path := ProjectSettings.globalize_path(path)
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(absolute_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_directory))
+	panel.close_panel()
+
+
+func _visible_row_ids(panel) -> Array[String]:
+	var result: Array[String] = []
+	for child in panel._table.get_children():
+		if child is Button:
+			result.append(str(child.name).trim_prefix("RegionRow_"))
+	return result
 
 
 func _make_test_data(with_closed_month: bool) -> Dictionary:

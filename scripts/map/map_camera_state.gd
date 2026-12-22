@@ -76,6 +76,13 @@ func set_fit_rect(rect: Rect2, preserve_view := false) -> bool:
 		return false
 	base_scale = next_base_scale
 	if preserve_view:
+		# A narrower fit area can otherwise force the preserved scale past max_zoom
+		# and make selection of a region zoom the map out. Keep both animation scales
+		# within the configured range by limiting how far the fit scale may change.
+		var largest_preserved_scale: float = maxf(previous_scale, previous_target_scale)
+		var smallest_preserved_scale: float = minf(previous_scale, previous_target_scale)
+		base_scale = clampf(base_scale, largest_preserved_scale / max_zoom,
+			smallest_preserved_scale / min_zoom)
 		zoom = clampf(previous_scale / base_scale, min_zoom, max_zoom)
 		target_zoom = clampf(previous_target_scale / base_scale, min_zoom, max_zoom)
 		position = viewport_size * 0.5 - center_map * get_effective_scale()

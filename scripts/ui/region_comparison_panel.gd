@@ -14,7 +14,7 @@ const COLUMN_WIDTHS := {
 	"daily_production_pln": 215.0,
 	"production_per_capita_pln": 165.0,
 	"daily_tax_revenue_pln": 160.0,
-	"available_housing_people": 155.0,
+	"available_housing_people": 250.0,
 	"last_month_net_migration": 165.0,
 }
 
@@ -27,6 +27,7 @@ var _sort_buttons: Dictionary = {}
 var _sort_key := "population_people"
 var _ascending := false
 var _refresh_queued := false
+var _data_dirty := true
 var _refresh_count := 0
 var _content := VBoxContainer.new()
 var _table := VBoxContainer.new()
@@ -84,11 +85,14 @@ func configure(reader, catalog, country_id: String) -> void:
 	_reader = reader
 	_catalog = catalog
 	_country_id = country_id
-	refresh_from_reader()
+	_data_dirty = true
+	if is_visible_in_tree():
+		queue_reader_refresh()
 
 
 func open_panel() -> void:
-	refresh_from_reader()
+	if _data_dirty:
+		_rebuild_rows_from_reader()
 	show()
 
 
@@ -97,17 +101,23 @@ func close_panel() -> void:
 
 
 func queue_reader_refresh() -> void:
-	if _refresh_queued or not is_inside_tree():
+	_data_dirty = true
+	if _refresh_queued or not is_inside_tree() or not is_visible_in_tree():
 		return
 	_refresh_queued = true
 	call_deferred("_flush_reader_refresh")
 
 
 func refresh_from_reader() -> void:
+	queue_reader_refresh()
+
+
+func _rebuild_rows_from_reader() -> void:
 	_rows = ViewModel.build_rows(_reader, _catalog, _country_id)
 	_refresh_count += 1
 	_period_label.text = _period_text()
 	_rebuild_rows()
+	_data_dirty = false
 
 
 func layout_in_viewport(viewport_size: Vector2, ui_scale: float = 1.0) -> void:
@@ -157,6 +167,10 @@ func get_refresh_count() -> int:
 	return _refresh_count
 
 
+func is_data_dirty() -> bool:
+	return _data_dirty
+
+
 func get_sort_key() -> String:
 	return _sort_key
 
@@ -167,7 +181,9 @@ func is_sort_ascending() -> bool:
 
 func _flush_reader_refresh() -> void:
 	_refresh_queued = false
-	refresh_from_reader()
+	if not _data_dirty or not is_visible_in_tree():
+		return
+	_rebuild_rows_from_reader()
 
 
 func _make_header() -> HBoxContainer:
@@ -183,7 +199,7 @@ func _make_header() -> HBoxContainer:
 		COLUMN_WIDTHS.production_per_capita_pln)
 	_add_header_button(header, "daily_tax_revenue_pln", "Podatki / dzień",
 		COLUMN_WIDTHS.daily_tax_revenue_pln)
-	_add_header_button(header, "available_housing_people", "Wolne mieszkania",
+	_add_header_button(header, "available_housing_people", "Wolne miejsca dla mieszkańców",
 		COLUMN_WIDTHS.available_housing_people)
 	_add_header_button(header, "last_month_net_migration", "Saldo migracji",
 		COLUMN_WIDTHS.last_month_net_migration)
