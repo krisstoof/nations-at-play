@@ -2,6 +2,7 @@ extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
 const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
+const MapLabelStyle = preload("res://scripts/map/map_label_style.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
 const DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
@@ -53,13 +54,17 @@ func _run() -> void:
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		if not headless:
 			await _capture(test_viewport, "country-overview-%dx%d.png" % [size.x, size.y])
-		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.66)
+		await _set_view(main, main.renderer.get_map_bounds().get_center(), 3.0)
+		_test_country_level_at_3x(main)
+		if not headless:
+			await _capture(test_viewport, "country-level-3x-%dx%d.png" % [size.x, size.y])
+		await _set_view(main, main.renderer.get_map_bounds().get_center(), 3.2)
 		_test_country_to_adm1_transition(main)
 		var poland_view = main.renderer.get_region("PL-ADM1-14")
-		await _set_view(main, poland_view.get_interior_anchor(), 3.0)
+		await _set_view(main, poland_view.get_interior_anchor(), 3.2)
 		_test_region_view(main)
 		await _test_adm2_zoom_levels(main)
-		await _set_view(main, poland_view.get_interior_anchor(), 3.0)
+		await _set_view(main, poland_view.get_interior_anchor(), 3.2)
 		main.camera.click_requested.emit(main.camera.map_to_screen(poland_view.get_interior_anchor()))
 		await process_frame
 		check(main.selection_controller.get_selected_region_id() == "PL-ADM1-14",
@@ -67,6 +72,10 @@ func _run() -> void:
 		check(main.region_info_controller.is_open(), "province selection keeps its information panel available")
 		if not headless:
 			await _capture(test_viewport, "poland-adm1-%dx%d.png" % [size.x, size.y])
+		await _set_view(main, poland_view.get_interior_anchor(), 3.6)
+		_test_region_labels_stay_inside_adm1(main, true)
+		if not headless:
+			await _capture(test_viewport, "poland-adm1-3.6x-%dx%d.png" % [size.x, size.y])
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		var selection_outline = main.renderer.get_selection_overlay().get_node("SelectionOutline") as MeshInstance2D
 		check(main.selection_controller.get_selected_region_id() == "PL-ADM1-14"
@@ -74,7 +83,7 @@ func _run() -> void:
 			"country overview hides the selected province outline while preserving its selection")
 		check(selection_outline != null and selection_outline.mesh != null and selection_outline.visible,
 			"hidden province selection keeps its cached outline mesh")
-		await _set_view(main, poland_view.get_interior_anchor(), 3.0)
+		await _set_view(main, poland_view.get_interior_anchor(), 3.2)
 		check(main.selection_controller.get_selected_region_id() == "PL-ADM1-14"
 			and poland_view.is_selected() and main.renderer.get_selection_overlay().visible,
 			"zooming back restores the preserved province selection")
@@ -194,19 +203,39 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 	check(missing_large_country_labels.is_empty(),
 		"large country names stay visible at %dx%d (missing=%s; visible=%s)" % [
 		size.x, size.y, ", ".join(missing_large_country_labels), ", ".join(visible_country_ids)])
-	var no_lower_level_labels := true
+	var no_admin_detail_labels := true
 	for definition in main.map_label_layer._definitions:
-		if definition.kind in ["region", "city"]:
-			no_lower_level_labels = no_lower_level_labels and not visible.has(definition.id)
-	check(no_lower_level_labels, "country overview hides all province and city labels")
+		if definition.kind == "region" or (definition.kind == "city"
+				and not MapLabelStyle.is_capital(str(definition.get("role", "")))):
+			no_admin_detail_labels = no_admin_detail_labels and not visible.has(definition.id)
+	check(no_admin_detail_labels, "country overview hides province and non-capital city labels")
 	_check_label_collisions(main, "country overview %dx%d" % [size.x, size.y])
 
 
 func _test_country_to_adm1_transition(main: Control) -> void:
-	check(not main.renderer.is_country_view(), "zooming above country LOD restores ADM1 geometry")
+	check(not main.renderer.is_country_view(), "zooming above 3x country LOD restores ADM1 geometry")
 	check(main.renderer._administrative_borders.visible and not main.renderer._country_border_layer.visible,
 		"ADM1 transition restores lower-level boundaries")
 	check(main.map_change_overlay.visible, "regional change markers return with ADM1")
+
+
+func _test_country_level_at_3x(main: Control) -> void:
+	check(main.renderer.is_country_view(), "3x zoom keeps the map at country level")
+	check(main.renderer._country_border_layer.visible
+		and not main.renderer._administrative_borders.visible,
+		"3x country-level view hides ADM1 and shows national borders")
+	var visible_ids: Array[String] = main.map_label_layer.get_visible_label_ids()
+	var no_adm1_labels := true
+	for definition in main.map_label_layer._definitions:
+		if definition.kind == "region" or (definition.kind == "city"
+				and not MapLabelStyle.is_capital(str(definition.get("role", "")))):
+			no_adm1_labels = no_adm1_labels and not visible_ids.has(definition.id)
+	check(no_adm1_labels, "3x country-level view hides administrative and non-capital city labels")
+	var visible_country_labels := 0
+	for country_id in ["DE", "CZ", "SK", "LT", "UA"]:
+		if visible_ids.has(country_id + ":country"):
+			visible_country_labels += 1
+	check(visible_country_labels > 0, "3x country-level view shows country names")
 
 
 func _capture_country_name_comparison(main: Control, viewport: SubViewport, size: Vector2i) -> void:
@@ -235,7 +264,7 @@ func _capture_country_name_comparison(main: Control, viewport: SubViewport, size
 			var country = main.simulation_engine._catalog.get_country(str(definition.country_id))
 			if country != null:
 				var label: Label = main.map_label_layer._labels[definition.id]
-				label.text = "P O L S K A" if definition.country_id == "PL" else country.name
+				label.text = "Polska" if definition.country_id == "PL" else country.name
 				label.size = label_sizes.get(definition.id, Vector2.ZERO)
 	main.map_label_layer.refresh_layout()
 	await process_frame
@@ -269,12 +298,12 @@ func _test_country_label_reappears_after_pan(main: Control) -> void:
 	if spain == null or norway == null:
 		return
 	await _set_view(main, spain.get_interior_anchor(), 1.4)
-	await _set_view(main, spain.get_interior_anchor(), 1.64)
+	await _set_view(main, spain.get_interior_anchor(), 1.7)
 	check(not main.map_label_layer.get_visible_label_ids().has("NO:country"),
 		"country outside the current map frame stays hidden")
 	var layout_count_before_pan: int = main.map_label_layer._layout_refresh_count
 	var placement_count_before_pan: int = main.map_label_layer._country_map_placement_build_count
-	await _set_view(main, norway.get_interior_anchor(), 1.64)
+	await _set_view(main, norway.get_interior_anchor(), 1.7)
 	var visible_ids: Array[String] = main.map_label_layer.get_visible_label_ids()
 	check(visible_ids.has("NO:country"),
 		"cached Norway label becomes visible after panning into the country")
@@ -290,20 +319,39 @@ func _test_country_label_reappears_after_pan(main: Control) -> void:
 
 
 func _test_region_view(main: Control) -> void:
-	check(not main.renderer.is_country_view(), "3x zoom stays at ADM1 for Polish regions")
+	check(not main.renderer.is_country_view(), "3.2x zoom enters ADM1 detail for Polish regions")
 	check(main.renderer.get_region("PL-ADM1-02").get_base_fill_color()
 		!= main.renderer.get_region("PL-ADM1-04").get_base_fill_color(),
 		"political map restores distinct province fills at ADM1")
-	check(main.map_label_layer.get_visible_label_ids().has("PL-ADM1-14"),
-		"Polish province label appears after zooming in")
+	_test_region_labels_stay_inside_adm1(main)
 	var visible: Array[String] = main.map_label_layer.get_visible_label_ids()
 	var visible_country_labels := 0
 	for country_id in ["DE", "CZ", "SK", "LT", "UA"]:
 		if visible.has(country_id + ":country"):
 			visible_country_labels += 1
 	check(visible_country_labels > 0,
-		"nearby country names return beside province labels at 3x zoom")
-	_check_label_collisions(main, "country and province labels at 3x zoom")
+		"nearby country names return beside province labels at 3.2x zoom")
+	_check_label_collisions(main, "country and province labels at 3.2x zoom")
+
+
+func _test_region_labels_stay_inside_adm1(main: Control, require_visible := false) -> void:
+	var tester = main.selection_controller.get_hit_tester()
+	var visible_ids: Array[String] = main.map_label_layer.get_visible_label_ids()
+	var visible_region_count := 0
+	var all_inside := true
+	for definition in main.map_label_layer._definitions:
+		if definition.kind != "region" or not visible_ids.has(definition.id):
+			continue
+		visible_region_count += 1
+		var inner_rect: Rect2 = main.map_label_layer.get_label_rect(definition.id).grow(-2.0)
+		var sample_points := [inner_rect.get_center(), inner_rect.position,
+			Vector2(inner_rect.end.x, inner_rect.position.y), inner_rect.end,
+			Vector2(inner_rect.position.x, inner_rect.end.y)]
+		for point: Vector2 in sample_points:
+			all_inside = all_inside and tester.is_position_in_region(str(definition.region_id),
+				main.camera.screen_to_map(point))
+	check((visible_region_count > 0 or not require_visible) and all_inside,
+		"visible province labels fit inside their ADM1 polygons (visible=%d)" % visible_region_count)
 
 
 func _test_city_labels_at_close_zoom(main: Control, size: Vector2i) -> void:
@@ -406,7 +454,7 @@ func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport
 	check(explicit_no_data and not main.map_mode_selector.get_legend_panel()._map_level_note.text.is_empty(),
 		"country population map suppresses ADM1 values and explains the missing country aggregate")
 	check(not main.map_change_overlay.visible, "province change markers stay hidden at country zoom")
-	await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.66)
+	await _set_view(main, main.renderer.get_map_bounds().get_center(), 3.2)
 	check(main.renderer.get_region("PL-ADM1-14").get_base_fill_color() != PopulationScale.NO_DATA_COLOR
 		and main.map_mode_selector.get_legend_panel()._map_level_note.text.is_empty(),
 		"zooming in restores province population colors and their legend")
@@ -447,6 +495,9 @@ func _set_view(main: Control, map_anchor: Vector2, zoom: float) -> void:
 
 
 func _capture(viewport: SubViewport, name: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		print("Skipping screenshot capture in headless mode: %s" % name)
+		return
 	print("Capturing %s" % name)
 	await RenderingServer.frame_post_draw
 	var image := viewport.get_texture().get_image()

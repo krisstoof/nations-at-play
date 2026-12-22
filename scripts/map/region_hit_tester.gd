@@ -93,6 +93,28 @@ func get_region_bounds(region_id: String) -> Rect2:
 	return region.get("bounds", Rect2())
 
 
+func is_position_in_region(region_id: String, map_position: Vector2) -> bool:
+	if not _configured or not map_position.is_finite():
+		return false
+	var region: Dictionary = _regions_by_id.get(region_id, {})
+	if region.is_empty() or not _contains(region.bounds, map_position):
+		return false
+	for part in region.parts:
+		if not _contains(part.bounds, map_position):
+			continue
+		if _ring_relation(part.exterior, map_position, part.exterior_y_buckets) != 1:
+			continue
+		var in_hole := false
+		for hole_index in part.holes.size():
+			var hole: PackedVector2Array = part.holes[hole_index]
+			if _ring_relation(hole, map_position, part.hole_y_buckets[hole_index]) != 0:
+				in_hole = true
+				break
+		if not in_hole:
+			return true
+	return false
+
+
 func get_region_country_id(region_id: String) -> String:
 	return str(_regions_by_id.get(region_id, {}).get("country_id", ""))
 

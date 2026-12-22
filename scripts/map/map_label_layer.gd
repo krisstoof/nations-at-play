@@ -146,14 +146,14 @@ func refresh_layout(_scale: float = 0.0) -> void:
 			continue
 		var label: Label = _labels[id]
 		var anchor: Vector2 = _camera.map_to_screen(Vector2(definition.map_position[0], definition.map_position[1]))
-		var font_size := _font_size(definition)
+		var font_size := _font_size(definition, zoom)
 		var measured := _measure_text(kind, label.text, font_size).max(label.size)
 		var item := {"id": id, "kind": kind, "anchor": anchor, "size": measured,
 			"font_size": font_size, "priority": _layout_priority(definition, zoom),
 			"close_detail_city": kind == "city" and zoom >= CITY_DETAIL_ZOOM}
 		if kind == "country":
 			var font_size_variants: Array[Dictionary] = []
-			for variant_font_size in _country_font_sizes(definition):
+			for variant_font_size in _country_font_sizes(definition, zoom):
 				var variant_size := _measure_text(kind, label.text, variant_font_size).max(label.size)
 				var country_candidates: Array[Dictionary] = []
 				for placement in _country_map_placements.get(id, {}).get(variant_font_size, []):
@@ -173,6 +173,16 @@ func refresh_layout(_scale: float = 0.0) -> void:
 					"size": variant_size, "country_candidates": country_candidates})
 			item["font_size_variants"] = font_size_variants
 			item["country_positions_precomputed"] = _hit_tester != null
+		elif kind == "region":
+			var region_font_variants: Array[Dictionary] = []
+			for variant_font_size in [font_size, font_size - 2, font_size - 4, font_size - 6]:
+				if variant_font_size < 11:
+					continue
+				region_font_variants.append({"font_size": variant_font_size,
+					"size": _measure_text(kind, label.text, variant_font_size)})
+			item["font_size_variants"] = region_font_variants
+			item["region_contains_rect"] = Callable(self, "_region_contains_rect").bind(
+				str(definition.get("region_id", "")))
 		layout_items.append(item)
 	var solved := Layout.solve(layout_items, size, _active_exclusions)
 	var next_cache := {}
@@ -186,12 +196,12 @@ func refresh_layout(_scale: float = 0.0) -> void:
 		var definition: Dictionary = _definitions_by_id[id]
 		var kind: String = definition.kind
 		var label: Label = _labels[id]
-		var font_size := int(result.get("font_size", _font_size(definition)))
+		var font_size := int(result.get("font_size", _font_size(definition, zoom)))
 		var entry := {"kind": kind, "label_visible": bool(result.visible),
 			"rect_size": result.rect.size, "font_size": font_size}
 		if kind == "country":
 			entry["country_candidates_by_font"] = _country_map_placements.get(id, {})
-			entry["country_font_sizes"] = _country_font_sizes(definition)
+			entry["country_font_sizes"] = _country_font_sizes(definition, zoom)
 		if result.visible:
 			var map_center: Vector2 = result.get("map_center",
 				_camera.screen_to_map(result.rect.get_center()))
@@ -362,7 +372,10 @@ func _country_placement_is_contained(map_center: Vector2, screen_size: Vector2,
 func _label_should_be_visible(definition: Dictionary, zoom: float) -> bool:
 	var visible := Style.is_visible(str(definition.kind), zoom,
 		bool(_visible_state.get(definition.id, false)), str(definition.get("role", "")))
-	if definition.kind in ["region", "city"] and _country_view:
+	if definition.kind == "region" and _country_view:
+		visible = false
+	if definition.kind == "city" and _country_view \
+			and not Style.is_capital(str(definition.get("role", ""))):
 		visible = false
 	return visible
 
@@ -474,16 +487,12 @@ func _text_for(definition: Dictionary) -> String:
 	return Style.label_text(definition)
 
 
-func _font_size(definition: Dictionary) -> int:
-	var font_size := Style.font_size(str(definition.get("kind", "")), definition)
-	if definition.get("kind", "") == "country" and definition.get("country_id", "") == "PL":
-		# The letter-spaced national name needs a compact size to fit inside Poland at ADM0.
-		font_size = mini(font_size, 12)
-	return font_size
+func _font_size(definition: Dictionary, zoom: float = 1.0) -> int:
+	return Style.font_size(str(definition.get("kind", "")), definition, zoom)
 
 
-func _country_font_sizes(definition: Dictionary) -> Array[int]:
-	var first_size := _font_size(definition)
+func _country_font_sizes(definition: Dictionary, zoom: float = 1.0) -> Array[int]:
+	var first_size := _font_size(definition, zoom)
 	var minimum_size := mini(first_size, 10)
 	var sizes: Array[int] = [first_size]
 	var next_size := first_size
@@ -491,6 +500,17 @@ func _country_font_sizes(definition: Dictionary) -> Array[int]:
 		next_size = maxi(minimum_size, next_size - 2)
 		if not sizes.has(next_size):
 			sizes.append(next_size)
+	return sizes
+
+
+func _country_placement_font_sizes(definition: Dictionary) -> Array[int]:
+	var maximum_size := _font_size(definition, Style.COUNTRY_DETAIL_ENTER_ZOOM + 2.0)
+	var minimum_size := mini(maximum_size, 10)
+	var sizes: Array[int] = []
+	for font_size in range(maximum_size, minimum_size - 1, -2):
+		sizes.append(font_size)
+	if sizes.is_empty() or sizes[-1] != minimum_size:
+		sizes.append(minimum_size)
 	return sizes
 
 
@@ -521,6 +541,21 @@ func _country_contains_rect(rect: Rect2, country_id: String) -> bool:
 		return false
 	return _country_contains_map_rect(_camera.screen_to_map(rect.get_center()), rect.size,
 		country_id, _get_zoom())
+
+
+func _region_contains_rect(rect: Rect2, region_id: String) -> bool:
+	if _hit_tester == null or _camera == null or region_id.is_empty():
+		return true
+	var inner_rect := rect.grow(-2.0)
+	if not inner_rect.has_area():
+		return false
+	var sample_points := [inner_rect.get_center(), inner_rect.position,
+		Vector2(inner_rect.end.x, inner_rect.position.y), inner_rect.end,
+		Vector2(inner_rect.position.x, inner_rect.end.y)]
+	for screen_point: Vector2 in sample_points:
+		if not _hit_tester.is_position_in_region(region_id, _camera.screen_to_map(screen_point)):
+			return false
+	return true
 
 
 func _country_contains_map_rect(map_center: Vector2, screen_size: Vector2,
@@ -612,7 +647,7 @@ func _build_country_map_placements(definition: Dictionary, label: Label,
 			"minimum_scale": base_scale * Style.COUNTRY_DETAIL_ENTER_ZOOM,
 			"maximum_scale": maximum_scale},
 	]
-	for font_size in _country_font_sizes(definition):
+	for font_size in _country_placement_font_sizes(definition):
 		var screen_size := _measure_text("country", label.text, font_size).max(label.size)
 		var placements: Array[Dictionary] = []
 		for zoom_definition: Dictionary in placement_zooms:

@@ -1,8 +1,8 @@
 extends RefCounted
 
 ## Hysteretic thresholds are measured in MapCameraState.zoom multiples.
-const COUNTRY_ENTER_ZOOM := 1.45
-const COUNTRY_EXIT_ZOOM := 1.65
+const COUNTRY_ENTER_ZOOM := 2.85
+const COUNTRY_EXIT_ZOOM := 3.15
 const LOD1_ENTER_ZOOM := 4.0
 const LOD0_RETURN_ZOOM := 3.5
 const LOD2_ENTER_ZOOM := 8.0
