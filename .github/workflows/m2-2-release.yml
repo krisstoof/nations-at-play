@@ -1,0 +1,108 @@
+name: Publish M2.2 Windows release
+on:
+  push:
+    branches: [release/m2.2-v0.1.2]
+    paths: [.github/workflows/m2-2-release.yml]
+permissions:
+  contents: read
+concurrency:
+  group: release-m2-2-v0-1-2
+  cancel-in-progress: false
+env:
+  VERSION: v0.1.2
+  SOURCE: 1e5eb2f85d455f4f553cd1adbffa9f932855cea0
+jobs:
+  # Reuse the exact artifact built and fully tested in run 51119969362.
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-v0.1.2
+          run-id: 51119969362
+          github-token: ${{ github.token }}
+      - name: Verify exact ZIP and start menu and gameplay separately
+        shell: pwsh
+        run: |
+          $zip = "Nations-at-Play-v0.1.2-windows-x64.zip"
+          $hash = (Get-FileHash $zip).Hash.ToLower()
+          if ($hash -ne "f0ed645f2edeb41c7300489210157f102be33a524b5408636dcda97436668df9" -or (Get-Content SHA256SUMS -Raw).Trim() -ne "$hash  $zip") { throw "checksum" }
+          Write-Host "Verified SHA256 $hash"
+          Expand-Archive $zip game
+          Set-Location game
+          if ((Get-Content BUILD.txt)[1] -ne $env:SOURCE) { throw "wrong build" }
+          function Test-GameStartup($name, $expectMap) {
+            $log = Join-Path $PWD "$name.log"
+            $arguments = "--headless --quit-after 120 --log-file `"$log`""
+            $p = Start-Process .\NationsAtPlay.exe -ArgumentList $arguments -PassThru -Wait
+            if (!(Test-Path $log)) { throw "$name log missing" }
+            Get-Content $log
+            if ($p.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'Godot Engine') -or (Select-String -Path $log -Pattern 'SCRIPT ERROR:|^ERROR:|Dane ludnościowe są niedostępne')) { throw "$name smoke failed" }
+            if ($expectMap -and !(Select-String -Path $log -Pattern 'Map load:')) { throw "Gameplay scene did not load the map" }
+          }
+          Test-GameStartup "menu" $false
+          # Godot release templates disallow command-line scene path overrides.
+          # Use a documented project-settings override only in the extracted test copy.
+          try {
+            Set-Content -Path override.cfg -Encoding ascii -Value @('[application]', 'run/main_scene="res://scenes/main.tscn"')
+            Test-GameStartup "campaign" $true
+          } finally {
+            Remove-Item override.cfg -ErrorAction SilentlyContinue
+          }
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-v0.1.2
+          run-id: 51119969362
+          github-token: ${{ github.token }}
+      - name: Publish verified Windows archive and exact source tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          archive="Nations-at-Play-$VERSION-windows-x64.zip"
+          sha256sum -c SHA256SUMS
+          test "$(sha256sum "$archive" | cut -d " " -f 1)" = "f0ed645f2edeb41c7300489210157f102be33a524b5408636dcda97436668df9"
+          test "$(unzip -p "$archive" BUILD.txt | sed -n 2p)" = "$SOURCE"
+          tags=$(gh api repos/$GH_REPO/git/matching-refs/tags/$VERSION --jq '.[].ref')
+          if grep -Fxq "refs/tags/$VERSION" <<< "$tags"; then echo "Tag already exists; refusing to replace."; exit 1; fi
+          if gh release view "$VERSION" >/dev/null 2>&1; then echo "Release already exists; refusing to replace."; exit 1; fi
+          cat > notes.md <<'END'
+          ## M2.2 · Przebudowa interfejsu i stabilizacja kampanii
+
+          - #117, #149: trzy prędkości (1, 3 i 7 dni/s), jawny stan pauzy i wybranego tempa, nowe rozmieszczenie kontrolek i skali mapy.
+          - #118, #119: zwijane sekcje informacji o województwie, osobne okno akcji i centralna lista aktywnych inwestycji.
+          - #120, #147: polskie nazwy państw, czytelniejsze etykiety, poziomy szczegółowości mapy i optymalizacja jej renderowania.
+          - #148: poprawione warstwowanie HUD i obrysu zaznaczenia, zachowanie wyboru przy zamykaniu panelu.
+          - #85, #86, #87: menu startowe i pauzy, lista zapisów kampanii, ustawienia grafiki, mapy, sterowania i automatycznych pauz.
+          - #144, #145, #146: poprawki zapisywania i wychodzenia, comiesięcznych autozapisów z rotacją oraz stabilności przy wielu inwestycjach.
+
+          ### Uruchomienie na Windows x64
+          Pobierz **Nations-at-Play-v0.1.2-windows-x64.zip**, rozpakuj do nowego folderu i uruchom **NationsAtPlay.exe**. Pozostaw EXE i PCK razem. Godot nie jest wymagany. Paczka jest niepodpisana; suma SHA-256 znajduje się w SHA256SUMS.
+
+          ### Zakres, zapisy i ograniczenia
+          - Kampania obejmuje 16 województw Polski; mapa pokazuje również państwa Europy i stolice. Rozgrywka wielopaństwowa pozostaje zakresem M3.
+          - Model gospodarki i inwestycji nadal jest uproszczony. Rozszerzenie grywalności Polski jest celem M2.3.
+          - Przed aktualizacją zachowaj kopię wcześniejszych zapisów. Zmiany w autozapisach i zapisywaniu kampanii przeszły testy regresji; zalecany jest również osobisty test wznowienia kampanii.
+          - Przeprowadzono automatyczne zestawy regresji, benchmarki, kontrolę spakowanej mapy i test uruchomienia EXE na Windows w trybie headless. Nie zastępują one osobistego playtestu i pełnego profilowania różnych konfiguracji sprzętowych (#28).
+
+          Godot 4.8 stable · 1e5eb2f85d455f4f553cd1adbffa9f932855cea0
+          Granice PRG 2025 i Natural Earth 5.1.1; ludność GUS na 31.12.2024. [Źródła i opracowanie](https://github.com/krisstoof/nations-at-play/blob/v0.1.2/ATTRIBUTIONS.md) · [Plan wydań](https://github.com/krisstoof/nations-at-play/issues/52)
+          END
+          printf '\n[Kompilacja i pełne testy](https://github.com/krisstoof/nations-at-play/actions/runs/51119969362)\n' >> notes.md
+          printf '\n[Weryfikacja Windows i publikacja](https://github.com/%s/actions/runs/%s)\n' "$GH_REPO" "$GITHUB_RUN_ID" >> notes.md
+          gh release create "$VERSION" --target "$SOURCE" --title "Nations at Play v0.1.2 – Polska (M2.2)" --notes-file notes.md "$archive" SHA256SUMS
+          test "$(gh api repos/$GH_REPO/commits/$VERSION --jq .sha)" = "$SOURCE"
+          gh release view "$VERSION" --json url,isDraft,tagName,assets --jq '{url,isDraft,tagName,files:[.assets[]|{name,size,digest}]}'
