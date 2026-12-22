@@ -1,0 +1,194 @@
+name: Publish M2.2 Windows release
+on:
+  push:
+    branches: [release/m2.2-v0.1.2]
+    paths: [.github/workflows/m2-2-release.yml]
+permissions:
+  contents: read
+concurrency:
+  group: release-m2-2-v0-1-2
+  cancel-in-progress: false
+env:
+  VERSION: v0.1.2
+  SOURCE: 1e5eb2f85d455f4f553cd1adbffa9f932855cea0
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: 1e5eb2f85d455f4f553cd1adbffa9f932855cea0
+      - name: Verify source
+        run: test "$(git rev-parse HEAD)" = "$SOURCE"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/gis/requirements.txt
+      - run: python -m pip install -r tools/gis/requirements.txt
+      - uses: actions/cache@v5
+        with:
+          path: data/raw/prg-pl-2025.zip
+          key: prg-v1-${{ hashFiles('data/manifests/prg-pl-2025.json') }}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            data/raw/ne_10m_admin_0_countries.zip
+            data/raw/ne_10m_populated_places.zip
+          key: ne-v1-${{ hashFiles('data/manifests/natural-earth-europe-5.1.1.json', 'tools/gis/export_europe_capitals.py') }}
+      - name: Build verified Poland and Europe game map
+        run: |
+          set -euo pipefail
+          python tools/gis/import_prg.py --download --adm1-only
+          countries=data/raw/ne_10m_admin_0_countries.zip
+          places=data/raw/ne_10m_populated_places.zip
+          if [[ -f "$countries" ]]; then
+            python tools/gis/import_europe.py --archive "$countries"
+          else
+            python tools/gis/import_europe.py --download
+          fi
+          if [[ ! -f "$places" ]]; then
+            curl -fsSL --retry 3 https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip -o "$places"
+          fi
+          python tools/gis/export_europe_capitals.py "$places" --output "$RUNNER_TEMP/national_capitals.json"
+          cmp "$RUNNER_TEMP/national_capitals.json" data/europe/national_capitals.json
+          python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
+          echo "EUROPE_ARCHIVE=$GITHUB_WORKSPACE/data/raw/ne_10m_admin_0_countries.zip" >> "$GITHUB_ENV"
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/editor.zip
+            ${{ runner.temp }}/templates.tpz
+          key: godot-4.8-stable-linux-x86_64-v1
+      - name: Install verified Godot 4.8
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          test -f editor.zip || curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o editor.zip
+          echo 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  editor.zip' | sha256sum -c
+          unzip -q editor.zip
+          mkdir -p bin
+          install -m755 Godot_v4.8-stable_linux.x86_64 bin/godot
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          test -f templates.tpz || curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz -o templates.tpz
+          echo 'b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78  templates.tpz' | sha256sum -c
+          unzip -q templates.tpz -d "$RUNNER_TEMP"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv "$RUNNER_TEMP/templates" "$HOME/.local/share/godot/export_templates/4.8.stable"
+      - name: Run game regression suites and benchmarks
+        run: |
+          set -euo pipefail
+          python -u tools/run_tests.py --include-generated --benchmarks | tee "$RUNNER_TEMP/nap-tests.log"
+          grep -Ex 'Summary: PASS [1-9][0-9]* \| FAIL 0 \| SKIP 0' "$RUNNER_TEMP/nap-tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Import, export Windows and verify PCK
+        run: |
+          set -euo pipefail
+          check() {
+            godot --headless --path . "$@" 2>&1 | tee "$RUNNER_TEMP/godot.log"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$RUNNER_TEMP/godot.log"; then exit 1; fi
+          }
+          cp tools/release/windows.cfg export_presets.cfg
+          check --editor --import --quit
+          mkdir -p "$RUNNER_TEMP/game"
+          check --export-release "Windows Desktop" "$RUNNER_TEMP/game/NationsAtPlay.exe"
+          test -s "$RUNNER_TEMP/game/NationsAtPlay.exe"
+          test -s "$RUNNER_TEMP/game/NationsAtPlay.pck"
+          cd "$RUNNER_TEMP/game"
+          godot --headless --main-pack NationsAtPlay.pck --script "$GITHUB_WORKSPACE/tests/exported_pck_probe.gd" 2>&1 | tee "$RUNNER_TEMP/pck-probe.log"
+          grep -Fx 'PCK VERIFY: PASS EPSG:3035 | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible' "$RUNNER_TEMP/pck-probe.log"
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$RUNNER_TEMP/pck-probe.log"; then exit 1; fi
+      - name: Package release, provenance and checksum
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/game"
+          cp ATTRIBUTIONS.md THIRD_PARTY_NOTICES.md "$dest"
+          mkdir -p "$dest/third_party/certifi"
+          cp third_party/certifi/LICENSE "$dest/third_party/certifi/LICENSE"
+          for file in LICENSE.txt AUTHORS.md COPYRIGHT.txt; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/godotengine/godot/4.8-stable/$file" -o "$dest/GODOT-$file"
+          done
+          printf '%s\n' "$VERSION" "$SOURCE" "Godot 4.8 stable | Windows x64 | PRG 2025 ADM1 + Natural Earth 5.1.1" > "$dest/BUILD.txt"
+          mkdir -p dist
+          archive="Nations-at-Play-$VERSION-windows-x64.zip"
+          (cd "$dest" && zip -qr "$GITHUB_WORKSPACE/dist/$archive" .)
+          cd dist
+          unzip -tq "$archive"
+          sha256sum "$archive" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-v0.1.2
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+  verify:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-v0.1.2
+      - name: Verify exact ZIP and start exported Windows game
+        shell: pwsh
+        run: |
+          $zip = "Nations-at-Play-v0.1.2-windows-x64.zip"
+          $hash = (Get-FileHash $zip).Hash.ToLower()
+          if ((Get-Content SHA256SUMS -Raw).Trim() -ne "$hash  $zip") { throw "checksum" }
+          Write-Host "Verified SHA256 $hash"
+          Expand-Archive $zip game
+          Set-Location game
+          if ((Get-Content BUILD.txt)[1] -ne $env:SOURCE) { throw "wrong build" }
+          $log = Join-Path $PWD 'smoke.log'
+          $p = Start-Process .\NationsAtPlay.exe -ArgumentList "--headless --quit-after 120 --log-file `"$log`"" -PassThru -Wait
+          Get-Content $log
+          if ($p.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'Map load:') -or (Select-String -Path $log -Pattern 'SCRIPT ERROR:|^ERROR:|Dane ludnościowe są niedostępne')) { throw "Windows smoke failed" }
+  publish:
+    needs: [build, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-v0.1.2
+      - name: Publish verified Windows archive and exact source tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          archive="Nations-at-Play-$VERSION-windows-x64.zip"
+          sha256sum -c SHA256SUMS
+          test "$(unzip -p "$archive" BUILD.txt | sed -n 2p)" = "$SOURCE"
+          tags=$(gh api repos/$GH_REPO/git/matching-refs/tags/$VERSION --jq '.[].ref')
+          if grep -Fxq "refs/tags/$VERSION" <<< "$tags"; then echo "Tag already exists; refusing to replace."; exit 1; fi
+          if gh release view "$VERSION" >/dev/null 2>&1; then echo "Release already exists; refusing to replace."; exit 1; fi
+          cat > notes.md <<'END'
+          ## M2.2 · Przebudowa interfejsu i stabilizacja kampanii
+
+          - #117, #149: trzy prędkości (1, 3 i 7 dni/s), jawny stan pauzy i wybranego tempa, nowe rozmieszczenie kontrolek i skali mapy.
+          - #118, #119: zwijane sekcje informacji o województwie, osobne okno akcji i centralna lista aktywnych inwestycji.
+          - #120, #147: polskie nazwy państw, czytelniejsze etykiety, poziomy szczegółowości mapy i optymalizacja jej renderowania.
+          - #148: poprawione warstwowanie HUD i obrysu zaznaczenia, zachowanie wyboru przy zamykaniu panelu.
+          - #85, #86, #87: menu startowe i pauzy, lista zapisów kampanii, ustawienia grafiki, mapy, sterowania i automatycznych pauz.
+          - #144, #145, #146: poprawki zapisywania i wychodzenia, comiesięcznych autozapisów z rotacją oraz stabilności przy wielu inwestycjach.
+
+          ### Uruchomienie na Windows x64
+          Pobierz **Nations-at-Play-v0.1.2-windows-x64.zip**, rozpakuj do nowego folderu i uruchom **NationsAtPlay.exe**. Pozostaw EXE i PCK razem. Godot nie jest wymagany. Paczka jest niepodpisana; suma SHA-256 znajduje się w SHA256SUMS.
+
+          ### Zakres, zapisy i ograniczenia
+          - Kampania obejmuje 16 województw Polski; mapa pokazuje również państwa Europy i stolice. Rozgrywka wielopaństwowa pozostaje zakresem M3.
+          - Model gospodarki i inwestycji nadal jest uproszczony. Rozszerzenie grywalności Polski jest celem M2.3.
+          - Przed aktualizacją zachowaj kopię wcześniejszych zapisów. Zmiany w autozapisach i zapisywaniu kampanii przeszły testy regresji; zalecany jest również osobisty test wznowienia kampanii.
+          - Przeprowadzono automatyczne zestawy regresji, benchmarki, kontrolę spakowanej mapy i test uruchomienia EXE na Windows w trybie headless. Nie zastępują one osobistego playtestu i pełnego profilowania różnych konfiguracji sprzętowych (#28).
+
+          Godot 4.8 stable · 1e5eb2f85d455f4f553cd1adbffa9f932855cea0
+          Granice PRG 2025 i Natural Earth 5.1.1; ludność GUS na 31.12.2024. [Źródła i opracowanie](https://github.com/krisstoof/nations-at-play/blob/v0.1.2/ATTRIBUTIONS.md) · [Plan wydań](https://github.com/krisstoof/nations-at-play/issues/52)
+          END
+          printf '\n[Kompilacja i testy](https://github.com/%s/actions/runs/%s)\n' "$GH_REPO" "$GITHUB_RUN_ID" >> notes.md
+          gh release create "$VERSION" --target "$SOURCE" --title "Nations at Play v0.1.2 – Polska (M2.2)" --notes-file notes.md "$archive" SHA256SUMS
+          test "$(gh api repos/$GH_REPO/commits/$VERSION --jq .sha)" = "$SOURCE"
+          gh release view "$VERSION" --json url,isDraft,tagName,assets --jq '{url,isDraft,tagName,files:[.assets[]|{name,size,digest}]}'
