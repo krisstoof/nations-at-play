@@ -538,6 +538,16 @@ func _test_semantic_rejections() -> void:
 	check(repository.save_document("quicksave", monthly_base).success
 		and service.prepare_load("quicksave", monthly, compatibility).success,
 		"valid nullable migration fields survive save and restore validation")
+	var earlier_v2_document: Dictionary = monthly_base.duplicate(true)
+	for region_id in earlier_v2_document.payload.simulation.last_month_summary.migration.regions:
+		var earlier_v2_row: Dictionary = earlier_v2_document.payload.simulation.last_month_summary.migration.regions[region_id]
+		earlier_v2_row.erase("spontaneous_compatible_destination_count")
+		earlier_v2_row.erase("spontaneous_sampled_incoming_source_count")
+	var earlier_v2_service := Service.new()
+	earlier_v2_service.repository = Repository.new(test_dir.path_join("earlier_v2_diagnostics"))
+	check(earlier_v2_service.repository.save_document("slot_01", earlier_v2_document).success
+		and earlier_v2_service.prepare_load("slot_01", monthly, compatibility).success,
+		"older v2 migration reports without optional sample diagnostics remain loadable")
 	var migration_cases: Array[Dictionary] = []
 	var bad_country_id := monthly_base.duplicate(true)
 	bad_country_id.payload.simulation.last_month_summary.migration.country.country_id = "X"
@@ -570,6 +580,12 @@ func _test_semantic_rejections() -> void:
 	var bad_spontaneous_range := monthly_base.duplicate(true)
 	bad_spontaneous_range.payload.simulation.migration_config.spontaneous_min_bps = 3
 	migration_cases.append({"document": bad_spontaneous_range, "name": "invalid saved spontaneous rate range"})
+	var bad_sample_count := monthly_base.duplicate(true)
+	var bad_sample_region: Dictionary = bad_sample_count.payload.simulation.last_month_summary.migration.regions.R00
+	bad_sample_region["spontaneous_sampled_incoming_source_count"] = \
+		bad_sample_region.spontaneous_potential_incoming_source_count + 1
+	migration_cases.append({"document": bad_sample_count,
+		"name": "sampled incoming sources exceed spontaneous source candidates"})
 	for index in migration_cases.size():
 		var case_dir := test_dir.path_join("migration_case_%d" % index)
 		var case_service := Service.new()

@@ -793,6 +793,11 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 			"spontaneous_potential_outflow_people", "spontaneous_remaining_outflow_capacity_people",
 			"spontaneous_eligible_destination_count", "spontaneous_available_destination_capacity_people",
 			"spontaneous_eligible_incoming_source_count", "spontaneous_potential_incoming_source_count"]
+		var explanation_diagnostic_keys := ["spontaneous_compatible_destination_count",
+			"spontaneous_sampled_incoming_source_count"]
+		var has_explanation_diagnostics := false
+		for key in explanation_diagnostic_keys:
+			has_explanation_diagnostics = has_explanation_diagnostics or row.has(key)
 		if has_breakdown:
 			diagnostic_keys.append_array(["spontaneous_rate_bps", "spontaneous_potential_outflow_people",
 				"spontaneous_remaining_outflow_capacity_people", "spontaneous_eligible_destination_count",
@@ -807,6 +812,8 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 				or attractiveness_score > 100:
 			return false
 		if has_breakdown and not row.has_all(breakdown_keys):
+			return false
+		if has_breakdown and has_explanation_diagnostics and not row.has_all(explanation_diagnostic_keys):
 			return false
 		if has_diagnostics and not row.has_all(diagnostic_keys):
 			return false
@@ -880,6 +887,15 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 						or row.spontaneous_available_destination_capacity_people > \
 						row.opening_available_housing_people):
 					return false
+				if has_explanation_diagnostics:
+					for key in explanation_diagnostic_keys:
+						if not row[key] is int or row[key] < 0:
+							return false
+					if row.spontaneous_eligible_destination_count > \
+							row.spontaneous_compatible_destination_count \
+							or row.spontaneous_sampled_incoming_source_count > \
+							row.spontaneous_potential_incoming_source_count:
+						return false
 			var opening_sum := _checked_add(opening, row.opening_population)
 			var closing_sum := _checked_add(closing, row.closing_population)
 			if not opening_sum.success or not closing_sum.success:
@@ -900,6 +916,10 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 						return false
 			if has_breakdown:
 				for key in breakdown_keys:
+					if row[key] != null:
+						return false
+			if has_breakdown and has_explanation_diagnostics:
+				for key in explanation_diagnostic_keys:
 					if row[key] != null:
 						return false
 			unknown_count += 1

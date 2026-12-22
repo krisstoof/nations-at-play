@@ -578,9 +578,11 @@ func test_zero_migration_diagnosis_reproduction() -> void:
 				"spontaneous_incoming_people", "spontaneous_outgoing_people", "spontaneous_net_migration",
 				"spontaneous_rate_bps", "spontaneous_potential_outflow_people",
 				"spontaneous_remaining_outflow_capacity_people", "spontaneous_eligible_destination_count",
+				"spontaneous_compatible_destination_count",
 				"spontaneous_available_destination_capacity_people",
 				"spontaneous_eligible_incoming_source_count",
-				"spontaneous_potential_incoming_source_count"]:
+				"spontaneous_potential_incoming_source_count",
+				"spontaneous_sampled_incoming_source_count"]:
 			legacy_regions[region_id].erase(key)
 	var legacy_engine := make_engine(populations, infrastructure, "2026-01-01", housing)
 	check(legacy_engine.restore_save_state(legacy_state) == OK,
@@ -605,6 +607,84 @@ func test_zero_migration_diagnosis_reproduction() -> void:
 	check(empty_region_explanation.message.contains("region nie miał mieszkańców")
 		and not empty_region_explanation.message.contains("nie było atrakcyjniejszego regionu"),
 		"zero population is not misattributed to a missing attractive destination")
+
+
+func test_zero_migration_component_diagnostics() -> void:
+	var no_economic_targets := make_engine([1_000_000, 1_000_000], {"R0": 25, "R1": 25},
+		"2026-03-01", {}, disabled_migration_config())
+	var no_targets_close := close_month(no_economic_targets)
+	var no_targets_explanation := Planner.explain_region(no_targets_close.month_summary, "R0")
+	check(no_targets_explanation.message.contains("brak kwalifikującego się atrakcyjniejszego celu")
+		and not no_targets_explanation.message.contains("limit ekonomiczny i proporcja dni dały 0"),
+		"missing economic destinations are diagnosed before the zero outflow limit")
+
+	var no_source_capacity_config := MigrationConfig.defaults()
+	no_source_capacity_config["max_monthly_outflow_bps"] = 0
+	var no_source_capacity := make_engine([1_000_000, 1_000_000], {"R0": 25, "R1": 25},
+		"2026-03-01", {"R0": 1_000_000, "R1": 1_020_000}, no_source_capacity_config)
+	var no_source_capacity_close := close_month(no_source_capacity)
+	var capacity_explanation := Planner.explain_region(no_source_capacity_close.month_summary, "R0")
+	check(capacity_explanation.message.contains("zdolność odpływu źródła")
+		and capacity_explanation.message.contains("cel nie miał wolnych miejsc"),
+		"source outflow capacity and this region's capacity as a destination are diagnosed separately")
+
+	var sample_snapshots: Array[Dictionary] = [{"region_id": "SOURCE", "country_id": "T",
+		"population_known": true, "population": 1_000_000, "housing_capacity_people": 1_000_000,
+		"infrastructure_index": 25, "workforce_known": false,
+		"workforce_capacity": 0, "reserved_workforce": 0}]
+	for index in 9:
+		sample_snapshots.append({"region_id": "TARGET-%02d" % index, "country_id": "T",
+			"population_known": true, "population": 0, "housing_capacity_people": 10_000,
+			"infrastructure_index": 25, "workforce_known": false,
+			"workforce_capacity": 0, "reserved_workforce": 0})
+	var sample_plan := Planner.plan(sample_snapshots, MigrationConfig.defaults(),
+		31, 31, "sample-diagnostic-test", "2026-03")
+	var unselected_target_id := ""
+	for target_index in 9:
+		var target_id := "TARGET-%02d" % target_index
+		var target_row: Dictionary = sample_plan.regions[target_id]
+		if target_row.get("spontaneous_sampled_incoming_source_count", -1) == 0:
+			unselected_target_id = target_id
+			break
+	var sample_summary := {"period_start_date": "2026-03-01", "end_date": "2026-03-31",
+		"migration": {"schema_version": sample_plan.schema_version,
+			"country": sample_plan.country, "regions": sample_plan.regions, "flows": sample_plan.flows}}
+	var unselected_explanation := Planner.explain_region(sample_summary, unselected_target_id) \
+		if not unselected_target_id.is_empty() else {"message": ""}
+	check(not unselected_target_id.is_empty()
+		and unselected_explanation.message.contains("żadne źródło nie wybrało tego celu do próbki 8 regionów")
+		and not unselected_explanation.message.contains("konkurencja o pojemność"),
+		"a destination outside every eight-region sample is not blamed on capacity competition")
+	var selected_target_id := ""
+	for target_index in 9:
+		var target_id := "TARGET-%02d" % target_index
+		if sample_plan.regions[target_id].get("spontaneous_sampled_incoming_source_count", 0) > 0:
+			selected_target_id = target_id
+			break
+	if not selected_target_id.is_empty():
+		var selected_without_flow := sample_summary.duplicate(true)
+		var selected_row: Dictionary = selected_without_flow.migration.regions[selected_target_id]
+		selected_row.incoming_people = 0
+		selected_row.outgoing_people = 0
+		selected_row.net_migration = 0
+		selected_row.economic_incoming_people = 0
+		selected_row.economic_outgoing_people = 0
+		selected_row.economic_net_migration = 0
+		selected_row.spontaneous_incoming_people = 0
+		selected_row.spontaneous_outgoing_people = 0
+		selected_row.spontaneous_net_migration = 0
+		var selected_explanation := Planner.explain_region(selected_without_flow, selected_target_id)
+		check(selected_explanation.message.contains("brak danych o przyczynie")
+			and not selected_explanation.message.contains("konkurencja o pojemność"),
+			"a sampled target with no recorded inflow is reported as an unknown cause")
+	if not unselected_target_id.is_empty():
+		var missing_sample_data := sample_summary.duplicate(true)
+		missing_sample_data.migration.regions[unselected_target_id].erase(
+			"spontaneous_sampled_incoming_source_count")
+		var unknown_sample_explanation := Planner.explain_region(missing_sample_data, unselected_target_id)
+		check(unknown_sample_explanation.message.contains("brak danych o próbce 8 celów")
+			and not unknown_sample_explanation.message.contains("konkurencja o pojemność"),
+			"reports without sample diagnostics state that the no-inflow cause is unknown")
 
 
 func test_boundaries_and_daily_behavior() -> void:
@@ -738,6 +818,7 @@ func _initialize() -> void:
 	test_month_boundary_investment_and_planner_edges()
 	test_spontaneous_migration()
 	test_zero_migration_diagnosis_reproduction()
+	test_zero_migration_component_diagnostics()
 	test_boundaries_and_daily_behavior()
 	test_atomicity_tax_timing_and_long_run()
 	print("Migration tests: %d passed, %d failed" % [passed, failed])

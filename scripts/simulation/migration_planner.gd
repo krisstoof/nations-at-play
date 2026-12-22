@@ -64,6 +64,7 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 	var potential_incoming_source_counts := {}
 	var spontaneous_incoming_source_counts := {}
 	var spontaneous_potential_incoming_source_counts := {}
+	var spontaneous_sampled_incoming_source_counts := {}
 	for id in known_ids:
 		outgoing_diagnostics[id] = {"eligible_destination_count": 0,
 			"potential_outflow_before_reserve_people": 0, "potential_outflow_people": 0,
@@ -71,11 +72,13 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 			"spontaneous_potential_outflow_people": 0,
 			"spontaneous_remaining_outflow_capacity_people": 0,
 			"spontaneous_eligible_destination_count": 0,
+			"spontaneous_compatible_destination_count": 0,
 			"spontaneous_available_destination_capacity_people": 0}
 		eligible_incoming_source_counts[id] = 0
 		potential_incoming_source_counts[id] = 0
 		spontaneous_incoming_source_counts[id] = 0
 		spontaneous_potential_incoming_source_counts[id] = 0
+		spontaneous_sampled_incoming_source_counts[id] = 0
 
 	var proposals: Array[Dictionary] = []
 	for source_id in known_ids:
@@ -160,11 +163,16 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 			spontaneous_capacity_by_target[target_id]
 
 	var spontaneous_target_groups := {}
+	var spontaneous_compatible_region_groups := {}
 	var spontaneous_target_indices := {}
 	var positive_source_counts_by_group := {}
 	for region_id in known_ids:
 		var region: Dictionary = by_id[region_id]
 		var group_key := _spontaneous_group_key(region.country_id, region.workforce_known)
+		if not spontaneous_compatible_region_groups.has(group_key):
+			spontaneous_compatible_region_groups[group_key] = []
+		var compatible_regions: Array = spontaneous_compatible_region_groups[group_key]
+		compatible_regions.append(region_id)
 		if region.population > 0:
 			positive_source_counts_by_group[group_key] = \
 				positive_source_counts_by_group.get(group_key, 0) + 1
@@ -182,9 +190,12 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 	for source_id in known_ids:
 		var source: Dictionary = by_id[source_id]
 		var source_diagnostics: Dictionary = outgoing_diagnostics[source_id]
+		var group_key := _spontaneous_group_key(source.country_id, source.workforce_known)
+		var compatible_region_ids: Array = spontaneous_compatible_region_groups.get(group_key, [])
+		source_diagnostics["spontaneous_compatible_destination_count"] = \
+			compatible_region_ids.size() - (1 if compatible_region_ids.has(source_id) else 0)
 		if source.population == 0:
 			continue
-		var group_key := _spontaneous_group_key(source.country_id, source.workforce_known)
 		var target_ids: Array = spontaneous_target_groups.get(group_key, [])
 		var source_has_open_capacity := spontaneous_target_indices.has(source_id)
 		var eligible_destination_count: int = target_ids.size() - (1 if source_has_open_capacity else 0)
@@ -252,6 +263,7 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 					target_index += 1
 				target_id = target_ids[target_index]
 			chosen_targets[target_id] = true
+			spontaneous_sampled_incoming_source_counts[target_id] += 1
 			var weighted_capacity: int = mini(spontaneous_capacity_by_target[target_id], potential)
 			var jitter: int = 500 + _stable_hash(["spontaneous-target-v1", scenario_id,
 				period_key, source_id, target_id]) % 501
@@ -276,7 +288,8 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 		return merged_flows
 	return _summarize(ids, known_ids, unknown_ids, by_id, merged_flows.flows,
 		outgoing_diagnostics, eligible_incoming_source_counts, potential_incoming_source_counts,
-		spontaneous_incoming_source_counts, spontaneous_potential_incoming_source_counts, config)
+		spontaneous_incoming_source_counts, spontaneous_potential_incoming_source_counts,
+		spontaneous_sampled_incoming_source_counts, config)
 
 
 static func _allocate_target_proposals(proposals: Array[Dictionary], by_id: Dictionary,
@@ -404,6 +417,7 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 		potential_incoming_source_counts: Dictionary,
 		spontaneous_incoming_source_counts: Dictionary,
 		spontaneous_potential_incoming_source_counts: Dictionary,
+		spontaneous_sampled_incoming_source_counts: Dictionary,
 		config: Dictionary) -> Dictionary:
 	var regional := {}
 	var total_population := 0
@@ -439,11 +453,15 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 				"spontaneous_remaining_outflow_capacity_people", 0),
 			"spontaneous_eligible_destination_count": diagnostics.get(
 				"spontaneous_eligible_destination_count", 0),
+			"spontaneous_compatible_destination_count": diagnostics.get(
+				"spontaneous_compatible_destination_count", 0),
 			"spontaneous_available_destination_capacity_people": diagnostics.get(
 				"spontaneous_available_destination_capacity_people", 0),
 			"spontaneous_eligible_incoming_source_count": spontaneous_incoming_source_counts.get(id, 0),
 			"spontaneous_potential_incoming_source_count": \
 				spontaneous_potential_incoming_source_counts.get(id, 0),
+			"spontaneous_sampled_incoming_source_count": \
+				spontaneous_sampled_incoming_source_counts.get(id, 0),
 			"workforce_capacity_delta": 0}
 	for id in unknown_ids:
 		var record: Dictionary = by_id[id]
@@ -461,9 +479,11 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 			"spontaneous_rate_bps": null, "spontaneous_potential_outflow_people": null,
 			"spontaneous_remaining_outflow_capacity_people": null,
 			"spontaneous_eligible_destination_count": null,
+			"spontaneous_compatible_destination_count": null,
 			"spontaneous_available_destination_capacity_people": null,
 			"spontaneous_eligible_incoming_source_count": null,
 			"spontaneous_potential_incoming_source_count": null,
+			"spontaneous_sampled_incoming_source_count": null,
 			"workforce_capacity_delta": 0}
 	for flow in flows:
 		var source: Dictionary = regional[flow.source_id]
@@ -715,44 +735,59 @@ static func _zero_migration_component_explanation(row: Dictionary,
 	var economic_reason := "brak przepływu ekonomicznego po zastosowaniu limitu i wolnych miejsc"
 	if row.get("opening_population", 0) == 0:
 		economic_reason = "region nie miał mieszkańców mogących się przemieścić"
+	elif row.get("eligible_destination_count", 0) == 0:
+		economic_reason = "brak kwalifikującego się atrakcyjniejszego celu z miejscami na początku okresu"
 	elif row.get("potential_outflow_people", 0) == 0:
 		if row.get("potential_outflow_before_reserve_people", 0) > 0:
 			economic_reason = "potencjał ekonomiczny zatrzymała rezerwa pracujących"
 		else:
 			economic_reason = "limit ekonomiczny i proporcja dni dały 0 potencjalnego odpływu"
-	elif row.get("eligible_destination_count", 0) == 0:
-		economic_reason = "brak atrakcyjniejszego celu z miejscami na początku okresu"
 	elif row.get("eligible_incoming_source_count", 0) == 0:
 		economic_reason = "żaden region nie mógł wysłać migracji ekonomicznej do tego celu"
 	elif row.get("potential_incoming_source_count", 0) == 0:
 		economic_reason = "kandydaci ekonomiczni nie mieli dodatniego odpływu po limicie i rezerwie"
 	var min_rate: int = country.spontaneous_min_bps
 	var max_rate: int = country.spontaneous_max_bps
-	var spontaneous_source_reason := "brak spontanicznego odpływu po wspólnym limicie i rezerwie"
+	var spontaneous_source_reason := "brak danych o przyczynie spontanicznego odpływu"
 	if row.get("opening_population", 0) == 0:
 		spontaneous_source_reason = "region nie miał mieszkańców mogących się przemieścić"
 	elif min_rate == 0 and max_rate == 0:
 		spontaneous_source_reason = "mechanizm był wyłączony w konfiguracji tego okresu"
-	elif row.get("spontaneous_rate_bps", 0) == 0:
+	elif not row.get("spontaneous_rate_bps") is int:
+		spontaneous_source_reason = "brak danych o deterministycznej stawce źródła"
+	elif row.spontaneous_rate_bps == 0:
 		spontaneous_source_reason = "deterministyczna stawka źródła wyniosła 0 bps w tym okresie"
-	elif row.get("spontaneous_eligible_destination_count", 0) == 0:
-		if row.get("spontaneous_available_destination_capacity_people", 0) <= 0:
-			spontaneous_source_reason = "brak miejsc po przyjęciu migracji ekonomicznej"
-		else:
-			spontaneous_source_reason = "brak zgodnego celu w tym samym państwie"
-	elif row.get("spontaneous_remaining_outflow_capacity_people", 0) == 0:
-		spontaneous_source_reason = "wspólny limit odpływu lub rezerwa pracujących nie pozostawiły zdolności"
-	elif row.get("spontaneous_potential_outflow_people", 0) == 0:
+	elif not row.get("spontaneous_remaining_outflow_capacity_people") is int:
+		spontaneous_source_reason = "brak danych o zdolności odpływu źródła po limicie i rezerwie"
+	elif row.spontaneous_remaining_outflow_capacity_people == 0:
+		spontaneous_source_reason = "zdolność odpływu źródła wyniosła 0 osób po wspólnym limicie i rezerwie"
+	elif not row.get("spontaneous_potential_outflow_people") is int:
+		spontaneous_source_reason = "brak danych o potencjalnym odpływie źródła"
+	elif row.spontaneous_potential_outflow_people == 0:
 		spontaneous_source_reason = "stawka i proporcja dni dały 0 osób po zaokrągleniu"
-	var spontaneous_target_reason := "brak spontanicznego napływu od zgodnych źródeł"
-	if row.get("spontaneous_available_destination_capacity_people", 0) <= 0:
-		spontaneous_target_reason = "brak miejsc po przyjęciu migracji ekonomicznej"
+	elif not row.get("spontaneous_compatible_destination_count") is int:
+		spontaneous_source_reason = "brak danych o zgodnych regionach docelowych"
+	elif row.spontaneous_compatible_destination_count == 0:
+		spontaneous_source_reason = "brak zgodnego regionu docelowego w tym państwie i typie danych o sile roboczej"
+	elif not row.get("spontaneous_eligible_destination_count") is int:
+		spontaneous_source_reason = "brak danych o wolnych miejscach w zgodnych regionach docelowych"
+	elif row.spontaneous_eligible_destination_count == 0:
+		spontaneous_source_reason = "zgodne regiony docelowe nie miały miejsc po alokacji ekonomicznej"
+	var spontaneous_target_reason := "brak danych o przyczynie zerowego spontanicznego napływu"
+	if not row.get("spontaneous_available_destination_capacity_people") is int:
+		spontaneous_target_reason = "brak danych o pojemności tego regionu jako celu"
+	elif row.spontaneous_available_destination_capacity_people <= 0:
+		spontaneous_target_reason = "cel nie miał wolnych miejsc po alokacji ekonomicznej"
 	elif row.get("spontaneous_eligible_incoming_source_count", 0) == 0:
-		spontaneous_target_reason = "żadne zgodne źródło nie miało dostępu do tego celu"
+		spontaneous_target_reason = "brak zgodnego źródła z mieszkańcami dla tego celu"
 	elif row.get("spontaneous_potential_incoming_source_count", 0) == 0:
 		spontaneous_target_reason = "zgodne źródła nie miały dodatniej stawki i odpływu w tym okresie"
+	elif not row.get("spontaneous_sampled_incoming_source_count") is int:
+		spontaneous_target_reason = "brak danych o próbce 8 celów; nie można ustalić przyczyny zerowego napływu"
+	elif row.spontaneous_sampled_incoming_source_count == 0:
+		spontaneous_target_reason = "żadne źródło nie wybrało tego celu do próbki 8 regionów"
 	else:
-		spontaneous_target_reason = "pozostałą pojemność podzielono między inne źródła"
+		spontaneous_target_reason = "brak danych o przyczynie: cel trafił do próbki 8 regionów, ale zapis nie wyjaśnia zerowego napływu"
 	return "Ekonomiczna: %s. Spontaniczna jako źródło: %s; jako cel: %s" \
 		% [economic_reason, spontaneous_source_reason, spontaneous_target_reason]
 
