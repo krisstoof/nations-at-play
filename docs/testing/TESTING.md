@@ -2,11 +2,29 @@
 
 ## Przed rozpoczęciem zadania
 
-W głównym katalogu projektu wykonaj `git fetch origin` i `git switch --no-track -c feat/22-europe origin/main` z nową nazwą gałęzi. Następnie uruchom `python tools/preflight.py --branch feat/22-europe` z tą samą nazwą. Skrypt sprawdza główny katalog roboczy Git, gałąź, zgodność HEAD z bazą, blokadę i dostęp do indeksu oraz lokalne zmiany. Opcja `--base` wskazuje lokalną bazę. Skrypt nie pobiera zmian.
+W głównym katalogu sprawdź `git status --short --branch --untracked-files=all`. Dla nowego zadania wybierz wolną nazwę i wykonaj jedno polecenie (przykład dla PowerShell).
+
+```powershell
+.\.venv\Scripts\python.exe tools/preflight.py --start --git-only --branch feat/161-zero-migration-diagnostics
+```
+
+`--start` sprawdza zdalny main i nazwę gałęzi. Gdy lokalny origin/main jest aktualny, pomija fetch. W przeciwnym razie pobiera main bez zapisu FETCH_HEAD. Tworzy i przełącza lokalną gałąź w tym samym katalogu, po czym potwierdza jej SHA. Nie publikuje zmian. Przy wznowieniu nie powtarzaj `--start`. Bez tej opcji preflight tylko sprawdza stan i wymaga HEAD równego bazie, domyślnie origin/main. Opcja `--git-only` pomija kontrolę środowiska do czasu testów. Przy błędzie po przełączeniu sprawdź aktywną gałąź przed ponowieniem.
 
 Po sprawdzeniu, że istniejące zmiany dotyczą innych plików, dodaj `--preserve-local-changes`. Skrypt wypisze ostrzeżenie i pozostawi je na miejscu. Opcja nie omija kontroli konfliktów, blokady ani gałęzi. Do commita włącz tylko pliki zadania. Nie twórz dodatkowej kopii projektu.
 
-Domyślnie sprawdza także Pythona, import bibliotek GIS i Godota 4.8 zgodnego z eksportem Windows. Przy pracy na lokalnych danych dodaj `--real`, aby wymagać czytelnego katalogu regionów i geometrii PRG. Do samej dokumentacji służy `--git-only`. Kod wyjścia 1 oznacza niespełniony warunek. Weryfikuj dane właściwymi testami.
+Domyślnie sprawdza także Pythona, import bibliotek GIS i Godota 4.8 zgodnego z eksportem Windows. Przy pracy na lokalnych danych dodaj `--real`, aby wymagać czytelnego katalogu regionów i geometrii PRG. Kod wyjścia 1 oznacza niespełniony warunek. Weryfikuj dane właściwymi testami.
+
+### Krótka weryfikacja w trakcie pracy
+
+W PowerShell użyj Pythona z projektu. Opcja `--suite` przyjmuje dokładną ścieżkę od katalogu głównego repozytorium. Przykład dla migracji i rankingu regionów
+
+```powershell
+.\.venv\Scripts\python.exe tools/run_tests.py --suite tests/simulation/run_migration_tests.gd --suite tests/ui/run_region_comparison_tests.gd
+```
+
+Jeden import obsługuje wszystkie wskazane zestawy. Błędna ścieżka, brak Godota lub nieudany import przerywają ten przebieg. Wynik `Focused result` obejmuje import i wybrane testy. Pomija uruchomienie sceny głównej, inne zestawy Godota i testy Pythona. Nie łącz `--suite` z `--real` ani `--benchmarks`. Po zmianach kodu wykonaj pełny przebieg bez `--suite`.
+
+Na Windows runner wybiera kolejno `--godot`, `GODOT_BIN`, program z `PATH` i standardową instalację Steam w Program Files (x86) lub Program Files. Preflight korzysta z tej samej funkcji bez argumentu `--godot`. Drukuje ścieżki narzędzi i nie tworzy próbnego pliku w `.git`. Uprawnienia do zapisu sprawdza Git przy operacjach wymagających zapisu.
 
 ### Czysty katalog po debugowaniu
 

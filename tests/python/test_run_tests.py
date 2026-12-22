@@ -12,6 +12,51 @@ from unittest import mock
 from tools import run_tests
 
 
+class TestAgentStartup(unittest.TestCase):
+    def test_windows_steam_fallback_and_precedence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            steam = Path(folder) / "Steam/steamapps/common/Godot Engine/godot.windows.opt.tools.64.exe"
+            steam.parent.mkdir(parents=True)
+            steam.touch()
+            with mock.patch.object(sys, "platform", "win32"), mock.patch.dict(
+                    os.environ, {"ProgramFiles(x86)": folder, "GODOT_BIN": ""}), mock.patch.object(
+                    run_tests.shutil, "which", return_value=None) as which:
+                self.assertEqual(run_tests.choose_godot(None), str(steam))
+                with self.assertRaises(FileNotFoundError):
+                    run_tests.choose_godot(str(steam.parent / "missing.exe"))
+                preferred = str(Path(folder) / "godot.exe")
+                which.return_value = preferred
+                self.assertEqual(run_tests.choose_godot(None), preferred)
+                os.environ["GODOT_BIN"] = str(steam)
+                self.assertEqual(run_tests.choose_godot(None), str(steam))
+
+    def test_unknown_or_incompatible_suite_fails_before_running(self):
+        for args in [["--suite", "missing.gd"], ["--suite", "a", "--real"],
+                     ["--suite", "a", "--benchmarks"]]:
+            with mock.patch.object(sys, "argv", ["run_tests.py", *args]), mock.patch.object(
+                    sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as exc:
+                run_tests.main()
+            self.assertEqual(exc.exception.code, 2)
+
+    def test_focused_run_checks_import_and_selected_suite_only(self):
+        suite = "tests/simulation/run_migration_tests.gd"
+        for results, code, labels in [
+            ([True, True], 0, ["Godot headless import", suite]),
+            ([True, False], 1, ["Godot headless import", suite]),
+            ([False], 1, ["Godot headless import"]),
+        ]:
+            with mock.patch.object(sys, "argv", ["run_tests.py", "--suite", suite, "--suite", suite]), \
+                    mock.patch.object(run_tests, "choose_godot", return_value="godot"), \
+                    mock.patch.object(run_tests, "command_version", return_value=("4.8.stable", None)), \
+                    mock.patch.object(run_tests, "copy_project"), \
+                    mock.patch.object(run_tests, "build_godot_environment", return_value={}), \
+                    mock.patch.object(run_tests, "run_process", side_effect=[("", ok) for ok in results]) as run, \
+                    redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(run_tests.main(), code)
+                self.assertEqual([call.args[0] for call in run.call_args_list], labels)
+                self.assertNotIn("Summary: PASS", output.getvalue())
+
+
 class TestRunnerDiagnostics(unittest.TestCase):
     def _run_text(self, text: str, *, windows_import: bool = False, exit_code: int = 0) -> tuple[str, bool]:
         temporary = tempfile.TemporaryDirectory()
