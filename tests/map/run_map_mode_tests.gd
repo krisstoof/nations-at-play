@@ -5,6 +5,8 @@ const GeometryReference = preload("res://scripts/domain/geography/geometry_refer
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
+const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 const PopulationLoader = preload("res://scripts/data/population_data_loader.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
@@ -72,6 +74,7 @@ var scene_selection_event_count := 0
 func _initialize() -> void:
 	classification_tests()
 	population_change_tests()
+	spontaneous_migration_map_test()
 	var catalog := _production_catalog()
 	var renderer := _renderer_for_catalog(catalog)
 	production_data_tests(catalog, renderer)
@@ -153,6 +156,51 @@ func population_change_tests() -> void:
 		pending = mode.prepare(renderer, reader)
 		check(pending.colors.A == pending.colors.D and pending.colors.A == PopulationChange.color_for(delta),
 			"equal changes remain classified, including an all zero month")
+	renderer.free()
+
+
+func spontaneous_migration_map_test() -> void:
+	var catalog := WorldCatalog.new()
+	catalog.add_country(Country.new("T", "Państwo testowe", "T"))
+	var renderer := FakeRenderer.new()
+	var active_ids: Array[String] = []
+	for index in 16:
+		var id := "M%02d" % index
+		active_ids.append(id)
+		var reference := GeometryReference.new("migration-map-fixture", id,
+			"EPSG:2180", "2025-01-01")
+		catalog.add_region(Region.new(id, id, "T", "T", 1, id, reference))
+		catalog.add_population_snapshot(PopulationSnapshot.new(id, 1_000_000,
+			"migration-map-fixture", "2024-12-31", true))
+		renderer.add_region(id, Color.WHITE)
+	var engine := SimulationEngine.new()
+	var settings := MigrationConfig.defaults()
+	check(engine.initialize(catalog, {"scenario_id": "map-migration-165", "country_id": "T",
+		"start_date": "2026-01-01", "admin_level": 1,
+		"infrastructure_index": 25, "expected_region_count": active_ids.size(),
+		"migration": settings}) == OK,
+		"spontaneous-map scenario initializes with 16 equal-attraction regions")
+	for _day in 31:
+		check(engine.step().success, "spontaneous-map month advances successfully")
+	var reader: Variant = engine.get_reader()
+	var prepared: Dictionary = PopulationChange.new().prepare(renderer, reader)
+	var positive := false
+	var negative := false
+	var net_total := 0
+	var labels_match: bool = prepared.get("ok", false)
+	for id in active_ids:
+		var row: Dictionary = reader.get_last_region_migration(id)
+		var delta: int = row.closing_population - row.opening_population
+		positive = positive or delta > 0
+		negative = negative or delta < 0
+		net_total += delta
+		labels_match = labels_match and prepared.get("labels", {}).get(id, {}).get("text", "") \
+			== PopulationChange.format_change(delta)
+	check(labels_match and prepared.legend.period.start_date == "2026-01-01"
+		and prepared.legend.period.end_date == "2026-01-31",
+		"population-change map displays the migration deltas and closed-month dates")
+	check(positive and negative and net_total == 0,
+		"map change values show regional gains and losses with exact national conservation")
 	renderer.free()
 
 

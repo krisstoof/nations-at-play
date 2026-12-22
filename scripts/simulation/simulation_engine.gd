@@ -71,8 +71,10 @@ func initialize(catalog, config: Dictionary) -> Error:
 		return ERR_INVALID_PARAMETER
 	var migration_values: Variant = config.get("migration", MigrationConfig.defaults())
 	var housing_overrides: Variant = config.get("housing_capacity_overrides", {})
-	if not migration_values is Dictionary or not MigrationConfig.is_valid(migration_values) \
-			or not housing_overrides is Dictionary:
+	var normalized_migration: Dictionary = {}
+	if migration_values is Dictionary:
+		normalized_migration = MigrationConfig.normalize(migration_values)
+	if normalized_migration.is_empty() or not housing_overrides is Dictionary:
 		return ERR_INVALID_PARAMETER
 	for override_id in housing_overrides:
 		if not override_id is String or not housing_overrides[override_id] is int \
@@ -81,7 +83,7 @@ func initialize(catalog, config: Dictionary) -> Error:
 	var result := Initializer.create(catalog, config)
 	if result.error != OK:
 		return result.error
-	var candidate_migration_config: Dictionary = migration_values.duplicate(true)
+	var candidate_migration_config: Dictionary = normalized_migration
 	var initialized_world = result.world
 	var active_ids: Array[String] = initialized_world.get_active_region_ids()
 	var demography := {}
@@ -459,10 +461,11 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		return ERR_INVALID_DATA
 	if _date_ordinal(current_date) - _date_ordinal(start_date) != step:
 		return ERR_INVALID_DATA
+	var normalized_migration_config: Dictionary = MigrationConfig.normalize(snapshot.migration_config)
 	if not snapshot.get("economy_config") is Dictionary \
 			or not EconomyConfig.is_valid(snapshot.economy_config) \
 			or not snapshot.get("migration_config") is Dictionary \
-			or not MigrationConfig.is_valid(snapshot.migration_config):
+			or normalized_migration_config.is_empty():
 		return ERR_INVALID_DATA
 	var finances: Variant = snapshot.get("month_finances")
 	var last_finances: Variant = snapshot.get("last_month_finances")
@@ -561,7 +564,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_month_regional_production = restored_monthly_state.regional_production.duplicate(true)
 	_month_completed_projects.assign(restored_monthly_state.completed_projects)
 	_economy_config = snapshot.economy_config.duplicate(true)
-	_migration_config = snapshot.migration_config.duplicate(true)
+	_migration_config = normalized_migration_config
 	_last_region_migration = {}
 	_last_country_migration = {}
 	if _last_month_summary.get("migration") is Dictionary:
@@ -728,6 +731,10 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 	var country: Dictionary = migration.country
 	var regions: Dictionary = migration.regions
 	var flows: Array = migration.flows
+	var report_schema: Variant = migration.get("schema_version", 1)
+	if not report_schema is int or report_schema < 1 or report_schema > MigrationPlanner.REPORT_SCHEMA_VERSION:
+		return false
+	var has_breakdown: bool = report_schema >= MigrationPlanner.REPORT_SCHEMA_VERSION
 	var country_id: Variant = country.get("country_id")
 	if not country_id is String or country_id != _country_id:
 		return false
@@ -736,14 +743,32 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 			"known_regions", "unknown_regions"]:
 		if not country.get(key) is int:
 			return false
+	var country_breakdown_keys := ["economic_incoming_people", "economic_outgoing_people",
+		"economic_net_migration", "spontaneous_incoming_people", "spontaneous_outgoing_people",
+		"spontaneous_net_migration", "spontaneous_min_bps", "spontaneous_max_bps"]
+	if has_breakdown:
+		if not country.has_all(country_breakdown_keys):
+			return false
+		for key in country_breakdown_keys:
+			if not country[key] is int:
+				return false
+		if country.spontaneous_min_bps < 0 or country.spontaneous_max_bps < country.spontaneous_min_bps \
+				or country.spontaneous_max_bps > MigrationConfig.BASIS_POINTS:
+			return false
 	if not country.get("data_complete") is bool or not country.get("year") is int \
 			or not country.get("month") is int or country.month < 1 or country.month > 12:
 		return false
 	var incoming := {}
 	var outgoing := {}
+	var economic_incoming_by_id := {}
+	var economic_outgoing_by_id := {}
+	var spontaneous_incoming_by_id := {}
+	var spontaneous_outgoing_by_id := {}
 	var workforce_incoming := {}
 	var workforce_outgoing := {}
 	var total_people := 0
+	var total_economic_people := 0
+	var total_spontaneous_people := 0
 	var total_in := 0
 	var total_out := 0
 	var opening := 0
@@ -762,12 +787,33 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 		var diagnostic_keys := ["opening_available_housing_people", "eligible_destination_count",
 			"potential_outflow_before_reserve_people", "potential_outflow_people",
 			"eligible_incoming_source_count", "potential_incoming_source_count"]
+		var breakdown_keys := ["economic_incoming_people", "economic_outgoing_people",
+			"economic_net_migration", "spontaneous_incoming_people", "spontaneous_outgoing_people",
+			"spontaneous_net_migration", "spontaneous_rate_bps",
+			"spontaneous_potential_outflow_people", "spontaneous_remaining_outflow_capacity_people",
+			"spontaneous_eligible_destination_count", "spontaneous_available_destination_capacity_people",
+			"spontaneous_eligible_incoming_source_count", "spontaneous_potential_incoming_source_count"]
+		var explanation_diagnostic_keys := ["spontaneous_compatible_destination_count",
+			"spontaneous_sampled_incoming_source_count"]
+		var has_explanation_diagnostics := false
+		for key in explanation_diagnostic_keys:
+			has_explanation_diagnostics = has_explanation_diagnostics or row.has(key)
+		if has_breakdown:
+			diagnostic_keys.append_array(["spontaneous_rate_bps", "spontaneous_potential_outflow_people",
+				"spontaneous_remaining_outflow_capacity_people", "spontaneous_eligible_destination_count",
+				"spontaneous_available_destination_capacity_people",
+				"spontaneous_eligible_incoming_source_count",
+				"spontaneous_potential_incoming_source_count"])
 		var has_diagnostics := false
 		for key in diagnostic_keys:
 			has_diagnostics = has_diagnostics or row.has(key)
 		if not row_id is String or row_id != id or not data_complete is bool \
 				or not attractiveness_score is int or attractiveness_score < 0 \
 				or attractiveness_score > 100:
+			return false
+		if has_breakdown and not row.has_all(breakdown_keys):
+			return false
+		if has_breakdown and has_explanation_diagnostics and not row.has_all(explanation_diagnostic_keys):
 			return false
 		if has_diagnostics and not row.has_all(diagnostic_keys):
 			return false
@@ -776,6 +822,10 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 				return false
 		incoming[id] = 0
 		outgoing[id] = 0
+		economic_incoming_by_id[id] = 0
+		economic_outgoing_by_id[id] = 0
+		spontaneous_incoming_by_id[id] = 0
+		spontaneous_outgoing_by_id[id] = 0
 		workforce_incoming[id] = 0
 		workforce_outgoing[id] = 0
 		if data_complete:
@@ -792,6 +842,28 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 					or expected_close.value != row.closing_population or expected_net.value != row.net_migration \
 					or available_housing != maxi(0, housing_capacity - row.closing_population):
 				return false
+			if has_breakdown:
+				for key in ["economic_incoming_people", "economic_outgoing_people",
+						"spontaneous_incoming_people", "spontaneous_outgoing_people"]:
+					if not row[key] is int or row[key] < 0:
+						return false
+				for key in ["economic_net_migration", "spontaneous_net_migration"]:
+					if not row[key] is int:
+						return false
+				var component_incoming := _checked_add(row.economic_incoming_people,
+					row.spontaneous_incoming_people)
+				var component_outgoing := _checked_add(row.economic_outgoing_people,
+					row.spontaneous_outgoing_people)
+				var component_net := _checked_add(row.economic_net_migration,
+					row.spontaneous_net_migration)
+				if not component_incoming.success or not component_outgoing.success \
+						or not component_net.success or component_incoming.value != row.incoming_people \
+						or component_outgoing.value != row.outgoing_people \
+						or component_net.value != row.net_migration \
+						or row.economic_net_migration != row.economic_incoming_people - row.economic_outgoing_people \
+						or row.spontaneous_net_migration != row.spontaneous_incoming_people \
+						- row.spontaneous_outgoing_people:
+					return false
 			if has_diagnostics:
 				for key in diagnostic_keys:
 					if not row[key] is int or row[key] < 0:
@@ -804,6 +876,26 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 						or row.potential_outflow_before_reserve_people > row.opening_population \
 						or row.potential_outflow_people > row.opening_population:
 					return false
+				if has_breakdown and (row.spontaneous_rate_bps < 0 \
+						or row.spontaneous_rate_bps > MigrationConfig.BASIS_POINTS \
+						or row.spontaneous_potential_outflow_people > row.spontaneous_remaining_outflow_capacity_people \
+						or row.spontaneous_remaining_outflow_capacity_people > row.opening_population \
+						or row.spontaneous_eligible_destination_count > active_ids.size() - 1 \
+						or row.spontaneous_eligible_incoming_source_count > active_ids.size() - 1 \
+						or row.spontaneous_potential_incoming_source_count > \
+						row.spontaneous_eligible_incoming_source_count \
+						or row.spontaneous_available_destination_capacity_people > \
+						row.opening_available_housing_people):
+					return false
+				if has_explanation_diagnostics:
+					for key in explanation_diagnostic_keys:
+						if not row[key] is int or row[key] < 0:
+							return false
+					if row.spontaneous_eligible_destination_count > \
+							row.spontaneous_compatible_destination_count \
+							or row.spontaneous_sampled_incoming_source_count > \
+							row.spontaneous_potential_incoming_source_count:
+						return false
 			var opening_sum := _checked_add(opening, row.opening_population)
 			var closing_sum := _checked_add(closing, row.closing_population)
 			if not opening_sum.success or not closing_sum.success:
@@ -822,7 +914,16 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 				for key in diagnostic_keys:
 					if row[key] != null:
 						return false
+			if has_breakdown:
+				for key in breakdown_keys:
+					if row[key] != null:
+						return false
+			if has_breakdown and has_explanation_diagnostics:
+				for key in explanation_diagnostic_keys:
+					if row[key] != null:
+						return false
 			unknown_count += 1
+	var seen_flow_pairs := {}
 	for flow in flows:
 		if not flow is Dictionary or not flow.get("source_id") is String \
 				or not flow.get("target_id") is String or not active_ids.has(flow.source_id) \
@@ -832,22 +933,54 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 			return false
 		var source_id: String = flow.source_id
 		var target_id: String = flow.target_id
+		var pair_key: String = JSON.stringify([source_id, target_id])
+		if seen_flow_pairs.has(pair_key):
+			return false
+		seen_flow_pairs[pair_key] = true
+		var flow_economic_people: int = 0
+		var flow_spontaneous_people: int = 0
+		if has_breakdown:
+			var economic_people: Variant = flow.get("economic_people")
+			var spontaneous_people: Variant = flow.get("spontaneous_people")
+			if not economic_people is int or economic_people < 0 \
+					or not spontaneous_people is int or spontaneous_people < 0:
+				return false
+			flow_economic_people = economic_people
+			flow_spontaneous_people = spontaneous_people
+			var component_total := _checked_add(flow_economic_people, flow_spontaneous_people)
+			if not component_total.success or component_total.value != flow.people:
+				return false
 		var out_sum := _checked_add(outgoing[source_id], flow.people)
 		var in_sum := _checked_add(incoming[target_id], flow.people)
+		var economic_out_sum := _checked_add(economic_outgoing_by_id[source_id], flow_economic_people)
+		var economic_in_sum := _checked_add(economic_incoming_by_id[target_id], flow_economic_people)
+		var spontaneous_out_sum := _checked_add(spontaneous_outgoing_by_id[source_id], flow_spontaneous_people)
+		var spontaneous_in_sum := _checked_add(spontaneous_incoming_by_id[target_id], flow_spontaneous_people)
 		var workforce_out_sum := _checked_add(workforce_outgoing[source_id], flow.workforce_capacity)
 		var workforce_in_sum := _checked_add(workforce_incoming[target_id], flow.workforce_capacity)
 		var people_sum := _checked_add(total_people, flow.people)
+		var economic_total_sum := _checked_add(total_economic_people, flow_economic_people)
+		var spontaneous_total_sum := _checked_add(total_spontaneous_people, flow_spontaneous_people)
 		var total_out_sum := _checked_add(total_out, flow.people)
 		var total_in_sum := _checked_add(total_in, flow.people)
-		if not out_sum.success or not in_sum.success or not workforce_out_sum.success \
+		if not out_sum.success or not in_sum.success or not economic_out_sum.success \
+				or not economic_in_sum.success or not spontaneous_out_sum.success \
+				or not spontaneous_in_sum.success or not workforce_out_sum.success \
 				or not workforce_in_sum.success or not people_sum.success \
+				or not economic_total_sum.success or not spontaneous_total_sum.success \
 				or not total_out_sum.success or not total_in_sum.success:
 			return false
 		outgoing[source_id] = out_sum.value
 		incoming[target_id] = in_sum.value
+		economic_outgoing_by_id[source_id] = economic_out_sum.value
+		economic_incoming_by_id[target_id] = economic_in_sum.value
+		spontaneous_outgoing_by_id[source_id] = spontaneous_out_sum.value
+		spontaneous_incoming_by_id[target_id] = spontaneous_in_sum.value
 		workforce_outgoing[source_id] = workforce_out_sum.value
 		workforce_incoming[target_id] = workforce_in_sum.value
 		total_people = people_sum.value
+		total_economic_people = economic_total_sum.value
+		total_spontaneous_people = spontaneous_total_sum.value
 		total_out = total_out_sum.value
 		total_in = total_in_sum.value
 	for id in active_ids:
@@ -855,11 +988,23 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 		if incoming[id] != row.incoming_people or outgoing[id] != row.outgoing_people \
 				or workforce_incoming[id] - workforce_outgoing[id] != row.workforce_capacity_delta:
 			return false
+		if has_breakdown and row.data_complete and (economic_incoming_by_id[id] != row.economic_incoming_people \
+				or economic_outgoing_by_id[id] != row.economic_outgoing_people \
+				or spontaneous_incoming_by_id[id] != row.spontaneous_incoming_people \
+				or spontaneous_outgoing_by_id[id] != row.spontaneous_outgoing_people):
+			return false
 	if regions.size() != active_ids.size() or country.opening_population != opening \
 			or country.closing_population != closing or country.total_internal_migrants != total_people \
 			or country.total_incoming_people != total_in or country.total_outgoing_people != total_out \
 			or country.net_migration != closing - opening or country.known_regions != known_count \
 			or country.unknown_regions != unknown_count or country.data_complete != (unknown_count == 0):
+		return false
+	if has_breakdown and (country.economic_incoming_people != total_economic_people \
+			or country.economic_outgoing_people != total_economic_people \
+			or country.economic_net_migration != 0 \
+			or country.spontaneous_incoming_people != total_spontaneous_people \
+			or country.spontaneous_outgoing_people != total_spontaneous_people \
+			or country.spontaneous_net_migration != 0):
 		return false
 	return true
 
@@ -954,7 +1099,8 @@ func _prepare_monthly_migration(candidate_states: Dictionary, elapsed_days: int,
 			"workforce_known": population.workforce_known if population != null else false,
 			"workforce_capacity": population.workforce_capacity if population != null else 0,
 			"reserved_workforce": population.reserved_workforce if population != null else 0})
-	var plan := MigrationPlanner.plan(snapshots, _migration_config, elapsed_days, calendar_days)
+	var plan := MigrationPlanner.plan(snapshots, _migration_config, elapsed_days, calendar_days,
+		_scenario_id, _current_date.substr(0, 7))
 	if not plan.success:
 		return plan
 	var flows: Array = plan.flows
@@ -1375,7 +1521,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 			"end_date": previous, "days": candidate_period.days, "step_index": _step_index + 1,
 			"country_id": _country_id}
 		candidate_last_month_summary.merge(candidate_last_month_finances, true)
-		candidate_last_month_summary["migration"] = {"country": candidate_last_country_migration.duplicate(true),
+		candidate_last_month_summary["migration"] = {"schema_version": migration_plan.schema_version,
+			"country": candidate_last_country_migration.duplicate(true),
 			"regions": candidate_last_region_migration.duplicate(true),
 			"flows": migration_plan.flows.duplicate(true)}
 		var production_report := MonthlyCountryReport.build_production(active_region_ids,

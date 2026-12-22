@@ -121,8 +121,27 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 				var net_text := NO_DATA
 				if migration_net is int:
 					net_text = ("+" if migration_net > 0 else "") + format_population(migration_net)
-				migration_text = "MIGRACJE · Ostatni miesiąc\nNapływ: %s\nOdpływ: %s\nSaldo: %s" % [
-					incoming_text, outgoing_text, net_text]
+				var component_keys := ["economic_incoming_people", "economic_outgoing_people",
+					"economic_net_migration", "spontaneous_incoming_people",
+					"spontaneous_outgoing_people", "spontaneous_net_migration"]
+				var has_breakdown := true
+				for key in component_keys:
+					has_breakdown = has_breakdown and last_migration.get(key) is int
+				if has_breakdown:
+					var economic_in: int = last_migration.economic_incoming_people
+					var economic_out: int = last_migration.economic_outgoing_people
+					var economic_net: int = last_migration.economic_net_migration
+					var spontaneous_in: int = last_migration.spontaneous_incoming_people
+					var spontaneous_out: int = last_migration.spontaneous_outgoing_people
+					var spontaneous_net: int = last_migration.spontaneous_net_migration
+					migration_text = "MIGRACJE · Wartości modelowe\nEkonomiczna · napływ %s, odpływ %s, saldo %s\nSpontaniczna · napływ %s, odpływ %s, saldo %s\nRazem · Napływ: %s\nOdpływ: %s\nSaldo: %s" % [
+						format_population(economic_in), "-" + format_population(economic_out) if economic_out > 0 else "0",
+						format_population(economic_net), format_population(spontaneous_in),
+						"-" + format_population(spontaneous_out) if spontaneous_out > 0 else "0",
+						format_population(spontaneous_net), incoming_text, outgoing_text, net_text]
+				else:
+					migration_text = "MIGRACJE · Ostatni miesiąc\nNapływ: %s\nOdpływ: %s\nSaldo: %s\nBrak historycznego rozbicia na migrację ekonomiczną i spontaniczną." % [
+						incoming_text, outgoing_text, net_text]
 		else:
 			demography_text = "DEMOGRAFIA\nBrak danych"
 			migration_text = "MIGRACJE\nBrak danych"

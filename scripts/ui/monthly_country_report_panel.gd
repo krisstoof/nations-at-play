@@ -144,11 +144,37 @@ func _add_ranked_production(title: String, rows: Array) -> void:
 
 func _add_migration_section() -> void:
 	_add_section("Migracje wewnętrzne")
-	_add_text("Źródło: plan migracji zapisany przy zamknięciu okresu.")
+	_add_text("Źródło: plan migracji zapisany przy zamknięciu okresu. To wartości modelowe, nie oficjalne statystyki.")
 	var migration: Dictionary = _report.get("migration", {})
 	var country: Dictionary = migration.get("country", {})
 	var incoming: int = int(country.get("total_incoming_people", 0))
 	var outgoing: int = int(country.get("total_outgoing_people", 0))
+	var component_keys := ["economic_incoming_people", "economic_outgoing_people",
+		"economic_net_migration", "spontaneous_incoming_people",
+		"spontaneous_outgoing_people", "spontaneous_net_migration"]
+	var has_breakdown := true
+	for key in component_keys:
+		has_breakdown = has_breakdown and country.get(key) is int
+	if has_breakdown:
+		_add_pair("Migracja ekonomiczna · napływ",
+			Money.exact(country.economic_incoming_people, true) + " osób")
+		_add_pair("Migracja ekonomiczna · odpływ",
+			Money.exact(-country.economic_outgoing_people, true) + " osób")
+		_add_pair("Migracja ekonomiczna · saldo",
+			Money.exact(country.economic_net_migration, true) + " osób")
+		_add_pair("Migracja spontaniczna · napływ",
+			Money.exact(country.spontaneous_incoming_people, true) + " osób")
+		_add_pair("Migracja spontaniczna · odpływ",
+			Money.exact(-country.spontaneous_outgoing_people, true) + " osób")
+		_add_pair("Migracja spontaniczna · saldo",
+			Money.exact(country.spontaneous_net_migration, true) + " osób")
+		var spontaneous_min: Variant = country.get("spontaneous_min_bps")
+		var spontaneous_max: Variant = country.get("spontaneous_max_bps")
+		if spontaneous_min is int and spontaneous_max is int:
+			_add_text("Stawka spontaniczna: %d–%d bps/miesiąc, deterministyczna dla regionu." % [
+				spontaneous_min, spontaneous_max])
+	else:
+		_add_text("Starszy zapis nie zawiera historycznego rozbicia migracji.")
 	_add_pair("Napływ brutto", Money.exact(incoming, true) + " osób")
 	_add_pair("Odpływ brutto", Money.exact(-outgoing, true) + " osób")
 	_add_pair("Saldo kraju", Money.exact(int(country.get("net_migration", 0)), true) + " osób")

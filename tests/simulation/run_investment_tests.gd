@@ -231,8 +231,10 @@ func _initialize() -> void:
 	var migration_engine := SimulationEngine.new()
 	var migration_config: Dictionary = report_fixture.config(16)
 	migration_config.start_date = "2025-01-02"
-	migration_config.migration = {"initial_housing_reserve_bps": 200, "max_monthly_outflow_bps": 10,
-		"minimum_attractiveness_difference": 1, "migration_bps_per_attractiveness_point": 1}
+	migration_config.migration = {"config_version": 2, "initial_housing_reserve_bps": 200,
+		"max_monthly_outflow_bps": 10, "minimum_attractiveness_difference": 1,
+		"migration_bps_per_attractiveness_point": 1,
+		"spontaneous_min_bps": 0, "spontaneous_max_bps": 0}
 	migration_config.infrastructure_overrides = {"R01": 30}
 	check(migration_engine.initialize(migration_catalog, migration_config) == OK, "month-boundary report fixture")
 	check(migration_engine.execute_command({"type": "start_infrastructure_investment", "region_id": "R00", "scale": "SMALL"}).success,

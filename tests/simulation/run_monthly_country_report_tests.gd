@@ -51,10 +51,11 @@ func _make_engine(start_date: String = "2025-01-01", max_outflow_bps: int = 1) -
 		"infrastructure_index": 25,
 		"expected_region_count": 2,
 		"infrastructure_overrides": {"A": 25, "B": 30},
-		"migration": {"initial_housing_reserve_bps": 200,
+		"migration": {"config_version": 2, "initial_housing_reserve_bps": 200,
 			"max_monthly_outflow_bps": max_outflow_bps,
 			"minimum_attractiveness_difference": 1,
-			"migration_bps_per_attractiveness_point": 1},
+			"migration_bps_per_attractiveness_point": 1,
+			"spontaneous_min_bps": 0, "spontaneous_max_bps": 0},
 	})
 	if error != OK:
 		printerr("Monthly report fixture failed to initialize: ", error)

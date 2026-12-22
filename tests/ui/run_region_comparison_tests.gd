@@ -155,8 +155,10 @@ func _test_view_model() -> void:
 		and str(no_flow_row.get("migration_tooltip", "")).contains("region nie miał wolnych miejsc"),
 		"zero flows explain the measured period and the region's opening capacity")
 	_check(str(zero_net_row.get("migration_tooltip", "")).contains("saldo 0 mimo przepływów")
-		and str(zero_net_row.get("migration_tooltip", "")).contains("napływ 100, odpływ 100"),
-		"zero net migration is distinguished from zero inflow and outflow")
+		and str(zero_net_row.get("migration_tooltip", "")).contains("napływ 100, odpływ 100")
+		and str(zero_net_row.get("migration_tooltip", "")).contains("Ekonomiczna: napływ 70")
+		and str(zero_net_row.get("migration_tooltip", "")).contains("Spontaniczna: napływ 30"),
+		"zero net migration is distinguished from zero flows and shows both modelled components")
 	_check(str(active_project_row.get("migration_tooltip", "")).contains("Obecnie trwa inwestycja")
 		and str(active_project_row.get("migration_tooltip", "")).contains("po ukończeniu"),
 		"an active investment is described as a current constraint")
@@ -569,13 +571,23 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 		var population: Variant = reader.populations[region_id]
 		var incoming := 0
 		var outgoing := 0
+		var economic_incoming := 0
+		var economic_outgoing := 0
+		var spontaneous_incoming := 0
+		var spontaneous_outgoing := 0
 		if region_id == "TEST-02":
 			incoming = 120
+			economic_incoming = 120
 		elif region_id == "TEST-03":
 			outgoing = 120
+			economic_outgoing = 120
 		elif region_id == "TEST-04":
 			incoming = 100
 			outgoing = 100
+			economic_incoming = 70
+			economic_outgoing = 30
+			spontaneous_incoming = 30
+			spontaneous_outgoing = 70
 		var housing_capacity: int = population + 10_000
 		if index == 0:
 			housing_capacity = population
@@ -583,15 +595,32 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 		migration_regions[region_id] = {"region_id": region_id,
 			"opening_population": population, "closing_population": population + net,
 			"incoming_people": incoming, "outgoing_people": outgoing, "net_migration": net,
+			"economic_incoming_people": economic_incoming,
+			"economic_outgoing_people": economic_outgoing,
+			"economic_net_migration": economic_incoming - economic_outgoing,
+			"spontaneous_incoming_people": spontaneous_incoming,
+			"spontaneous_outgoing_people": spontaneous_outgoing,
+			"spontaneous_net_migration": spontaneous_incoming - spontaneous_outgoing,
 			"housing_capacity_people": housing_capacity,
 			"opening_available_housing_people": housing_capacity - population,
 			"available_housing_people": housing_capacity - population - net,
 			"attractiveness_score": reader.infrastructure[region_id], "data_complete": true,
 			"eligible_destination_count": 0, "potential_outflow_before_reserve_people": 0,
 			"potential_outflow_people": 0, "eligible_incoming_source_count": 0,
-			"potential_incoming_source_count": 0, "workforce_capacity_delta": 0}
-	reader.monthly_report["migration"] = {"country": {"data_complete": true,
-		"total_internal_migrants": 220, "unknown_regions": 0},
+			"potential_incoming_source_count": 0, "spontaneous_rate_bps": 1,
+			"spontaneous_potential_outflow_people": 0,
+			"spontaneous_remaining_outflow_capacity_people": 100,
+			"spontaneous_eligible_destination_count": 0,
+			"spontaneous_available_destination_capacity_people": 0,
+			"spontaneous_eligible_incoming_source_count": 0,
+			"spontaneous_potential_incoming_source_count": 0,
+			"workforce_capacity_delta": 0}
+	reader.monthly_report["migration"] = {"schema_version": 2,
+		"country": {"data_complete": true, "economic_incoming_people": 190,
+		"economic_outgoing_people": 150, "economic_net_migration": 40,
+		"spontaneous_incoming_people": 30, "spontaneous_outgoing_people": 70,
+		"spontaneous_net_migration": -40, "spontaneous_min_bps": 1,
+		"spontaneous_max_bps": 2, "total_internal_migrants": 220, "unknown_regions": 0},
 		"regions": migration_regions, "flows": []}
 	return {"catalog": catalog, "reader": reader}
 

@@ -3,6 +3,7 @@ extends RefCounted
 const Codec = preload("res://scripts/save/save_game_codec.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
+const LEGACY_COMPATIBILITY_KEY := "_compatible_legacy_signatures"
 
 
 static func validate_document(document: Dictionary, expected_compatibility: Dictionary = {}) -> Dictionary:
@@ -42,8 +43,22 @@ static func validate_document(document: Dictionary, expected_compatibility: Dict
 			return {"success": false, "error": "INVALID_COMPATIBILITY"}
 		seen_region_ids[region_id] = true
 		previous_id = region_id
-	for key in expected_compatibility:
-		if compatibility.get(key) != expected_compatibility[key]:
+	var expected := expected_compatibility.duplicate(true)
+	var legacy_signatures: Variant = expected.get(LEGACY_COMPATIBILITY_KEY, [])
+	expected.erase(LEGACY_COMPATIBILITY_KEY)
+	var matches_expected := true
+	for key in expected:
+		if compatibility.get(key) != expected[key]:
+			matches_expected = false
+			break
+	if not matches_expected:
+		var matches_legacy := false
+		if legacy_signatures is Array:
+			for signature in legacy_signatures:
+				if signature is Dictionary and compatibility == signature:
+					matches_legacy = true
+					break
+		if not matches_legacy:
 			return {"success": false, "error": "INCOMPATIBLE_DATASET"}
 	var payload: Dictionary = document.payload
 	if not payload.get("simulation") is Dictionary or not payload.get("clock") is Dictionary \
