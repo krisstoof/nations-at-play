@@ -7,16 +7,20 @@ signal event_requested
 signal game_menu_requested
 signal event_journal_requested
 signal active_investments_requested
+signal region_comparison_requested
 
 const Money = preload("res://scripts/ui/finance_format.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
+const BRAND_LABEL_MIN_WIDTH := 1400.0
 
 var _country := Label.new()
+var _brand_title := Label.new()
 var _date := Label.new()
 var _finance_button := Button.new()
 var _event_journal_button := Button.new()
 var _active_investments_button := Button.new()
+var _region_comparison_button := Button.new()
 var _game_menu := Button.new()
 var _finance_panel := PopupPanel.new()
 var _finance_values: Array[Label] = []
@@ -52,10 +56,9 @@ func _ready() -> void:
 	globe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	globe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(globe)
-	var title := Label.new()
-	title.text = "NATIONS AT PLAY"
-	title.theme_type_variation = &"Brand"
-	row.add_child(title)
+	_brand_title.text = "NATIONS AT PLAY"
+	_brand_title.theme_type_variation = &"Brand"
+	row.add_child(_brand_title)
 	_country.theme_type_variation = &"Secondary"
 	row.add_child(_country)
 	var game_menu := _game_menu
@@ -74,6 +77,11 @@ func _ready() -> void:
 	_active_investments_button.tooltip_text = "Pokaż aktywne inwestycje kraju"
 	_active_investments_button.pressed.connect(func() -> void: active_investments_requested.emit())
 	row.add_child(_active_investments_button)
+	_region_comparison_button.text = "Regiony"
+	_region_comparison_button.add_theme_font_size_override("font_size", 14)
+	_region_comparison_button.tooltip_text = "Porównaj i sortuj wskaźniki 16 województw"
+	_region_comparison_button.pressed.connect(func() -> void: region_comparison_requested.emit())
+	row.add_child(_region_comparison_button)
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -176,6 +184,14 @@ func _ready() -> void:
 	set_speed(1)
 	set_time_controls_enabled(false)
 	get_viewport().size_changed.connect(_resize_finance_popup)
+	get_viewport().size_changed.connect(_update_responsive_layout)
+	_update_responsive_layout()
+
+
+func _update_responsive_layout() -> void:
+	if get_viewport() == null:
+		return
+	_brand_title.visible = get_viewport_rect().size.x >= BRAND_LABEL_MIN_WIDTH
 
 
 func set_country(country_name: String) -> void:

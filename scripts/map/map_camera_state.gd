@@ -60,21 +60,30 @@ func reset_view() -> void:
 
 ## Set the MapArea-local rectangle used to fit and constrain the map. This lets
 ## fixed UI panels reserve space without changing the map's input viewport.
-func set_fit_rect(rect: Rect2) -> bool:
+## preserve_view keeps the current map center and effective scale through the
+## fit-area change, which is useful when opening details from a comparison row.
+func set_fit_rect(rect: Rect2, preserve_view := false) -> bool:
 	if not rect.position.is_finite() or not rect.size.is_finite() or rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return false
 	if fit_rect.is_equal_approx(rect):
 		return false
 	var center_map := screen_to_map(viewport_size * 0.5) if _ready_for_view() else map_bounds.get_center()
+	var previous_scale := get_effective_scale()
+	var previous_target_scale := base_scale * target_zoom
 	fit_rect = rect
 	var next_base_scale := _fit_scale_for(viewport_size, rect)
 	if next_base_scale <= 0.0:
 		return false
 	base_scale = next_base_scale
-	target_zoom = zoom
-	position = viewport_size * 0.5 - center_map * get_effective_scale()
+	if preserve_view:
+		zoom = clampf(previous_scale / base_scale, min_zoom, max_zoom)
+		target_zoom = clampf(previous_target_scale / base_scale, min_zoom, max_zoom)
+		position = viewport_size * 0.5 - center_map * get_effective_scale()
+	else:
+		target_zoom = zoom
+		position = viewport_size * 0.5 - center_map * get_effective_scale()
+		_clamp_position()
 	_has_zoom_anchor = false
-	_clamp_position()
 	return true
 
 

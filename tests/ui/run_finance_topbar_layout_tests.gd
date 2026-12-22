@@ -54,6 +54,10 @@ func _run() -> void:
 	for size in SIZES:
 		viewport.size = size
 		await _settle()
+		_check(top._region_comparison_button.visible,
+			"region comparison remains available at %s" % size)
+		_check(top._brand_title.visible == (size.x >= 1400.0),
+			"brand title adapts to available width at %s" % size)
 		var button_rect: Rect2 = top._finance_button.get_global_rect()
 		_check(viewport.get_visible_rect().encloses(button_rect), "finance button accessible at %s (rect=%s viewport=%s)" % [size, str(button_rect), str(viewport.get_visible_rect())])
 		if "--capture-finance-topbar" in OS.get_cmdline_user_args():
