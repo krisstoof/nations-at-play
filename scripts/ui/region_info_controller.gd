@@ -5,7 +5,6 @@ signal panel_open_changed(is_open: bool)
 
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
-const RegionSelectionScript = preload("res://scripts/map/region_selection.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const RegionInfoViewModelScript = preload("res://scripts/ui/region_info_view_model.gd")
 
@@ -53,6 +52,7 @@ func configure(catalog: WorldCatalog, selection_controller: SelectionController,
 	_selection_controller = selection_controller
 	_panel = panel
 	_selection_controller.selection_changed.connect(_on_selection_changed)
+	_selection_controller.region_reclicked.connect(_on_region_reclicked)
 	_panel.close_requested.connect(_on_close_requested)
 	_configured = true
 	_on_selection_changed("", _selection_controller.get_selected_region_id())
@@ -65,6 +65,17 @@ func is_open() -> bool:
 
 func get_panel() -> RegionInfoPanelScript:
 	return _panel
+
+
+func close_panel() -> bool:
+	if not is_open():
+		return false
+	if _action_window != null and _action_window.visible:
+		_action_window.close_window()
+	elif _infrastructure_panel != null:
+		_infrastructure_panel.close_form()
+	_set_open(false)
+	return true
 
 
 func close_infrastructure_form() -> bool:
@@ -108,20 +119,19 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 		return
 	_state_refresh_count += 1
 	if current_region_id.is_empty():
-		if _infrastructure_panel != null and _action_window == null:
-			_infrastructure_panel.set_region("", "")
-		if _action_window != null and not _preserve_action_window_target:
-			_action_window.set_region("", "", false)
-		_panel.set_view_model(null)
+		_clear_selection_details()
 		_set_open(false)
 		return
+	_set_open(_refresh_region_state(current_region_id, refresh_infrastructure))
+
+
+func _refresh_region_state(current_region_id: String, refresh_infrastructure := true) -> bool:
 	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, current_region_id, _reader)
 	if not view_model.is_available:
 		if _action_window != null and not _preserve_action_window_target:
 			_action_window.set_region("", "", false)
 		_panel.set_view_model(null)
-		_set_open(false)
-		return
+		return false
 	var region = _catalog.get_region(current_region_id)
 	if region == null:
 		if _action_window != null and not _preserve_action_window_target:
@@ -148,7 +158,22 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 				area += _map_data.get_projected_area_m2(child_id)
 	view_model.set_derived_statistics(_catalog, area, country_summary)
 	_panel.set_view_model(view_model)
-	_set_open(true)
+	return true
+
+
+func _clear_selection_details() -> void:
+	if _infrastructure_panel != null and _action_window == null:
+		_infrastructure_panel.set_region("", "")
+	if _action_window != null and not _preserve_action_window_target:
+		_action_window.set_region("", "", false)
+	_panel.set_view_model(null)
+
+
+func _on_region_reclicked(region_id: String) -> void:
+	if not _configured or is_open() or region_id != _selection_controller.get_selected_region_id():
+		return
+	if _refresh_region_state(region_id, true):
+		_set_open(true)
 
 
 func refresh_state(changed_ids: Array[String]) -> void:
@@ -185,7 +210,8 @@ func refresh_selected_state() -> void:
 	var selected := _selection_controller.get_selected_region_id()
 	if not selected.is_empty():
 		_pending_state_refresh_id = ""
-		_on_selection_changed("", selected)
+		_state_refresh_count += 1
+		_refresh_region_state(selected, true)
 
 
 func cancel_queued_state_refresh() -> void:
@@ -208,15 +234,12 @@ func _flush_selected_state_refresh() -> void:
 	_pending_state_refresh_id = ""
 	if region_id.is_empty() or _selection_controller.get_selected_region_id() != region_id:
 		return
-	_on_selection_changed("", region_id, false)
+	_state_refresh_count += 1
+	_refresh_region_state(region_id, false)
 
 
 func _on_close_requested() -> void:
-	if _selection_controller == null:
-		return
-	var selection: RegionSelectionScript = _selection_controller.get_selection_state()
-	if selection != null:
-		selection.clear()
+	close_panel()
 
 
 func _on_manage_investment_requested(region_id: String) -> void:

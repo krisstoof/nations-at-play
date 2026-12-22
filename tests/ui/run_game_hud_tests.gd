@@ -18,6 +18,7 @@ const ACTION_WINDOW_TEST_RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1366, 768
 	Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
 const ACTION_WINDOW_TEST_SCALES := [0.8, 0.9, 1.0, 1.1, 1.2]
 const SIZES := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(1366, 768)]
+const OUTLINE_CAPTURE_DIR := "res://artifacts/pr-148-outline"
 
 var _checks := 0
 var _errors := 0
@@ -61,6 +62,7 @@ func _await_layout_observation_frame() -> void:
 
 func _run() -> void:
 	var real := "--real" in OS.get_cmdline_user_args()
+	var region_id := "PL-ADM1-28" if real else Fixture.ID
 	var fixture := Fixture.new()
 	var viewport := SubViewport.new()
 	viewport.size = SIZES[0]
@@ -92,16 +94,39 @@ func _run() -> void:
 	var selector: MapModeSelector = main.map_mode_selector
 	var territory: RegionInfoPanel = main.region_info_panel
 	var selection = main.selection_controller.get_selection_state()
+	var outline: Node2D = main.renderer.get_selection_overlay()
+	selection.select(region_id)
+	await _settle()
+	var ui_layers: Array[CanvasItem] = [territory, main.region_action_window, selector, top,
+		scale_overlay, main.status, main._event_journal_panel,
+		main._monthly_country_report_panel, main._active_investment_panel]
+	for control: CanvasItem in ui_layers:
+		_check(_effective_canvas_z(control) > _effective_canvas_z(outline),
+			"%s renders above the selected-region outline" % control.name)
+	_check(_effective_canvas_z(selector.get_legend_panel()) > _effective_canvas_z(outline),
+		"map legend renders above the selected-region outline")
+	_check(territory.is_visible_in_tree() and outline.visible and selection.get_selected_region_id() == region_id,
+		"region panel opens with the selected outline still visible on the exposed map")
+	_check(top.is_visible_in_tree() and scale_overlay.is_visible_in_tree(),
+		"top bar and zoom ruler are visible over the selected map")
 	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().is_empty(),
 		"event journal remains available in a campaign with no completed projects")
 	_check(scale_overlay._ruler._meters_per_pixel > 0.0 and not scale_overlay._zoom.text.is_empty(),
 		"map ruler uses the current projection scale and shows the logical zoom")
 	_check(scale_overlay._credits.tooltip_text.contains("TERYT"),
 		"map source attribution remains available on the scale overlay")
+	if "--capture" in OS.get_cmdline_user_args():
+		await _capture_outline_layering(viewport, main, region_id)
+	if "--capture-outline-only" in OS.get_cmdline_user_args():
+		main.queue_free()
+		quit(0 if _errors == 0 else 1)
+		return
 	top._event_journal_button.pressed.emit()
 	await _settle()
 	_check(main._event_journal_panel.visible and main._event_journal_panel._empty_message.visible,
 		"empty journal opens and explains where future events will appear")
+	_check(_effective_canvas_z(main._event_journal_panel) > _effective_canvas_z(outline),
+		"event journal renders above the selected-region outline")
 	await _capture_event_journal(viewport, "01-empty-1280x720.png")
 	var journal_key := InputEventKey.new()
 	journal_key.keycode = KEY_J
@@ -125,7 +150,18 @@ func _run() -> void:
 	main._event_journal_panel._search.release_focus()
 	main._input(journal_key)
 	_check(not main._event_journal_panel.visible, "J toggles the event journal closed without text focus")
-	var region_id := "PL-ADM1-28" if real else Fixture.ID
+	main._monthly_country_report_panel.open_panel()
+	await _settle()
+	_check(main._monthly_country_report_panel.visible
+		and _effective_canvas_z(main._monthly_country_report_panel) > _effective_canvas_z(outline),
+		"monthly report renders above the selected-region outline")
+	main._monthly_country_report_panel.close_panel()
+	main._active_investment_panel.open_panel()
+	await _settle()
+	_check(main._active_investment_panel.visible
+		and _effective_canvas_z(main._active_investment_panel) > _effective_canvas_z(outline),
+		"active investment list renders above the selected-region outline")
+	main._active_investment_panel.close_panel()
 	var other_id := "PL-ADM1-04"
 	_check(top.get_theme_stylebox("panel") == scale_overlay.get_theme_stylebox("panel"), "map scale overlay shares the HUD theme")
 	_check(selector.get_theme_stylebox("panel") == territory.get_theme_stylebox("panel"), "panels share the theme")
@@ -188,12 +224,19 @@ func _run() -> void:
 				selector.set_collapsed(collapsed)
 				for opened in [false, true]:
 					if opened:
+						if selection.get_selected_region_id() == region_id and not territory.visible:
+							selection.clear()
+							await _settle()
 						selection.select(region_id)
 					else:
 						territory.close_requested.emit()
 					await _settle()
 					_check(territory.visible == opened, "territory follows selection")
 					_check(selector.get_legend_panel().is_visible_in_tree() == (not collapsed and mode == Modes.Mode.POPULATION), "legend visibility")
+					if selector.get_legend_panel().is_visible_in_tree():
+						_check(_effective_canvas_z(selector.get_legend_panel())
+							> _effective_canvas_z(main.renderer.get_selection_overlay()),
+							"visible map legend renders above the selected-region outline")
 					_check(selector.size.x < 80.0 if collapsed else selector.size.x >= 240.0, "selector width")
 					_check(not selector.get_global_rect().intersects(top.get_global_rect())
 						and not selector.get_global_rect().intersects(scale_overlay.get_global_rect()),
@@ -296,8 +339,9 @@ func _run() -> void:
 	_check(investment._open.visible and main.simulation_engine.get_reader().get_active_investment(region_id).is_empty(), "cancelling investment does not mutate world")
 	investment._open.pressed.emit()
 	territory.close_requested.emit()
-	_check(not main.region_action_window.visible and not investment._form_open,
-		"closing the selection also closes the independent action form")
+	_check(not main.region_action_window.visible and not investment._form_open
+		and selection.get_selected_region_id() == region_id,
+		"closing the region panel and action form keeps the selected region")
 	selection.select(region_id)
 	territory.select_investment_tab()
 	_check(main.region_action_window.visible and investment._form.visible,
@@ -637,9 +681,17 @@ func _test_action_window_position_stability(viewport: SubViewport, main, region_
 			main._user_ui_scale = ui_scale
 			main._on_main_resized()
 			await _settle()
+			selection.select(region_id)
+			_check(main.region_info_panel.visible
+				and _effective_canvas_z(main.region_info_panel) > _effective_canvas_z(main.renderer.get_selection_overlay()),
+				"selected-region outline stays below the region panel at %s with UI scale %.1f" % [
+					resolution, ui_scale])
 			action_window.set_region(region_id, region.name, true)
 			_check(action_window.open_for_region(region_id, region.name),
 				"action window opens at %s with UI scale %.1f" % [resolution, ui_scale])
+			_check(_effective_canvas_z(action_window) > _effective_canvas_z(main.renderer.get_selection_overlay()),
+				"action window renders above the selected outline at %s with UI scale %.1f" % [
+					resolution, ui_scale])
 			await _await_layout_observation_frame()
 			var first_display_rect: Rect2 = action_window.get_global_rect()
 			await _await_layout_observation_frame()
@@ -1171,6 +1223,149 @@ func _check_label_exclusions(main: Control) -> void:
 			_check(not exclusion.intersects(rect), "map label avoids HUD")
 
 
+func _effective_canvas_z(item: CanvasItem) -> int:
+	var effective_z := item.z_index
+	var current := item
+	while current.z_as_relative:
+		var parent := current.get_parent() as CanvasItem
+		if parent == null:
+			break
+		effective_z += parent.z_index
+		current = parent
+	return effective_z
+
+
+func _capture_outline_layering(viewport: SubViewport, main: Control, region_id: String) -> void:
+	var output_directory := ProjectSettings.globalize_path(OUTLINE_CAPTURE_DIR)
+	_check(DirAccess.make_dir_recursive_absolute(output_directory) == OK,
+		"create #148 outline screenshot directory")
+	var selection = main.selection_controller.get_selection_state()
+	var territory: RegionInfoPanel = main.region_info_panel
+	var original_size := viewport.size
+	var original_z := territory.z_index
+	var original_ui_scale: float = main._user_ui_scale
+	var camera = main.camera
+	var original_map_bounds: Rect2 = camera.camera_state.map_bounds
+	var original_camera_position: Vector2 = camera.camera_state.position
+	var original_camera_zoom: float = camera.camera_state.zoom
+	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		for ui_scale: float in [1.0, 1.2]:
+			var suffix := "%dx%d-scale-%.1f" % [resolution.x, resolution.y, ui_scale]
+			main._user_ui_scale = ui_scale
+			main._on_main_resized()
+			await _settle()
+			selection.clear()
+			await _settle()
+			camera.reset_view()
+			selection.select(region_id)
+			await _settle()
+			camera.zoom_at(camera.size * 0.5, 4.0)
+			camera._process(2.0)
+			var selected_bounds: Rect2 = main.selection_controller.get_selected_region_bounds()
+			var rightmost_outline_point := Vector2(selected_bounds.end.x, selected_bounds.position.y)
+			var panel_rect: Rect2 = territory.get_global_rect()
+			var panel_overlap_point := panel_rect.position + Vector2(80.0, panel_rect.size.y * 0.35)
+			camera.camera_state.map_bounds = original_map_bounds.grow(4.0)
+			camera.pan_by(panel_overlap_point - camera.map_to_viewport(rightmost_outline_point))
+			await _settle()
+			var overlap_point_screen: Vector2 = camera.map_to_viewport(rightmost_outline_point)
+			_check(territory.get_global_rect().has_point(overlap_point_screen),
+				"capture moves the selected border underneath the panel at " + suffix
+				+ " (point=%s panel=%s)" % [str(overlap_point_screen), str(territory.get_global_rect())])
+			var camera_center: Vector2 = camera.screen_to_map(camera.size * 0.5)
+			var camera_zoom: float = camera.camera_state.zoom
+			territory.z_index = 0
+			await RenderingServer.frame_post_draw
+			var before_image := viewport.get_texture().get_image()
+			_check(before_image.save_png(
+				OUTLINE_CAPTURE_DIR.path_join("before-%s.png" % suffix)) == OK,
+				"capture pre-fix selected outline at " + suffix)
+			territory.z_index = 10
+			await RenderingServer.frame_post_draw
+			var after_image := viewport.get_texture().get_image()
+			_check(_count_occluded_outline_pixels(before_image, after_image, territory.get_global_rect()) > 0,
+				"fixed region panel hides the pre-fix outline pixels at " + suffix)
+			_check(after_image.save_png(
+				OUTLINE_CAPTURE_DIR.path_join("after-%s.png" % suffix)) == OK,
+				"capture fixed selected outline at " + suffix)
+			_check(selection.get_selected_region_id() == region_id and outline_is_visible(main),
+				"selection outline remains visible on exposed map at " + suffix)
+			territory.close_requested.emit()
+			await RenderingServer.frame_post_draw
+			var closed_image := viewport.get_texture().get_image()
+			_check(selection.get_selected_region_id() == region_id and outline_is_visible(main),
+				"panel close preserves the selected-region outline at " + suffix)
+			_check(closed_image.save_png(
+				OUTLINE_CAPTURE_DIR.path_join("closed-%s.png" % suffix)) == OK,
+				"capture region panel after closing at " + suffix)
+			var overlay: CanvasItem = main.renderer.get_selection_overlay()
+			overlay.hide()
+			await RenderingServer.frame_post_draw
+			var unselected_image := viewport.get_texture().get_image()
+			overlay.show()
+			await RenderingServer.frame_post_draw
+			_check(_count_exposed_outline_pixels(closed_image, unselected_image,
+				camera.get_global_rect(), territory.get_global_rect()) > 0,
+				"closed panel leaves visible outline pixels on exposed map at " + suffix)
+			var closed_center: Vector2 = camera.screen_to_map(camera.size * 0.5)
+			_check(closed_center.is_equal_approx(camera_center)
+				and is_equal_approx(camera.camera_state.zoom, camera_zoom),
+				"panel close preserves map center and zoom at " + suffix
+				+ " (center=%s/%s zoom=%.3f/%.3f)" % [
+					str(camera_center), str(closed_center), camera_zoom, camera.camera_state.zoom])
+	territory.z_index = original_z
+	main._user_ui_scale = original_ui_scale
+	viewport.size = original_size
+	main._on_main_resized()
+	camera.camera_state.map_bounds = original_map_bounds
+	camera.restore_view(original_camera_position, original_camera_zoom)
+	await _settle()
+
+
+func outline_is_visible(main: Control) -> bool:
+	var selection = main.selection_controller.get_selection_state()
+	var overlay = main.renderer.get_selection_overlay()
+	return selection.get_selected_region_id() != "" and overlay.visible
+
+
+func _count_occluded_outline_pixels(before: Image, after: Image, rect: Rect2) -> int:
+	var clipped := rect.intersection(Rect2(Vector2.ZERO, before.get_size()))
+	if before.is_empty() or after.is_empty() or not clipped.has_area():
+		return 0
+	var start := Vector2i(floori(clipped.position.x), floori(clipped.position.y))
+	var finish := Vector2i(ceili(clipped.end.x), ceili(clipped.end.y))
+	var count := 0
+	for y in range(start.y, finish.y):
+		for x in range(start.x, finish.x):
+			var before_color := before.get_pixel(x, y)
+			var after_color := after.get_pixel(x, y)
+			if _is_outline_gold(before_color) and not _is_outline_gold(after_color):
+				count += 1
+	return count
+
+
+func _count_exposed_outline_pixels(selected: Image, unselected: Image,
+		map_rect: Rect2, panel_rect: Rect2) -> int:
+	var clipped := map_rect.intersection(Rect2(Vector2.ZERO, selected.get_size()))
+	if selected.is_empty() or unselected.is_empty() or not clipped.has_area():
+		return 0
+	var start := Vector2i(floori(clipped.position.x), floori(clipped.position.y))
+	var finish := Vector2i(ceili(clipped.end.x), ceili(clipped.end.y))
+	var count := 0
+	for y in range(start.y, finish.y):
+		for x in range(start.x, finish.x):
+			var point := Vector2(x, y)
+			if not panel_rect.has_point(point) and _is_outline_gold(selected.get_pixel(x, y)) \
+					and not _is_outline_gold(unselected.get_pixel(x, y)):
+				count += 1
+	return count
+
+
+func _is_outline_gold(color: Color) -> bool:
+	return color.r > 0.78 and color.g > 0.48 and color.b < 0.62 and color.r > color.g
+
+
 func _capture(viewport: SubViewport, main: Control, region_id: String) -> void:
 	var selection = main.selection_controller.get_selection_state()
 	for resolution: Vector2i in [SIZES[1], SIZES[2]]:
@@ -1225,6 +1420,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	var paused_zoom: float = main.camera.camera_state.zoom
 	main._input(escape)
 	await _settle()
+	_check(selection.get_selected_region_id() == region_id and outline_is_visible(main),
+		"Escape keeps the selected-region outline visible after closing the panel")
 	_check(not main.region_info_controller.is_open() and clock.is_paused()
 		and main.simulation_engine.get_current_date() == paused_date and top._pause.text == "▶",
 		"Escape closes the region panel and preserves a manual pause")
@@ -1233,6 +1430,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 		"closing the region panel preserves map center and zoom (before=%s; after=%s; zoom=%s/%s)" % [
 		str(paused_center), str(main.camera.screen_to_map(main.camera.size * 0.5)),
 		str(paused_zoom), str(main.camera.camera_state.zoom)])
+	selection.clear()
+	await _settle()
 	selection.select(region_id)
 	await _settle()
 	territory.select_information_tab()
@@ -1248,6 +1447,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(running_center)
 		and is_equal_approx(main.camera.camera_state.zoom, running_zoom),
 		"closing the panel while running preserves the map center")
+	selection.clear()
+	await _settle()
 	selection.select(region_id)
 	await _settle()
 	territory.select_information_tab()
@@ -1260,6 +1461,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 		and main.simulation_engine.get_current_date() == focus_loss_date,
 		"closing after focus loss retains the focus-loss pause")
 	var order_region := region_id
+	selection.clear()
+	await _settle()
 	selection.select(order_region)
 	await _settle()
 	territory.select_investment_tab()
@@ -1287,6 +1490,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	await _settle()
 	_check(not main.region_info_controller.is_open() and not active_build_panel._form_open,
 		"Escape then closes the information panel after the independent action window")
+	selection.clear()
+	await _settle()
 	selection.select(order_region)
 	await _settle()
 	territory.select_information_tab()
@@ -1323,6 +1528,33 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	_check(active_build_panel._progress.text.contains("2/30 dni"),
 		"actions tab reflects progress accumulated while information was selected")
 	territory.select_information_tab()
+	var selected_before_hidden_refresh: String = selection.get_selected_region_id()
+	var camera_before_hidden_refresh: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
+	var zoom_before_hidden_refresh: float = main.camera.camera_state.zoom
+	main.region_info_controller.close_panel()
+	await _settle()
+	_check(not main.region_info_controller.is_open() and selected_before_hidden_refresh == order_region
+		and selection.get_selected_region_id() == order_region,
+		"closing the region panel keeps the investment region selected")
+	var changed_region_ids: Array[String] = [order_region]
+	main.region_info_controller.refresh_state(changed_region_ids)
+	await _settle()
+	_check(not main.region_info_controller.is_open() and selection.get_selected_region_id() == order_region,
+		"simulation state update does not reopen the closed selected-region panel")
+	engine.investment_progressed.emit({"region_id": order_region})
+	await _settle()
+	_check(not main.region_info_controller.is_open() and selection.get_selected_region_id() == order_region,
+		"investment progress signal does not reopen the closed selected-region panel")
+	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_before_hidden_refresh)
+		and is_equal_approx(main.camera.camera_state.zoom, zoom_before_hidden_refresh),
+		"simulation and investment refreshes preserve the map camera")
+	main.selection_controller.region_reclicked.emit(order_region)
+	await _settle()
+	_check(main.region_info_controller.is_open() and selection.get_selected_region_id() == order_region,
+		"reclicking the retained selection reopens the region panel without changing selection")
+	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_before_hidden_refresh)
+		and is_equal_approx(main.camera.camera_state.zoom, zoom_before_hidden_refresh),
+		"reopening the panel for the same selection preserves the map camera")
 	main.region_info_controller.close_action_window()
 	if "--capture" in OS.get_cmdline_user_args() or "--capture-118" in OS.get_cmdline_user_args():
 		await _capture_region_panel(viewport, main, territory, order_region)
