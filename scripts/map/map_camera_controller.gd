@@ -88,9 +88,11 @@ func set_viewport_size(viewport_size: Vector2) -> bool:
 	return true
 
 
-func set_fit_rect(rect: Rect2) -> bool:
-	if not _configured or not camera_state.set_fit_rect(rect):
+## preserve_view retains the current view when a UI panel changes the fit area.
+func set_fit_rect(rect: Rect2, preserve_view := false) -> bool:
+	if not _configured or not camera_state.set_fit_rect(rect, preserve_view):
 		return false
+	set_process(camera_state.is_animating())
 	_apply_transform()
 	view_changed.emit(camera_state.get_effective_scale())
 	return true

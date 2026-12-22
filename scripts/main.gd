@@ -25,6 +25,7 @@ const SaveGameService = preload("res://scripts/save/save_game_service.gd")
 const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
 const EventJournalPanel = preload("res://scripts/ui/event_journal_panel.gd")
 const CentralInvestmentPanelScript = preload("res://scripts/ui/central_investment_panel.gd")
+const RegionComparisonPanelScript = preload("res://scripts/ui/region_comparison_panel.gd")
 const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
 const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
@@ -56,6 +57,8 @@ var _map_effects_enabled := true
 var _user_ui_scale := 1.0
 var _poland_map_bounds := Rect2()
 var _reveal_generation := 0
+var _suppress_selection_reveal := false
+var _preserve_camera_for_region_comparison := false
 var _mode_reveal_generation := 0
 var _meters_per_map_unit := 0.0
 var _population_cache := {}
@@ -64,6 +67,7 @@ var _investment_notice_scroll: ScrollContainer
 var _event_journal_panel: EventJournalPanel
 var _monthly_country_report_panel: MonthlyCountryReportPanel
 var _active_investment_panel: CentralInvestmentPanelScript
+var _region_comparison_panel: RegionComparisonPanelScript
 var _pending_investment_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
 var _finance_refresh_queued := false
@@ -285,6 +289,19 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_active_investment_panel.visibility_changed.connect(_queue_investment_notice_layout)
 	$TopBar.active_investments_requested.connect(_toggle_active_investment_panel)
 	_active_investment_panel.configure(simulation_engine.get_reader(), data.get_catalog(), country_id)
+	_region_comparison_panel = RegionComparisonPanelScript.new()
+	_region_comparison_panel.name = "RegionComparisonPanel"
+	_region_comparison_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_region_comparison_panel.z_index = 33
+	add_child(_region_comparison_panel)
+	_region_comparison_panel.visibility_changed.connect(_queue_investment_notice_layout)
+	_region_comparison_panel.show_region_requested.connect(_show_region_from_comparison)
+	_region_comparison_panel.layout_in_viewport(size)
+	_region_comparison_panel.configure(simulation_engine.get_reader(), data.get_catalog(), country_id)
+	$TopBar.region_comparison_requested.connect(_open_region_comparison_panel)
+	simulation_engine.regions_changed.connect(func(region_ids: Array[String]) -> void:
+		if not region_ids.is_empty():
+			_region_comparison_panel.queue_reader_refresh())
 	simulation_engine.investment_started.connect(func(_order: Dictionary) -> void:
 		_active_investment_panel.queue_reader_refresh())
 	simulation_engine.investment_progressed.connect(func(_order: Dictionary) -> void:
@@ -561,7 +578,8 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 		var notice_rect := to_map_area * _investment_notice_scroll.get_global_transform() * Rect2(Vector2.ZERO, _investment_notice_scroll.size)
 		if notice_rect.has_area():
 			result.append(notice_rect)
-	for overlay in [_event_journal_panel, _monthly_country_report_panel, _active_investment_panel]:
+	for overlay in [_event_journal_panel, _monthly_country_report_panel, _active_investment_panel,
+			_region_comparison_panel]:
 		if is_instance_valid(overlay) and overlay.is_visible_in_tree():
 			var overlay_rect: Rect2 = to_map_area * overlay.get_global_transform() * Rect2(Vector2.ZERO, overlay.size)
 			if overlay_rect.has_area():
@@ -644,7 +662,8 @@ func _on_main_resized() -> void:
 	region_info_panel.set_panel_width(_panel_width())
 	region_info_panel.pivot_offset = Vector2(region_info_panel.size.x, 0.0)
 	if region_info_controller != null:
-		_apply_panel_layout(region_info_controller.is_open(), false)
+		_apply_panel_layout(region_info_controller.is_open(), false,
+			_preserve_camera_for_region_comparison)
 	_layout_hud()
 	var ui_scale := _ui_scale_factor()
 	if _event_journal_panel != null:
@@ -653,6 +672,8 @@ func _on_main_resized() -> void:
 		_monthly_country_report_panel.layout_in_viewport(size, ui_scale)
 	if _active_investment_panel != null:
 		_active_investment_panel.layout_in_viewport(size, ui_scale)
+	if _region_comparison_panel != null:
+		_region_comparison_panel.layout_in_viewport(size, ui_scale)
 
 
 func _ui_scale_factor() -> float:
@@ -682,7 +703,7 @@ func _apply_ui_scale() -> void:
 	var controls: Array[Control] = [status, region_info_panel, region_action_window,
 		map_mode_selector, $MapScaleOverlay]
 	for control in [_investment_notice_scroll, _event_journal_panel,
-			_monthly_country_report_panel, _active_investment_panel]:
+			_monthly_country_report_panel, _active_investment_panel, _region_comparison_panel]:
 		if control is Control:
 			controls.append(control)
 	for control in controls:
@@ -790,7 +811,10 @@ func _position_scale_overlay() -> void:
 
 
 func _on_panel_open_changed(is_open: bool) -> void:
-	_apply_panel_layout(is_open, false)
+	_apply_panel_layout(is_open, false,
+		_suppress_selection_reveal or _preserve_camera_for_region_comparison)
+	if not is_open:
+		_preserve_camera_for_region_comparison = false
 	_queue_action_window_layout()
 	_refresh_labels_after_layout()
 
@@ -800,12 +824,13 @@ func _on_finance_panel_visibility_changed() -> void:
 		region_info_controller.close_action_window()
 
 
-func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
+func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false,
+		preserve_camera_view: bool = false) -> void:
 	_reveal_generation += 1
 	var width := _panel_width()
 	region_info_panel.set_panel_width(width)
 	atlas_overlay.set_reserved_right_width(width if is_open else 0.0)
-	camera.set_fit_rect(get_camera_fit_rect())
+	camera.set_fit_rect(get_camera_fit_rect(), preserve_camera_view)
 	_queue_investment_notice_layout()
 	if is_open and reveal_on_open:
 		_schedule_selected_region_reveal()
@@ -814,7 +839,7 @@ func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false) -> void:
 
 func _on_map_area_resized() -> void:
 	if camera != null and camera.camera_state != null:
-		camera.set_fit_rect(get_camera_fit_rect())
+		camera.set_fit_rect(get_camera_fit_rect(), _preserve_camera_for_region_comparison)
 	_refresh_labels_after_layout()
 	_queue_investment_notice_layout()
 	_queue_action_window_layout()
@@ -849,7 +874,7 @@ func _layout_investment_notices() -> void:
 	var safe_rect := Rect2(left, top, available_width, maxf(0.0, safe_bottom - top))
 	var obstacles: Array[Rect2] = []
 	for control in [status, region_action_window, _event_journal_panel, _monthly_country_report_panel,
-			_active_investment_panel]:
+			_active_investment_panel, _region_comparison_panel]:
 		if is_instance_valid(control) and control.is_visible_in_tree() and control.size.x > 0.0 and control.size.y > 0.0:
 			obstacles.append(_main_local_rect(control))
 	var notice_rect := _largest_free_notice_rect(safe_rect, obstacles)
@@ -909,6 +934,9 @@ func _main_local_rect(control: Control) -> Rect2:
 func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
 	_reveal_generation += 1
 	_refresh_labels_after_layout()
+	if _suppress_selection_reveal:
+		return
+	_preserve_camera_for_region_comparison = false
 	if current_region_id.is_empty() or region_info_controller == null or not region_info_controller.is_open():
 		return
 	_schedule_selected_region_reveal()
@@ -920,6 +948,8 @@ func _toggle_active_investment_panel() -> void:
 	if _active_investment_panel.visible:
 		_active_investment_panel.close_panel()
 		return
+	if _region_comparison_panel != null:
+		_region_comparison_panel.close_panel()
 	if _event_journal_panel != null:
 		_event_journal_panel.close_panel()
 	if _monthly_country_report_panel != null:
@@ -930,6 +960,8 @@ func _toggle_active_investment_panel() -> void:
 func _open_active_investment_region(order_id: String, region_id: String) -> void:
 	if simulation_engine == null or _active_investment_panel == null:
 		return
+	if _region_comparison_panel != null:
+		_region_comparison_panel.close_panel()
 	var order: Dictionary = simulation_engine.get_reader().get_active_investment(region_id)
 	if order.is_empty() or str(order.get("order_id", "")) != order_id:
 		return
@@ -945,7 +977,48 @@ func _open_active_investment_region(order_id: String, region_id: String) -> void
 	region_action_window.open_for_region(region_id, region.name)
 
 
+func _open_region_comparison_panel() -> void:
+	if _region_comparison_panel == null:
+		return
+	if _region_comparison_panel.visible:
+		_region_comparison_panel.close_panel()
+		return
+	if _event_journal_panel != null:
+		_event_journal_panel.close_panel()
+	if _monthly_country_report_panel != null:
+		_monthly_country_report_panel.close_panel()
+	if _active_investment_panel != null:
+		_active_investment_panel.close_panel()
+	if region_info_controller != null:
+		region_info_controller.close_action_window()
+	$TopBar.close_finances()
+	_region_comparison_panel.open_panel()
+
+
+func _show_region_from_comparison(region_id: String) -> void:
+	if selection_controller == null or region_info_controller == null \
+			or _region_comparison_panel == null \
+			or not selection_controller.is_selectable_region_id(region_id) \
+			or renderer.get_region(region_id) == null:
+		return
+	_region_comparison_panel.close_panel()
+	if _event_journal_panel != null:
+		_event_journal_panel.close_panel()
+	if _monthly_country_report_panel != null:
+		_monthly_country_report_panel.close_panel()
+	if _active_investment_panel != null:
+		_active_investment_panel.close_panel()
+	region_info_controller.close_action_window()
+	_preserve_camera_for_region_comparison = true
+	_suppress_selection_reveal = true
+	selection_controller.get_selection_state().select(region_id)
+	region_info_controller.open_selected_region(region_id)
+	_suppress_selection_reveal = false
+
+
 func _toggle_event_journal() -> void:
+	if _region_comparison_panel != null:
+		_region_comparison_panel.close_panel()
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
 	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
@@ -962,6 +1035,8 @@ func _toggle_event_journal() -> void:
 func _open_monthly_country_report() -> void:
 	if _monthly_country_report_panel == null or simulation_engine == null:
 		return
+	if _region_comparison_panel != null:
+		_region_comparison_panel.close_panel()
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
@@ -990,6 +1065,8 @@ func _sync_monthly_country_report() -> void:
 func _on_month_closed(_summary: Dictionary) -> void:
 	_refresh_population_change()
 	_sync_monthly_country_report()
+	if _region_comparison_panel != null:
+		_region_comparison_panel.queue_reader_refresh()
 	if _save_service == null or simulation_runner == null or simulation_runner.clock == null:
 		return
 	if _month_autosave_pending:
@@ -1029,6 +1106,8 @@ func _show_monthly_report_region(region_id: String) -> void:
 			or renderer.get_region(region_id) == null:
 		return
 	_monthly_country_report_panel.close_panel()
+	if _region_comparison_panel != null:
+		_region_comparison_panel.close_panel()
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
 	selection_controller.get_selection_state().select(region_id)
@@ -1055,6 +1134,8 @@ func _open_investment_report(report_id: String) -> void:
 	if _event_journal_panel == null:
 		return
 	if _event_journal_panel.select_report(report_id):
+		if _region_comparison_panel != null:
+			_region_comparison_panel.close_panel()
 		if _active_investment_panel != null:
 			_active_investment_panel.close_panel()
 		region_info_controller.close_action_window()
@@ -1069,6 +1150,8 @@ func _show_investment_report_region(report: Dictionary) -> void:
 			or renderer.get_region(region_id) == null:
 		return
 	_event_journal_panel.close_panel()
+	if _region_comparison_panel != null:
+		_region_comparison_panel.close_panel()
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
 	selection_controller.get_selection_state().select(region_id)
@@ -1442,6 +1525,10 @@ func _input(event: InputEvent) -> void:
 		if _save_panel.handle_escape():
 			get_viewport().set_input_as_handled()
 			return
+		if _region_comparison_panel != null and _region_comparison_panel.visible:
+			_region_comparison_panel.close_panel()
+			get_viewport().set_input_as_handled()
+			return
 		if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 			_monthly_country_report_panel.close_panel()
 			get_viewport().set_input_as_handled()
@@ -1495,4 +1582,6 @@ func _on_game_loaded() -> void:
 	_set_campaign_dirty(false)
 	if simulation_runner != null:
 		simulation_runner.synchronize_after_load()
+	if _region_comparison_panel != null:
+		_region_comparison_panel.queue_reader_refresh()
 	_sync_monthly_country_report()

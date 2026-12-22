@@ -63,6 +63,18 @@ func is_open() -> bool:
 	return _panel != null and _panel.visible
 
 
+func open_selected_region(region_id: String) -> bool:
+	if not _configured or region_id.is_empty() \
+			or _selection_controller.get_selected_region_id() != region_id:
+		return false
+	if is_open():
+		return true
+	if not _refresh_region_state(region_id, true):
+		return false
+	_set_open(true)
+	return true
+
+
 func get_panel() -> RegionInfoPanelScript:
 	return _panel
 

@@ -99,7 +99,8 @@ func _run() -> void:
 	await _settle()
 	var ui_layers: Array[CanvasItem] = [territory, main.region_action_window, selector, top,
 		scale_overlay, main.status, main._event_journal_panel,
-		main._monthly_country_report_panel, main._active_investment_panel]
+		main._monthly_country_report_panel, main._active_investment_panel,
+		main._region_comparison_panel]
 	for control: CanvasItem in ui_layers:
 		_check(_effective_canvas_z(control) > _effective_canvas_z(outline),
 			"%s renders above the selected-region outline" % control.name)

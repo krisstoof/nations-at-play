@@ -23,6 +23,7 @@ REAL_GODOT_TESTS = (
     "tests/map/run_region_selection_tests.gd",
     "tests/ui/run_game_hud_tests.gd",
     "tests/ui/run_long_campaign_ui_tests.gd",
+    "tests/ui/run_region_comparison_tests.gd",
 )
 BENCHMARKS = (
     "tests/simulation/benchmark_economy.gd",
