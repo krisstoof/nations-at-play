@@ -252,7 +252,8 @@ func _rebuild_rows() -> void:
 		button.name = "RegionRow_" + region_id
 		button.custom_minimum_size = Vector2(0, 38)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = "Wybierz województwo i otwórz jego panel bez przesuwania mapy."
+		button.tooltip_text = "Wybierz województwo i otwórz jego panel bez przesuwania mapy.\n%s" \
+			% str(row.get("migration_tooltip", ""))
 		button.pressed.connect(func() -> void: show_region_requested.emit(region_id))
 		var cells := HBoxContainer.new()
 		cells.mouse_filter = Control.MOUSE_FILTER_IGNORE

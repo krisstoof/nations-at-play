@@ -37,6 +37,7 @@ class TestReader extends RefCounted:
 	var housing := {}
 	var migration := {}
 	var monthly_report := {}
+	var active_investments: Array = []
 
 	func get_active_region_ids() -> Array[String]:
 		read_count += 1
@@ -65,6 +66,10 @@ class TestReader extends RefCounted:
 	func get_last_month_summary() -> Dictionary:
 		read_count += 1
 		return monthly_report.duplicate(true)
+
+	func get_active_investments(_country_id: String) -> Array:
+		read_count += 1
+		return active_investments.duplicate(true)
 
 
 var _checks := 0
@@ -118,6 +123,8 @@ func _test_view_model() -> void:
 		"known zero housing capacity is retained")
 	_check(zero_row.get("last_month_net_migration") == null,
 		"a missing closed month is distinct from a zero migration balance")
+	_check(str(zero_row.get("migration_tooltip", "")).contains("Brak zamkniętego miesiąca"),
+		"a missing closed month explains why migration has no period result")
 
 	var complete_data := _make_test_data(true)
 	var complete_rows := ViewModel.build_rows(complete_data.reader, complete_data.catalog, "T")
@@ -137,6 +144,22 @@ func _test_view_model() -> void:
 	_check(increased.get("population_delta_people") == 120
 		and decreased.get("population_delta_people") == -120,
 		"population changes use the last closed migration summary")
+	var diagnostic_data := _make_test_data(true)
+	diagnostic_data.reader.active_investments = [{"region_id": "TEST-02"}]
+	var diagnostic_rows := ViewModel.build_rows(
+		diagnostic_data.reader, diagnostic_data.catalog, "T")
+	var no_flow_row := _find_row(diagnostic_rows, "TEST-00")
+	var zero_net_row := _find_row(diagnostic_rows, "TEST-04")
+	var active_project_row := _find_row(diagnostic_rows, "TEST-02")
+	_check(str(no_flow_row.get("migration_tooltip", "")).contains("01.02.2025–28.02.2025")
+		and str(no_flow_row.get("migration_tooltip", "")).contains("region nie miał wolnych miejsc"),
+		"zero flows explain the measured period and the region's opening capacity")
+	_check(str(zero_net_row.get("migration_tooltip", "")).contains("saldo 0 mimo przepływów")
+		and str(zero_net_row.get("migration_tooltip", "")).contains("napływ 100, odpływ 100"),
+		"zero net migration is distinguished from zero inflow and outflow")
+	_check(str(active_project_row.get("migration_tooltip", "")).contains("Obecnie trwa inwestycja")
+		and str(active_project_row.get("migration_tooltip", "")).contains("po ukończeniu"),
+		"an active investment is described as a current constraint")
 	_check(complete_rows[0].region_id == "TEST-00",
 		"source order is deterministic before the user chooses a sort")
 
@@ -247,6 +270,7 @@ func _test_panel_and_main_integration() -> void:
 			"active table sorts low to high before it is hidden")
 		panel.close_panel()
 		var refresh_data := _make_test_data(true)
+		refresh_data.reader.active_investments = [{"region_id": "TEST-02"}]
 		refresh_data.reader.populations["TEST-01"] = null
 		var hidden_refresh_count: int = panel.get_refresh_count()
 		panel.configure(refresh_data.reader, refresh_data.catalog, "T")
@@ -254,6 +278,7 @@ func _test_panel_and_main_integration() -> void:
 			"configuring a hidden table marks it stale without reading data or rebuilding rows")
 		main.simulation_engine.date_changed.emit("2025-01-02")
 		main.simulation_engine.economy_changed.emit("T")
+		panel.queue_reader_refresh()
 		refresh_data.reader.populations["TEST-02"] = 999_999
 		var first_changed_ids: Array[String] = ["TEST-02"]
 		var second_changed_ids: Array[String] = ["TEST-03"]
@@ -262,7 +287,7 @@ func _test_panel_and_main_integration() -> void:
 		await _settle()
 		_check(panel.is_data_dirty() and refresh_data.reader.read_count == 0
 			and panel.get_refresh_count() == hidden_refresh_count,
-			"hidden date, economy and region notifications only mark the ranking stale")
+			"hidden month-close, date, economy and region updates only mark the ranking stale")
 		main.get_node("TopBar")._region_comparison_button.pressed.emit()
 		await _settle()
 		var sorted_ids := _visible_row_ids(panel)
@@ -270,6 +295,10 @@ func _test_panel_and_main_integration() -> void:
 			and refresh_data.reader.read_count > 0
 			and _find_row(panel.get_rows(), "TEST-02").population_people == 999_999,
 			"opening a stale table reads current values and rebuilds it exactly once")
+		var diagnostic_button: Button = panel.get_row_button("TEST-02")
+		_check(diagnostic_button.tooltip_text.contains("01.02.2025–28.02.2025")
+			and diagnostic_button.tooltip_text.contains("Obecnie trwa inwestycja"),
+			"ranking tooltip shows the closed-month period and separates the active project")
 		_check(panel.get_sort_key() == "population_people" and panel.is_sort_ascending()
 			and sorted_ids.size() == 16 and sorted_ids[0] == "TEST-00"
 			and sorted_ids[-2] == "TEST-02" and sorted_ids[-1] == "TEST-01",
@@ -523,6 +552,7 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 			"production_pln": economy.daily_production_pln * 31,
 			"days_observed": 31, "complete": true}
 	reader.monthly_report = {"end_date": "2025-02-28",
+		"period_start_date": "2025-02-01",
 		"monthly_data_complete": true,
 		"production_by_region": production_rows,
 		"production_comparison": {"available": true,
@@ -532,6 +562,37 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 	reader.migration["TEST-00"] = {"net_migration": 0}
 	reader.migration["TEST-02"] = {"net_migration": 120}
 	reader.migration["TEST-03"] = {"net_migration": -120}
+	reader.migration["TEST-04"] = {"net_migration": 0}
+	var migration_regions := {}
+	for index in reader.region_ids.size():
+		var region_id: String = reader.region_ids[index]
+		var population: Variant = reader.populations[region_id]
+		var incoming := 0
+		var outgoing := 0
+		if region_id == "TEST-02":
+			incoming = 120
+		elif region_id == "TEST-03":
+			outgoing = 120
+		elif region_id == "TEST-04":
+			incoming = 100
+			outgoing = 100
+		var housing_capacity: int = population + 10_000
+		if index == 0:
+			housing_capacity = population
+		var net := incoming - outgoing
+		migration_regions[region_id] = {"region_id": region_id,
+			"opening_population": population, "closing_population": population + net,
+			"incoming_people": incoming, "outgoing_people": outgoing, "net_migration": net,
+			"housing_capacity_people": housing_capacity,
+			"opening_available_housing_people": housing_capacity - population,
+			"available_housing_people": housing_capacity - population - net,
+			"attractiveness_score": reader.infrastructure[region_id], "data_complete": true,
+			"eligible_destination_count": 0, "potential_outflow_before_reserve_people": 0,
+			"potential_outflow_people": 0, "eligible_incoming_source_count": 0,
+			"potential_incoming_source_count": 0, "workforce_capacity_delta": 0}
+	reader.monthly_report["migration"] = {"country": {"data_complete": true,
+		"total_internal_migrants": 220, "unknown_regions": 0},
+		"regions": migration_regions, "flows": []}
 	return {"catalog": catalog, "reader": reader}
 
 
