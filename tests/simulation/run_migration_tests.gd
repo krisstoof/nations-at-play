@@ -248,6 +248,131 @@ func test_month_boundary_investment_and_planner_edges() -> void:
 		"one source can allocate migrants across multiple eligible destinations")
 
 
+func test_zero_migration_diagnosis_reproduction() -> void:
+	var populations: Array = []
+	var infrastructure := {}
+	var housing := {}
+	for index in 16:
+		var region_id := "R%d" % index
+		populations.append(1_000_000)
+		infrastructure[region_id] = 45 if index == 0 else (30 if index == 1 else 25)
+		housing[region_id] = 1_000_000 if index < 2 else 1_020_000
+	var engine := make_engine(populations, infrastructure, "2026-01-01", housing)
+	var reader = engine.get_reader()
+	var january := close_month(engine)
+	var january_summary: Dictionary = january.month_summary
+	var january_migration: Dictionary = january_summary.migration
+	var low_region: Dictionary = january_migration.regions.R2
+	var top_region: Dictionary = january_migration.regions.R0
+	check(january.success and january.month_closed
+		and january_summary.period_start_date == "2026-01-01"
+		and january_summary.end_date == "2026-01-31",
+		"synthetic 16-region reproduction records the January close period")
+	check(january_migration.country.total_internal_migrants == 0
+		and january_migration.country.net_migration == 0 and january_migration.flows.is_empty(),
+		"two full attractive regions and fourteen equal regions produce a true zero-flow month")
+	check(low_region.attractiveness_score == 25
+		and low_region.housing_capacity_people == 1_020_000
+		and low_region.opening_available_housing_people == 20_000
+		and low_region.available_housing_people == 20_000
+		and low_region.incoming_people == 0 and low_region.outgoing_people == 0
+		and low_region.net_migration == 0
+		and low_region.eligible_destination_count == 0,
+		"a lower-attraction region has capacity but no eligible higher destination")
+	check(top_region.attractiveness_score == 45
+		and top_region.opening_available_housing_people == 0
+		and top_region.available_housing_people == 0
+		and top_region.incoming_people == 0 and top_region.outgoing_people == 0
+		and top_region.net_migration == 0,
+		"the most attractive region is full and has no migration flow")
+	var january_explanation: Dictionary = Planner.explain_region(january_summary, "R2")
+	check(january_explanation.status == "zero_flows"
+		and january_explanation.message.contains("01.01.2026–31.01.2026")
+		and january_explanation.message.contains("atrakcyjniejsze regiony nie miały wolnych miejsc"),
+		"closed-month explanation attributes zero flows to full attractive destinations")
+	check(reader.aggregate_population("T").subtotal == 16_000_000,
+		"zero-flow month preserves the synthetic country population")
+
+	var accepted: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R2", "scale": "SMALL"})
+	var february := close_month(engine)
+	var february_summary: Dictionary = february.month_summary
+	var february_migration: Dictionary = february_summary.migration
+	var active_order: Dictionary = reader.get_active_investment("R2")
+	var february_explanation: Dictionary = Planner.explain_region(
+		february_summary, "R2", not active_order.is_empty())
+	check(accepted.success and february.success and february_summary.days == 28
+		and not active_order.is_empty() and active_order.completed_days < active_order.duration_days,
+		"a project remains active through the next short month")
+	check(reader.get_infrastructure_index("R2") == 25
+		and february_migration.regions.R2.attractiveness_score == 25
+		and february_migration.regions.R2.housing_capacity_people == 1_020_000
+		and february_migration.regions.R2.opening_available_housing_people == 20_000
+		and february_migration.regions.R2.available_housing_people == 20_000
+		and february_migration.regions.R2.incoming_people == 0
+		and february_migration.regions.R2.outgoing_people == 0
+		and february_migration.regions.R2.net_migration == 0
+		and february_migration.country.total_internal_migrants == 0
+		and february_migration.country.net_migration == 0 and february_migration.flows.is_empty(),
+		"an active investment leaves attraction and migration unchanged until completion")
+	check(february_explanation.message.contains("01.02.2026–28.02.2026")
+		and february_explanation.current_note.contains("Obecnie trwa inwestycja")
+		and february_explanation.current_note.contains("po ukończeniu"),
+		"active construction is labelled current and separated from the February cause")
+	var february_saved_state: Dictionary = engine.export_save_state()
+
+	var march := close_month(engine)
+	var march_summary: Dictionary = march.month_summary
+	var march_migration: Dictionary = march_summary.migration
+	var completed_region: Dictionary = march_migration.regions.R2
+	check(march.success and march_summary.period_start_date == "2026-03-01"
+		and march_summary.end_date == "2026-03-31"
+		and reader.get_active_investment("R2").is_empty(),
+		"March is the first closed month after the investment completes")
+	check(reader.get_infrastructure_index("R2") == 27
+		and completed_region.attractiveness_score == 27
+		and completed_region.housing_capacity_people == 1_020_000
+		and completed_region.opening_available_housing_people == 20_000
+		and completed_region.available_housing_people == 17_400
+		and completed_region.incoming_people > 0
+		and completed_region.outgoing_people == 0 and completed_region.net_migration == 2_600
+		and march_migration.country.total_internal_migrants == 2_600
+		and march_migration.country.net_migration == 0 and march_migration.flows.size() == 13,
+		"migration resumes after the completed investment makes the region more attractive")
+	check(reader.aggregate_population("T").subtotal == 16_000_000
+		and completed_region.closing_population - completed_region.opening_population == completed_region.net_migration,
+		"post-completion arrivals conserve country population and match the regional balance")
+	var saved_state: Dictionary = engine.export_save_state()
+	var restored := make_engine(populations, infrastructure, "2026-01-01", housing)
+	check(restored.restore_save_state(saved_state) == OK
+		and restored.get_reader().get_last_month_summary() == march_summary,
+		"save and restore retain period-specific migration diagnostic data")
+	var legacy_state: Dictionary = february_saved_state.duplicate(true)
+	var legacy_regions: Dictionary = legacy_state.last_month_summary.migration.regions
+	for region_id in legacy_regions:
+		for key in ["opening_available_housing_people", "eligible_destination_count",
+				"potential_outflow_before_reserve_people", "potential_outflow_people",
+				"eligible_incoming_source_count", "potential_incoming_source_count"]:
+			legacy_regions[region_id].erase(key)
+	var legacy_engine := make_engine(populations, infrastructure, "2026-01-01", housing)
+	check(legacy_engine.restore_save_state(legacy_state) == OK,
+		"older migration summaries remain compatible when diagnostic fields are absent")
+	var legacy_explanation: Dictionary = Planner.explain_region(
+		legacy_engine.get_reader().get_last_month_summary(), "R2")
+	check(legacy_explanation.status == "missing_diagnostic_data"
+		and legacy_explanation.message.contains("nie zawiera szczegółów"),
+		"older saves report unavailable historical explanation without guessing a cause")
+
+	var empty_region_engine := make_engine([0, 1_000_000], {"R0": 25, "R1": 30},
+		"2026-01-01", {"R0": 0, "R1": 1_000_000})
+	var empty_region_close := close_month(empty_region_engine)
+	var empty_region_explanation: Dictionary = Planner.explain_region(
+		empty_region_close.month_summary, "R0")
+	check(empty_region_explanation.message.contains("region nie miał mieszkańców")
+		and not empty_region_explanation.message.contains("nie było atrakcyjniejszego regionu"),
+		"zero population is not misattributed to a missing attractive destination")
+
+
 func test_boundaries_and_daily_behavior() -> void:
 	var daily := make_engine([1_000_000, 500_000], {"R0": 25, "R1": 30})
 	var daily_result := daily.step()
@@ -379,6 +504,7 @@ func _initialize() -> void:
 	test_capacity_partial_month_and_zero_population()
 	test_missing_data_and_workforce()
 	test_month_boundary_investment_and_planner_edges()
+	test_zero_migration_diagnosis_reproduction()
 	test_boundaries_and_daily_behavior()
 	test_atomicity_tax_timing_and_long_run()
 	print("Migration tests: %d passed, %d failed" % [passed, failed])

@@ -53,6 +53,14 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 		known_ids.append(id)
 	ids.sort()
 	known_ids.sort()
+	var outgoing_diagnostics := {}
+	var eligible_incoming_source_counts := {}
+	var potential_incoming_source_counts := {}
+	for id in known_ids:
+		outgoing_diagnostics[id] = {"eligible_destination_count": 0,
+			"potential_outflow_before_reserve_people": 0, "potential_outflow_people": 0}
+		eligible_incoming_source_counts[id] = 0
+		potential_incoming_source_counts[id] = 0
 
 	var proposals: Array[Dictionary] = []
 	for source_id in known_ids:
@@ -77,15 +85,24 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 				"capacity": target.available_housing_people})
 		if targets.is_empty():
 			continue
+		var source_diagnostics: Dictionary = outgoing_diagnostics[source_id]
+		source_diagnostics["eligible_destination_count"] = targets.size()
+		for target in targets:
+			eligible_incoming_source_counts[target.region_id] += 1
 		var raw_rate: int = max_difference * config.migration_bps_per_attractiveness_point
 		var rate: int = mini(config.max_monthly_outflow_bps, raw_rate)
 		rate = rate * elapsed_days / calendar_days
-		var potential: int = (population / Config.BASIS_POINTS) * rate \
+		var potential_before_reserve: int = (population / Config.BASIS_POINTS) * rate \
 			+ (population % Config.BASIS_POINTS) * rate / Config.BASIS_POINTS
+		var potential: int = potential_before_reserve
 		if source.workforce_known:
 			potential = mini(potential, population - source.reserved_workforce)
+		source_diagnostics["potential_outflow_before_reserve_people"] = potential_before_reserve
+		source_diagnostics["potential_outflow_people"] = potential
 		if potential <= 0:
 			continue
+		for target in targets:
+			potential_incoming_source_counts[target.region_id] += 1
 		var weight_entries: Array[Dictionary] = []
 		for target in targets:
 			var weighted_capacity: int = mini(target.capacity, potential)
@@ -139,11 +156,14 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 		if a.source_id == b.source_id:
 			return a.target_id < b.target_id
 		return a.source_id < b.source_id)
-	return _summarize(ids, known_ids, unknown_ids, by_id, flows)
+	return _summarize(ids, known_ids, unknown_ids, by_id, flows, outgoing_diagnostics,
+		eligible_incoming_source_counts, potential_incoming_source_counts)
 
 
 static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids: Array[String],
-		by_id: Dictionary, flows: Array[Dictionary]) -> Dictionary:
+		by_id: Dictionary, flows: Array[Dictionary], outgoing_diagnostics: Dictionary,
+		eligible_incoming_source_counts: Dictionary,
+		potential_incoming_source_counts: Dictionary) -> Dictionary:
 	var regional := {}
 	var total_population := 0
 	var known_regions := 0
@@ -154,20 +174,31 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 			return _failure("overflow")
 		total_population = pop_sum.value
 		known_regions += 1
+		var diagnostics: Dictionary = outgoing_diagnostics.get(id, {})
 		regional[id] = {"region_id": id, "opening_population": record.population,
 			"incoming_people": 0, "outgoing_people": 0, "net_migration": 0,
 			"closing_population": record.population,
 			"housing_capacity_people": record.housing_capacity_people,
+			"opening_available_housing_people": record.available_housing_people,
 			"available_housing_people": record.available_housing_people,
 			"attractiveness_score": record.attractiveness_score, "data_complete": true,
+			"eligible_destination_count": diagnostics.get("eligible_destination_count", 0),
+			"potential_outflow_before_reserve_people": diagnostics.get(
+				"potential_outflow_before_reserve_people", 0),
+			"potential_outflow_people": diagnostics.get("potential_outflow_people", 0),
+			"eligible_incoming_source_count": eligible_incoming_source_counts.get(id, 0),
+			"potential_incoming_source_count": potential_incoming_source_counts.get(id, 0),
 			"workforce_capacity_delta": 0}
 	for id in unknown_ids:
 		var record: Dictionary = by_id[id]
 		regional[id] = {"region_id": id, "opening_population": null,
 			"incoming_people": 0, "outgoing_people": 0, "net_migration": null,
 			"closing_population": null, "housing_capacity_people": record.get("housing_capacity_people"),
-			"available_housing_people": null,
+			"opening_available_housing_people": null, "available_housing_people": null,
 			"attractiveness_score": record.get("infrastructure_index"), "data_complete": false,
+			"eligible_destination_count": null, "potential_outflow_before_reserve_people": null,
+			"potential_outflow_people": null, "eligible_incoming_source_count": null,
+			"potential_incoming_source_count": null,
 			"workforce_capacity_delta": 0}
 	for flow in flows:
 		var source: Dictionary = regional[flow.source_id]
@@ -221,6 +252,150 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 	return {"success": true, "flows": flows, "regions": regional,
 		"country": summary, "opening_population": total_population,
 		"closing_population": total_closing, "total_migrants": total_migrants}
+
+
+## Describes only the retained closed-month data. Current construction is returned separately.
+static func explain_region(month_summary: Dictionary, region_id: String,
+		has_active_investment: bool = false) -> Dictionary:
+	var result := {"status": "no_closed_month", "period_label": "",
+		"message": "Brak zamkniętego miesiąca. Nie ma jeszcze danych o rzeczywistych przepływach.",
+		"current_note": ""}
+	if has_active_investment:
+		result["current_note"] = "Obecnie trwa inwestycja. Wpływ infrastruktury na atrakcyjność nastąpi po ukończeniu."
+	if month_summary.is_empty():
+		return result
+	var migration: Variant = month_summary.get("migration")
+	if not migration is Dictionary or not migration.get("regions") is Dictionary:
+		result["status"] = "missing_migration_data"
+		result["message"] = "Ostatni zamknięty miesiąc nie zawiera danych o migracji."
+		return result
+	var regions: Dictionary = migration.regions
+	var row: Variant = regions.get(region_id)
+	if not row is Dictionary:
+		result["status"] = "missing_region_data"
+		result["message"] = "Ostatni zamknięty miesiąc nie zawiera danych migracji tego regionu."
+		return result
+	var country: Variant = migration.get("country", {})
+	if not country is Dictionary:
+		country = {}
+	var period_label := _migration_period_label(month_summary, country)
+	result["period_label"] = period_label
+	var heading := "Migracje %s" % period_label if not period_label.is_empty() \
+		else "Migracje w ostatnim zamkniętym miesiącu"
+	if not row.get("data_complete", false) or not row.get("opening_population") is int \
+			or not row.get("incoming_people") is int or not row.get("outgoing_people") is int \
+			or not row.get("net_migration") is int:
+		result["status"] = "missing_region_data"
+		result["message"] = "%s: brak kompletnych danych ludności lub przepływów w tym regionie." % heading
+		return result
+	var incoming: int = row.incoming_people
+	var outgoing: int = row.outgoing_people
+	var net: int = row.net_migration
+	var opening_population: int = row.opening_population
+	if incoming > 0 or outgoing > 0:
+		if net == 0:
+			result["status"] = "zero_net_with_flows"
+			result["message"] = "%s: saldo 0 mimo przepływów — napływ %d, odpływ %d osób." \
+				% [heading, incoming, outgoing]
+		else:
+			result["status"] = "flows"
+			result["message"] = "%s: napływ %d, odpływ %d, saldo %d osób." \
+				% [heading, incoming, outgoing, net]
+		return result
+
+	var details := ["napływ 0, odpływ 0, saldo 0 osób"]
+	result["status"] = "zero_flows"
+	if opening_population == 0:
+		details.append("region nie miał mieszkańców mogących się przemieścić")
+	var country_complete: Variant = country.get("data_complete", false)
+	if not country_complete is bool or not country_complete:
+		result["status"] = "incomplete_country_data"
+		details.append("raport krajowy jest niekompletny, więc przyczyny nie można rozstrzygnąć")
+	else:
+		var country_migrants: Variant = country.get("total_internal_migrants", 0)
+		if country_migrants is int and country_migrants > 0:
+			details.append("w innych regionach odnotowano %d migracji" % country_migrants)
+		var diagnostics_complete: bool = row.has_all(["opening_available_housing_people",
+			"eligible_destination_count", "potential_outflow_before_reserve_people",
+			"potential_outflow_people", "eligible_incoming_source_count",
+			"potential_incoming_source_count"])
+		if not diagnostics_complete:
+			result["status"] = "missing_diagnostic_data"
+			details.append("zapis okresu nie zawiera szczegółów pozwalających ustalić ograniczenie")
+		else:
+			var available_at_open: Variant = row.opening_available_housing_people
+			var eligible_destinations: Variant = row.eligible_destination_count
+			var potential_before_reserve: Variant = row.potential_outflow_before_reserve_people
+			var potential_outflow: Variant = row.potential_outflow_people
+			var eligible_incoming_sources: Variant = row.eligible_incoming_source_count
+			var potential_incoming_sources: Variant = row.potential_incoming_source_count
+			if not available_at_open is int or not eligible_destinations is int \
+					or not potential_before_reserve is int or not potential_outflow is int \
+					or not eligible_incoming_sources is int or not potential_incoming_sources is int:
+				result["status"] = "missing_diagnostic_data"
+				details.append("zapis okresu nie zawiera szczegółów pozwalających ustalić ograniczenie")
+			else:
+				var attraction: Variant = row.get("attractiveness_score")
+				if available_at_open <= 0:
+					details.append("region nie miał wolnych miejsc na początku okresu")
+				elif eligible_incoming_sources == 0:
+					details.append("żaden region nie mógł wysłać mieszkańców do tego celu")
+				elif potential_incoming_sources == 0:
+					details.append("kandydaci nie mieli dodatniego odpływu po limicie miesiąca i rezerwie pracujących")
+				if eligible_destinations == 0 and opening_population > 0:
+					var higher_count := 0
+					var higher_with_capacity := 0
+					if attraction is int:
+						for other_id in regions:
+							if other_id == region_id:
+								continue
+							var other: Variant = regions[other_id]
+							if not other is Dictionary or not other.get("data_complete", false) \
+									or not other.get("attractiveness_score") is int \
+									or not other.get("opening_available_housing_people") is int:
+								continue
+							if other.attractiveness_score <= attraction:
+								continue
+							higher_count += 1
+							if other.opening_available_housing_people > 0:
+								higher_with_capacity += 1
+					if higher_count == 0:
+						details.append("nie było atrakcyjniejszego regionu dla odpływu")
+					elif higher_with_capacity == 0:
+						details.append("atrakcyjniejsze regiony nie miały wolnych miejsc")
+					else:
+						details.append("warunek odpływu był ograniczony inaczej niż atrakcyjnością i pojemnością")
+				elif opening_population > 0 and potential_outflow == 0:
+					if potential_before_reserve > 0:
+						details.append("potencjalny odpływ zatrzymała rezerwa pracujących")
+					else:
+						details.append("miesięczny limit i zaokrąglenie dały 0 potencjalnego odpływu")
+				else:
+					details.append("raport nie wskazuje, dlaczego dodatni potencjał nie dał przepływu")
+				if available_at_open > 0:
+					details.append("wolne miejsca na początku okresu: %d" % available_at_open)
+				if attraction is int:
+					details.append("atrakcyjność w okresie: %d/100" % attraction)
+	result["message"] = "%s: %s." % [heading, "; ".join(details)]
+	return result
+
+
+static func _migration_period_label(month_summary: Dictionary, country: Dictionary) -> String:
+	var start_date: Variant = month_summary.get("period_start_date")
+	var end_date: Variant = month_summary.get("end_date")
+	if start_date is String and end_date is String and not start_date.is_empty() and not end_date.is_empty():
+		return "%s–%s" % [_format_migration_date(start_date), _format_migration_date(end_date)]
+	var year: Variant = country.get("year")
+	var month: Variant = country.get("month")
+	if year is int and month is int and month >= 1 and month <= 12:
+		return "%02d.%04d" % [month, year]
+	return ""
+
+
+static func _format_migration_date(date: String) -> String:
+	if date.length() == 10 and date.substr(4, 1) == "-" and date.substr(7, 1) == "-":
+		return "%s.%s.%s" % [date.substr(8, 2), date.substr(5, 2), date.substr(0, 4)]
+	return date
 
 
 static func allocate_largest_remainder(amount: int, entries: Array[Dictionary]) -> Dictionary:

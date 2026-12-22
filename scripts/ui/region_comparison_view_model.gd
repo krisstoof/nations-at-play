@@ -1,6 +1,8 @@
 extends RefCounted
 class_name RegionComparisonViewModel
 
+const MigrationPlanner = preload("res://scripts/simulation/migration_planner.gd")
+
 const SORTABLE_KEYS := [
 	"region_name",
 	"population_people",
@@ -23,6 +25,13 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 	ids.sort()
 	var report: Dictionary = reader.get_last_month_summary()
 	var production_deltas := _production_deltas(report, ids)
+	var active_investment_regions := {}
+	if reader.has_method("get_active_investments"):
+		var active_investments: Variant = reader.get_active_investments(country_id)
+		if active_investments is Array:
+			for investment in active_investments:
+				if investment is Dictionary and investment.get("region_id") is String:
+					active_investment_regions[investment.region_id] = true
 	for region_id in ids:
 		var region = catalog.get_region(region_id)
 		if region == null or region.country_id != country_id or region.admin_level != 1:
@@ -58,6 +67,12 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 		var migration_balance: Variant = migration.get("net_migration")
 		if not migration_balance is int:
 			migration_balance = null
+		var migration_explanation := MigrationPlanner.explain_region(
+			report, region_id, active_investment_regions.has(region_id))
+		var migration_tooltip: String = migration_explanation.get("message", "")
+		var current_migration_note: String = migration_explanation.get("current_note", "")
+		if not current_migration_note.is_empty():
+			migration_tooltip += "\n" + current_migration_note
 		var population_delta: Variant = migration_balance
 		var production_delta: Variant = production_deltas.get(region_id)
 		result.append({
@@ -73,6 +88,7 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 			"daily_tax_revenue_pln": taxes,
 			"available_housing_people": available_housing,
 			"last_month_net_migration": migration_balance,
+			"migration_tooltip": migration_tooltip,
 		})
 	return result
 

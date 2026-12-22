@@ -759,9 +759,17 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 		var housing_capacity: Variant = row.get("housing_capacity_people")
 		var available_housing: Variant = row.get("available_housing_people")
 		var attractiveness_score: Variant = row.get("attractiveness_score")
+		var diagnostic_keys := ["opening_available_housing_people", "eligible_destination_count",
+			"potential_outflow_before_reserve_people", "potential_outflow_people",
+			"eligible_incoming_source_count", "potential_incoming_source_count"]
+		var has_diagnostics := false
+		for key in diagnostic_keys:
+			has_diagnostics = has_diagnostics or row.has(key)
 		if not row_id is String or row_id != id or not data_complete is bool \
 				or not attractiveness_score is int or attractiveness_score < 0 \
 				or attractiveness_score > 100:
+			return false
+		if has_diagnostics and not row.has_all(diagnostic_keys):
 			return false
 		for key in ["incoming_people", "outgoing_people", "workforce_capacity_delta"]:
 			if not row.get(key) is int or row[key] < -9223372036854775807:
@@ -784,6 +792,18 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 					or expected_close.value != row.closing_population or expected_net.value != row.net_migration \
 					or available_housing != maxi(0, housing_capacity - row.closing_population):
 				return false
+			if has_diagnostics:
+				for key in diagnostic_keys:
+					if not row[key] is int or row[key] < 0:
+						return false
+				if row.opening_available_housing_people != maxi(0, housing_capacity - row.opening_population) \
+						or row.eligible_destination_count > active_ids.size() - 1 \
+						or row.eligible_incoming_source_count > active_ids.size() - 1 \
+						or row.potential_incoming_source_count > row.eligible_incoming_source_count \
+						or row.potential_outflow_people > row.potential_outflow_before_reserve_people \
+						or row.potential_outflow_before_reserve_people > row.opening_population \
+						or row.potential_outflow_people > row.opening_population:
+					return false
 			var opening_sum := _checked_add(opening, row.opening_population)
 			var closing_sum := _checked_add(closing, row.closing_population)
 			if not opening_sum.success or not closing_sum.success:
@@ -798,6 +818,10 @@ func _valid_migration_snapshot(summary: Variant, active_ids: Array[String]) -> b
 			if row.get("opening_population") != null or row.get("closing_population") != null \
 					or row.get("net_migration") != null:
 				return false
+			if has_diagnostics:
+				for key in diagnostic_keys:
+					if row[key] != null:
+						return false
 			unknown_count += 1
 	for flow in flows:
 		if not flow is Dictionary or not flow.get("source_id") is String \

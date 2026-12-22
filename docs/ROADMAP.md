@@ -59,11 +59,12 @@ Kolejność z [planu wydań #52](https://github.com/krisstoof/nations-at-play/is
 
 ## M2.3 — Grywalność Polski · v0.1.3
 
-Realizacja: #107 → #121 → #108 → #109 → #110 → #111 → #112. M2.3 zachowuje jeden dobrowolny program. Pomiar postępu #109, problemy regionalne #110 i zamknięte okresy #111 posłużą później do rozliczenia obietnic. Bez wyborów i kar politycznych.
+Realizacja: #107 → #161 → #121 → #108 → #109 → #110 → #111 → #112. M2.3 zachowuje jeden dobrowolny program. Pomiar postępu #109, problemy regionalne #110 i zamknięte okresy #111 posłużą później do rozliczenia obietnic. Bez wyborów i kar politycznych.
 
 Uwaga właściciela: ranking w obecnym stanie gry nie zwiększa grywalności ani istotnie nie wpływa na decyzje. Zachowujemy #107 jako fundament #108–#111, a użyteczność ponownie oceniamy w #112. Nie rozszerzamy #107 o nowe mechaniki gospodarcze, rekomendacje inwestycyjne, sztuczne wskaźniki ani dodatkowe panele.
 
-- [ ] [#107](https://github.com/krisstoof/nations-at-play/issues/107) · P1 · Ranking i porównanie województw
+- [x] [#107](https://github.com/krisstoof/nations-at-play/issues/107) · P1 · Ranking i porównanie województw
+- [x] [#161](https://github.com/krisstoof/nations-at-play/issues/161) · P1 · Wyjaśnienie zerowych przepływów na podstawie zamkniętego miesiąca
 - [ ] [#121](https://github.com/krisstoof/nations-at-play/issues/121) · P1 · Anulowanie aktywnej inwestycji i częściowy zwrot
 - [ ] [#108](https://github.com/krisstoof/nations-at-play/issues/108) · P1 · Koszty utrzymania i bilans środków
 - [ ] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju

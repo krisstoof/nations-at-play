@@ -29,6 +29,12 @@ The last closed month summary retains its existing financial fields and adds `mi
 
 The region panel shows available housing and the previous month's net migration with a sign and direction color. Missing population remains “Brak danych”; a known zero is shown as zero.
 
+## Wyjaśnianie zamkniętego miesiąca
+
+Wiersz rankingu województw korzysta z istniejącego podsumowania ostatniego zamkniętego miesiąca. Planner zachowuje dla znanej ludności atrakcyjność używaną przy rozliczeniu, wolną pojemność na początku miesiąca, napływ, odpływ i saldo. Dodatkowe pola podsumowania zapisują liczbę dopuszczonych celów i źródeł oraz potencjalny odpływ przed i po rezerwie pracujących. Są częścią już przechowywanego raportu migracji, nie osobnej historii.
+
+Wyjaśnienie podaje daty zamkniętego okresu i rozróżnia brak danych, brak przepływów oraz saldo 0 przy dodatnim napływie i odpływie. Przy kompletnym miesiącu może wskazać brak miejsca w atrakcyjniejszych regionach albo brak atrakcyjniejszego celu, gdy zapis planera to potwierdza. Starszy zapis bez pól diagnostycznych zachowuje wynik miesiąca, ale nie otrzymuje odtworzonej przyczyny. Aktywna inwestycja jest opisywana osobno jako stan bieżący, a jej infrastruktura zmienia atrakcyjność dopiero po ukończeniu.
+
 ## Validation and benchmark
 
 Run the dedicated migration suite and benchmark with Godot 4.8:

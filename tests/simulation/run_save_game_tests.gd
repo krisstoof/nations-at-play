@@ -490,8 +490,10 @@ func _test_semantic_rejections() -> void:
 	_check_invalid_semantic_doc(repository, service, monthly, compatibility,
 		"slot_03", broken_finance_continuity, "financial periods are balance-contiguous")
 	var unknown_row: Dictionary = monthly_base.payload.simulation.last_month_summary.migration.regions.R01
-	check(unknown_row.housing_capacity_people == null and unknown_row.available_housing_people == null,
-		"unknown population keeps valid null housing fields in migration summary")
+	check(unknown_row.housing_capacity_people == null and unknown_row.opening_available_housing_people == null
+		and unknown_row.available_housing_people == null and unknown_row.eligible_destination_count == null
+		and unknown_row.potential_outflow_people == null and unknown_row.eligible_incoming_source_count == null,
+		"unknown population keeps valid null housing and migration diagnostic fields")
 	check(repository.save_document("quicksave", monthly_base).success
 		and service.prepare_load("quicksave", monthly, compatibility).success,
 		"valid nullable migration fields survive save and restore validation")
@@ -511,6 +513,12 @@ func _test_semantic_rejections() -> void:
 	var bad_attractiveness := monthly_base.duplicate(true)
 	bad_attractiveness.payload.simulation.last_month_summary.migration.regions.R00.attractiveness_score = 101
 	migration_cases.append({"document": bad_attractiveness, "name": "migration attractiveness range"})
+	var bad_opening_housing := monthly_base.duplicate(true)
+	bad_opening_housing.payload.simulation.last_month_summary.migration.regions.R00.opening_available_housing_people = "0"
+	migration_cases.append({"document": bad_opening_housing, "name": "opening migration housing type"})
+	var bad_diagnostic_count := monthly_base.duplicate(true)
+	bad_diagnostic_count.payload.simulation.last_month_summary.migration.regions.R00.eligible_destination_count = -1
+	migration_cases.append({"document": bad_diagnostic_count, "name": "negative migration destination count"})
 	for index in migration_cases.size():
 		var case_dir := test_dir.path_join("migration_case_%d" % index)
 		var case_service := Service.new()
