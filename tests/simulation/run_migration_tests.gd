@@ -628,6 +628,17 @@ func test_zero_migration_component_diagnostics() -> void:
 		and capacity_explanation.message.contains("cel nie miał wolnych miejsc"),
 		"source outflow capacity and this region's capacity as a destination are diagnosed separately")
 
+	var full_regions_config := MigrationConfig.defaults()
+	full_regions_config["max_monthly_outflow_bps"] = 1_000
+	var full_regions := make_engine([1_000_000, 1_000_000], {"R0": 25, "R1": 30},
+		"2026-03-01", {"R0": 1_000_000, "R1": 1_000_000}, full_regions_config)
+	var full_regions_close := close_month(full_regions)
+	var full_regions_explanation := Planner.explain_region(full_regions_close.month_summary, "R0")
+	check(full_regions_explanation.message.contains("zgodne regiony docelowe nie miały miejsc")
+		and not full_regions_explanation.message.contains("zdolność odpływu źródła wyniosła 0")
+		and not full_regions_explanation.message.contains("stawka i proporcja dni dały 0 osób"),
+		"full regions are diagnosed before the positive monthly outflow limit")
+
 	var sample_snapshots: Array[Dictionary] = [{"region_id": "SOURCE", "country_id": "T",
 		"population_known": true, "population": 1_000_000, "housing_capacity_people": 1_000_000,
 		"infrastructure_index": 25, "workforce_known": false,

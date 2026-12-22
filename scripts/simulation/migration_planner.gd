@@ -191,9 +191,9 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 		var source: Dictionary = by_id[source_id]
 		var source_diagnostics: Dictionary = outgoing_diagnostics[source_id]
 		var group_key := _spontaneous_group_key(source.country_id, source.workforce_known)
-		var compatible_region_ids: Array = spontaneous_compatible_region_groups.get(group_key, [])
+		var compatible_region_count: int = spontaneous_compatible_region_groups.get(group_key, []).size()
 		source_diagnostics["spontaneous_compatible_destination_count"] = \
-			compatible_region_ids.size() - (1 if compatible_region_ids.has(source_id) else 0)
+			maxi(compatible_region_count - 1, 0)
 		if source.population == 0:
 			continue
 		var target_ids: Array = spontaneous_target_groups.get(group_key, [])
@@ -753,6 +753,14 @@ static func _zero_migration_component_explanation(row: Dictionary,
 		spontaneous_source_reason = "region nie miał mieszkańców mogących się przemieścić"
 	elif min_rate == 0 and max_rate == 0:
 		spontaneous_source_reason = "mechanizm był wyłączony w konfiguracji tego okresu"
+	elif not row.get("spontaneous_compatible_destination_count") is int:
+		spontaneous_source_reason = "brak danych o zgodnych regionach docelowych"
+	elif row.spontaneous_compatible_destination_count == 0:
+		spontaneous_source_reason = "brak zgodnego regionu docelowego w tym państwie i typie danych o sile roboczej"
+	elif not row.get("spontaneous_eligible_destination_count") is int:
+		spontaneous_source_reason = "brak danych o wolnych miejscach w zgodnych regionach docelowych"
+	elif row.spontaneous_eligible_destination_count == 0:
+		spontaneous_source_reason = "zgodne regiony docelowe nie miały miejsc po alokacji ekonomicznej"
 	elif not row.get("spontaneous_rate_bps") is int:
 		spontaneous_source_reason = "brak danych o deterministycznej stawce źródła"
 	elif row.spontaneous_rate_bps == 0:
@@ -765,14 +773,6 @@ static func _zero_migration_component_explanation(row: Dictionary,
 		spontaneous_source_reason = "brak danych o potencjalnym odpływie źródła"
 	elif row.spontaneous_potential_outflow_people == 0:
 		spontaneous_source_reason = "stawka i proporcja dni dały 0 osób po zaokrągleniu"
-	elif not row.get("spontaneous_compatible_destination_count") is int:
-		spontaneous_source_reason = "brak danych o zgodnych regionach docelowych"
-	elif row.spontaneous_compatible_destination_count == 0:
-		spontaneous_source_reason = "brak zgodnego regionu docelowego w tym państwie i typie danych o sile roboczej"
-	elif not row.get("spontaneous_eligible_destination_count") is int:
-		spontaneous_source_reason = "brak danych o wolnych miejscach w zgodnych regionach docelowych"
-	elif row.spontaneous_eligible_destination_count == 0:
-		spontaneous_source_reason = "zgodne regiony docelowe nie miały miejsc po alokacji ekonomicznej"
 	var spontaneous_target_reason := "brak danych o przyczynie zerowego spontanicznego napływu"
 	if not row.get("spontaneous_available_destination_capacity_people") is int:
 		spontaneous_target_reason = "brak danych o pojemności tego regionu jako celu"
