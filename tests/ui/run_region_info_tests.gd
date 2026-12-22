@@ -311,13 +311,14 @@ func panel_integration_tests() -> void:
 	# Home resets only the camera; selection and panel remain.
 	_push_key(root, KEY_HOME)
 	check(_panel.visible and not _selection.get_selected_region_id().is_empty(), "Home preserves selected region and panel")
-	# First Escape cancels the gesture, second clears selection and closes panel.
+	# First Escape cancels the gesture, second clears map selection and closes the panel.
 	var drag_point := _camera.map_to_viewport(Vector2(7, 2))
 	_camera._begin_drag(_camera.get_global_transform_with_canvas().affine_inverse() * drag_point)
 	_push_key(root, KEY_ESCAPE)
 	check(not _camera.is_dragging() and _panel.visible, "Escape during drag cancels only the gesture")
 	_push_key(root, KEY_ESCAPE)
-	check(not _panel.visible and _selection.get_selected_region_id().is_empty(), "idle Escape clears selection and closes panel")
+	check(not _panel.visible and _selection.get_selected_region_id().is_empty(),
+		"idle map Escape clears selection and closes the panel")
 	# Clicking an empty map area also closes the panel.
 	_push_map_click(Vector2(9, 2))
 	check(not _panel.visible and _selection.get_selected_region_id().is_empty(), "empty map click leaves panel hidden")
@@ -329,7 +330,8 @@ func panel_integration_tests() -> void:
 	var clicks_before_close := int(_event_counts["click"])
 	_push_button(root, MOUSE_BUTTON_LEFT, true, close_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, false, close_point)
-	check(not _panel.visible and _selection.get_selected_region_id().is_empty(), "close button clears selection and hides panel")
+	check(not _panel.visible and _selection.get_selected_region_id() == REGION_A,
+		"close button hides the panel and keeps the selected region")
 	check(int(_event_counts["click"]) == clicks_before_close, "close-button click does not leak to MapArea")
 	# Focus loss clears pending camera gestures even with the panel present.
 	_push_button(root, MOUSE_BUTTON_RIGHT, true, _camera.map_to_viewport(Vector2(0.5, 2)))

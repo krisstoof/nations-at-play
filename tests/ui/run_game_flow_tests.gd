@@ -222,6 +222,8 @@ func _run() -> void:
 	flow._open_pause_menu()
 	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused()
 		and main._blocks_simulation_input(), "pause menu pauses the clock and blocks campaign input")
+	_check(flow.get_node("MenuCanvas").layer > 0,
+		"pause menu canvas renders above the in-game map and HUD")
 	var pause_rect: Rect2 = flow._page_center.get_child(0).get_global_rect()
 	_check(pause_rect.position.x >= 0.0 and pause_rect.position.y >= 0.0
 		and pause_rect.end.x <= root.size.x and pause_rect.end.y <= root.size.y,

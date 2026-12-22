@@ -5,7 +5,6 @@ signal panel_open_changed(is_open: bool)
 
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
-const RegionSelectionScript = preload("res://scripts/map/region_selection.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const RegionInfoViewModelScript = preload("res://scripts/ui/region_info_view_model.gd")
 
@@ -65,6 +64,17 @@ func is_open() -> bool:
 
 func get_panel() -> RegionInfoPanelScript:
 	return _panel
+
+
+func close_panel() -> bool:
+	if not is_open():
+		return false
+	if _action_window != null and _action_window.visible:
+		_action_window.close_window()
+	elif _infrastructure_panel != null:
+		_infrastructure_panel.close_form()
+	_set_open(false)
+	return true
 
 
 func close_infrastructure_form() -> bool:
@@ -212,11 +222,7 @@ func _flush_selected_state_refresh() -> void:
 
 
 func _on_close_requested() -> void:
-	if _selection_controller == null:
-		return
-	var selection: RegionSelectionScript = _selection_controller.get_selection_state()
-	if selection != null:
-		selection.clear()
+	close_panel()
 
 
 func _on_manage_investment_requested(region_id: String) -> void:

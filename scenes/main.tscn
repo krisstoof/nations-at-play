@@ -49,7 +49,7 @@ mouse_filter = 2
 script = ExtResource("5")
 
 [node name="MapModeSelector" type="PanelContainer" parent="."]
-z_index = 2
+z_index = 10
 offset_left = 24.0
 offset_right = 24.0
 script = ExtResource("7")
@@ -59,16 +59,17 @@ script = ExtResource("7")
 [node name="RegionActionWindow" parent="." instance=ExtResource("12")]
 
 [node name="TopBar" type="PanelContainer" parent="."]
+z_index = 10
 anchor_right = 1.0
 offset_bottom = 64.0
 theme_type_variation = &"Bar"
 script = ExtResource("9")
 
 [node name="MapScaleOverlay" type="PanelContainer" parent="."]
-z_index = 4
+z_index = 10
 theme_type_variation = &"Bar"
 script = ExtResource("10")
 
 [node name="StatusOverlay" type="PanelContainer" parent="."]
-z_index = 6
+z_index = 10
 script = ExtResource("11")

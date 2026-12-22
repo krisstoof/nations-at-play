@@ -242,6 +242,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine.investment_started.connect(_queue_finance_refresh)
 	simulation_engine.economy_changed.connect(_queue_finance_refresh)
 	_investment_notice_scroll = ScrollContainer.new()
+	_investment_notice_scroll.z_index = 11
 	_investment_notice_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_investment_notice_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
 	_investment_notice_scroll.hide()
@@ -1463,7 +1464,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if region_info_controller.is_open():
-			selection_controller.get_selection_state().clear()
+			region_info_controller.close_panel()
 			get_viewport().set_input_as_handled()
 			return
 		if simulation_runner != null and simulation_runner.handle_escape():
