@@ -157,3 +157,5 @@ Zrzuty widoku gracza: [`menu z fokusem pola`](../../artifacts/pr-83-save-overwri
 | Walidacja/import danych GIS na syntetycznych geometriach i produktach | `tests/gis` uruchamiane przez `python -m unittest discover -s tests/gis -v` lub wspólny runner |
 
 Wszystkie runner-y `run_*_tests.gd` są częścią podstawowego zestawu; istniejących zestawów nie zastępuje nowy scenariusz E2E. Czasochłonne benchmarki i testy rzeczywistych danych nie wchodzą do domyślnego przebiegu.
+
+Dla dowodów stanu zegara uruchom `tests/ui/run_game_hud_tests.gd -- --clock-capture`. Test porównuje pauzę i bieg przy tej samej prędkości 3 dni/s oraz zapisuje oba stany przy 1600×900 i 1920×1080 w `artifacts/pr-149-clock-state/`.

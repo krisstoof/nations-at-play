@@ -166,14 +166,14 @@ func _run() -> void:
 	_check(top.get_theme_stylebox("panel") == scale_overlay.get_theme_stylebox("panel"), "map scale overlay shares the HUD theme")
 	_check(selector.get_theme_stylebox("panel") == territory.get_theme_stylebox("panel"), "panels share the theme")
 	_check(top._date.text == "01.01.2025" and not top._pause.disabled and not top._faster.disabled
-		and top._slower.disabled and top._speed_label.text == "+1"
-		and top._pause.text == "▶" and top._pause.tooltip_text.contains("Wznów"),
-		"scenario date and icon-based paused clock control")
+		and top._slower.disabled and top._speed_label.text == "Pauza · 1 dzień/s"
+		and top._pause.text == "▶ Wznów" and top._pause.tooltip_text.contains("Wznów"),
+		"paused clock shows a textual state, selected resume speed, and resume action")
 	top._step.pressed.emit()
 	_check(top._date.text == "02.01.2025" and main.simulation_engine.get_step_index() == 1, "manual day updates date")
 	top._faster.pressed.emit()
 	_check(main.simulation_runner.clock.get_speed() == 2 and main.simulation_runner.clock.is_paused()
-		and top._speed_label.text == "+2" and top._date.text == "02.01.2025",
+		and top._speed_label.text == "Pauza · 3 dni/s" and top._date.text == "02.01.2025",
 		"faster control changes speed without resuming or advancing a day")
 	top._faster.pressed.emit()
 	_check(main.simulation_runner.clock.get_speed() == 3 and top._faster.disabled
@@ -182,15 +182,17 @@ func _run() -> void:
 	_check(main.simulation_runner.clock.get_speed() == 2 and main.simulation_runner.clock.is_paused(),
 		"slower control changes speed and preserves the paused state")
 	top._pause.pressed.emit()
-	_check(not main.simulation_runner.clock.is_paused() and top._pause.text == "||"
+	_check(not main.simulation_runner.clock.is_paused() and top._pause.text == "Ⅱ Wstrzymaj"
+		and top._speed_label.text == "Tempo · 3 dni/s"
 		and top._pause.tooltip_text.contains("Wstrzymaj"),
-		"pause button resumes and shows the pause icon")
+		"pause button resumes and shows active speed and pause action")
 	top._slower.pressed.emit()
 	_check(main.simulation_runner.clock.get_speed() == 1 and not main.simulation_runner.clock.is_paused(),
 		"slower control changes speed and preserves the running state")
 	top._pause.pressed.emit()
-	_check(main.simulation_runner.clock.is_paused() and not top._step.disabled and top._pause.text == "▶",
-		"pause enables manual step and shows the resume icon")
+	_check(main.simulation_runner.clock.is_paused() and not top._step.disabled
+		and top._pause.text == "▶ Wznów" and top._speed_label.text == "Pauza · 1 dzień/s",
+		"pause enables manual step and shows pause state with the selected resume speed")
 	main.simulation_runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(main.simulation_runner.clock.is_paused(), "focus loss pauses clock")
 	var key := InputEventKey.new()
@@ -203,6 +205,8 @@ func _run() -> void:
 	_check(not main.simulation_runner.clock.is_paused(), "key repeat ignored")
 	main.simulation_runner.clock.set_paused(true)
 	await _test_clock_input(viewport, main, top, selection, region_id)
+	if "--clock-capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
+		await _capture_clock_states(viewport, main, top)
 	_check(selector.get_mode_button(Modes.Mode.ADMINISTRATIVE).button_pressed, "administrative mode starts active")
 	_check(main.atlas_overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE, "compass ignores mouse")
 	_check(ViewModel.format_decimal(35558.5, 1) == "35 558,5", "Polish decimal formatting")
@@ -1388,6 +1392,28 @@ func _capture(viewport: SubViewport, main: Control, region_id: String) -> void:
 			_check(viewport.get_texture().get_image().save_png(path) == OK, "saved " + path)
 
 
+func _capture_clock_states(viewport: SubViewport, main, top) -> void:
+	var output_directory := "res://artifacts/pr-149-clock-state"
+	_check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(output_directory)) == OK,
+		"create clock-state screenshot directory")
+	var runner = main.simulation_runner
+	var was_processing: bool = runner.is_processing()
+	runner.set_process(false)
+	runner.clock.set_speed(2)
+	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		for paused in [true, false]:
+			runner.clock.set_paused(paused)
+			await _settle()
+			var state := "pause" if paused else "tempo"
+			var path := "%s/%s-%dx%d.png" % [output_directory, state, resolution.x, resolution.y]
+			_check(top._speed_label.text == ("Pauza · 3 dni/s" if paused else "Tempo · 3 dni/s"),
+				"clock status matches the %s clock at %dx%d" % [state, resolution.x, resolution.y])
+			_check(viewport.get_texture().get_image().save_png(path) == OK, "saved " + path)
+	runner.clock.set_paused(true)
+	runner.set_process(was_processing)
+
+
 func _send_key(viewport: SubViewport, code: Key) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = code
@@ -1423,7 +1449,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	_check(selection.get_selected_region_id() == region_id and outline_is_visible(main),
 		"Escape keeps the selected-region outline visible after closing the panel")
 	_check(not main.region_info_controller.is_open() and clock.is_paused()
-		and main.simulation_engine.get_current_date() == paused_date and top._pause.text == "▶",
+		and main.simulation_engine.get_current_date() == paused_date and top._pause.text.contains("Wzn")
+		and top._speed_label.text.begins_with("Pauza"),
 		"Escape closes the region panel and preserves a manual pause")
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(paused_center)
 		and is_equal_approx(main.camera.camera_state.zoom, paused_zoom),
@@ -1442,7 +1469,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	main._input(escape)
 	await _settle()
 	_check(not main.region_info_controller.is_open() and not clock.is_paused()
-		and main.simulation_engine.get_current_date() == running_date and top._pause.text == "||",
+		and main.simulation_engine.get_current_date() == running_date and top._pause.text.contains("Wstrzymaj")
+		and top._speed_label.text.begins_with("Tempo"),
 		"Escape closes the region panel without stopping a running clock")
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(running_center)
 		and is_equal_approx(main.camera.camera_state.zoom, running_zoom),
@@ -1454,7 +1482,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	territory.select_information_tab()
 	runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	var focus_loss_date: String = main.simulation_engine.get_current_date()
-	_check(clock.is_paused() and top._pause.text == "▶", "focus loss pauses the clock and shows the resume icon")
+	_check(clock.is_paused() and top._pause.text.contains("Wzn")
+		and top._speed_label.text.begins_with("Pauza"), "focus loss pauses the clock and shows the resume state")
 	main._input(escape)
 	await _settle()
 	_check(not main.region_info_controller.is_open() and clock.is_paused()

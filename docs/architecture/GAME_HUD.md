@@ -14,7 +14,7 @@ Górny pasek pobiera nazwę państwa z katalogu i datę z silnika symulacji. Dat
 └──────────────────────────┴──────────── okno akcji województwa #118 ─────────────────────────────────────────────┘
 ```
 
-Przycisk `||` zatrzymuje czas, a `▶` go wznawia; podpowiedź wskazuje bieżącą akcję i skrót Space. `−` i `+` wybierają poziomy +1/+2/+3, czyli 1/3/7 dni na sekundę. Zmiana poziomu zachowuje bieżącą pauzę, a przy granicach skrajny przycisk jest wyłączony. `+1 dzień` nadal wykonuje dokładnie jeden krok po pauzie. Skróty Space, N, E i 1–5 pozostają dostępne; klawisze 4–5 wskazują teraz najszybszy poziom.
+Przycisk `▶ Wznów` lub `Ⅱ Wstrzymaj` opisuje działanie także tekstem, a podpowiedź wskazuje skrót Space. Obok zegara stale widać `Pauza · n dni/s` albo `Tempo · n dni/s`, więc wybrana prędkość pozostaje jasna również podczas zatrzymania. Status i kontrolki zachowują wysokość paska, a finanse mieszczą się także na wąskim ekranie. `−` i `+` wybierają poziomy 1/3/7 dni na sekundę. Zmiana poziomu zachowuje bieżącą pauzę, a przy granicach skrajny przycisk jest wyłączony. `+1 dzień` nadal wykonuje dokładnie jeden krok po pauzie. Skróty Space, N, E i 1–5 pozostają dostępne; klawisze 4–5 wskazują teraz najszybszy poziom.
 
 Stały dolny pasek usunięto. `MapScaleOverlay` stoi przy lewym dolnym rogu mapy obok selektora, rysuje podziałkę z efektywnej skali kamery i istniejącego przelicznika jednostek projekcji oraz pokazuje zoom. Podziałka odświeża się po zmianie widoku, a podpis krótko wskazuje GUGiK/PRG i GUS/TERYT; pełna atrybucja jest w podpowiedzi. Prostokąt nakładki jest wykluczony z obszaru etykiet. Legenda nadal mieści się w osobnym selektorze poza mapą. Dolny pas zajmuje okno akcji województwa z #118.
 

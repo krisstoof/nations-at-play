@@ -73,10 +73,10 @@ func _run() -> void:
 		"actual TopBar resolves the event date, 30-day countdown and E shortcut")
 	top._faster.pressed.emit()
 	top._faster.pressed.emit()
-	_check(top._speed_label.text == "+3" and top._faster.disabled
+	_check(top._speed_label.text == "Pauza · 7 dni/s" and top._faster.disabled
 		and top._speed_label.tooltip_text.contains("7 dni/s")
 		and runner.clock.get_speed() == 3 and runner.clock.is_paused(),
-		"speed controls show the selected level and the seven-day limit while paused")
+		"paused HUD shows the selected resume speed and the seven-day limit")
 	var region_name: String = main.simulation_engine.get_region_name(region_id)
 	_check(not region_name.is_empty() and not region_name == region_id,
 		"event regions have user-facing names in the catalog")
