@@ -39,11 +39,13 @@ func _run() -> void:
 	top.set_time_controls_enabled(true)
 	top.configure_finances(FinanceReader.new(), "PL")
 	await _settle()
-	_check(top._pause.text == "▶" and top._pause.tooltip_text.contains("Wznów"),
-		"paused state uses the resume icon and action tooltip")
+	_check(top._pause.text == "▶ Wznów" and top._pause.tooltip_text.contains("Wznów")
+		and top._speed_label.text == "Pauza · 1 dzień/s",
+		"paused state and selected resume speed are explicit in text")
 	top.set_paused(false)
-	_check(top._pause.text == "||" and top._pause.tooltip_text.contains("Wstrzymaj"),
-		"running state uses the pause icon and action tooltip")
+	_check(top._pause.text == "Ⅱ Wstrzymaj" and top._pause.tooltip_text.contains("Wstrzymaj")
+		and top._speed_label.text == "Tempo · 1 dzień/s",
+		"running state and active speed are explicit in text")
 	top.set_paused(true)
 	_check(top._finance_button.custom_minimum_size.x > 310.0, "long finance values expand button")
 	_check(top._finance_button.custom_minimum_size.y == 46.0, "finance button preserves its minimum height")
@@ -53,7 +55,7 @@ func _run() -> void:
 		viewport.size = size
 		await _settle()
 		var button_rect: Rect2 = top._finance_button.get_global_rect()
-		_check(viewport.get_visible_rect().encloses(button_rect), "finance button accessible at %s" % size)
+		_check(viewport.get_visible_rect().encloses(button_rect), "finance button accessible at %s (rect=%s viewport=%s)" % [size, str(button_rect), str(viewport.get_visible_rect())])
 		if "--capture-finance-topbar" in OS.get_cmdline_user_args():
 			var image := viewport.get_texture().get_image()
 			var image_path := "res://artifacts/pr-78-finances/long-values-%dx%d.png" % [size.x, size.y]
@@ -63,7 +65,8 @@ func _run() -> void:
 		_check(not button_rect.intersects(top._date.get_global_rect()), "finance values do not overlap date at %s" % size)
 		for control in [top._pause, top._step, top._slower, top._speed_label, top._faster]:
 			_check(viewport.get_visible_rect().encloses(control.get_global_rect()), "time control accessible at %s" % size)
-		_check(top._slower.disabled and not top._faster.disabled and top._speed_label.text == "+1",
+		_check(top._slower.disabled and not top._faster.disabled
+			and top._speed_label.text == "Pauza · 1 dzień/s",
 			"slow boundary and current speed label are clear")
 		top.set_speed(3)
 		_check(not top._slower.disabled and top._faster.disabled and top._speed_label.tooltip_text.contains("7 dni/s"),

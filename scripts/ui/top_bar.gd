@@ -45,7 +45,7 @@ var _event_status_timer := Timer.new()
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 3)
+	row.add_theme_constant_override("separation", 0)
 	add_child(row)
 	var globe := TextureRect.new()
 	globe.texture = preload("res://assets/ui/globe.svg")
@@ -60,14 +60,17 @@ func _ready() -> void:
 	row.add_child(_country)
 	var game_menu := _game_menu
 	game_menu.text = "Menu"
+	game_menu.add_theme_font_size_override("font_size", 14)
 	game_menu.tooltip_text = "Menu kampanii"
 	game_menu.pressed.connect(func() -> void: game_menu_requested.emit())
 	row.add_child(game_menu)
 	_event_journal_button.text = "Dziennik"
+	_event_journal_button.add_theme_font_size_override("font_size", 14)
 	_event_journal_button.tooltip_text = "Dziennik zdarzeń (J)"
 	_event_journal_button.pressed.connect(func() -> void: event_journal_requested.emit())
 	row.add_child(_event_journal_button)
 	_active_investments_button.text = "Inwestycje (0)"
+	_active_investments_button.add_theme_font_size_override("font_size", 14)
 	_active_investments_button.tooltip_text = "Pokaż aktywne inwestycje kraju"
 	_active_investments_button.pressed.connect(func() -> void: active_investments_requested.emit())
 	row.add_child(_active_investments_button)
@@ -78,36 +81,38 @@ func _ready() -> void:
 	_date.tooltip_text = "Data scenariusza"
 	_date.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.add_child(_date)
-	_pause.text = "▶"
-	_pause.custom_minimum_size = Vector2(38, 40)
-	_pause.add_theme_font_size_override("font_size", 19)
+	_pause.text = "▶ Wznów"
+	_pause.custom_minimum_size = Vector2(88, 40)
+	_pause.add_theme_font_size_override("font_size", 14)
 	_pause.pressed.connect(func() -> void:
 		if _enabled:
 			pause_requested.emit()
 	)
 	row.add_child(_pause)
 	_step.text = "+1 dzień"
-	_step.custom_minimum_size.x = 76
+	_step.custom_minimum_size.x = 70
+	_step.add_theme_font_size_override("font_size", 12)
 	_step.pressed.connect(func() -> void:
 		if _enabled:
 			step_requested.emit()
 	)
 	row.add_child(_step)
 	_slower.text = "−"
-	_slower.custom_minimum_size.x = 34
+	_slower.custom_minimum_size.x = 22
 	_slower.pressed.connect(func() -> void:
 		if _enabled and _current_speed > 1:
 			speed_adjust_requested.emit(_current_speed - 1)
 	)
 	row.add_child(_slower)
-	_speed_label.text = "+1"
+	_speed_label.text = "Pauza · 1 dzień/s"
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_speed_label.custom_minimum_size.x = 42
+	_speed_label.custom_minimum_size.x = 100
+	_speed_label.add_theme_font_size_override("font_size", 12)
 	_speed_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	_speed_label.theme_type_variation = &"Brand"
 	row.add_child(_speed_label)
 	_faster.text = "+"
-	_faster.custom_minimum_size.x = 34
+	_faster.custom_minimum_size.x = 22
 	_faster.pressed.connect(func() -> void:
 		if _enabled and _current_speed < 3:
 			speed_adjust_requested.emit(_current_speed + 1)
@@ -129,7 +134,7 @@ func _ready() -> void:
 	_finance_button.pressed.connect(_toggle_finance_panel)
 	row.add_child(_finance_button)
 	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 4)
+	columns.add_theme_constant_override("separation", 2)
 	columns.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	columns.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_finance_button.add_child(columns)
@@ -346,21 +351,27 @@ func set_game_date(iso_date: String) -> void:
 
 func set_paused(paused: bool) -> void:
 	_paused = paused
-	_pause.text = "▶" if paused else "||"
+	_pause.text = "▶ Wznów" if paused else "Ⅱ Wstrzymaj"
 	_pause.tooltip_text = _pause_action_tooltip() if _enabled else ""
 	_step.disabled = not _enabled or not paused
+	_refresh_clock_status()
 
 
 func set_speed(speed: int) -> void:
 	if not SpeedConfig.is_valid_level(speed):
 		return
 	_current_speed = speed
-	_speed_label.text = "+%d" % speed
-	_speed_label.tooltip_text = SpeedConfig.tooltip(speed, str(speed))
+	_refresh_clock_status()
 	_slower.disabled = not _enabled or speed <= 1
 	_faster.disabled = not _enabled or speed >= 3
 	_slower.tooltip_text = "Wolniej · %s" % _rate_text(maxi(1, speed - 1))
 	_faster.tooltip_text = "Szybciej · %s" % _rate_text(mini(3, speed + 1))
+
+
+func _refresh_clock_status() -> void:
+	var rate := _rate_text(_current_speed)
+	_speed_label.text = "Pauza · %s" % rate if _paused else "Tempo · %s" % rate
+	_speed_label.tooltip_text = SpeedConfig.tooltip(_current_speed, str(_current_speed))
 
 
 func set_event_target(target: Dictionary, region_name: String = "") -> void:
@@ -441,6 +452,7 @@ func set_time_controls_enabled(enabled: bool) -> void:
 	_faster.disabled = not enabled or _current_speed >= 3
 	_slower.tooltip_text = "Wolniej · %s" % _rate_text(maxi(1, _current_speed - 1)) if enabled else tooltip
 	_faster.tooltip_text = "Szybciej · %s" % _rate_text(mini(3, _current_speed + 1)) if enabled else tooltip
+	_refresh_clock_status()
 	_speed_label.tooltip_text = SpeedConfig.tooltip(_current_speed, str(_current_speed)) if enabled else tooltip
 	_sync_event_button()
 
