@@ -66,6 +66,13 @@ func geometry_tests() -> void:
 	check(tester.find_region(Vector2(1, 2)) == "TEST-00", "hole boundary prefers adjacent interior when present")
 	check(tester.find_region(Vector2(6.2, 0.2)) == "TEST-01", "second MultiPolygon part is selectable")
 	check(tester.find_region(Vector2(5, 0)).is_empty(), "gap between parts is empty")
+	check(tester.contains_region_rect("TEST-01", Rect2(0.1, 0.1, 0.7, 0.7))
+		and tester.contains_region_rect("TEST-01", Rect2(6.1, 0.1, 0.2, 0.2)),
+		"label rectangles fit entirely inside either component of a multipolygon")
+	check(not tester.contains_region_rect("TEST-01", Rect2(0.1, 0.1, 3.8, 3.8))
+		and not tester.contains_region_rect("TEST-01", Rect2(0.1, 1.4, 1.0, 0.2))
+		and not tester.contains_region_rect("TEST-02", Rect2(10.2, 0.2, 2.1, 1.3)),
+		"label rectangles cannot enclose a hole or cross a hole or concave boundary")
 	check(tester.find_region(Vector2(4, 4)) == "TEST-01", "outer bottom/right vertex remains inclusive")
 	check(tester.find_region(Vector2(1, 1)) == "TEST-00", "shared vertex tie is deterministic by ID")
 	var copied_rings := tester.get_region_rings("TEST-01")

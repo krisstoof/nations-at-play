@@ -140,6 +140,13 @@ func _test_zoom_hysteresis() -> void:
 		and label_layer._country_font_sizes({"kind": "country", "country_id": "PL"})
 			== [24, 22, 20, 18, 16, 14, 12, 10],
 		"country labels can step down to a readable minimum font size")
+	for definition in [{"kind": "country"}, {"kind": "country", "font_size": 15}]:
+		var cached_sizes := label_layer._country_placement_font_sizes(definition)
+		for zoom in [1.0, 3.0, 3.6]:
+			var display_sizes := label_layer._country_font_sizes(definition, zoom)
+			check(display_sizes[0] == Style.font_size("country", definition, zoom)
+				and display_sizes.all(func(font_size: int) -> bool: return cached_sizes.has(font_size)),
+				"every requested font size has cached candidates at %.1fx" % zoom)
 	var country_bounds := Rect2(140, 70, 120, 60)
 	var contained_layout := Layout.solve([{
 		"id": "contained-country", "kind": "country", "anchor": country_bounds.get_center(),
@@ -366,6 +373,8 @@ func _test_main_scene_integration() -> void:
 			check(label.get_global_transform_with_canvas().origin.distance_to(expected_label_origin) < 1.0,
 				"rendered map-space label position matches its cached screen rect")
 		var layout_count_before_zoom_sweep: int = main.map_label_layer._layout_refresh_count
+		var placement_builds_before_zoom: int = main.map_label_layer._country_map_placement_build_count
+		var geometry_checks_before_zoom: int = main.map_label_layer._geometry_check_count
 		var map_center: Vector2 = main.renderer.get_map_bounds().get_center()
 		var fit_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
 		for zoom in [1.3, 1.5, 1.4, 1.7]:
@@ -373,8 +382,10 @@ func _test_main_scene_integration() -> void:
 			var position: Vector2 = fit_center - map_center * state.base_scale * float(zoom)
 			main.camera.restore_view(position, zoom)
 		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep
-			and not main.map_label_layer._relayout_timer.is_stopped(),
-			"zoom visibility changes share one debounced layout instead of solving during each camera step")
+			and not main.map_label_layer._relayout_timer.is_stopped()
+			and main.map_label_layer._country_map_placement_build_count == placement_builds_before_zoom
+			and main.map_label_layer._geometry_check_count == geometry_checks_before_zoom,
+			"camera steps reuse placements without solves, cache builds or polygon tests")
 		main.map_label_layer._relayout_timer.timeout.emit()
 		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep + 1,
 			"zoom settles with one complete label layout")

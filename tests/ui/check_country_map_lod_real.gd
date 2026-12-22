@@ -43,10 +43,13 @@ func _run() -> void:
 	for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		print("Country LOD UI validation at %dx%d" % [size.x, size.y])
 		main.selection_controller.get_selection_state().clear()
+		var placement_builds: int = main.map_label_layer._country_map_placement_build_count
 		test_viewport.size = size
 		for _frame in 3:
 			await process_frame
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
+		check(main.map_label_layer._country_map_placement_build_count == placement_builds,
+			"changing to %dx%d reuses the map-space country cache" % [size.x, size.y])
 		_test_country_overview(main, size)
 		await _capture_country_name_comparison(main, test_viewport, size)
 		await _test_country_label_zoom_sweep(main, size)
@@ -58,6 +61,7 @@ func _run() -> void:
 		_test_country_level_at_3x(main)
 		if not headless:
 			await _capture(test_viewport, "country-level-3x-%dx%d.png" % [size.x, size.y])
+		await _test_country_label_font_during_motion(main)
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 3.2)
 		_test_country_to_adm1_transition(main)
 		var poland_view = main.renderer.get_region("PL-ADM1-14")
@@ -238,7 +242,56 @@ func _test_country_level_at_3x(main: Control) -> void:
 	check(visible_country_labels > 0, "3x country-level view shows country names")
 
 
+func _test_country_label_font_during_motion(main: Control) -> void:
+	var layer: MapLabelLayer = main.map_label_layer
+	var id := "PL:country"
+	var label: Label = layer._labels[id]
+	var definition: Dictionary = layer._definitions_by_id[id]
+	var center := Vector2(definition.map_position[0], definition.map_position[1])
+	await _set_view(main, center, 3.0)
+	var expected := MapLabelStyle.font_size("country", definition, 3.0)
+	var ui_scale: Vector2 = main.camera.get_global_transform_with_canvas().get_scale()
+	check(label.is_visible_in_tree() and label.text == "Polska"
+		and label.get_theme_font_size("font_size") == expected
+		and label.get_global_transform_with_canvas().get_scale().is_equal_approx(ui_scale),
+		"Polska renders with the preferred %d px font at 3x" % expected)
+
+	var solves := layer._layout_refresh_count
+	var builds := layer._country_map_placement_build_count
+	var geometry_checks := layer._geometry_check_count
+	var font_matches := true
+	var stayed_visible := true
+	for index in 81:
+		var offset := mini(index, 80 - index)
+		var zoom := 3.0 + float(offset) * 0.015
+		var state = main.camera.camera_state
+		main.camera.restore_view(main.camera.size * 0.5 - center * state.base_scale * zoom, zoom)
+		main.camera.pan_by(Vector2(2.0, -1.0))
+		stayed_visible = stayed_visible and label.is_visible_in_tree()
+		font_matches = font_matches and label.get_theme_font_size("font_size") \
+			== MapLabelStyle.font_size("country", definition, zoom)
+	check(stayed_visible and font_matches,
+		"Polska stays visible and uses the expected font throughout both zoom directions")
+	check(layer._layout_refresh_count == solves
+		and layer._country_map_placement_build_count == builds
+		and layer._geometry_check_count == geometry_checks,
+		"continuous zoom and pan use cached geometry and skip full layout")
+	await create_timer(0.18).timeout
+	check(layer._layout_refresh_count == solves + 1
+		and layer._country_map_placement_build_count == builds,
+		"only one layout runs after motion settles and reuses the placements")
+	var germany: Dictionary = layer._definitions_by_id["DE:country"]
+	await _set_view(main, Vector2(germany.map_position[0], germany.map_position[1]), 3.0)
+	var germany_label: Label = layer._labels["DE:country"]
+	check(germany_label.is_visible_in_tree() and germany_label.text == "Niemcy"
+		and germany_label.get_theme_font_size("font_size") == MapLabelStyle.font_size("country", germany, 3.0)
+		and germany_label.get_global_transform_with_canvas().get_scale().is_equal_approx(ui_scale),
+		"Niemcy renders with the preferred font at 3x")
+
+
 func _capture_country_name_comparison(main: Control, viewport: SubViewport, size: Vector2i) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var source_file := FileAccess.open("res://data/generated/europe-5.1.1/countries.json", FileAccess.READ)
 	if source_file == null:
 		check(false, "Natural Earth country source names are available for comparison captures")
@@ -256,6 +309,8 @@ func _capture_country_name_comparison(main: Control, viewport: SubViewport, size
 		if definition.kind == "country" and source_names.has(definition.country_id):
 			label_sizes[definition.id] = main.map_label_layer._labels[definition.id].size
 			main.map_label_layer._labels[definition.id].text = source_names[definition.country_id]
+	var original_placements: Dictionary = main.map_label_layer._country_map_placements
+	main.map_label_layer._country_map_placements = {}
 	main.map_label_layer.refresh_layout()
 	await process_frame
 	await _capture(viewport, "before-source-names-%dx%d.png" % [size.x, size.y])
@@ -266,6 +321,7 @@ func _capture_country_name_comparison(main: Control, viewport: SubViewport, size
 				var label: Label = main.map_label_layer._labels[definition.id]
 				label.text = "Polska" if definition.country_id == "PL" else country.name
 				label.size = label_sizes.get(definition.id, Vector2.ZERO)
+	main.map_label_layer._country_map_placements = original_placements
 	main.map_label_layer.refresh_layout()
 	await process_frame
 	await _capture(viewport, "after-polish-names-%dx%d.png" % [size.x, size.y])

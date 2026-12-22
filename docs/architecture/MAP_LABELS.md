@@ -37,6 +37,10 @@ Pełny układ przygotowuje też mapowe pozycje nazw państw poza bieżącym kadr
 
 ## Testy
 
+Lista rozmiarów wyświetlania i lista rozmiarów przygotowywanych przez cache mają wspólną podstawę. Przy przekroczeniu progu rozmiaru czcionki kamera wybiera kolejną zapisaną pozycję. Dla krajów z jedną geometrią administracyjną test całego prostokąta certyfikuje też każdy mniejszy prostokąt wokół tego samego środka. Dla krajów złożonych z osobnych jednostek administracyjnych nadal sprawdzamy próbki względem ich sumy. Współrzędne pozycji i minimalne skale są zapisywane w przestrzeni mapy. Jedna generacja cache obejmuje obie typowe rozdzielczości oraz zmiany dopasowania widoku po otwarciu panelu.
+
+Import dostarcza kotwice i geometrię. Dopasowanie prostokątów odbywa się w Godocie, gdzie dostępne są faktyczne wymiary wyświetlanej nazwy. Zapis gotowych pozycji podczas importu wymagałby powiązania danych GIS z konkretnym fontem, językiem i rozmiarami elementów interfejsu. Testy mapy sprawdzają liczbę wywołań układu, testów geometrii i budów cache, a profil graficzny mierzy koszt klatek.
+
 Uruchom syntetyczne testy etykiet i integrację rzeczywistej sceny z poleceniem:
 
 ```sh

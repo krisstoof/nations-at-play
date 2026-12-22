@@ -43,11 +43,15 @@ static func font_size(kind: String, definition: Dictionary = {}, zoom: float = 1
 	match kind:
 		"country":
 			var country_size := int(definition.get("font_size", COUNTRY_FONT_SIZE))
-			return country_size + clampi(roundi((zoom - COUNTRY_DETAIL_ENTER_ZOOM) * 1.0), 0, 2)
+			return country_size + country_font_step(zoom)
 		"region":
 			return REGION_FONT_SIZE
 		"city": return CITY_FONT_SIZE
 	return CITY_FONT_SIZE
+
+
+static func country_font_step(zoom: float) -> int:
+	return clampi(roundi(zoom - COUNTRY_DETAIL_ENTER_ZOOM), 0, 2)
 
 
 static func label_text(definition: Dictionary, region_name: String = "") -> String:

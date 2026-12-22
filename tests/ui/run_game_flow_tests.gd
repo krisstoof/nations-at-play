@@ -57,6 +57,9 @@ func _push_embedder_click(viewport: Viewport, point: Vector2) -> void:
 
 func _find_readable_map_label(main, viewport_rect: Rect2, top_bar_rect: Rect2) -> String:
 	for label_id in main.map_label_layer.get_visible_label_ids():
+		var label: Label = main.map_label_layer._labels[label_id]
+		if label.text.strip_edges().is_empty() or label.get_theme_font_size("font_size") < 12:
+			continue
 		var label_rect: Rect2 = main.map_label_layer.get_label_rect(label_id)
 		if not viewport_rect.encloses(label_rect) or top_bar_rect.intersects(label_rect):
 			continue
@@ -862,10 +865,25 @@ func _test_actual_display_rendering(flow, main) -> void:
 				"mouse returns to the administrative map through %s viewport scaling" % display_mode)
 
 			var map_local_point: Vector2 = main.camera.size * 0.5
-			var expected_region_id: String = main.selection_controller.get_hit_tester().find_region(
+			var hit_tester: RegionHitTester = main.selection_controller.get_hit_tester()
+			var expected_region_id: String = hit_tester.find_region(
 				main.camera.screen_to_map(map_local_point))
+			# Some fits put the center inside the fixture's hole. Keep the viewport
+			# and zoom under test and use an interior point of a visible region.
+			if expected_region_id.is_empty():
+				var exclusions: Array[Rect2] = main.get_map_exclusion_rects()
+				for region_id: String in main.renderer.get_region_ids():
+					var anchor: Vector2 = main.renderer.get_region(region_id).get_interior_anchor()
+					var point: Vector2 = main.camera.map_to_screen(anchor)
+					if not main.camera.camera_state.fit_rect.has_point(point) \
+							or exclusions.any(func(rect: Rect2) -> bool: return rect.has_point(point)):
+						continue
+					expected_region_id = hit_tester.find_region(anchor)
+					if not expected_region_id.is_empty():
+						map_local_point = point
+						break
 			if main.renderer.is_country_view() and not expected_region_id.is_empty():
-				var country_id: String = main.selection_controller.get_hit_tester().get_region_country_id(expected_region_id)
+				var country_id: String = hit_tester.get_region_country_id(expected_region_id)
 				expected_region_id = "ADM0-" + country_id
 			var map_viewport_point: Vector2 = main.camera.get_global_transform_with_canvas() * map_local_point
 			var map_embedder_point: Vector2 = window.get_final_transform() * map_viewport_point
