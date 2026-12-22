@@ -10,7 +10,8 @@ const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 const Planner = preload("res://scripts/simulation/migration_planner.gd")
 
 
-func make_engine(count: int, migration_enabled: bool, constrained: bool = false) -> SimulationEngine:
+func make_engine(count: int, migration_enabled: bool, constrained: bool = false,
+		spontaneous_enabled: bool = true) -> SimulationEngine:
 	var catalog := Catalog.new()
 	catalog.add_country(Country.new("T", "Benchmark", "T"))
 	var infrastructure := {}
@@ -23,11 +24,16 @@ func make_engine(count: int, migration_enabled: bool, constrained: bool = false)
 		infrastructure[id] = 30 if migration_enabled and index > 0 else 25
 		if constrained and index > 0:
 			housing[id] = 1_000_001 if index == 1 else 1_000_000
+	var migration_config := MigrationConfig.defaults()
+	if not spontaneous_enabled:
+		migration_config["spontaneous_min_bps"] = 0
+		migration_config["spontaneous_max_bps"] = 0
 	var engine := SimulationEngine.new()
 	var error: Error = engine.initialize(catalog, {"scenario_id": "migration-benchmark",
 		"country_id": "T", "start_date": "2025-01-01", "admin_level": 1,
 		"infrastructure_index": 25, "infrastructure_overrides": infrastructure,
-		"housing_capacity_overrides": housing, "expected_region_count": count})
+		"housing_capacity_overrides": housing, "expected_region_count": count,
+		"migration": migration_config})
 	if error != OK:
 		push_error("benchmark initialization failed: %d" % error)
 	return engine
@@ -58,18 +64,20 @@ func planner_snapshots(count: int) -> Array[Dictionary]:
 
 func _initialize() -> void:
 	for count in [16, 380, 1000]:
-		var daily := make_engine(count, false)
+		var daily := make_engine(count, false, false, false)
 		var day_start := Time.get_ticks_usec()
 		daily.step()
 		var day_us := Time.get_ticks_usec() - day_start
-		var quiet := close_month(make_engine(count, false))
+		var quiet := close_month(make_engine(count, false, false, false))
+		var economic_only := close_month(make_engine(count, true, false, false))
 		var migration := close_month(make_engine(count, true))
 		var constrained := close_month(make_engine(count, true, true))
 		var planner_start := Time.get_ticks_usec()
 		var plan: Dictionary = Planner.plan(planner_snapshots(count), MigrationConfig.defaults(), 31, 31)
 		var planner_us := Time.get_ticks_usec() - planner_start
-		print("BENCH migration regions=%d ordinary_day_us=%d quiet_month_us=%d migration_month_us=%d constrained_month_us=%d planner_us=%d migrants=%d constrained_migrants=%d planner_ok=%s" % [
-			count, day_us, quiet.elapsed_us, migration.elapsed_us, constrained.elapsed_us,
-			planner_us, migration.result.get("migration_summary", {}).get("country", {}).get("total_internal_migrants", 0),
+		print("BENCH migration regions=%d ordinary_day_us=%d quiet_month_us=%d economic_only_month_us=%d migration_month_us=%d constrained_month_us=%d planner_us=%d economic_only_migrants=%d migrants=%d constrained_migrants=%d planner_ok=%s" % [
+			count, day_us, quiet.elapsed_us, economic_only.elapsed_us, migration.elapsed_us, constrained.elapsed_us,
+			planner_us, economic_only.result.get("migration_summary", {}).get("country", {}).get("total_internal_migrants", 0),
+			migration.result.get("migration_summary", {}).get("country", {}).get("total_internal_migrants", 0),
 			constrained.result.get("migration_summary", {}).get("country", {}).get("total_internal_migrants", 0), plan.success])
 	quit()

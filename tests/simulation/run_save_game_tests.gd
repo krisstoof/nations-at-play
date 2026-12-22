@@ -11,6 +11,7 @@ const Codec = preload("res://scripts/save/save_game_codec.gd")
 const Repository = preload("res://scripts/save/save_game_repository.gd")
 const Service = preload("res://scripts/save/save_game_service.gd")
 const Validator = preload("res://scripts/save/save_game_validator.gd")
+const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 
 var passed := 0
 var failed := 0
@@ -42,6 +43,7 @@ func make_engine(start_date: String = "2025-01-01") -> SimulationEngine:
 func _initialize() -> void:
 	_test_codec()
 	_test_round_trip_and_atomic_rejection()
+	_test_legacy_migration_save_compatibility()
 	_test_backup_recovery()
 	_test_overwrite_preserves_campaigns()
 	_test_semantic_rejections()
@@ -198,6 +200,45 @@ func _test_round_trip_and_atomic_rejection() -> void:
 	var bad_compatibility := compatibility.duplicate(true)
 	bad_compatibility.dataset_id = "different"
 	check(not service.load_slot("slot_01", bad_compatibility).success, "incompatible dataset rejected")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_legacy_migration_save_compatibility() -> void:
+	var source := make_engine()
+	var source_clock := Clock.new()
+	check(source_clock.configure(source) == OK, "legacy migration source clock configures")
+	for _day in 12:
+		source.step()
+	var compatibility := Service.build_compatibility(source, source._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var service := Service.new()
+	var test_dir := "res://.godot/save-legacy-migration-%d" % Time.get_ticks_usec()
+	service.repository = Repository.new(test_dir)
+	var created: Dictionary = service.create_document(source, source_clock,
+		"Legacy migration", compatibility)
+	check(created.success and not created.document.compatibility.has(Validator.LEGACY_COMPATIBILITY_KEY),
+		"new save excludes internal legacy compatibility metadata")
+	if not created.success:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+		return
+	var legacy_document: Dictionary = created.document.duplicate(true)
+	legacy_document.compatibility = compatibility[Validator.LEGACY_COMPATIBILITY_KEY][0].duplicate(true)
+	legacy_document.payload.simulation.migration_config = MigrationConfig.legacy_defaults()
+	check(Validator.validate_document(legacy_document, compatibility).success,
+		"previous rules fingerprint and four-field migration config remain compatible")
+	check(_write_checksummed_document(service.repository, "slot_01", legacy_document),
+		"legacy migration save fixture is written with a valid checksum")
+	var resumed := make_engine()
+	var resumed_clock := Clock.new()
+	check(resumed_clock.configure(resumed) == OK, "legacy migration target clock configures")
+	var restored: Dictionary = service.restore("slot_01", resumed, resumed_clock, compatibility)
+	check(restored.success and resumed.export_save_state().migration_config == MigrationConfig.defaults(),
+		"legacy migration save restores and normalizes to the v2 default config")
+	var incompatible_legacy := legacy_document.duplicate(true)
+	incompatible_legacy.compatibility.dataset_id = "other-fixture"
+	check(not Validator.validate_document(incompatible_legacy, compatibility).success,
+		"legacy fingerprint compatibility still rejects a different dataset")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
 
 
@@ -519,6 +560,16 @@ func _test_semantic_rejections() -> void:
 	var bad_diagnostic_count := monthly_base.duplicate(true)
 	bad_diagnostic_count.payload.simulation.last_month_summary.migration.regions.R00.eligible_destination_count = -1
 	migration_cases.append({"document": bad_diagnostic_count, "name": "negative migration destination count"})
+	var bad_component_total := monthly_base.duplicate(true)
+	bad_component_total.payload.simulation.last_month_summary.migration.regions.R00.economic_incoming_people += 1
+	migration_cases.append({"document": bad_component_total, "name": "migration component total mismatch"})
+	var bad_flow_components := monthly_base.duplicate(true)
+	if not bad_flow_components.payload.simulation.last_month_summary.migration.flows.is_empty():
+		bad_flow_components.payload.simulation.last_month_summary.migration.flows[0].spontaneous_people += 1
+		migration_cases.append({"document": bad_flow_components, "name": "migration flow component mismatch"})
+	var bad_spontaneous_range := monthly_base.duplicate(true)
+	bad_spontaneous_range.payload.simulation.migration_config.spontaneous_min_bps = 3
+	migration_cases.append({"document": bad_spontaneous_range, "name": "invalid saved spontaneous rate range"})
 	for index in migration_cases.size():
 		var case_dir := test_dir.path_join("migration_case_%d" % index)
 		var case_service := Service.new()

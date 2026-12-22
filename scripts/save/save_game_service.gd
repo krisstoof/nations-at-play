@@ -55,8 +55,10 @@ func create_document(engine, clock, save_name: String, compatibility: Dictionary
 			normalized_view[key] = {"camera_x": 0.0, "camera_y": 0.0, "zoom": 1.0,
 			"map_mode": 0, "selected_region_id": "", "legend_expanded": false}[key]
 	capture.view = normalized_view
+	var persisted_compatibility := compatibility.duplicate(true)
+	persisted_compatibility.erase(Validator.LEGACY_COMPATIBILITY_KEY)
 	var document := {"format_version": FORMAT_VERSION, "metadata": metadata,
-		"compatibility": compatibility.duplicate(true), "payload": capture}
+		"compatibility": persisted_compatibility, "payload": capture}
 	var encoded := Codec.encode(document)
 	if not encoded.success:
 		return encoded
@@ -275,11 +277,8 @@ func _document_passes_domain_validation(document: Dictionary, engine,
 		expected_compatibility: Dictionary) -> bool:
 	if not document.get("compatibility") is Dictionary:
 		return false
-	var saved_compatibility: Dictionary = document.compatibility
-	for key in expected_compatibility:
-		if saved_compatibility.get(key) != expected_compatibility[key]:
-			return false
-	return _payload_is_restorable(document, engine)
+	return Validator.validate_document(document, expected_compatibility).success \
+		and _payload_is_restorable(document, engine)
 
 
 static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = {},
@@ -313,8 +312,14 @@ static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = 
 			"synthetic": source.is_synthetic if source != null else false,
 			"reference_date": source.reference_date if source != null else ""})
 	signature["population_baseline_sha256"] = Codec._sha256(Codec._canonical_json(population_baseline))
-	var canonical := Codec._canonical_json(signature)
-	signature["fingerprint"] = Codec._sha256(canonical)
+	signature["fingerprint"] = Codec._sha256(Codec._canonical_json(signature))
+	var legacy_signature := signature.duplicate(true)
+	legacy_signature["rules_fingerprint"] = Codec._sha256(Codec._canonical_json({
+		"economy": EconomyConfig.defaults(), "migration": MigrationConfig.legacy_defaults(),
+		"investments": InvestmentConfig.SCALES}))
+	legacy_signature.erase("fingerprint")
+	legacy_signature["fingerprint"] = Codec._sha256(Codec._canonical_json(legacy_signature))
+	signature[Validator.LEGACY_COMPATIBILITY_KEY] = [legacy_signature]
 	return signature
 
 

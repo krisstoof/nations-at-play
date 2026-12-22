@@ -71,6 +71,12 @@ func _run() -> void:
 	_check(main._monthly_country_report_panel.visible
 		and not main._event_journal_panel.visible,
 		"journal action opens the country report")
+	var report_text := _collect_label_text(main._monthly_country_report_panel)
+	_check(report_text.contains("Migracja ekonomiczna · napływ")
+		and report_text.contains("Migracja spontaniczna · napływ")
+		and report_text.contains("Stawka spontaniczna: 1–2 bps")
+		and report_text.contains("Napływ brutto") and report_text.contains("Saldo kraju"),
+		"country report shows migration components, the configured rate and combined flows")
 	_check(not clock.is_paused(), "opening the report does not pause maximum-speed play")
 	var report_date: String = engine.get_current_date()
 	for size in SIZES:
@@ -110,3 +116,12 @@ func _run() -> void:
 	print("Monthly country report UI tests: %d checks, %d failures" % [_checks, _failures])
 	fixture.cleanup()
 	quit(0 if _failures == 0 else 1)
+
+
+func _collect_label_text(node: Node) -> String:
+	var result := ""
+	if node is Label:
+		result += node.text + "\n"
+	for child in node.get_children():
+		result += _collect_label_text(child)
+	return result

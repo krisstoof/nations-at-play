@@ -44,7 +44,9 @@ Panel regionu pokazuje podsumowanie i zwijane sekcje informacji; szybki przycisk
 
 Regional migration is displayed in the region panel alongside the existing population value. The panel distinguishes “Brak zakończonego miesiąca” from missing population data and shows signed inflow, outflow and net balance after a month closes. The map keeps its existing population mode and refreshes it when residents move; migration does not rebuild geometry or reset selection.
 
-The regional comparison ranking adds a row tooltip with the last closed migration period, measured inflow/outflow/net and the constraint supported by that period's stored planner data. Zero net with positive flows is distinct from no flows. Incomplete or older summaries that lack planner diagnostics are labelled as unexplained. An active investment appears as a separate current note and does not change the historical period's reported attractiveness.
+The regional comparison ranking adds a row tooltip with the last closed migration period, measured inflow/outflow/net and the constraint supported by that period's stored planner data. Zero net with positive flows is distinct from no flows. Current reports also show the economic and spontaneous components separately; older summaries do not receive invented historical values and are labelled as lacking a historical breakdown. Incomplete reports that lack planner diagnostics are labelled as unexplained. An active investment appears as a separate current note and does not change the historical period's reported attractiveness.
+
+The monthly country report panel shows economic and spontaneous incoming, outgoing and net population alongside the overall migration total. It labels these figures as model values. The simulation derives spontaneous rates deterministically from the scenario, closed month and stable region IDs; the report displays the configured rate range for that period.
 
 ## Weryfikacja
 
