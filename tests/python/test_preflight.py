@@ -38,6 +38,10 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(CalledProcessError):
             self.check()
 
+    def test_git_check_needs_no_write_probe(self):
+        with patch("tempfile.NamedTemporaryFile", side_effect=PermissionError("read-only Git metadata")):
+            self.check()
+
     def test_existing_lock_untouched(self):
         lock = self.root / ".git/index.lock"
         lock.write_text("busy")

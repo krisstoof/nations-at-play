@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 if __package__:
     from . import run_tests
@@ -35,9 +34,6 @@ def check_git(root, expected, base, *, preserve_local_changes=False):
     index = root / git(root, "rev-parse", "--git-path", "index")
     if os.path.lexists(str(index) + ".lock"):
         raise ValueError("index.lock exists. Check for active Git processes. Never delete automatically.")
-    # Probe the actual worktree index directory without locking or modifying Git state.
-    with tempfile.NamedTemporaryFile(dir=index.parent, prefix="nap-probe-"):
-        pass
     if git(root, "ls-files", "--unmerged"):
         raise ValueError("unresolved conflicts. Preserve the index and inspect git status.")
     changes = git(root, "status", "--porcelain", "--untracked-files=all")
@@ -57,7 +53,7 @@ def check_runtime(root, real):
         version, error = run_tests.command_version(binary, name)
         if error:
             raise ValueError(error)
-        print(name, version)
+        print(name, version, binary)
         if name == "Godot" and not version.startswith("4.8."):
             raise ValueError("expected Godot 4.8.x as in the Windows export workflow")
     if not run_tests.python_gis_available(python, root):

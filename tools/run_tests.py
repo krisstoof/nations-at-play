@@ -80,6 +80,13 @@ def choose_godot(explicit: str | None) -> str | None:
         found = shutil.which(name)
         if found:
             return os.path.abspath(found)
+    if sys.platform == "win32":
+        for key in ("ProgramFiles(x86)", "ProgramFiles"):
+            directory = os.environ.get(key)
+            if directory and Path(directory).is_absolute():
+                steam = Path(directory) / "Steam/steamapps/common/Godot Engine/godot.windows.opt.tools.64.exe"
+                if steam.is_file():
+                    return str(steam)
     return None
 
 
@@ -308,7 +315,20 @@ def main() -> int:
     parser.add_argument("--include-generated", action="store_true",
                         help="Copy available generated map products without enabling optional real-data suites")
     parser.add_argument("--benchmarks", action="store_true", help="Run slower simulation benchmarks")
+    parser.add_argument("--suite", action="append", metavar="tests/.../run_NAME_tests.gd",
+                        help="Run only selected Godot suites after import. Repeat for more suites.")
     args = parser.parse_args()
+    suites = sorted(path.relative_to(ROOT).as_posix()
+                    for path in (ROOT / "tests").rglob("run_*_tests.gd"))
+    if args.suite:
+        if args.real or args.benchmarks:
+            parser.error("--suite cannot be combined with --real or --benchmarks")
+        selected = {Path(name).as_posix() for name in args.suite}
+        unknown = selected.difference(suites)
+        if unknown:
+            parser.error("Unknown Godot suite: " + ", ".join(sorted(unknown)))
+        suites = sorted(selected)
+        print("INFO Focused run only. Full validation still required.")
 
     local_python = ROOT / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
     try:
@@ -337,7 +357,6 @@ def main() -> int:
 
     passed = failed = skipped = 0
     tests_run = 0
-    godot_test_sources = sorted((ROOT / "tests").rglob("run_*_tests.gd"))
     godot_version: str | None = None
     if godot is not None:
         godot_version, version_error = command_version(godot, "Godot")
@@ -348,6 +367,10 @@ def main() -> int:
             godot = None
         else:
             print(f"INFO Godot {godot_version}")
+
+    if args.suite and godot is None:
+        print("FAIL --suite requires a working Godot executable")
+        return 1
 
     with tempfile.TemporaryDirectory(prefix="nations-at-play-tests-") as temporary:
         temp_root = Path(temporary)
@@ -363,7 +386,7 @@ def main() -> int:
 
         if godot is None:
             print("SKIP Godot import, smoke test, and Godot test suites (Godot 4 unavailable)")
-            skipped += 2 + len(godot_test_sources)
+            skipped += 2 + len(suites)
         else:
             import_log = temp_root / "godot-import.log"
             _, ok = run_process("Godot headless import", [godot, "--headless", "--path", str(project),
@@ -372,15 +395,19 @@ def main() -> int:
             passed += int(ok)
             failed += int(not ok)
 
-            smoke_log = temp_root / "godot-main-smoke.log"
-            _, ok = run_process("main-scene smoke (120 frames)", [godot, "--headless", "--path", str(project),
-                "--quit-after", "120", "--log-file", str(smoke_log)], project, smoke_log,
-                env=godot_environment)
-            passed += int(ok)
-            failed += int(not ok)
+            if args.suite and not ok:
+                print("FAIL focused run stopped at Godot import")
+                return 1
 
-            for test_file in sorted((project / "tests").rglob("run_*_tests.gd")):
-                relative = test_file.relative_to(project).as_posix()
+            if not args.suite:
+                smoke_log = temp_root / "godot-main-smoke.log"
+                _, ok = run_process("main-scene smoke (120 frames)", [godot, "--headless", "--path", str(project),
+                    "--quit-after", "120", "--log-file", str(smoke_log)], project, smoke_log,
+                    env=godot_environment)
+                passed += int(ok)
+                failed += int(not ok)
+
+            for relative in suites:
                 log = temp_root / (relative.replace("/", "_") + ".log")
                 tests_run += 1
                 _, ok = run_process(relative, [godot, "--headless", "--path", str(project),
@@ -388,6 +415,10 @@ def main() -> int:
                     env=godot_environment)
                 passed += int(ok)
                 failed += int(not ok)
+
+            if args.suite:
+                print(f"Focused result: PASS {passed} | FAIL {failed} (includes import)")
+                return final_exit_code(failed, tests_run)
 
             if args.real:
                 if not real_data_available():

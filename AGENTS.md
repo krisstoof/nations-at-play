@@ -1,4 +1,4 @@
-# AGENTS.md — Nations at Play · v3.5
+# AGENTS.md — Nations at Play · v3.6
 
 Nations at Play is a PC grand-strategy game on a real-world 2D administrative map. Follow the owner's request and issue acceptance criteria. For analysis, planning or review alone, return findings without changing files or publishing work. For implementation, fixes and PR revisions, continue through the requested delivery in the same turn.
 
@@ -9,7 +9,7 @@ During an active implementation, a correction to the branch, folder or method ch
 ## 1. Establish the starting point
 
 - Work in the owner's primary project folder throughout the task. Record its absolute path before starting. Never create or switch to another worktree, clone, temporary project or remote editor for implementation. Test runners may use disposable fixtures.
-- For each new task run `git fetch origin`, verify the current `origin/main`, then run `git switch --no-track -c <new-branch> origin/main` **in that folder**. Confirm the root, active branch and exact base SHA in a progress update. Continue immediately with implementation after baseline checks.
+- For each new task run `git fetch --no-write-fetch-head origin`, verify the current `origin/main`, then run `git switch --no-track -c <new-branch> origin/main` **in that folder**. Confirm the root, active branch and exact base SHA in a progress update. Use one focused baseline for the affected behavior, then implement. Reserve the full runner for final verification.
 - Resume a branch only for the same unfinished task or its PR, in the primary folder. Inspect existing work and feedback, preserve changes, reuse current evidence and continue from the first missing result. Commit locally after verification, then push and open or update the PR. Never pre-create a remote branch.
 - Follow [setup and delivery](docs/agent/delivery.md) for branch switching, preflight and baseline. For all implementations, including fixes, apply [design and engineering](docs/agent/design.md). Read the applicable guides below once per task, revisiting only changed or newly relevant sections. Map each criterion to a test or observation in a short progress update, then act immediately.
 
@@ -35,7 +35,8 @@ During an active implementation, a correction to the branch, folder or method ch
 
 ## 3. Verify and repair
 
-- A passing baseline starts implementation. A failing check starts diagnosis. Inspect the first actionable failure, reproduce it, isolate product, fixture or environment causes, repair in scope and rerun the focused test. Try a safe alternative if blocked. Never weaken a check to obtain a pass.
+- On Windows use `.\.venv\Scripts\python.exe` when present. Preflight and the runner detect the default Steam Godot installation. Reuse verified paths, branch SHA and results across steps.
+- A passing focused baseline starts implementation. A failing check starts diagnosis. Inspect the first actionable failure, reproduce it, isolate product, fixture or environment causes, repair in scope and rerun the focused test. Try a safe alternative if blocked. Never weaken a check to obtain a pass.
 - While checks run, complete independent steps. Collect results, inspect skips and diagnostics, then run the required final suite after the last edit. Validate affected UI and refresh required screenshots. Review the complete diff and fix findings. Recheck affected results after edits.
 
 ## 4. Deliver and decide whether to stop
