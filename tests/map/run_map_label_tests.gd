@@ -118,17 +118,35 @@ func _test_zoom_hysteresis() -> void:
 		"foreign capitals share the stable national-capital zoom thresholds")
 	check(Style.label_text({"kind": "region"}, "województwo mazowieckie") == "mazowieckie",
 		"region label removes the administrative prefix")
-	check(Style.label_text({"kind": "country", "country_id": "PL"}) == "P O L S K A",
-		"Poland keeps its letter-spaced country label")
+	check(Style.label_text({"kind": "country", "country_id": "PL"}) == "Polska",
+		"Poland uses normal title case like the other country labels")
 	check(Style.label_text({"kind": "country", "country_id": "DE"}, "Deutschland") == "Deutschland",
 		"foreign country labels use the existing catalog name")
+	check(Style.is_visible("country", 3.0, false)
+		and Style.is_visible("country", 2.4, false)
+		and Style.is_visible("country", 2.2, true)
+		and not Style.is_visible("country", 1.5, false)
+		and Style.is_visible("country", 1.5, true),
+		"country names stay visible through the country-only map view")
 	check(Style.font_size("country", {"font_size": 12}) == 12,
 		"small-country labels can use a compact readable size")
+	check(Style.font_size("region", {}, 3.0) == Style.REGION_FONT_SIZE
+		and Style.font_size("country", {"font_size": 22}, 3.0) == 23
+		and Style.font_size("country", {"font_size": 22}, 8.0) == 24,
+		"country names grow gently at close zoom while administrative labels keep their size")
 	var label_layer := MapLabelLayer.new()
 	check(label_layer._country_font_sizes({"kind": "country", "font_size": 22})
 		== [22, 20, 18, 16, 14, 12, 10]
-		and label_layer._country_font_sizes({"kind": "country", "country_id": "PL"}) == [12, 10],
+		and label_layer._country_font_sizes({"kind": "country", "country_id": "PL"})
+			== [24, 22, 20, 18, 16, 14, 12, 10],
 		"country labels can step down to a readable minimum font size")
+	for definition in [{"kind": "country"}, {"kind": "country", "font_size": 15}]:
+		var cached_sizes := label_layer._country_placement_font_sizes(definition)
+		for zoom in [1.0, 3.0, 3.6]:
+			var display_sizes := label_layer._country_font_sizes(definition, zoom)
+			check(display_sizes[0] == Style.font_size("country", definition, zoom)
+				and display_sizes.all(func(font_size: int) -> bool: return cached_sizes.has(font_size)),
+				"every requested font size has cached candidates at %.1fx" % zoom)
 	var country_bounds := Rect2(140, 70, 120, 60)
 	var contained_layout := Layout.solve([{
 		"id": "contained-country", "kind": "country", "anchor": country_bounds.get_center(),
@@ -332,19 +350,20 @@ func _test_main_scene_integration() -> void:
 		var label_id_before_pan: String = visible_ids_before_pan[0] if not visible_ids_before_pan.is_empty() else ""
 		var label_rect_before_pan: Rect2 = main.map_label_layer.get_label_rect(label_id_before_pan)
 		var layout_count_before_pan: int = main.map_label_layer._layout_refresh_count
-		var ui_update_count_before_pan: int = main.map_label_layer._ui_update_count
 		var camera_position: Vector2 = main.camera.camera_state.position
 		main.camera.pan_by(Vector2(-20, 0))
 		check(main.camera.camera_state.position != camera_position,
 			"label-enabled main scene still supports camera pan")
 		check(main.map_label_layer.get_visible_label_ids().size() > 0,
 			"camera transform moves cached labels on the live scene")
-		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan
-			and main.map_label_layer._ui_update_count == ui_update_count_before_pan,
-			"camera pan immediately moves cached labels without solving layout")
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan,
+			"camera pan immediately moves cached labels without a full layout solve")
 		check(not main.map_label_layer._relayout_timer.is_stopped(),
 			"detailed map motion schedules one debounced label layout")
 		main.map_label_layer._relayout_timer.timeout.emit()
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan,
+			"an early timer tick cannot run a full layout on the first frame of movement")
+		await create_timer(0.18).timeout
 		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan + 1,
 			"detailed map motion solves labels once after the camera stops")
 		if not label_id_before_pan.is_empty():
@@ -357,6 +376,8 @@ func _test_main_scene_integration() -> void:
 			check(label.get_global_transform_with_canvas().origin.distance_to(expected_label_origin) < 1.0,
 				"rendered map-space label position matches its cached screen rect")
 		var layout_count_before_zoom_sweep: int = main.map_label_layer._layout_refresh_count
+		var placement_builds_before_zoom: int = main.map_label_layer._country_map_placement_build_count
+		var geometry_checks_before_zoom: int = main.map_label_layer._geometry_check_count
 		var map_center: Vector2 = main.renderer.get_map_bounds().get_center()
 		var fit_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
 		for zoom in [1.3, 1.5, 1.4, 1.7]:
@@ -364,17 +385,19 @@ func _test_main_scene_integration() -> void:
 			var position: Vector2 = fit_center - map_center * state.base_scale * float(zoom)
 			main.camera.restore_view(position, zoom)
 		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep
-			and not main.map_label_layer._relayout_timer.is_stopped(),
-			"zoom visibility changes share one debounced layout instead of solving during each camera step")
-		main.map_label_layer._relayout_timer.timeout.emit()
+			and not main.map_label_layer._relayout_timer.is_stopped()
+			and main.map_label_layer._country_map_placement_build_count == placement_builds_before_zoom
+			and main.map_label_layer._geometry_check_count == geometry_checks_before_zoom,
+			"camera steps reuse placements without solves, cache builds or polygon tests")
+		await create_timer(0.18).timeout
 		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep + 1,
 			"zoom settles with one complete label layout")
 		var zoom_transition_start_count: int = main.map_label_layer._layout_refresh_count
 		var city_zoom_state = main.camera.camera_state
-		main.camera.restore_view(fit_center - map_center * city_zoom_state.base_scale * 3.0, 3.0)
+		main.camera.restore_view(fit_center - map_center * city_zoom_state.base_scale * 3.2, 3.2)
 		check(main.map_label_layer._layout_refresh_count == zoom_transition_start_count,
 			"city detail threshold defers layout while the camera zoom changes")
-		main.map_label_layer._relayout_timer.timeout.emit()
+		await create_timer(0.18).timeout
 		check(main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
 			"city labels enter after the debounced zoom layout completes")
 		var ui_updates_before_stationary_transform: int = main.map_label_layer._ui_update_count
@@ -494,7 +517,7 @@ func _test_main_scene_label_fallback(scenario: String) -> void:
 	check(main.selection_controller.get_selected_region_id() == "ADM0-T",
 		case_name + " still allows country selection at overview detail")
 	check(main.region_info_controller.is_open(), case_name + " still opens the region information panel")
-	main.renderer.set_lod_zoom(1.66)
+	main.renderer.set_lod_zoom(3.16)
 	main.camera.click_requested.emit(main.camera.map_to_screen(Vector2(0.5, 0.5)))
 	check(main.selection_controller.get_selected_region_id() == Fixture.ID,
 		case_name + " selects the clicked region after zooming to ADM1 detail")

@@ -103,6 +103,32 @@ func fit_rect_and_min_zoom_pan_tests() -> void:
 
 
 func zoom_tests() -> void:
+	var wheel := CameraState.new()
+	wheel.configure(Rect2(0, 0, 150, 100), Vector2(1000, 700))
+	var wheel_start := wheel.zoom
+	var wheel_cursor := Vector2(400, 300)
+	wheel.zoom_by_steps(wheel_cursor, 1.0)
+	var wheel_target := wheel.target_zoom
+	check(is_equal_approx(wheel_target, wheel_start * CameraState.ZOOM_STEP),
+		"one wheel notch requests a noticeable 30 percent zoom change")
+	wheel.update(1.0 / 60.0)
+	check(wheel.zoom > wheel_start and wheel.zoom < wheel_target,
+		"wheel zoom interpolates instead of jumping to its target")
+	var previous_wheel_zoom := wheel.zoom
+	var wheel_progress_frames := 1
+	while wheel.is_animating() and wheel_progress_frames < 60:
+		wheel.update(1.0 / 60.0)
+		if wheel.zoom > previous_wheel_zoom:
+			previous_wheel_zoom = wheel.zoom
+			wheel_progress_frames += 1
+	check(is_equal_approx(wheel.zoom, wheel_target) and wheel_progress_frames > 1,
+		"wheel zoom reaches its target through multiple animated frames")
+	wheel.zoom_by_steps(wheel_cursor, -1.0)
+	var reverse_wheel_target := wheel.target_zoom
+	check(reverse_wheel_target < wheel.zoom, "reverse wheel notch targets a smooth zoom out")
+	for _frame in 60:
+		wheel.update(1.0 / 60.0)
+	check(is_equal_approx(wheel.zoom, reverse_wheel_target), "wheel zoom out settles at its target")
 	var camera := CameraState.new()
 	camera.configure(Rect2(0, 0, 150, 100), Vector2(1000, 700))
 	var cursor := Vector2(400, 300)
@@ -277,12 +303,17 @@ func viewport_input_tests() -> void:
 	state.position = Vector2(400, 300) - state.map_bounds.get_center() * state.get_effective_scale()
 	var cursor := Vector2(400, 300)
 	var map_point := state.screen_to_map(cursor)
+	var wheel_start := state.zoom
 	_push_button(root, MOUSE_BUTTON_RIGHT, true, cursor)
 	check(area.is_dragging(), "Viewport.push_input starts PPM drag")
 	_push_button(root, MOUSE_BUTTON_WHEEL_UP, true, cursor)
 	check(state.is_animating() and state.target_zoom > state.zoom, "wheel starts zoom while drag remains active")
+	check(is_equal_approx(state.target_zoom, wheel_start * CameraState.ZOOM_STEP),
+		"wheel input uses the full zoom step")
 	check(area.is_processing(), "zoom animation enables process")
 	area._process(0.016)
+	check(state.zoom > wheel_start and state.zoom < state.target_zoom,
+		"wheel input animates smoothly across frames")
 	_push_motion(root, cursor + Vector2(100, 0), MOUSE_BUTTON_MASK_RIGHT)
 	check(is_equal_approx(state.map_to_screen(map_point).x, cursor.x + 100.0), "drag moves anchored point by 100 pixels")
 	area._process(0.016)

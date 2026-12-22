@@ -60,13 +60,14 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 	region_id = region.id
 	country_id = region.country_id
 	is_country_selection = region.admin_level == 0
-	region_name = region.name
 	administrative_type = _administrative_type(region)
 	if region.administrative_unit_type == "country":
 		area_label = "Powierzchnia geometrii (Natural Earth)"
 	var country: CountryDefinition = catalog.get_country(region.country_id)
 	if country != null and not country.name.strip_edges().is_empty():
 		country_name = country.name
+	region_name = country.name if region.administrative_unit_type == "country" \
+		else region.name
 	if not region.source_code.strip_edges().is_empty():
 		source_code = region.source_code
 	if region.country_id == "PL":

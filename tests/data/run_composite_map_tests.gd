@@ -1,6 +1,7 @@
 extends SceneTree
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
+const CountryDisplayNames = preload("res://scripts/data/country_display_names.gd")
 const Labels = preload("res://scripts/data/map_label_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const HitTester = preload("res://scripts/map/region_hit_tester.gd")
@@ -35,6 +36,7 @@ func _run() -> void:
 	_check(data.get_catalog().get_region_ids_at_level("PL", 1).size() == 16,
 		"Polish campaign retains all 16 ADM1 simulation regions")
 	_check(data.get_catalog().get_country("DE") != null, "foreign country exists without ADM1 data")
+	_test_country_display_names(data)
 	var germany = data.get_catalog().get_region("ADM0-DE")
 	_check(germany != null and germany.admin_level == 0 and germany.administrative_unit_type == "country"
 		and germany.geometry_reference.dataset_id == "natural-earth-europe-5.1.1"
@@ -57,7 +59,8 @@ func _run() -> void:
 	_check(data.get_catalog().get_population_snapshot("ADM0-DE") == null,
 		"missing foreign population stays unknown")
 	var info := RegionInfoViewModel.new(data.get_catalog(), "ADM0-DE")
-	_check(info.is_available and info.country_name == data.get_catalog().get_country("DE").name,
+	_check(info.is_available and info.country_name == "Niemcy"
+		and info.country_name == data.get_catalog().get_country("DE").name,
 		"foreign selection displays its country name")
 	_check(info.administrative_type == "Państwo · ADM0"
 		and info.area_label == "Powierzchnia geometrii (Natural Earth)",
@@ -69,6 +72,23 @@ func _run() -> void:
 		_check(data.has_adm2(), "reprojected Polish county LOD products load: %s" % data.get_adm2_warning())
 	await _test_main_game_scene(directory)
 	_finish()
+
+
+func _test_country_display_names(data: MapData) -> void:
+	var names := CountryDisplayNames.load_names()
+	var expected := {"PL": "Polska", "DE": "Niemcy", "CZ": "Czechy",
+		"SK": "Słowacja", "LT": "Litwa", "UA": "Ukraina"}
+	var complete := not names.is_empty()
+	for definition in data.get_catalog()._countries.values():
+		complete = complete and not str(definition.name).strip_edges().is_empty() \
+			and CountryDisplayNames.resolve(definition.id, definition.name, names) == definition.name
+	_check(complete, "every loaded country has one display name while source names stay intact for untranslated names")
+	for country_id in expected:
+		var country = data.get_catalog().get_country(country_id)
+		_check(country != null and country.name == expected[country_id],
+			"country display name uses stable ID %s and Polish diacritics" % country_id)
+	_check(CountryDisplayNames.resolve("GG", "Guernsey", names) == "Guernsey",
+		"proper source names without a separate Polish equivalent are preserved")
 
 
 func _test_capitals(directory: String, data: MapData, hit_tester: HitTester) -> void:

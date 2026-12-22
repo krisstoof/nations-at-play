@@ -52,8 +52,9 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 		var accepted_font_size := 0
 		var accepted_map_center := Vector2.ZERO
 		var accepted_minimum_effective_scale := 0.0
+		var contains_rect: Callable = item.get("%s_contains_rect" % item.kind, Callable())
 		var size_options: Array[Dictionary] = []
-		if item.kind == "country":
+		if item.kind in ["country", "region"]:
 			var supplied_options: Variant = item.get("font_size_variants", [])
 			if supplied_options is Array:
 				size_options.assign(supplied_options)
@@ -77,17 +78,14 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 				var rect := Rect2(position, text_size)
 				if not _within(rect, area_size) or _excluded(rect, excluded_rects):
 					continue
-				var country_contains_rect: Callable = item.get("country_contains_rect", Callable())
-				if not uses_precomputed_country_positions and item.kind == "country" \
-						and country_contains_rect.is_valid() \
-						and not country_contains_rect.call(rect):
-					continue
 				var collision := false
 				for prior in occupied:
 					if rect.grow(COLLISION_GAP * 0.5).intersects(prior.grow(COLLISION_GAP * 0.5)):
 						collision = true
 						break
 				if not collision:
+					if contains_rect.is_valid() and not contains_rect.call(rect):
+						continue
 					accepted = rect
 					accepted_font_size = int(size_option.get("font_size", 0))
 					if candidate is Dictionary:

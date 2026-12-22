@@ -4,6 +4,7 @@ signal layout_changed
 
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const Renderer = preload("res://scripts/map/map_renderer.gd")
+const MapLodState = preload("res://scripts/map/map_lod_state.gd")
 const HitTester = preload("res://scripts/map/region_hit_tester.gd")
 const Marker = preload("res://scripts/map/map_change_marker.gd")
 const Outline = preload("res://scripts/map/region_selection_overlay.gd")
@@ -191,7 +192,7 @@ func _refresh_layout(camera_scale := 0.0) -> void:
 	_layout_refresh_count += 1
 	for outline: Outline in _outlines.values():
 		outline.set_effective_scale(_camera.get_effective_scale())
-	var detailed_values := _camera.camera_state.zoom >= 3.0
+	var detailed_values := _camera.camera_state.zoom > MapLodState.COUNTRY_EXIT_ZOOM
 	for entry: Dictionary in _population.values():
 		(entry.marker as Marker).set_detail_zoom(detailed_values)
 	var items: Array[Dictionary] = []

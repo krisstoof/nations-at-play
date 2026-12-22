@@ -15,8 +15,10 @@ func _ready() -> void:
 
 
 func set_view_scale(effective_scale: float) -> void:
+	var visibility_changed := (effective_scale > 0.0) != (_effective_scale > 0.0)
 	_effective_scale = effective_scale
-	queue_redraw()
+	if visibility_changed:
+		queue_redraw()
 
 
 func set_reserved_right_width(width: float) -> void:

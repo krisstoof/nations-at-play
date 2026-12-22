@@ -4,6 +4,7 @@ class_name RegionHitTester
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const EDGE_EPSILON := 0.0001 # Map units; 10 cm for the PRG projection scale.
 const GRID_CELL_SIZE := 250.0 # 250 km at the continental map's 1 km map unit.
+const RING_BUCKET_HEIGHT := 16.0 # Narrower than the grid used to find candidate regions.
 
 var _regions: Array[Dictionary] = []
 var _regions_by_id := {}
@@ -91,6 +92,79 @@ func get_region_rings(region_id: String) -> Array[PackedVector2Array]:
 func get_region_bounds(region_id: String) -> Rect2:
 	var region: Dictionary = _regions_by_id.get(region_id, {})
 	return region.get("bounds", Rect2())
+
+
+func is_position_in_region(region_id: String, map_position: Vector2) -> bool:
+	if not _configured or not map_position.is_finite():
+		return false
+	var region: Dictionary = _regions_by_id.get(region_id, {})
+	if region.is_empty() or not _contains(region.bounds, map_position):
+		return false
+	for part in region.parts:
+		if not _contains(part.bounds, map_position):
+			continue
+		if _ring_relation(part.exterior, map_position, part.exterior_y_buckets) != 1:
+			continue
+		var in_hole := false
+		for hole_index in part.holes.size():
+			var hole: PackedVector2Array = part.holes[hole_index]
+			if _ring_relation(hole, map_position, part.hole_y_buckets[hole_index]) != 0:
+				in_hole = true
+				break
+		if not in_hole:
+			return true
+	return false
+
+
+func get_single_country_region_id(country_id: String) -> String:
+	var region_ids: Array = _regions_by_country.get(country_id, [])
+	return str(region_ids[0]) if region_ids.size() == 1 else ""
+
+
+## A rectangle that crosses a shore or encloses a hole must not be cached.
+## Testing the whole rectangle makes all smaller rectangles at its center safe.
+func contains_region_rect(region_id: String, rect: Rect2) -> bool:
+	var region: Dictionary = _regions_by_id.get(region_id, {})
+	if region.is_empty() or not region.bounds.encloses(rect):
+		return false
+	for part in region.parts:
+		if not part.bounds.encloses(rect) or _ring_relation(part.exterior,
+				rect.get_center(), part.exterior_y_buckets) != 1:
+			continue
+		if _ring_intersects_rect(part.exterior, part.exterior_y_buckets, rect):
+			continue
+		var touches_hole := false
+		for index in part.holes.size():
+			var hole: PackedVector2Array = part.holes[index]
+			var buckets: Dictionary = part.hole_y_buckets[index]
+			if _ring_relation(hole, rect.get_center(), buckets) != 0 \
+					or _ring_intersects_rect(hole, buckets, rect):
+				touches_hole = true
+				break
+		if not touches_hole:
+			return true
+	return false
+
+
+func _ring_intersects_rect(ring: PackedVector2Array, buckets: Dictionary, rect: Rect2) -> bool:
+	var top_right := Vector2(rect.end.x, rect.position.y)
+	var bottom_left := Vector2(rect.position.x, rect.end.y)
+	var first_bucket := floori((rect.position.y - EDGE_EPSILON) / RING_BUCKET_HEIGHT)
+	var last_bucket := floori((rect.end.y + EDGE_EPSILON) / RING_BUCKET_HEIGHT)
+	for bucket in range(first_bucket, last_bucket + 1):
+		for index: int in buckets.get(bucket, PackedInt32Array()):
+			var a := ring[index]
+			var b := ring[index + 1]
+			if maxf(a.x, b.x) < rect.position.x or minf(a.x, b.x) > rect.end.x \
+					or maxf(a.y, b.y) < rect.position.y or minf(a.y, b.y) > rect.end.y:
+				continue
+			if _contains(rect, a) or _contains(rect, b) \
+					or Geometry2D.segment_intersects_segment(a, b, rect.position, top_right) != null \
+					or Geometry2D.segment_intersects_segment(a, b, top_right, rect.end) != null \
+					or Geometry2D.segment_intersects_segment(a, b, rect.end, bottom_left) != null \
+					or Geometry2D.segment_intersects_segment(a, b, bottom_left, rect.position) != null:
+				return true
+	return false
 
 
 func get_region_country_id(region_id: String) -> String:
@@ -216,8 +290,8 @@ func _ring_y_buckets(ring: PackedVector2Array) -> Dictionary:
 	for index in ring.size() - 1:
 		var first_y: float = ring[index].y
 		var second_y: float = ring[index + 1].y
-		var first_bucket := floori((minf(first_y, second_y) - EDGE_EPSILON) / GRID_CELL_SIZE)
-		var last_bucket := floori((maxf(first_y, second_y) + EDGE_EPSILON) / GRID_CELL_SIZE)
+		var first_bucket := floori((minf(first_y, second_y) - EDGE_EPSILON) / RING_BUCKET_HEIGHT)
+		var last_bucket := floori((maxf(first_y, second_y) + EDGE_EPSILON) / RING_BUCKET_HEIGHT)
 		for bucket_id in range(first_bucket, last_bucket + 1):
 			var edges: PackedInt32Array = buckets.get(bucket_id, PackedInt32Array())
 			edges.append(index)
@@ -235,18 +309,24 @@ func _ring_relation(ring: PackedVector2Array, point: Vector2,
 		for index in ring.size() - 1:
 			candidate_edges[index] = index
 	else:
-		var bucket_id := floori(point.y / GRID_CELL_SIZE)
+		var bucket_id := floori(point.y / RING_BUCKET_HEIGHT)
 		candidate_edges = y_buckets.get(bucket_id, PackedInt32Array())
 	for index in candidate_edges:
 		var a := ring[index]
 		var b := ring[index + 1]
-		var edge := b - a
-		var relative := point - a
-		var edge_length := edge.length()
-		if edge_length > 0.0 and absf(edge.cross(relative)) <= EDGE_EPSILON * edge_length:
-			var projection := relative.dot(edge)
-			if projection >= -EDGE_EPSILON * edge_length and projection <= edge.length_squared() + EDGE_EPSILON * edge_length:
-				return 2
+		# Only nearby edges can satisfy the boundary tolerance.
+		if point.x >= minf(a.x, b.x) - EDGE_EPSILON * 2.0 \
+				and point.x <= maxf(a.x, b.x) + EDGE_EPSILON * 2.0 \
+				and point.y >= minf(a.y, b.y) - EDGE_EPSILON * 2.0 \
+				and point.y <= maxf(a.y, b.y) + EDGE_EPSILON * 2.0:
+			var edge := b - a
+			var relative := point - a
+			var edge_length := edge.length()
+			if edge_length > 0.0 and absf(edge.cross(relative)) <= EDGE_EPSILON * edge_length:
+				var projection := relative.dot(edge)
+				if projection >= -EDGE_EPSILON * edge_length \
+						and projection <= edge.length_squared() + EDGE_EPSILON * edge_length:
+					return 2
 		if (a.y > point.y) != (b.y > point.y):
 			var crossing_x := a.x + (point.y - a.y) * (b.x - a.x) / (b.y - a.y)
 			if point.x < crossing_x:

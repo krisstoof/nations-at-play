@@ -6,8 +6,8 @@ class_name MapCameraState
 
 const MIN_ZOOM := 1.0
 const MAX_ZOOM := 24.0
-const ZOOM_STEP := 1.20
-const ZOOM_RESPONSE := 14.0
+const ZOOM_STEP := 1.30
+const ZOOM_RESPONSE := 12.0
 const FIT_MARGIN := 24.0
 const ZOOM_EPSILON := 0.0005
 

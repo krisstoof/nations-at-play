@@ -34,6 +34,7 @@ func _ready() -> void:
 
 
 func set_view_scale(effective_scale: float, meters_per_map_unit: float, zoom: float) -> void:
-	_zoom.text = ("%.2f×" % zoom).replace(".", ",")
+	var zoom_text := ("%.2f×" % zoom).replace(".", ",")
+	if _zoom.text != zoom_text:
+		_zoom.text = zoom_text
 	_ruler.set_view_scale(effective_scale, meters_per_map_unit)
-	queue_sort()

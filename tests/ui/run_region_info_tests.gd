@@ -195,7 +195,7 @@ func panel_integration_tests() -> void:
 	_camera.click_requested.connect(func(_point: Vector2): _event_counts["click"] += 1)
 	_selection.selection_changed.connect(func(_previous: String, _current: String): _event_counts["selection"] += 1)
 	await process_frame
-	_renderer.set_lod_zoom(1.66)
+	_renderer.set_lod_zoom(3.2)
 	check(not _panel.visible, "panel starts hidden")
 	var panel_instance_id := _panel.get_instance_id()
 	var original_mesh: ArrayMesh = (_renderer.get_region(REGION_A).get_child(0) as MeshInstance2D).mesh

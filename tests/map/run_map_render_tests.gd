@@ -30,11 +30,32 @@ func _initialize() -> void:
 	var renderer := Renderer.new()
 	var ok := integration(fixture, renderer) if "--real" in OS.get_cmdline_user_args() else synthetic(fixture, renderer)
 	check(ok, "suite completed")
+	_test_small_fill_batches()
 	renderer.free()
 	fixture.cleanup()
 	print("Render tests: %d passed, %d failed" % [passed, failed])
 	if failed == 0:
 		quit(0)
+
+
+func _test_small_fill_batches() -> void:
+	var view := View.new()
+	var components := []
+	for left in [10.0, 20.0, 600.0]:
+		components.append([{"origin": Vector2.ZERO,
+			"vertices": PackedVector2Array([Vector2(left, 1), Vector2(left + 1, 1), Vector2(left, 2)]),
+			"indices": PackedInt32Array([0, 1, 2])}])
+	check(view.build("islands", components, Color.WHITE) == OK and view.get_child_count() == 2,
+		"nearby islands share a draw call while distant islands retain separate culling bounds")
+	if view.get_child_count() == 2:
+		var mesh: ArrayMesh = view.get_child(0).mesh
+		var arrays := mesh.surface_get_arrays(0)
+		check(arrays[Mesh.ARRAY_VERTEX] == PackedVector2Array([
+			Vector2(10, 1), Vector2(11, 1), Vector2(10, 2),
+			Vector2(20, 1), Vector2(21, 1), Vector2(20, 2)])
+			and arrays[Mesh.ARRAY_INDEX] == PackedInt32Array([0, 1, 2, 3, 4, 5]),
+			"batched fills preserve the vertices and remap triangle indices")
+	view.free()
 
 
 func synthetic(f: Fixture, renderer: Renderer) -> bool:

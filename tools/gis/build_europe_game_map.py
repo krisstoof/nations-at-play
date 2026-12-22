@@ -23,6 +23,7 @@ EUROPE_DATASET = "natural-earth-europe-5.1.1"
 TARGET_CRS = "EPSG:3035"
 SCALE = 1000
 EUROPE_VIEWPORT_LON_LAT = [-25.0, 30.0, 60.0, 72.0]
+COUNTRY_NAMES_PL = ROOT / "data/europe/country_names_pl.json"
 
 
 def read(path: Path):
@@ -38,9 +39,21 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def load_country_names(path: Path = COUNTRY_NAMES_PL) -> dict[str, str]:
+    data = read(path)
+    require(data.get("schema_version") == 1 and data.get("language") == "pl"
+            and isinstance(data.get("names"), dict), "Invalid Polish country-name catalog")
+    names = data["names"]
+    require(all(isinstance(key, str) and len(key) == 2 and isinstance(value, str)
+                and value.strip() for key, value in names.items()),
+            "Invalid Polish country-name entry")
+    return names
+
+
 def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
     prg_map = read(prg_dir / "map_geometry.json")
     prg_catalog = read(prg_dir / "region_catalog.json")
+    country_names_pl = load_country_names()
     europe_meta = read(europe_dir / "metadata.json")
     require(europe_meta.get("dataset_id") == EUROPE_DATASET and europe_meta.get("target_crs") == TARGET_CRS,
             "Expected Natural Earth Europe 5.1.1 products in EPSG:3035")
@@ -207,12 +220,15 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
         key = row["region_id"]
         geometry = local(prg_geometries[key])
         output_regions.append(_geometry_row(key, geometry))
-    countries = [row for row in prg_catalog["countries"]]
+    countries = [dict(row, name=country_names_pl.get(row["id"], row["name"]))
+                 for row in prg_catalog["countries"]]
     country_defs = {row["id"] for row in countries}
     for country_id, geometry in sorted(country_geometries.items()):
         source_row = by_id[country_id]
         if country_id not in country_defs:
-            countries.append({"id": country_id, "name": source_row["name"], "source_code": source_row["iso_alpha3"]})
+            countries.append({"id": country_id,
+                              "name": country_names_pl.get(country_id, source_row["name"]),
+                              "source_code": source_row["iso_alpha3"]})
             country_defs.add(country_id)
         region_id = f"ADM0-{country_id}"
         output_regions.append(_geometry_row(region_id, local(geometry)))

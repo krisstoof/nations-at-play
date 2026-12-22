@@ -1166,18 +1166,18 @@ func _test_zoom_label_layout(main, changes, region_id: String) -> void:
 	var state = main.camera.camera_state
 	var anchor: Vector2 = changes.get_region_anchor(region_id)
 	var target: Vector2 = state.fit_rect.get_center()
-	main.camera.restore_view(target - anchor * state.base_scale * 2.9, 2.9)
+	main.camera.restore_view(target - anchor * state.base_scale * 3.2, 3.2)
 	changes.set_population_labels({region_id: {
 		"text": "▲ +3 255 os.", "compact_text": "▲ +3,3 tys.", "priority": 2}})
 	var marker: Label = changes._population[region_id].marker
-	for zoom in [2.9, 3.0, 2.99, 3.1, 2.8, 3.2, 2.999, 3.0]:
+	for zoom in [2.9, 3.0, 2.99, 3.1, 2.86, 3.2, 2.999, 3.0]:
 		var zoom_value := float(zoom)
 		state = main.camera.camera_state
 		target = state.fit_rect.get_center()
 		main.camera.restore_view(target - anchor * state.base_scale * zoom_value, zoom_value)
 		await process_frame
 		await process_frame
-		var detailed := zoom_value >= 3.0
+		var detailed := zoom_value > 3.15
 		var expected_text := "▲ +3 255 os." if detailed else "▲ +3,3 tys."
 		_check(marker.text == expected_text, "overlay switches detail at zoom %.3f" % zoom_value)
 		var rects: Array[Rect2] = changes.get_label_rects()
@@ -1205,7 +1205,7 @@ func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
 	main.region_info_panel.hide()
 	var state = main.camera.camera_state
 	var center_map: Vector2 = main.camera.screen_to_map(state.fit_rect.get_center())
-	main.camera.restore_view(state.fit_rect.get_center() - center_map * state.base_scale * 2.9, 2.9)
+	main.camera.restore_view(state.fit_rect.get_center() - center_map * state.base_scale * 3.2, 3.2)
 	changes.set_population_labels({
 		region_id: {"text": "Population increased by +3,255 people", "compact_text": "+3.3k", "priority": 2},
 		second_region_id: {"text": "Population decreased by -3,264 people", "compact_text": "-3.3k", "priority": 2},
@@ -1226,7 +1226,7 @@ func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
 		"detailed strings expand the horizontal collision boundary")
 	var anchor_distance := (compact_clearance + detailed_overlap) * 0.5
 	var screen_center: Vector2 = main.camera.camera_state.fit_rect.get_center()
-	for zoom in [2.9, 3.0, 2.99, 3.1, 2.8, 3.2, 2.999, 3.0]:
+	for zoom in [2.9, 3.0, 2.99, 3.1, 2.86, 3.2, 2.999, 3.0]:
 		var zoom_value := float(zoom)
 		state = main.camera.camera_state
 		center_map = main.camera.screen_to_map(screen_center)
@@ -1243,7 +1243,7 @@ func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
 		changes.refresh_layout()
 		await process_frame
 		await process_frame
-		var detailed := zoom_value >= 3.0
+		var detailed := zoom_value > 3.15
 		var expected_texts := ["Population increased by +3,255 people", "Population decreased by -3,264 people"] \
 			if detailed else ["+3.3k", "-3.3k"]
 		for i in markers.size():

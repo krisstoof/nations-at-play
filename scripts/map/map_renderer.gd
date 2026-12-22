@@ -6,6 +6,7 @@ const RegionView = preload("res://scripts/map/region_map_view.gd")
 const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
 const Adm2BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
+const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const MapLodState = preload("res://scripts/map/map_lod_state.gd")
 
 # Stable IDs choose swatches independently of the source feature order.
@@ -24,7 +25,7 @@ var _selection_overlay: SelectionOverlay
 var _selected_id := ""
 var _adm2_border_layer: Adm2BorderLayer
 var _country_border_layer: CountryBorderLayer
-var _administrative_borders: MeshInstance2D
+var _administrative_borders: Node2D
 var _country_fill_colors := {}
 var _region_country_ids := {}
 var _lod_state := MapLodState.new()
@@ -154,12 +155,10 @@ func fit(area: Vector2, margin: float = 24.0) -> void:
 	show()
 
 
-func _append_ring(ring: Array, vertices: PackedVector2Array, lines: PackedInt32Array) -> void:
-	var first := vertices.size()
+func _append_ring(ring: Array, vertices: PackedVector2Array) -> void:
 	for i in ring.size() - 1:
 		vertices.append(Vector2(ring[i][0], ring[i][1]))
-		lines.append(first + i)
-		lines.append(first + (i + 1) % (ring.size() - 1))
+		vertices.append(Vector2(ring[i + 1][0], ring[i + 1][1]))
 
 
 func _build_country_colors(data: MapData, meshes: MeshData, country_neighbors: Dictionary) -> Dictionary:
@@ -249,7 +248,6 @@ func build(data: MapData, meshes: MeshData) -> Error:
 	var pending_adm2: Adm2BorderLayer
 	var pending_country_borders := CountryBorderLayer.new()
 	var vertices := PackedVector2Array()
-	var lines := PackedInt32Array()
 	var polish_region_index := 0
 	if pending_country_borders.build(data) != OK:
 		pending.free()
@@ -280,9 +278,9 @@ func build(data: MapData, meshes: MeshData) -> Error:
 		region_country_ids[id] = definition.country_id
 		var source_geometry: Dictionary = data.get_region_geometry(id)
 		for polygon in source_geometry.polygons:
-			_append_ring(polygon.exterior, vertices, lines)
+			_append_ring(polygon.exterior, vertices)
 			for hole in polygon.holes:
-				_append_ring(hole, vertices, lines)
+				_append_ring(hole, vertices)
 	if data.has_adm2():
 		pending_adm2 = Adm2BorderLayer.new()
 		pending_adm2.name = "ADM2BorderLOD"
@@ -293,19 +291,11 @@ func build(data: MapData, meshes: MeshData) -> Error:
 		pending.add_child(pending_adm2)
 
 	# Opaque, single-pixel GL lines. Coincident edges cannot accumulate opacity.
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_INDEX] = lines
-	var outline := ArrayMesh.new()
-	outline.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_2D_VERTICES)
-	if outline.get_surface_count() != 1:
+	var borders := BorderTiles.build(vertices, Color("263b46"))
+	if borders == null:
 		pending.free()
 		return ERR_CANT_CREATE
-	var borders := MeshInstance2D.new()
 	borders.name = "AdministrativeBorders"
-	borders.mesh = outline
-	borders.modulate = Color("263b46")
 	borders.visible = false
 	pending.add_child(borders)
 	if _layer != null:

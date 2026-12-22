@@ -44,6 +44,9 @@ func geometry_tests() -> void:
 	var tester := HitTester.new()
 	check(tester.configure(fixture.data) == OK, "hit tester configures once from source geometry")
 	check(tester.find_region(Vector2(0.5, 2)) == "TEST-01", "point inside outer polygon")
+	check(tester.is_position_in_region("TEST-01", Vector2(0.5, 2))
+		and not tester.is_position_in_region("TEST-01", Vector2(5, 2)),
+		"direct ADM1 containment accepts interior points and rejects exterior points")
 	check(tester.is_position_in_country("T", Vector2(0.5, 2)),
 		"country membership uses prepared region geometry")
 	check(tester.find_region(Vector2(5, 2)).is_empty(), "point outside polygon bounds")
@@ -63,6 +66,13 @@ func geometry_tests() -> void:
 	check(tester.find_region(Vector2(1, 2)) == "TEST-00", "hole boundary prefers adjacent interior when present")
 	check(tester.find_region(Vector2(6.2, 0.2)) == "TEST-01", "second MultiPolygon part is selectable")
 	check(tester.find_region(Vector2(5, 0)).is_empty(), "gap between parts is empty")
+	check(tester.contains_region_rect("TEST-01", Rect2(0.1, 0.1, 0.7, 0.7))
+		and tester.contains_region_rect("TEST-01", Rect2(6.1, 0.1, 0.2, 0.2)),
+		"label rectangles fit entirely inside either component of a multipolygon")
+	check(not tester.contains_region_rect("TEST-01", Rect2(0.1, 0.1, 3.8, 3.8))
+		and not tester.contains_region_rect("TEST-01", Rect2(0.1, 1.4, 1.0, 0.2))
+		and not tester.contains_region_rect("TEST-02", Rect2(10.2, 0.2, 2.1, 1.3)),
+		"label rectangles cannot enclose a hole or cross a hole or concave boundary")
 	check(tester.find_region(Vector2(4, 4)) == "TEST-01", "outer bottom/right vertex remains inclusive")
 	check(tester.find_region(Vector2(1, 1)) == "TEST-00", "shared vertex tie is deterministic by ID")
 	var copied_rings := tester.get_region_rings("TEST-01")
@@ -130,7 +140,7 @@ func input_and_renderer_tests() -> void:
 		"country-view click selects the country and shows its ADM0 boundary")
 	check(renderer.get_region(FIRST_REGION).is_selected() and renderer.get_region(SECOND_REGION).is_selected(),
 		"country selection highlights all of its rendered regions")
-	renderer.set_lod_zoom(1.66)
+	renderer.set_lod_zoom(3.2)
 	camera.click_requested.emit(camera.map_to_screen(map_point))
 	check(controller.get_selected_region_id() == FIRST_REGION and not country_border.visible,
 		"click at ADM1 detail selects the clicked region instead of its country")
@@ -152,7 +162,7 @@ func input_and_renderer_tests() -> void:
 		var transformed_point := camera.map_to_screen(map_point)
 		_push_button(root, MOUSE_BUTTON_LEFT, true, transformed_point)
 		_push_button(root, MOUSE_BUTTON_LEFT, false, transformed_point)
-		var expected_id := "ADM0-T" if level < 1.66 else FIRST_REGION
+		var expected_id := "ADM0-T" if level <= 3.15 else FIRST_REGION
 		check(controller.get_selected_region_id() == expected_id,
 			"same source point follows the active map detail at zoom %.0fx" % level)
 	# A camera translation changes the screen point, not the geographic hit result.
@@ -169,7 +179,7 @@ func input_and_renderer_tests() -> void:
 	check(controller.get_selected_region_id() == FIRST_REGION, "same point selects after viewport resize")
 	camera.reset_view()
 	var reset_point := camera.map_to_screen(map_point)
-	camera.zoom_at(reset_point, 1.5)
+	camera.zoom_at(reset_point, 3.2)
 	var animating_point := camera.map_to_screen(map_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, true, animating_point)
 	_push_button(root, MOUSE_BUTTON_LEFT, false, animating_point)
@@ -227,7 +237,7 @@ func input_and_renderer_tests() -> void:
 			check(is_equal_approx(overlay.get_effective_screen_width(camera.get_effective_scale()), 3.0),
 				"outline width stays constant through zoom direction reversal")
 	check(not camera.get_camera_state().is_animating(), "reversed zoom animation reaches its target")
-	camera.zoom_at(region_screen, 2.0)
+	camera.zoom_at(region_screen, 3.2)
 	camera._process(0.016)
 	var selected_during_zoom := camera.map_to_screen(Vector2(10.5, 2.5))
 	_push_button(root, MOUSE_BUTTON_LEFT, true, selected_during_zoom)

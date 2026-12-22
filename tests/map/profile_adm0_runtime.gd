@@ -14,7 +14,9 @@ var _label_layer: Node
 var _output: FileAccess
 var _settings := {}
 var _frame_index := 0
+var _last_wheel_phase := -1
 var _pan_offset := Vector2.ZERO
+var _motion_center := Vector2.ZERO
 var _label_callback_samples: Array[float] = []
 var _label_callback_started_usec := 0
 var _label_callback_active := false
@@ -42,6 +44,7 @@ func _run() -> void:
 	var viewport_size := Vector2i(int(_settings.width), int(_settings.height))
 	DisplayServer.window_set_size(viewport_size)
 	var data_directory := str(_settings.data)
+	var startup_started := Time.get_ticks_usec()
 	_main = MainScene.instantiate()
 	if _main.has_method("set"):
 		_main.set("data_directory", data_directory)
@@ -63,6 +66,12 @@ func _run() -> void:
 		_main.queue_free()
 		quit(1)
 		return
+	_motion_center = _renderer.get_map_bounds().get_center()
+	if str(_settings.suite) == "label-motion" and _label_layer != null:
+		var definitions: Dictionary = _label_layer.get("_definitions_by_id")
+		var poland: Array = definitions.get("PL:country", {}).get("map_position", [])
+		if poland.size() == 2:
+			_motion_center = Vector2(poland[0], poland[1])
 	var file_path := str(_settings.output)
 	_output = FileAccess.open(file_path, FileAccess.WRITE)
 	if _output == null:
@@ -99,6 +108,10 @@ func _run() -> void:
 		"suite": _settings.suite,
 		"cases": cases.size(),
 		"warmup_frames": WARMUP_FRAMES,
+		"startup_ms": float(Time.get_ticks_usec() - startup_started) / 1000.0,
+		"label_cache_build_ms": float(_label_layer.get("_country_placement_build_usec")) / 1000.0 \
+			if _label_layer != null else 0.0,
+		"label_geometry_checks": int(_label_layer.get("_geometry_check_count")) if _label_layer != null else 0,
 		"vsync_mode": DisplayServer.window_get_vsync_mode()
 	}))
 	for case_index in cases.size():
@@ -148,6 +161,7 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		"label_visuals": "on",
 		"geometry": "runtime",
 		"game_time": "paused",
+		"clock_speed": CLOCK_SPEED_LEVEL,
 		"suite": "single",
 		"selection_probe": "off",
 		"capture": "",
@@ -160,7 +174,7 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		var value := key_value[1]
 		if key in ["zoom"]:
 			result[key] = value.to_float()
-		elif key in ["width", "height", "duration_ms"]:
+		elif key in ["width", "height", "duration_ms", "clock_speed"]:
 			result[key] = value.to_int()
 		else:
 			result[key] = value
@@ -206,6 +220,23 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 						"duration_ms": _settings.duration_ms, "labels": "on",
 						"geometry": "runtime", "game_time": "paused",
 						"repeat": repeat_index})
+	elif suite == "label-motion":
+		for repeat_index in range(1, 4):
+			for resolution in resolutions:
+				for scenario in ["pan", "zoom"]:
+					cases.append({"scenario": scenario, "zoom": 3.6 if scenario == "pan" else 3.1,
+						"width": resolution.x, "height": resolution.y,
+						"duration_ms": _settings.duration_ms, "labels": "on",
+						"geometry": "runtime", "game_time": _settings.game_time,
+						"repeat": repeat_index})
+	elif suite == "wheel-motion":
+		for repeat_index in range(1, 4):
+			for resolution in resolutions:
+				cases.append({"scenario": "wheel", "zoom": 3.1,
+					"width": resolution.x, "height": resolution.y,
+					"duration_ms": _settings.duration_ms, "labels": "on",
+					"geometry": "runtime", "game_time": _settings.game_time,
+					"repeat": repeat_index})
 	else:
 		printerr("Unknown ADM0 profile suite: ", suite)
 	return cases
@@ -227,11 +258,10 @@ func _reset_case(zoom: float, labels_enabled: bool, country_labels_enabled: bool
 		if selection_controller != null:
 			selection_controller.get_selection_state().clear()
 		_close_panels()
-	var renderer_bounds: Rect2 = _renderer.get_map_bounds()
 	var camera_state: Variant = _camera.get("camera_state")
 	var map_area_size: Vector2 = _camera.get("size")
 	var zoom_position: Vector2 = map_area_size * 0.5 \
-		- renderer_bounds.get_center() * camera_state.base_scale * zoom
+		- _motion_center * camera_state.base_scale * zoom
 	_camera.restore_view(zoom_position, zoom)
 	if _renderer.has_method("set_lod_zoom"):
 		_renderer.set_lod_zoom(zoom)
@@ -251,6 +281,7 @@ func _reset_case(zoom: float, labels_enabled: bool, country_labels_enabled: bool
 		await RenderingServer.frame_post_draw
 	_install_label_timing(str(_settings.labels) != "off")
 	_frame_index = 0
+	_last_wheel_phase = -1
 	_pan_offset = Vector2.ZERO
 
 
@@ -420,14 +451,25 @@ func _drive_scenario(scenario: String, elapsed_seconds: float,
 		_pan_offset = next_offset
 	elif scenario == "zoom":
 		var base_zoom := float(_settings.zoom)
-		var low := maxf(1.0, base_zoom - 0.2)
-		var high := minf(3.0, base_zoom + 0.2)
-		var zoom := lerpf(low, high, (sin(elapsed_seconds * 0.65) + 1.0) * 0.5)
-		var renderer_bounds: Rect2 = _renderer.get_map_bounds()
+		var label_motion := str(_settings.suite) == "label-motion"
+		var low := base_zoom - 0.5 if label_motion else maxf(1.0, base_zoom - 0.2)
+		var high := base_zoom + 0.5 if label_motion else minf(3.0, base_zoom + 0.2)
+		var rate := 1.5 if label_motion else 0.65
+		var zoom := lerpf(low, high, (sin(elapsed_seconds * rate) + 1.0) * 0.5)
 		var camera_state: Variant = _camera.get("camera_state")
 		var position: Vector2 = Vector2(_camera.get("size")) * 0.5 \
-			- renderer_bounds.get_center() * camera_state.base_scale * zoom
+			- _motion_center * camera_state.base_scale * zoom
 		_camera.restore_view(position, zoom)
+	elif scenario == "wheel":
+		var phase := floori(elapsed_seconds / 0.45)
+		if phase != _last_wheel_phase:
+			_last_wheel_phase = phase
+			var wheel := InputEventMouseButton.new()
+			wheel.button_index = MOUSE_BUTTON_WHEEL_UP if phase % 2 == 0 else MOUSE_BUTTON_WHEEL_DOWN
+			wheel.pressed = true
+			wheel.factor = 1.0
+			wheel.position = Vector2(_camera.get("size")) * 0.5
+			_camera.call("_gui_input", wheel)
 	elif scenario == "select" and Time.get_ticks_msec() - last_action_msec >= 500:
 		_select_country(ui_actions)
 	elif scenario == "panels" and Time.get_ticks_msec() - last_action_msec >= 500:
@@ -841,7 +883,7 @@ func _clock_set_paused(paused: bool) -> void:
 	var clock: Variant = runner.get("clock")
 	if clock == null:
 		return
-	clock.set_speed(CLOCK_SPEED_LEVEL)
+	clock.set_speed(int(_settings.clock_speed))
 	clock.set_paused(paused)
 
 

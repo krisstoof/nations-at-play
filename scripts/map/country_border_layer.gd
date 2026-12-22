@@ -1,9 +1,9 @@
 extends Node2D
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
+const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const BORDER_COLOR := Color("263b46")
 
-var _mesh_instance: MeshInstance2D
 var _selection_mesh_instance: MeshInstance2D
 var _segment_count := 0
 var _country_neighbors := {}
@@ -32,9 +32,6 @@ func build_from_regions(regions: Array[Dictionary]) -> Error:
 	var vertices: PackedVector2Array = border_data.vertices
 	if vertices.size() < 2 or vertices.size() % 2 != 0:
 		return ERR_INVALID_DATA
-	var mesh := _create_line_mesh(vertices)
-	if mesh == null:
-		return ERR_CANT_CREATE
 	var selection_meshes := {}
 	var country_vertices: Dictionary = border_data.country_vertices
 	for country_id in country_vertices:
@@ -42,11 +39,11 @@ func build_from_regions(regions: Array[Dictionary]) -> Error:
 		if selection_mesh == null:
 			return ERR_CANT_CREATE
 		selection_meshes[country_id] = selection_mesh
-	_mesh_instance = MeshInstance2D.new()
-	_mesh_instance.name = "CountryBorders"
-	_mesh_instance.mesh = mesh
-	_mesh_instance.modulate = BORDER_COLOR
-	add_child(_mesh_instance)
+	var borders := BorderTiles.build(vertices, BORDER_COLOR)
+	if borders == null:
+		return ERR_CANT_CREATE
+	borders.name = "CountryBorders"
+	add_child(borders)
 	_country_neighbors = border_data.neighbors
 	_country_selection_meshes = selection_meshes
 	_selection_mesh_instance = MeshInstance2D.new()
@@ -61,10 +58,6 @@ func build_from_regions(regions: Array[Dictionary]) -> Error:
 
 func get_segment_count() -> int:
 	return _segment_count
-
-
-func get_mesh() -> ArrayMesh:
-	return _mesh_instance.mesh as ArrayMesh if _mesh_instance != null else null
 
 
 func get_country_neighbors() -> Dictionary:

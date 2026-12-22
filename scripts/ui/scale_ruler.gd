@@ -10,7 +10,10 @@ func _ready() -> void:
 
 
 func set_view_scale(scale: float, meters_per_map_unit: float) -> void:
-	_meters_per_pixel = meters_per_map_unit / scale if scale > 0.0 else 0.0
+	var meters_per_pixel := meters_per_map_unit / scale if scale > 0.0 else 0.0
+	if is_equal_approx(_meters_per_pixel, meters_per_pixel):
+		return
+	_meters_per_pixel = meters_per_pixel
 	queue_redraw()
 
 
