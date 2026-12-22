@@ -2,6 +2,7 @@ extends Node
 class_name RegionSelectionController
 
 signal selection_changed(previous_region_id: String, current_region_id: String)
+signal region_reclicked(region_id: String)
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
@@ -92,7 +93,10 @@ func _on_click_requested(local_position: Vector2) -> void:
 	else:
 		_selected_point_region_id = region_id
 		_selected_map_point = map_position
-		_selection.select(region_id)
+		if _selection.get_selected_region_id() == region_id:
+			region_reclicked.emit(region_id)
+		else:
+			_selection.select(region_id)
 
 
 func _on_selection_changed(previous_id: String, current_id: String) -> void:

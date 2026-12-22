@@ -333,6 +333,25 @@ func panel_integration_tests() -> void:
 	check(not _panel.visible and _selection.get_selected_region_id() == REGION_A,
 		"close button hides the panel and keeps the selected region")
 	check(int(_event_counts["click"]) == clicks_before_close, "close-button click does not leak to MapArea")
+	var selections_before_reclick := int(_event_counts["selection"])
+	_push_map_click(Vector2(0.5, 2))
+	await process_frame
+	check(_panel.visible and _selection.get_selected_region_id() == REGION_A,
+		"clicking the already-selected region reopens its hidden information panel")
+	check(int(_event_counts["selection"]) == selections_before_reclick,
+		"reopening the panel does not change or re-emit the region selection")
+	_info.close_panel()
+	_info.refresh_selected_state()
+	check(not _panel.visible and _selection.get_selected_region_id() == REGION_A,
+		"simulation state refresh updates a closed panel without clearing selection or reopening it")
+	_info.refresh_state([REGION_A])
+	await process_frame
+	check(not _panel.visible and _selection.get_selected_region_id() == REGION_A,
+		"queued simulation refresh leaves the closed panel hidden")
+	_info._on_investment_progressed({"region_id": REGION_A})
+	await process_frame
+	check(not _panel.visible and _selection.get_selected_region_id() == REGION_A,
+		"investment progress refresh leaves the closed panel hidden and selected")
 	# Focus loss clears pending camera gestures even with the panel present.
 	_push_button(root, MOUSE_BUTTON_RIGHT, true, _camera.map_to_viewport(Vector2(0.5, 2)))
 	_camera._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)

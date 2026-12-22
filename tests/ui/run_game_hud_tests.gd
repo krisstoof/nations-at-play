@@ -1528,6 +1528,33 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	_check(active_build_panel._progress.text.contains("2/30 dni"),
 		"actions tab reflects progress accumulated while information was selected")
 	territory.select_information_tab()
+	var selected_before_hidden_refresh: String = selection.get_selected_region_id()
+	var camera_before_hidden_refresh: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
+	var zoom_before_hidden_refresh: float = main.camera.camera_state.zoom
+	main.region_info_controller.close_panel()
+	await _settle()
+	_check(not main.region_info_controller.is_open() and selected_before_hidden_refresh == order_region
+		and selection.get_selected_region_id() == order_region,
+		"closing the region panel keeps the investment region selected")
+	var changed_region_ids: Array[String] = [order_region]
+	main.region_info_controller.refresh_state(changed_region_ids)
+	await _settle()
+	_check(not main.region_info_controller.is_open() and selection.get_selected_region_id() == order_region,
+		"simulation state update does not reopen the closed selected-region panel")
+	engine.investment_progressed.emit({"region_id": order_region})
+	await _settle()
+	_check(not main.region_info_controller.is_open() and selection.get_selected_region_id() == order_region,
+		"investment progress signal does not reopen the closed selected-region panel")
+	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_before_hidden_refresh)
+		and is_equal_approx(main.camera.camera_state.zoom, zoom_before_hidden_refresh),
+		"simulation and investment refreshes preserve the map camera")
+	main.selection_controller.region_reclicked.emit(order_region)
+	await _settle()
+	_check(main.region_info_controller.is_open() and selection.get_selected_region_id() == order_region,
+		"reclicking the retained selection reopens the region panel without changing selection")
+	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_before_hidden_refresh)
+		and is_equal_approx(main.camera.camera_state.zoom, zoom_before_hidden_refresh),
+		"reopening the panel for the same selection preserves the map camera")
 	main.region_info_controller.close_action_window()
 	if "--capture" in OS.get_cmdline_user_args() or "--capture-118" in OS.get_cmdline_user_args():
 		await _capture_region_panel(viewport, main, territory, order_region)

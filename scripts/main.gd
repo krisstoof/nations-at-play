@@ -790,7 +790,7 @@ func _position_scale_overlay() -> void:
 
 
 func _on_panel_open_changed(is_open: bool) -> void:
-	_apply_panel_layout(is_open, is_open)
+	_apply_panel_layout(is_open, false)
 	_queue_action_window_layout()
 	_refresh_labels_after_layout()
 
