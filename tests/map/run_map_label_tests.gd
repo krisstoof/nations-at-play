@@ -361,6 +361,9 @@ func _test_main_scene_integration() -> void:
 		check(not main.map_label_layer._relayout_timer.is_stopped(),
 			"detailed map motion schedules one debounced label layout")
 		main.map_label_layer._relayout_timer.timeout.emit()
+		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan,
+			"an early timer tick cannot run a full layout on the first frame of movement")
+		await create_timer(0.18).timeout
 		check(main.map_label_layer._layout_refresh_count == layout_count_before_pan + 1,
 			"detailed map motion solves labels once after the camera stops")
 		if not label_id_before_pan.is_empty():
@@ -386,7 +389,7 @@ func _test_main_scene_integration() -> void:
 			and main.map_label_layer._country_map_placement_build_count == placement_builds_before_zoom
 			and main.map_label_layer._geometry_check_count == geometry_checks_before_zoom,
 			"camera steps reuse placements without solves, cache builds or polygon tests")
-		main.map_label_layer._relayout_timer.timeout.emit()
+		await create_timer(0.18).timeout
 		check(main.map_label_layer._layout_refresh_count == layout_count_before_zoom_sweep + 1,
 			"zoom settles with one complete label layout")
 		var zoom_transition_start_count: int = main.map_label_layer._layout_refresh_count
@@ -394,7 +397,7 @@ func _test_main_scene_integration() -> void:
 		main.camera.restore_view(fit_center - map_center * city_zoom_state.base_scale * 3.2, 3.2)
 		check(main.map_label_layer._layout_refresh_count == zoom_transition_start_count,
 			"city detail threshold defers layout while the camera zoom changes")
-		main.map_label_layer._relayout_timer.timeout.emit()
+		await create_timer(0.18).timeout
 		check(main.map_label_layer.get_visible_label_ids().has("TEST-CITY"),
 			"city labels enter after the debounced zoom layout completes")
 		var ui_updates_before_stationary_transform: int = main.map_label_layer._ui_update_count

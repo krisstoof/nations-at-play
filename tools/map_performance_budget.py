@@ -1,0 +1,150 @@
+"""Compare repeated Godot map-profile runs against a main-branch baseline."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from statistics import mean
+from typing import Any
+
+
+FPS_DROP_LIMIT = 0.05
+FRAME_TIME_INCREASE_LIMIT = 0.05
+STUTTER_THRESHOLD_MS = 50.0
+
+
+def load_profile_rows(path: str | Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line_number, line in enumerate(Path(path).read_text(encoding="utf-8-sig").splitlines(), 1):
+        candidate = line.removeprefix("ADM0_PROFILE_RESULT ")
+        try:
+            value = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and {"width", "height", "scenario", "mean_fps"} <= value.keys():
+            rows.append(value)
+    if not rows:
+        raise ValueError(f"No Godot ADM0 profile rows found in {path}")
+    return rows
+
+
+def compare_profiles(
+    baseline: list[dict[str, Any]],
+    candidate: list[dict[str, Any]],
+    *,
+    fps_drop_limit: float = FPS_DROP_LIMIT,
+    frame_time_increase_limit: float = FRAME_TIME_INCREASE_LIMIT,
+) -> dict[str, Any]:
+    def grouped(rows: list[dict[str, Any]]) -> dict[tuple[int, int, str], list[dict[str, Any]]]:
+        result: dict[tuple[int, int, str], list[dict[str, Any]]] = {}
+        for row in rows:
+            key = (int(row["width"]), int(row["height"]), str(row["scenario"]))
+            result.setdefault(key, []).append(row)
+        return result
+
+    base_groups = grouped(baseline)
+    candidate_groups = grouped(candidate)
+    if set(base_groups) != set(candidate_groups):
+        missing = sorted(set(base_groups) - set(candidate_groups))
+        unexpected = sorted(set(candidate_groups) - set(base_groups))
+        raise ValueError(f"Profile scenarios differ. Missing {missing}, unexpected {unexpected}")
+
+    summaries: list[dict[str, Any]] = []
+    failures: list[str] = []
+    for width, height, scenario in sorted(base_groups):
+        key = (width, height, scenario)
+        base = base_groups[key]
+        current = candidate_groups[key]
+        if len(base) != len(current):
+            raise ValueError(f"Repeat counts differ for {width}x{height} {scenario}")
+        base_fps = mean(float(row["mean_fps"]) for row in base)
+        current_fps = mean(float(row["mean_fps"]) for row in current)
+        base_low = mean(float(row["one_percent_low_fps"]) for row in base)
+        current_low = mean(float(row["one_percent_low_fps"]) for row in current)
+        base_p95 = mean(float(row["wall_frame_ms_p95"]) for row in base)
+        current_p95 = mean(float(row["wall_frame_ms_p95"]) for row in current)
+        base_p99 = mean(float(row["wall_frame_ms_p99"]) for row in base)
+        current_p99 = mean(float(row["wall_frame_ms_p99"]) for row in current)
+        base_max = max(float(row["wall_frame_ms_max"]) for row in base)
+        current_max = max(float(row["wall_frame_ms_max"]) for row in current)
+        base_stutters = sum(int(row["wall_frames_over_50_ms"]) for row in base)
+        current_stutters = sum(int(row["wall_frames_over_50_ms"]) for row in current)
+        fps_delta = (current_fps / base_fps) - 1.0 if base_fps > 0 else 0.0
+        low_delta = (current_low / base_low) - 1.0 if base_low > 0 else 0.0
+        p95_delta = (current_p95 / base_p95) - 1.0 if base_p95 > 0 else 0.0
+        p99_delta = (current_p99 / base_p99) - 1.0 if base_p99 > 0 else 0.0
+        max_delta = (current_max / base_max) - 1.0 if base_max > 0 else 0.0
+        name = f"{width}x{height} {scenario}"
+        if fps_delta < -fps_drop_limit:
+            failures.append(f"{name} mean FPS fell by {-fps_delta:.1%}, over {fps_drop_limit:.0%}")
+        if low_delta < -fps_drop_limit:
+            failures.append(f"{name} 1% low fell by {-low_delta:.1%}, over {fps_drop_limit:.0%}")
+        if p95_delta > frame_time_increase_limit:
+            failures.append(f"{name} P95 frame time grew by {p95_delta:.1%}, over {frame_time_increase_limit:.0%}")
+        if p99_delta > frame_time_increase_limit:
+            failures.append(f"{name} P99 frame time grew by {p99_delta:.1%}, over {frame_time_increase_limit:.0%}")
+        if current_stutters > base_stutters:
+            failures.append(f"{name} frames over {STUTTER_THRESHOLD_MS:.0f} ms increased from "
+                            f"{base_stutters} to {current_stutters}")
+        summaries.append({
+            "width": width,
+            "height": height,
+            "scenario": scenario,
+            "repeats": len(base),
+            "baseline_mean_fps": base_fps,
+            "candidate_mean_fps": current_fps,
+            "mean_fps_delta_pct": fps_delta * 100.0,
+            "baseline_1_percent_low_fps": base_low,
+            "candidate_1_percent_low_fps": current_low,
+            "one_percent_low_delta_pct": low_delta * 100.0,
+            "baseline_p95_ms": base_p95,
+            "candidate_p95_ms": current_p95,
+            "p95_delta_pct": p95_delta * 100.0,
+            "baseline_p99_ms": base_p99,
+            "candidate_p99_ms": current_p99,
+            "p99_delta_pct": p99_delta * 100.0,
+            "baseline_max_ms": base_max,
+            "candidate_max_ms": current_max,
+            "max_delta_pct": max_delta * 100.0,
+            "baseline_frames_over_50_ms": base_stutters,
+            "candidate_frames_over_50_ms": current_stutters,
+            "baseline_draw_calls_mean": mean(float(row["draw_calls_mean"]) for row in base),
+            "candidate_draw_calls_mean": mean(float(row["draw_calls_mean"]) for row in current),
+            "baseline_render_cpu_ms_mean": mean(float(row["render_cpu_ms_mean"]) for row in base),
+            "candidate_render_cpu_ms_mean": mean(float(row["render_cpu_ms_mean"]) for row in current),
+            "baseline_label_callback_ms_mean": mean(float(row["label_callback_ms_mean"]) for row in base),
+            "candidate_label_callback_ms_mean": mean(float(row["label_callback_ms_mean"]) for row in current),
+            "simulation_steps": sum(int(row["simulation_steps"]) for row in current),
+        })
+    return {"passed": not failures, "groups": summaries, "failures": failures}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path, help="main-branch ADM0_PROFILE_RESULT log")
+    parser.add_argument("candidate", type=Path, help="candidate-branch ADM0_PROFILE_RESULT log")
+    args = parser.parse_args()
+    try:
+        result = compare_profiles(load_profile_rows(args.baseline), load_profile_rows(args.candidate))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    print("Map performance budget: PASS" if result["passed"] else "Map performance budget: FAIL")
+    for row in result["groups"]:
+        print(
+            f"{row['width']}x{row['height']} {row['scenario']} "
+            f"FPS {row['baseline_mean_fps']:.1f} -> {row['candidate_mean_fps']:.1f} "
+            f"({row['mean_fps_delta_pct']:+.1f}%), "
+            f"1% low {row['baseline_1_percent_low_fps']:.1f} -> {row['candidate_1_percent_low_fps']:.1f}, "
+            f"P95 {row['baseline_p95_ms']:.2f} -> {row['candidate_p95_ms']:.2f} ms, "
+            f"P99 {row['baseline_p99_ms']:.2f} -> {row['candidate_p99_ms']:.2f} ms, "
+            f"max {row['baseline_max_ms']:.2f} -> {row['candidate_max_ms']:.2f} ms, "
+            f">50 ms {row['baseline_frames_over_50_ms']} -> {row['candidate_frames_over_50_ms']}"
+        )
+    for failure in result["failures"]:
+        print(f"FAIL: {failure}")
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

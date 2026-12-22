@@ -276,7 +276,9 @@ func _test_country_label_font_during_motion(main: Control) -> void:
 		and layer._country_map_placement_build_count == builds
 		and layer._geometry_check_count == geometry_checks,
 		"continuous zoom and pan use cached geometry and skip full layout")
-	await create_timer(0.18).timeout
+	var layout_wait_deadline := Time.get_ticks_msec() + 750
+	while layer._layout_refresh_count == solves and Time.get_ticks_msec() < layout_wait_deadline:
+		await process_frame
 	check(layer._layout_refresh_count == solves + 1
 		and layer._country_map_placement_build_count == builds,
 		"only one layout runs after motion settles and reuses the placements")
@@ -287,6 +289,46 @@ func _test_country_label_font_during_motion(main: Control) -> void:
 		and germany_label.get_theme_font_size("font_size") == MapLabelStyle.font_size("country", germany, 3.0)
 		and germany_label.get_global_transform_with_canvas().get_scale().is_equal_approx(ui_scale),
 		"Niemcy renders with the preferred font at 3x")
+
+	await _set_view(main, center, 3.0)
+	var camera_state = main.camera.camera_state
+	var scroll_solves := layer._layout_refresh_count
+	var scroll_builds := layer._country_map_placement_build_count
+	var scroll_geometry_checks := layer._geometry_check_count
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.pressed = true
+	wheel.factor = 1.0
+	wheel.position = main.camera.size * 0.5
+	var scroll_start_zoom: float = camera_state.zoom
+	main.camera._gui_input(wheel)
+	var scroll_target_zoom: float = camera_state.target_zoom
+	var scroll_font_matches := true
+	var visible_font_checks := 0
+	var scroll_frames := 0
+	var scroll_animation_deadline := Time.get_ticks_msec() + 1500
+	while camera_state.is_animating() and scroll_frames < 1200 \
+		and Time.get_ticks_msec() < scroll_animation_deadline:
+		await process_frame
+		scroll_frames += 1
+		if label.is_visible_in_tree():
+			visible_font_checks += 1
+			var available_sizes := layer._country_font_sizes(definition, camera_state.zoom)
+			scroll_font_matches = scroll_font_matches and available_sizes.has(
+				label.get_theme_font_size("font_size"))
+	check(scroll_target_zoom < scroll_start_zoom and camera_state.zoom == scroll_target_zoom
+		and scroll_frames > 2,
+		"mouse-wheel zoom out interpolates smoothly over multiple rendered frames")
+	check(visible_font_checks > 0 and scroll_font_matches,
+		"country label font follows the live zoom during mouse-wheel animation")
+	var scroll_layout_deadline := Time.get_ticks_msec() + 750
+	while layer._layout_refresh_count == scroll_solves \
+		and Time.get_ticks_msec() < scroll_layout_deadline:
+		await process_frame
+	check(layer._layout_refresh_count == scroll_solves + 1
+		and layer._country_map_placement_build_count == scroll_builds
+		and layer._geometry_check_count <= scroll_geometry_checks + 1,
+		"mouse-wheel zoom settles with one layout and reuses cached placements")
 
 
 func _capture_country_name_comparison(main: Control, viewport: SubViewport, size: Vector2i) -> void:

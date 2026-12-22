@@ -29,6 +29,7 @@ var _ui_update_count := 0
 var _last_transform_zoom := -1.0
 var _last_camera_position := Vector2.ZERO
 var _relayout_timer: Timer
+var _relayout_deadline_usec := 0
 var _map_space_layer: Node2D
 var _last_effective_scale := -1.0
 var _country_view := false
@@ -62,7 +63,7 @@ func _ready() -> void:
 	_relayout_timer = Timer.new()
 	_relayout_timer.one_shot = true
 	_relayout_timer.wait_time = RELAYOUT_DEBOUNCE_SECONDS
-	_relayout_timer.timeout.connect(refresh_layout)
+	_relayout_timer.timeout.connect(_on_relayout_timeout)
 	add_child(_relayout_timer)
 	visibility_changed.connect(_on_visibility_changed)
 	resized.connect(_schedule_layout_refresh)
@@ -282,14 +283,25 @@ func _on_camera_transform_changed(_effective_scale: float) -> void:
 		if zoom_changed or (not _country_view and not effective_scale_changed):
 			# Detailed maps may bring new labels into the viewport. Solve once after
 			# motion stops. Zoom visibility transitions also wait for this single solve.
-			_relayout_timer.start()
+			_schedule_layout_refresh()
 
 
 func _schedule_layout_refresh() -> void:
 	if _layout_cache.is_empty() or _relayout_timer == null:
 		refresh_layout()
 		return
-	_relayout_timer.start()
+	_relayout_deadline_usec = Time.get_ticks_usec() + roundi(RELAYOUT_DEBOUNCE_SECONDS * 1000000.0)
+	_relayout_timer.start(RELAYOUT_DEBOUNCE_SECONDS)
+
+
+func _on_relayout_timeout() -> void:
+	# A long preceding frame can consume a newly started Timer on the next
+	# process tick. The wall-clock deadline is measured from the actual input.
+	var remaining_usec := _relayout_deadline_usec - Time.get_ticks_usec()
+	if remaining_usec > 0:
+		_relayout_timer.start(float(remaining_usec) / 1000000.0)
+		return
+	refresh_layout()
 
 
 func _apply_cached_positions(zoom: float) -> void:

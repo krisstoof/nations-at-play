@@ -1,5 +1,7 @@
 # Profil mapy w PR #156
 
+Nowsze porównanie aktywnej kampanii, scrolla oraz cyklicznego zoomu znajduje się w [drugiej iteracji pomiarów](performance-iteration-2.md). Poniższe wyniki dokumentują wcześniejszą rewizję PR.
+
 Zmiana usuwa trwające około sekundy przycięcia z poprzedniej rewizji. Pomiary pokazują też różnicę między przepustowością bez limitu a pracą z domyślną synchronizacją pionową. [Wyniki wszystkich prób](label-motion-profile.csv) zawierają dane CPU/GPU renderera, liczbę wywołań układu i liczniki rysowania.
 
 ## Metoda

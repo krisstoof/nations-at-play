@@ -3,6 +3,7 @@ extends SceneTree
 const LodState = preload("res://scripts/map/map_lod_state.gd")
 const BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
+const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
 
 var passed := 0
@@ -16,6 +17,7 @@ func _initialize() -> void:
 	_test_direct_jumps()
 	_test_single_cached_render_variant()
 	_test_country_border_suppression()
+	_test_border_tiles_preserve_edges()
 	_test_selection_outline_cache()
 	print("Map LOD tests: %d passed, %d failed" % [passed, failed])
 	if failed == 0:
@@ -120,7 +122,7 @@ func _test_country_border_suppression() -> void:
 	layer.set_selected_country_id("X")
 	check(selection_border.mesh == x_selection_mesh and selection_border.visible,
 		"reselecting a country reuses its prepared mesh")
-	var mesh := layer.get_mesh()
+	var mesh := (layer.get_node("CountryBorders").get_child(0) as MeshInstance2D).mesh
 	check(mesh != null and layer.get_segment_count() == 9,
 		"same-country ADM1 edges are removed and cross-country edges are deduplicated")
 	if mesh != null:
@@ -137,6 +139,21 @@ func _test_country_border_suppression() -> void:
 		check(internal_border_count == 0 and country_border_count == 1,
 			"overview keeps only the shared boundary between different countries")
 	layer.free()
+
+
+func _test_border_tiles_preserve_edges() -> void:
+	var points := PackedVector2Array([Vector2(1, 0), Vector2(2, 0),
+		Vector2(1000, 0), Vector2(1100, 0), Vector2(-2100, 0), Vector2(-2090, 0)])
+	var group := BorderTiles.build(points, Color.WHITE)
+	check(group != null and group.get_child_count() == 3,
+		"distant border edges use independently culled mesh tiles")
+	if group == null:
+		return
+	var reconstructed := PackedVector2Array()
+	for child in group.get_children():
+		reconstructed.append_array(child.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+	check(reconstructed == points, "tile partition preserves endpoints of every edge, including tile crossings")
+	group.free()
 
 
 func _test_selection_outline_cache() -> void:
