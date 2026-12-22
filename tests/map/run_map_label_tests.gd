@@ -122,6 +122,10 @@ func _test_zoom_hysteresis() -> void:
 		"Poland keeps its letter-spaced country label")
 	check(Style.label_text({"kind": "country", "country_id": "DE"}, "Deutschland") == "Deutschland",
 		"foreign country labels use the existing catalog name")
+	check(Style.is_visible("country", 3.0, false)
+		and Style.is_visible("country", 2.4, true)
+		and not Style.is_visible("country", 2.2, true),
+		"country names return at detailed zoom with hysteresis")
 	check(Style.font_size("country", {"font_size": 12}) == 12,
 		"small-country labels can use a compact readable size")
 	var label_layer := MapLabelLayer.new()

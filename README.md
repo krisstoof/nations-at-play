@@ -129,7 +129,7 @@ Jeśli pobrano TERC, pełny import wykonaj przez `python tools/gis/import_prg.py
 
 ## Etykiety mapy
 
-Mapa pokazuje nazwy państw Europy w widoku kraju, a po przybliżeniu województwa i 18 stolic wojewódzkich. Nazwy państw korzystają z katalogu danych; rozmieszczenie województw powstaje przy imporcie GIS, a pozycje miast pochodzą z PRNG. Szczegóły progów widoczności i kolizji: [architektura etykiet](docs/architecture/MAP_LABELS.md).
+Mapa pokazuje polskie nazwy państw Europy przy maksymalnym oddaleniu i ponownie przy zbliżeniu regionalnym, obok nazw województw i 18 stolic wojewódzkich. Nazwy państw mapują stabilne kody ISO α-2 w `data/europe/country_names_pl.json`; gdy nie ma osobnej polskiej nazwy własnej, pozostaje nazwa źródłowa. Ten sam wpis katalogu zasila mapę i panel państwa. Rozmieszczenie województw powstaje przy imporcie GIS, a pozycje miast pochodzą z PRNG. Szczegóły progów widoczności i kolizji: [architektura etykiet](docs/architecture/MAP_LABELS.md).
 
 ## Nazwa
 „Nations at Play” jest roboczą nazwą projektu.

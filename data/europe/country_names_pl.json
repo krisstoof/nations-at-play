@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "language": "pl",
+  "names": {
+    "AD": "Andora", "AL": "Albania", "AT": "Austria",
+    "BA": "Bośnia i Hercegowina", "BE": "Belgia", "BG": "Bułgaria", "BY": "Białoruś",
+    "CH": "Szwajcaria", "CZ": "Czechy", "DE": "Niemcy", "DK": "Dania", "EE": "Estonia",
+    "ES": "Hiszpania", "FI": "Finlandia", "FO": "Wyspy Owcze", "FR": "Francja",
+    "GB": "Zjednoczone Królestwo", "GR": "Grecja", "HR": "Chorwacja", "HU": "Węgry",
+    "IE": "Irlandia", "IM": "Wyspa Man", "IS": "Islandia", "IT": "Włochy",
+    "LT": "Litwa", "LU": "Luksemburg", "LV": "Łotwa", "MC": "Monako",
+    "MD": "Mołdawia", "ME": "Czarnogóra", "MK": "Macedonia Północna", "MT": "Malta",
+    "NL": "Niderlandy", "NO": "Norwegia", "PL": "Polska", "PT": "Portugalia",
+    "RO": "Rumunia", "RS": "Serbia", "RU": "Rosja", "SE": "Szwecja",
+    "SI": "Słowenia", "SK": "Słowacja", "UA": "Ukraina", "VA": "Watykan", "XK": "Kosowo"
+  }
+}

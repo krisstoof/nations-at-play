@@ -5,7 +5,7 @@ const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
 const DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
-const CAPTURE_DIRECTORY := "res://artifacts/pr-120-country-map-lod"
+const CAPTURE_DIRECTORY := "res://artifacts/pr-147-country-labels"
 
 var passed := 0
 var failed := 0
@@ -47,6 +47,7 @@ func _run() -> void:
 			await process_frame
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		_test_country_overview(main, size)
+		await _capture_country_name_comparison(main, test_viewport, size)
 		await _test_country_label_zoom_sweep(main, size)
 		await _test_country_label_reappears_after_pan(main)
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
@@ -152,21 +153,28 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 		"country names come from all rendered ADM0 definitions plus Poland")
 	var germany_label = main.map_label_layer._labels.get("DE:country")
 	var catalog_germany = catalog.get_country("DE")
-	check(germany_label != null and catalog_germany != null and germany_label.text == catalog_germany.name,
-		"Germany label uses the existing catalog name")
+	check(germany_label != null and catalog_germany != null and germany_label.text == "Niemcy"
+		and germany_label.text == catalog_germany.name,
+		"political map and country catalog use the same Polish display name")
 	var visible: Array[String] = main.map_label_layer.get_visible_label_ids()
 	var visible_country_count := visible.filter(func(id: String) -> bool:
 		return id.ends_with(":country")).size()
 	var contained_country_labels := true
 	var hidden_country_count := 0
+	var outside_country_ids: Array[String] = []
 	for definition in country_labels:
 		if not visible.has(definition.id):
 			hidden_country_count += 1
 			continue
-		contained_country_labels = contained_country_labels and main.map_label_layer._country_contains_rect(
+		var contained: bool = main.map_label_layer._country_contains_rect(
 			main.map_label_layer.get_label_rect(definition.id), str(definition.country_id))
+		contained_country_labels = contained_country_labels and contained
+		if not contained:
+			outside_country_ids.append(str(definition.id))
 	check(contained_country_labels and visible_country_count > 0,
-		"every visible country name stays inside its own border at %dx%d" % [size.x, size.y])
+		"every visible country name stays inside its own border at %dx%d (outside=%s)" % [
+		size.x, size.y, ", ".join(outside_country_ids.map(func(id: String) -> String:
+			return "%s:%s" % [id, str(main.map_label_layer.get_label_rect(id))]))])
 	check(hidden_country_count > 0,
 		"country names hide when a small country cannot fit text inside its borders")
 	var visible_country_ids: Array[String] = visible.filter(func(id: String) -> bool:
@@ -174,6 +182,11 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 	check(visible.has("PL:country") and visible.has("RU:country"),
 		"large country labels remain readable at the European overview (PL=%s, RU=%s; visible=%s)" % [
 		str(visible.has("PL:country")), str(visible.has("RU:country")), ", ".join(visible_country_ids)])
+	main.apply_user_preferences({"map": {"labels": false}})
+	check(not main.map_label_layer.visible, "map-label setting hides the full label layer")
+	main.apply_user_preferences({"map": {"labels": true}})
+	check(main.map_label_layer.visible and main.map_label_layer.get_visible_label_ids().has("PL:country"),
+		"re-enabling map labels restores the Polish label at maximum zoom-out")
 	var missing_large_country_labels: Array[String] = []
 	for country_id in ["ES", "FR", "PL", "RU", "UA"]:
 		if not visible.has(country_id + ":country"):
@@ -196,6 +209,39 @@ func _test_country_to_adm1_transition(main: Control) -> void:
 	check(main.map_change_overlay.visible, "regional change markers return with ADM1")
 
 
+func _capture_country_name_comparison(main: Control, viewport: SubViewport, size: Vector2i) -> void:
+	var source_file := FileAccess.open("res://data/generated/europe-5.1.1/countries.json", FileAccess.READ)
+	if source_file == null:
+		check(false, "Natural Earth country source names are available for comparison captures")
+		return
+	var source_rows: Variant = JSON.parse_string(source_file.get_as_text())
+	if not source_rows is Array:
+		check(false, "Natural Earth country source-name registry parses for comparison captures")
+		return
+	var source_names := {}
+	var label_sizes := {}
+	for row: Variant in source_rows:
+		if row is Dictionary:
+			source_names[str(row.get("id", ""))] = str(row.get("name", ""))
+	for definition in main.map_label_layer._definitions:
+		if definition.kind == "country" and source_names.has(definition.country_id):
+			label_sizes[definition.id] = main.map_label_layer._labels[definition.id].size
+			main.map_label_layer._labels[definition.id].text = source_names[definition.country_id]
+	main.map_label_layer.refresh_layout()
+	await process_frame
+	await _capture(viewport, "before-source-names-%dx%d.png" % [size.x, size.y])
+	for definition in main.map_label_layer._definitions:
+		if definition.kind == "country":
+			var country = main.simulation_engine._catalog.get_country(str(definition.country_id))
+			if country != null:
+				var label: Label = main.map_label_layer._labels[definition.id]
+				label.text = "P O L S K A" if definition.country_id == "PL" else country.name
+				label.size = label_sizes.get(definition.id, Vector2.ZERO)
+	main.map_label_layer.refresh_layout()
+	await process_frame
+	await _capture(viewport, "after-polish-names-%dx%d.png" % [size.x, size.y])
+
+
 func _test_country_label_zoom_sweep(main: Control, size: Vector2i) -> void:
 	var center: Vector2 = main.renderer.get_map_bounds().get_center()
 	for zoom in [1.0, 1.2, 1.4, 1.55, 1.7, 1.85, 2.0]:
@@ -210,7 +256,8 @@ func _test_country_label_zoom_sweep(main: Control, size: Vector2i) -> void:
 					contained = false
 					invalid_labels.append(definition.id)
 		check(contained, "country labels remain inside borders at %.2fx / %dx%d (invalid=%s)" % [
-			zoom, size.x, size.y, ", ".join(invalid_labels)])
+			zoom, size.x, size.y, ", ".join(invalid_labels.map(func(id: String) -> String:
+				return "%s:%s" % [id, str(main.map_label_layer.get_label_rect(id))]))])
 		_check_label_collisions(main, "cached label zoom %.2fx / %dx%d" % [zoom, size.x, size.y])
 
 
@@ -249,6 +296,14 @@ func _test_region_view(main: Control) -> void:
 		"political map restores distinct province fills at ADM1")
 	check(main.map_label_layer.get_visible_label_ids().has("PL-ADM1-14"),
 		"Polish province label appears after zooming in")
+	var visible: Array[String] = main.map_label_layer.get_visible_label_ids()
+	var visible_country_labels := 0
+	for country_id in ["DE", "CZ", "SK", "LT", "UA"]:
+		if visible.has(country_id + ":country"):
+			visible_country_labels += 1
+	check(visible_country_labels > 0,
+		"nearby country names return beside province labels at 3x zoom")
+	_check_label_collisions(main, "country and province labels at 3x zoom")
 
 
 func _test_city_labels_at_close_zoom(main: Control, size: Vector2i) -> void:
@@ -339,6 +394,8 @@ func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport
 	await process_frame
 	check(main.selection_controller.get_selected_region_id() == "ADM0-DE",
 		"country-level click selects the visible neighboring ADM0 country")
+	check(country_name.text == "Niemcy" and country_name.text == main.simulation_engine._catalog.get_country("DE").name,
+		"selected-country panel uses the same localized name as the political map (panel=%s)" % country_name.text)
 	await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 	check(main.map_mode_controller.set_mode(MapMode.Mode.POPULATION) == OK,
 		"population layer stays available in country view")

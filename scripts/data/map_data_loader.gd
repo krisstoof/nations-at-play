@@ -2,6 +2,7 @@ extends RefCounted
 
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const CountryDisplayNames = preload("res://scripts/data/country_display_names.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
@@ -140,10 +141,12 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 	var snapshot: Variant = data.geometry_snapshot_date
 	if not data.get("countries") is Array or data.countries.is_empty():
 		return false
+	var country_names_pl := CountryDisplayNames.load_names()
 	for country: Variant in data.countries:
 		if not country is Dictionary or not _strings(country, ["id", "name", "source_code"]):
 			return false
-		if catalog.add_country(Country.new(country.id, country.name, country.source_code)) != OK:
+		var display_name := CountryDisplayNames.resolve(country.id, country.name, country_names_pl)
+		if catalog.add_country(Country.new(country.id, display_name, country.source_code)) != OK:
 			return false
 	var codes := {}
 	for row in data.regions:

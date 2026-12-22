@@ -5,6 +5,7 @@ from pathlib import Path
 
 import shapely as sh
 from shapely.geometry import Polygon, MultiPolygon
+from tools.gis.build_europe_game_map import load_country_names
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +17,16 @@ def polygonal(row):
 
 
 class CompositeEuropeMapTests(unittest.TestCase):
+    def test_polish_country_name_catalog_uses_stable_ids_and_keeps_native_names(self):
+        names = load_country_names()
+        expected = {"PL": "Polska", "DE": "Niemcy", "CZ": "Czechy",
+                    "SK": "Słowacja", "LT": "Litwa", "UA": "Ukraina"}
+        self.assertTrue(set(expected).issubset(names))
+        for country_id, name in expected.items():
+            self.assertEqual(names[country_id], name)
+        self.assertNotIn("GG", names)
+        self.assertEqual(names.get("GG", "Guernsey"), "Guernsey")
+
     @classmethod
     def setUpClass(cls):
         configured = os.environ.get("NATIONS_GAME_MAP_DIR")

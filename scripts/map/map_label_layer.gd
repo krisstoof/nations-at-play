@@ -160,6 +160,9 @@ func refresh_layout(_scale: float = 0.0) -> void:
 					if _camera.get_effective_scale() + 0.000001 \
 							< float(placement.minimum_effective_scale):
 						continue
+					if not _country_placement_is_contained(placement.map_center, variant_size,
+							str(definition.get("country_id", "")), _camera.get_effective_scale()):
+						continue
 					var placement_center: Vector2 = _camera.map_to_screen(placement.map_center)
 					country_candidates.append({
 						"position": placement_center - variant_size * 0.5,
@@ -350,6 +353,12 @@ func _find_cached_country_placement(entry: Dictionary, effective_scale: float,
 	return {}
 
 
+func _country_placement_is_contained(map_center: Vector2, screen_size: Vector2,
+		country_id: String, effective_scale: float) -> bool:
+	return _hit_tester == null or _country_contains_map_rect_at_scale(map_center, screen_size,
+		country_id, effective_scale)
+
+
 func _label_should_be_visible(definition: Dictionary, zoom: float) -> bool:
 	var visible := Style.is_visible(str(definition.kind), zoom,
 		bool(_visible_state.get(definition.id, false)), str(definition.get("role", "")))
@@ -498,6 +507,10 @@ func _measure_text(kind: String, text: String, font_size: int) -> Vector2:
 
 func _layout_priority(definition: Dictionary, zoom: float) -> int:
 	var priority := int(definition.get("priority", 0))
+	if definition.get("kind", "") == "country" \
+			and zoom >= Style.COUNTRY_DETAIL_ENTER_ZOOM:
+		# At detailed zoom, province and city names stay ahead of national labels.
+		priority = maxi(10, priority - 40)
 	if definition.get("kind", "") == "city" and zoom >= CITY_DETAIL_ZOOM:
 		priority = maxi(priority, CITY_DETAIL_PRIORITY)
 	return priority
@@ -524,7 +537,9 @@ func _country_contains_map_rect_at_scale(map_center: Vector2, screen_size: Vecto
 		return false
 	if effective_scale <= 0.0:
 		return false
-	var half_size := (screen_size * 0.5 + Vector2.ONE * 2.0) / effective_scale
+	# Keep a small interior margin so the rendered halo and font rounding do not
+	# place the visible glyph edges on a political boundary.
+	var half_size := (screen_size * 0.5 + Vector2.ONE * 5.0) / effective_scale
 	var sample_positions: Array[Vector2] = [
 		map_center + Vector2(-half_size.x, -half_size.y),
 		map_center + Vector2(half_size.x, -half_size.y),
@@ -564,7 +579,7 @@ func _minimum_country_effective_scale(map_center: Vector2, screen_size: Vector2,
 func _ensure_country_map_placements() -> void:
 	if _hit_tester == null or _camera == null:
 		return
-	var maximum_scale := _camera.camera_state.base_scale * Style.COUNTRY_EXIT_ZOOM
+	var maximum_scale := _camera.camera_state.base_scale * _camera.camera_state.max_zoom
 	if maximum_scale <= 0.0:
 		return
 	if maximum_scale > _country_map_placement_max_effective_scale + 0.000001:
@@ -589,22 +604,35 @@ func _build_country_map_placements(definition: Dictionary, label: Label,
 	if country_id.is_empty() or _hit_tester == null or _camera == null:
 		return placements_by_font
 	var anchor := Vector2(definition.map_position[0], definition.map_position[1])
+	var base_scale := _camera.camera_state.base_scale
+	var placement_zooms := [
+		{"zoom": Style.COUNTRY_EXIT_ZOOM, "minimum_scale": minimum_scale,
+			"maximum_scale": base_scale * Style.COUNTRY_EXIT_ZOOM},
+		{"zoom": Style.COUNTRY_DETAIL_ENTER_ZOOM,
+			"minimum_scale": base_scale * Style.COUNTRY_DETAIL_ENTER_ZOOM,
+			"maximum_scale": maximum_scale},
+	]
 	for font_size in _country_font_sizes(definition):
 		var screen_size := _measure_text("country", label.text, font_size).max(label.size)
 		var placements: Array[Dictionary] = []
-		for map_center in _country_map_center_candidates(country_id, anchor, screen_size,
-				Style.COUNTRY_EXIT_ZOOM):
-			if not _country_contains_map_rect_at_scale(map_center, screen_size, country_id,
-					maximum_scale):
-				continue
-			var minimum_effective_scale := _minimum_country_effective_scale(map_center,
-				screen_size, country_id, minimum_scale, maximum_scale)
-			if not is_finite(minimum_effective_scale):
-				continue
-			placements.append({"map_center": map_center, "rect_size": screen_size,
-				"font_size": font_size, "minimum_effective_scale": minimum_effective_scale})
-			if placements.size() >= COUNTRY_MAP_CANDIDATES_PER_FONT_SIZE:
-				break
+		for zoom_definition: Dictionary in placement_zooms:
+			var zoom := float(zoom_definition.zoom)
+			var placement_minimum_scale := float(zoom_definition.minimum_scale)
+			var placement_maximum_scale := float(zoom_definition.maximum_scale)
+			var zoom_placement_count := 0
+			for map_center in _country_map_center_candidates(country_id, anchor, screen_size, zoom):
+				if not _country_contains_map_rect_at_scale(map_center, screen_size, country_id,
+						placement_maximum_scale):
+					continue
+				var minimum_effective_scale := _minimum_country_effective_scale(map_center,
+					screen_size, country_id, placement_minimum_scale, placement_maximum_scale)
+				if not is_finite(minimum_effective_scale):
+					continue
+				placements.append({"map_center": map_center, "rect_size": screen_size,
+					"font_size": font_size, "minimum_effective_scale": minimum_effective_scale})
+				zoom_placement_count += 1
+				if zoom_placement_count >= COUNTRY_MAP_CANDIDATES_PER_FONT_SIZE:
+					break
 		placements_by_font[font_size] = placements
 	return placements_by_font
 

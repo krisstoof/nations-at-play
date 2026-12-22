@@ -2,6 +2,8 @@ extends RefCounted
 
 const COUNTRY_ENTER_ZOOM := 1.45
 const COUNTRY_EXIT_ZOOM := 1.65
+const COUNTRY_DETAIL_ENTER_ZOOM := 2.65
+const COUNTRY_DETAIL_EXIT_ZOOM := 2.35
 const REGION_ENTER_ZOOM := 1.55
 const REGION_EXIT_ZOOM := 1.35
 const CITY_ENTER_ZOOM := 2.65
@@ -26,7 +28,8 @@ static func is_capital(role: String) -> bool:
 static func is_visible(kind: String, zoom: float, was_visible: bool, role: String = "") -> bool:
 	match kind:
 		"country":
-			return zoom <= (COUNTRY_EXIT_ZOOM if was_visible else COUNTRY_ENTER_ZOOM)
+			return zoom <= (COUNTRY_EXIT_ZOOM if was_visible else COUNTRY_ENTER_ZOOM) \
+				or zoom >= (COUNTRY_DETAIL_EXIT_ZOOM if was_visible else COUNTRY_DETAIL_ENTER_ZOOM)
 		"region":
 			return zoom >= (REGION_EXIT_ZOOM if was_visible else REGION_ENTER_ZOOM)
 		"city":
