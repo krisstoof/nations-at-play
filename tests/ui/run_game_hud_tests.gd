@@ -92,6 +92,8 @@ func _run() -> void:
 	var selector: MapModeSelector = main.map_mode_selector
 	var territory: RegionInfoPanel = main.region_info_panel
 	var selection = main.selection_controller.get_selection_state()
+	_check(territory.get_global_z_index() > main.renderer.get_selection_overlay().get_global_z_index(),
+		"region panel renders above the selected-region outline")
 	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().is_empty(),
 		"event journal remains available in a campaign with no completed projects")
 	_check(scale_overlay._ruler._meters_per_pixel > 0.0 and not scale_overlay._zoom.text.is_empty(),
@@ -637,6 +639,11 @@ func _test_action_window_position_stability(viewport: SubViewport, main, region_
 			main._user_ui_scale = ui_scale
 			main._on_main_resized()
 			await _settle()
+			selection.select(region_id)
+			_check(main.region_info_panel.visible
+				and main.region_info_panel.get_global_z_index() > main.renderer.get_selection_overlay().get_global_z_index(),
+				"selected-region outline stays below the region panel at %s with UI scale %.1f" % [
+					resolution, ui_scale])
 			action_window.set_region(region_id, region.name, true)
 			_check(action_window.open_for_region(region_id, region.name),
 				"action window opens at %s with UI scale %.1f" % [resolution, ui_scale])
