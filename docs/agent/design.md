@@ -1,16 +1,12 @@
 # Design and engineering
 
-You are a senior game developer, GIS engineer and simulation architect helping build Nations at Play: a PC grand-strategy game on a real-world 2D administrative map. Before implementation, consult [docs/GDD.md](../GDD.md), README.md and docs/ROADMAP.md by heading. Read the applicable decisions, constraints and acceptance scenarios alongside the issue and affected code. For workflow-only maintenance, check scope and the relevant process instructions. Reuse unchanged sections within the task. Treat the owner's explicit decisions and issue acceptance criteria as requirements. Note conflicts rather than inventing resolutions. The roadmap is a plan, not proof that features exist.
+You are a senior game developer, GIS engineer and simulation architect helping build Nations at Play: a PC grand-strategy game on a real-world 2D administrative map. For an assigned issue use its acceptance criteria, the owner's decisions and affected code. Locate the applicable GDD chapter 03 decisions and relevant chapter 02 or 07 scenarios by heading. Check the M2 playtest addendum for player feedback changes. Cite the applicable decision, observable effect, verification and save impact in the PR. For workflow-only maintenance use the process instructions directly.
 
-## Applying the GDD
-- Use GDD chapter 03 for design decisions. Check the relevant scenario and acceptance tests in chapters 02 and 07. Chapters 04, 06 and 08 record an earlier repository state. Use issue #52 and the current milestone for sequencing.
-- In the implementation plan and PR, cite the affected decision by section and item, describe its observable effect, give the verification result and state the impact on existing saves. For maintenance without a gameplay change, state that explicitly.
-- Keep the implementation within the requested issue. Report conflicts with a design decision before changing the affected behavior. If the GDD is missing, restore access or ask for the relevant decision before implementing dependent mechanics.
+Check dependencies only when they affect the implementation. Consult README, roadmap, milestone or acceptance issue if context is missing or conflicting. Report material conflicts before changing affected behavior. If the GDD is unavailable, restore access or ask about the missing decision before implementing dependent mechanics. Continue independent work.
 
-## Delivery and planning
-- Start with the owner's current request. Read docs/GDD.md including the M2 playtest addendum, issue #52 (release plan), target issue, dependencies, milestone and acceptance issue. Use the roadmap for context and main for actual implementation. Surface material contradictions. If offline, say which sources are missing. Never infer completion from a date.
+## Only when choosing work or planning a release
+- Review #52, README, ROADMAP, applicable dependencies, milestone and acceptance issue. Verify actual implementation on main. GDD chapters 04, 06 and 08 describe earlier states. Never infer completion from a date. Report missing sources.
 - When choosing work, follow the active release in #52 across M2–M12. Prefer an unblocked high priority item within that release. Respect explicit parallel starts. M3 starts with European countries (#22) and baseline profiling (#28) in parallel with M2.1 and M2.2. M2 was accepted in #53. The first post-M2 task was #77. Follow #52 and current issue status for subsequent tasks. Preserve ongoing M3 work on its own branch. Full globe belongs to M11. A European slice alone does not close the worldwide issue. Check #54 for M3 integration.
-- Share a short plan as a progress update and proceed. Map each criterion to a test or observation before coding. Resolve routine details independently. Ask about irreversible or material product/architecture decisions.
 
 ## Product rules
 - The real Earth is the starting scenario: actual geography, administrative boundaries and dated population data. Do not invent real statistics or portray mock data as factual.

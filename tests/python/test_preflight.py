@@ -92,6 +92,66 @@ class PreflightTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unresolved conflicts"):
                 p.check_git(self.root, "feat/22", "main", preserve_local_changes=True)
 
+    def prepare_origin(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        remote = Path(temp.name)
+        p.git(remote, "init", "--bare", "-q")
+        p.git(self.root, "remote", "add", "origin", str(remote))
+        p.git(self.root, "push", "-q", "origin", "main")
+        return remote
+
+    def start(self, branch="feat/161", preserve=False):
+        p.check_git(self.root, branch, "origin/main", start=True, preserve_local_changes=preserve)
+
+    def test_start_skips_fetch_and_leaves_prior_branch_and_edits_intact(self):
+        remote = self.prepare_origin()
+        self.commit()
+        old = p.git(self.root, "rev-parse", "HEAD")
+        (self.root / "user.txt").write_text("local")
+        with self.assertRaisesRegex(ValueError, "review these changes"):
+            self.start()
+        with patch.object(p, "git", wraps=p.git) as commands:
+            self.start(preserve=True)
+        self.assertNotIn("fetch", [call.args[1] for call in commands.call_args_list])
+        self.assertEqual(p.git(self.root, "branch", "--show-current"), "feat/161")
+        self.assertEqual(p.git(self.root, "rev-parse", "HEAD"), p.git(remote, "rev-parse", "main"))
+        self.assertEqual(p.git(self.root, "rev-parse", "feat/22"), old)
+        self.assertEqual((self.root / "user.txt").read_text(), "local")
+        self.assertFalse(p.git(remote, "branch", "--list", "feat/161"))
+
+    def test_start_fetches_stale_main_without_writing_fetch_head(self):
+        remote = self.prepare_origin()
+        self.commit()
+        p.git(self.root, "push", "-q", str(remote), "HEAD:refs/heads/main")
+        old = self.root / ".git/FETCH_HEAD"
+        old.write_text("unchanged")
+        self.start()
+        self.assertEqual(old.read_text(), "unchanged")
+        self.assertEqual(p.git(self.root, "rev-parse", "origin/main"), p.git(remote, "rev-parse", "main"))
+
+    def test_start_rejects_existing_branches(self):
+        remote = self.prepare_origin()
+        p.git(remote, "branch", "feat/161", "main")
+        for branch in ("main", "feat/22", "feat/161"):
+            with self.assertRaises(ValueError):
+                self.start(branch)
+        self.assertEqual(p.git(self.root, "branch", "--show-current"), "feat/22")
+
+    def test_start_does_not_overwrite_untracked_collision(self):
+        path = self.root / "local.txt"
+        p.git(self.root, "switch", "main")
+        path.write_text("remote")
+        p.git(self.root, "add", path.name)
+        self.commit()
+        self.prepare_origin()
+        p.git(self.root, "switch", "feat/22")
+        path.write_text("mine")
+        with self.assertRaises(CalledProcessError):
+            self.start(preserve=True)
+        self.assertEqual(path.read_text(), "mine")
+        self.assertEqual(p.git(self.root, "branch", "--show-current"), "feat/22")
+
     def test_optional_and_required_data(self):
         with patch.object(p.run_tests, "choose_godot", return_value="godot"), \
              patch.object(p.run_tests, "command_version", return_value=("4.8.stable", None)), \

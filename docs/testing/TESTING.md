@@ -2,13 +2,19 @@
 
 ## Przed rozpoczęciem zadania
 
-W głównym katalogu projektu wykonaj `git fetch --no-write-fetch-head origin` i `git switch --no-track -c feat/22-europe origin/main` z nową nazwą gałęzi. Następnie uruchom `python tools/preflight.py --branch feat/22-europe` z tą samą nazwą. Skrypt sprawdza główny katalog roboczy Git, gałąź, zgodność HEAD z bazą, obecność blokady indeksu oraz lokalne zmiany. Opcja `--base` wskazuje lokalną bazę. Skrypt nie pobiera zmian.
+W głównym katalogu sprawdź `git status --short --branch --untracked-files=all`. Dla nowego zadania wybierz wolną nazwę i wykonaj jedno polecenie (przykład dla PowerShell).
+
+```powershell
+.\.venv\Scripts\python.exe tools/preflight.py --start --git-only --branch feat/161-zero-migration-diagnostics
+```
+
+`--start` sprawdza zdalny main i nazwę gałęzi. Gdy lokalny origin/main jest aktualny, pomija fetch. W przeciwnym razie pobiera main bez zapisu FETCH_HEAD. Tworzy i przełącza lokalną gałąź w tym samym katalogu, po czym potwierdza jej SHA. Nie publikuje zmian. Przy wznowieniu nie powtarzaj `--start`. Bez tej opcji preflight tylko sprawdza stan i wymaga HEAD równego bazie, domyślnie origin/main. Opcja `--git-only` pomija kontrolę środowiska do czasu testów. Przy błędzie po przełączeniu sprawdź aktywną gałąź przed ponowieniem.
 
 Po sprawdzeniu, że istniejące zmiany dotyczą innych plików, dodaj `--preserve-local-changes`. Skrypt wypisze ostrzeżenie i pozostawi je na miejscu. Opcja nie omija kontroli konfliktów, blokady ani gałęzi. Do commita włącz tylko pliki zadania. Nie twórz dodatkowej kopii projektu.
 
-Domyślnie sprawdza także Pythona, import bibliotek GIS i Godota 4.8 zgodnego z eksportem Windows. Przy pracy na lokalnych danych dodaj `--real`, aby wymagać czytelnego katalogu regionów i geometrii PRG. Do samej dokumentacji służy `--git-only`. Kod wyjścia 1 oznacza niespełniony warunek. Weryfikuj dane właściwymi testami.
+Domyślnie sprawdza także Pythona, import bibliotek GIS i Godota 4.8 zgodnego z eksportem Windows. Przy pracy na lokalnych danych dodaj `--real`, aby wymagać czytelnego katalogu regionów i geometrii PRG. Kod wyjścia 1 oznacza niespełniony warunek. Weryfikuj dane właściwymi testami.
 
-### Krótka weryfikacja przed zmianami
+### Krótka weryfikacja w trakcie pracy
 
 W PowerShell użyj Pythona z projektu. Opcja `--suite` przyjmuje dokładną ścieżkę od katalogu głównego repozytorium. Przykład dla migracji i rankingu regionów
 
