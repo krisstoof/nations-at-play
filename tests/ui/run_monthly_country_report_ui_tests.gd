@@ -158,8 +158,12 @@ func _run() -> void:
 		and annual_text.contains("Wpływ przydzielony do budżetu")
 		and annual_text.contains("Podatki modelowe")
 		and annual_text.contains("Wydatki budowlane")
+		and annual_text.contains("Największa zmiana infrastruktury")
+		and annual_text.contains("Najmniejsza zmiana infrastruktury")
+		and annual_text.contains("Największa zmiana produkcji na mieszkańca")
+		and annual_text.contains("Najmniejsza zmiana produkcji na mieszkańca")
 		and annual_text.contains("Program rozwoju na koniec roku"),
-		"annual panel separates model output, regional comparisons, program status and budget ledger")
+		"annual panel labels regional changes, model output, program status and budget ledger")
 	var annual_report_date: String = engine.get_current_date()
 	for size in SIZES:
 		viewport.size = size

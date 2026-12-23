@@ -17,6 +17,7 @@ var _failures := 0
 
 func _initialize() -> void:
 	_test_partial_year_and_monthly_reconciliation()
+	_test_january_first_project_and_program_dates()
 	_test_unknown_population_is_not_zero()
 	_test_midyear_save_reload_and_legacy_save()
 	print("Annual country report tests: %d checks, %d failures" % [_checks, _failures])
@@ -59,6 +60,36 @@ func _make_engine(start_date: String = "2025-01-01", unknown_region_b: bool = fa
 	})
 	if error != OK:
 		printerr("Annual report fixture failed to initialize: ", error)
+		return null
+	return engine
+
+
+func _make_january_boundary_engine() -> SimulationEngine:
+	var catalog := Catalog.new()
+	catalog.add_country(Country.new("T", "Państwo testowe", "T"))
+	for row in [["A", 90], ["B", 100], ["C", 100]]:
+		var region_id: String = row[0]
+		catalog.add_region(Region.new(region_id, region_id, "T", "T", 1, region_id,
+			Geometry.new("annual-boundary-fixture", region_id, "EPSG:2180", "2025-01-01")))
+		catalog.add_population_snapshot(PopulationSnapshot.new(region_id, 1_000_000,
+			"annual-boundary-fixture", "2024-12-31", true))
+	var engine := SimulationEngine.new()
+	var error: Error = engine.initialize(catalog, {
+		"scenario_id": "annual-boundary-fixture",
+		"country_id": "T",
+		"start_date": "2025-07-05",
+		"admin_level": 1,
+		"infrastructure_index": 90,
+		"expected_region_count": 3,
+		"infrastructure_overrides": {"A": 90, "B": 100, "C": 100},
+		"migration": {"config_version": 2, "initial_housing_reserve_bps": 200,
+			"max_monthly_outflow_bps": 1,
+			"minimum_attractiveness_difference": 1,
+			"migration_bps_per_attractiveness_point": 1,
+			"spontaneous_min_bps": 0, "spontaneous_max_bps": 0},
+	})
+	if error != OK:
+		printerr("January boundary fixture failed to initialize: ", error)
 		return null
 	return engine
 
@@ -190,6 +221,57 @@ func _test_partial_year_and_monthly_reconciliation() -> void:
 		== boundary_resume.export_save_state().get("annual_report_state"),
 		"year-boundary save and reload continue with identical annual and program state")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_january_first_project_and_program_dates() -> void:
+	var engine := _make_january_boundary_engine()
+	if engine == null:
+		return
+	var program_started := engine.execute_command({"type": "start_development_program",
+		"program_type": DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT})
+	var project_started := engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "A", "scale": "LARGE"})
+	_check(program_started.success and project_started.success
+		and engine._orders.get("A", {}).get("end_date") == "2026-01-01",
+		"regional program and investment fixture are set so the project completes on January 1")
+	if not program_started.success or not project_started.success:
+		return
+	var last_step: Dictionary = {}
+	for _day in 180:
+		last_step = engine.step()
+		if not last_step.get("success", false):
+			break
+	_check(last_step.get("success", false) and last_step.get("year_closed", false)
+			and engine.get_current_date() == "2026-01-01",
+		"the annual boundary step closes December 31 and advances to January 1")
+	var completion_reports: Array[Dictionary] = engine.get_investment_completion_reports()
+	var project_report: Dictionary = completion_reports[-1] if not completion_reports.is_empty() else {}
+	var annual_report: Dictionary = engine.get_reader().get_last_annual_report()
+	var annual_program: Dictionary = annual_report.get("development_program", {})
+	var annual_region_row: Dictionary = {}
+	for row in annual_report.get("regions", []):
+		if row is Dictionary and row.get("region_id") == "A":
+			annual_region_row = row
+	var end_region: Dictionary = annual_report.get("end_snapshot", {}).get("regions", {}).get("A", {})
+	var next_year_start: Dictionary = engine.export_save_state() \
+		.get("annual_report_state", {}).get("accumulator", {}).get("start_regions", {}).get("A", {})
+	_check(project_report.get("completion_date") == "2026-01-01",
+		"investment completion report dates the infrastructure change to January 1")
+	_check(annual_report.get("end_date") == "2025-12-31"
+		and end_region.get("infrastructure_index") == 90
+		and annual_region_row.get("infrastructure_end_index") == 90,
+		"the December 31 regional snapshot excludes infrastructure completed on January 1")
+	_check(next_year_start.get("infrastructure_index") == 100,
+		"the January 1 annual accumulator starts with infrastructure after the project completion")
+	_check(annual_report.get("completed_projects", []).is_empty(),
+		"a January 1 project is not listed as completed in the prior annual period")
+	_check(annual_program.get("status") == DevelopmentProgram.STATUS_ACTIVE
+		and str(annual_program.get("end_date", "")).is_empty(),
+		"the December 31 annual snapshot does not credit the January 1 project with program success")
+	var current_program: Dictionary = engine.get_development_program()
+	_check(current_program.get("status") == DevelopmentProgram.STATUS_SUCCEEDED
+		and current_program.get("end_date") == "2026-01-01",
+		"the regional program succeeds on January 1 after the investment is completed")
 
 
 func _test_midyear_save_reload_and_legacy_save() -> void:

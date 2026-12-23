@@ -215,7 +215,7 @@ func _add_annual_change_highlight(title: String, raw_change: Variant,
 		if value_key == "change_points" else ""
 	var formatted := "%s %s" % [point_value, unit] if value_key == "change_points" \
 		else _per_capita_text(value, true) + " " + unit
-	_add_region_metric(str(raw_change.get("region_id", "")), formatted, "")
+	_add_region_metric(str(raw_change.get("region_id", "")), title, formatted)
 
 
 func _add_annual_projects_section() -> void:

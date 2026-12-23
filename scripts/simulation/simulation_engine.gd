@@ -1218,7 +1218,7 @@ func _current_region_states() -> Dictionary:
 
 
 func _build_annual_region_snapshot(region_states: Dictionary,
-		economy_config: Dictionary = {}) -> Dictionary:
+		economy_config: Dictionary = {}, infrastructure_overrides: Dictionary = {}) -> Dictionary:
 	var result := {}
 	var config := _economy_config if economy_config.is_empty() else economy_config
 	var ids: Array[String] = get_active_region_ids()
@@ -1228,8 +1228,9 @@ func _build_annual_region_snapshot(region_states: Dictionary,
 		if state == null:
 			continue
 		var population: Variant = state.population.total_population if state.population != null else null
+		var infrastructure: int = int(infrastructure_overrides.get(region_id, state.infrastructure_index))
 		var production_per_capita: Variant = null
-		var economy := Economy.calculate(population, state.infrastructure_index, config)
+		var economy := Economy.calculate(population, infrastructure, config)
 		if economy.get("success", false) and economy.get("complete", false) \
 				and population is int and population > 0 \
 				and economy.get("daily_production_pln") is int:
@@ -1242,7 +1243,7 @@ func _build_annual_region_snapshot(region_states: Dictionary,
 				if base_milli <= 9223372036854775807 - fractional_milli:
 					production_per_capita = base_milli + fractional_milli
 		result[region_id] = {"population_people": population,
-			"infrastructure_index": state.infrastructure_index,
+			"infrastructure_index": infrastructure,
 			"model_production_per_capita_milli_pln_per_day": production_per_capita}
 	return result
 
@@ -2081,6 +2082,15 @@ func execute_command(command: Dictionary) -> Dictionary:
 	var candidate_states := {}
 	for active_id in active_region_ids:
 		candidate_states[active_id] = _world.get_region_state(active_id)
+	var year_end_infrastructure_by_region := {}
+	if previous.ends_with("-12-31"):
+		for active_id in active_region_ids:
+			var state: RegionState = candidate_states[active_id]
+			if state == null:
+				result.error = ERR_INVALID_DATA
+				result["reason"] = "missing_year_end_region_state"
+				return result
+			year_end_infrastructure_by_region[active_id] = state.infrastructure_index
 	var next_orders := _orders.duplicate(true)
 	var order_region_ids := _orders.keys()
 	order_region_ids.sort()
@@ -2180,8 +2190,9 @@ func execute_command(command: Dictionary) -> Dictionary:
 	var candidate_last_country_migration := {}
 	var candidate_active_regional_signals: Array[Dictionary] = _active_regional_problem_signals.duplicate(true)
 	var candidate_regional_signal_changes: Array[Dictionary] = []
-	var candidate_annual_accumulator: Dictionary = _annual_report_state.get("accumulator", {}).duplicate(true)
+	var candidate_annual_accumulator: Dictionary = {}
 	if closes_month:
+		candidate_annual_accumulator = _annual_report_state.get("accumulator", {}).duplicate(true)
 		var finance_income_and_refunds := _checked_add(candidate_period.investment_income_pln,
 			candidate_period.get("investment_refunds_pln", 0))
 		var finance_expenses := _checked_add(candidate_period.investment_expenses_pln,
@@ -2262,9 +2273,12 @@ func execute_command(command: Dictionary) -> Dictionary:
 		candidate_regional_signal_changes.assign(signal_result.get("changes", []))
 		candidate_last_month_summary["regional_problem_signal_changes"] = \
 			candidate_regional_signal_changes.duplicate(true)
+		var closing_infrastructure_overrides: Dictionary = year_end_infrastructure_by_region \
+			if previous.ends_with("-12-31") else {}
 		var annual_append := AnnualCountryReport.append_month(candidate_annual_accumulator,
 			candidate_last_month_summary,
-			_build_annual_region_snapshot(candidate_states, _economy_config))
+			_build_annual_region_snapshot(candidate_states, _economy_config,
+				closing_infrastructure_overrides))
 		if not annual_append.get("success", false):
 			result.error = ERR_INVALID_DATA
 			result["reason"] = annual_append.get("error", "annual_report_failed")
@@ -2340,18 +2354,11 @@ func execute_command(command: Dictionary) -> Dictionary:
 		if result.year_closed:
 			if program_at_year_end.get("status", "") == DevelopmentProgram.STATUS_ACTIVE:
 				var year_end_production: Variant = null
-				var year_end_infrastructure := {}
 				if program_at_year_end.type == DevelopmentProgram.TYPE_COUNTRY_PRODUCTION:
-					var year_end_economy := get_country_economy(_country_id)
-					if year_end_economy.get("success", false) and year_end_economy.get("complete", false):
-						year_end_production = year_end_economy.get("daily_production_pln")
-				elif program_at_year_end.type == DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT:
-					for target in program_at_year_end.region_targets:
-						var region_state: RegionState = _world.get_region_state(target.region_id)
-						if region_state != null:
-							year_end_infrastructure[target.region_id] = region_state.infrastructure_index
+					if daily_economy.get("success", false) and daily_economy.get("complete", false):
+						year_end_production = daily_economy.get("daily_production_pln")
 				program_at_year_end = DevelopmentProgram.update_day(program_at_year_end,
-					previous, year_end_production, year_end_infrastructure)
+					previous, year_end_production, year_end_infrastructure_by_region)
 			var annual_close := AnnualCountryReport.close_year(candidate_annual_accumulator,
 				previous, _budget, program_at_year_end, _country_id)
 			if not annual_close.get("success", false):
