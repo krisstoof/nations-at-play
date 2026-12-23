@@ -394,6 +394,17 @@ func _run() -> void:
 		and cancellation_dialog.dialog_text.contains(ViewModel.format_population(cancellation_quote.refund_pln))
 		and cancellation_dialog.dialog_text.contains(ViewModel.format_population(cancellation_quote.net_cost_pln)),
 		"central panel opens a confirmation with paid cost, progress refund and net cost")
+	var refund_before_dialog_progress: int = cancellation_quote.refund_pln
+	var progressed_while_confirming: Dictionary = engine.step()
+	await _settle()
+	cancellation_quote = engine.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment", "order_id": cancellation_order_id})
+	budget_after_start = engine.get_investment_budget(country_id)
+	_check(progressed_while_confirming.success and cancellation_dialog.visible
+		and cancellation_dialog.dialog_text.contains("1/30 dni")
+		and cancellation_dialog.dialog_text.contains(ViewModel.format_population(cancellation_quote.refund_pln))
+		and cancellation_quote.refund_pln < refund_before_dialog_progress,
+		"open cancellation confirmation refreshes its progress and refund after a simulation day")
 	if "--capture-cancellation" in OS.get_cmdline_user_args() \
 			and DisplayServer.get_name() != "headless":
 		await _capture_cancellation_confirmation(viewport, panel, cancellation_dialog, Vector2i(1600, 900))
