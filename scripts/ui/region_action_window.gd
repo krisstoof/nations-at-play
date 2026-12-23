@@ -2,6 +2,7 @@ extends PanelContainer
 class_name RegionActionWindow
 
 signal close_requested
+signal cancellation_requested(order_id: String)
 
 const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
 
@@ -50,6 +51,8 @@ func _ready() -> void:
 	add_child(margin)
 	_infrastructure_panel = InfrastructurePanel.new()
 	_details.add_child(_infrastructure_panel)
+	_infrastructure_panel.cancellation_requested.connect(func(order_id: String):
+		cancellation_requested.emit(order_id))
 	hide()
 
 

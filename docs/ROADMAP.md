@@ -66,7 +66,7 @@ Uwaga właściciela: ranking w obecnym stanie gry nie zwiększa grywalności ani
 - [x] [#107](https://github.com/krisstoof/nations-at-play/issues/107) · P1 · Ranking i porównanie województw
 - [x] [#161](https://github.com/krisstoof/nations-at-play/issues/161) · P1 · Wyjaśnienie zerowych przepływów na podstawie zamkniętego miesiąca
 - [x] [#165](https://github.com/krisstoof/nations-at-play/issues/165) · P1 · Spontaniczna migracja i naturalne fluktuacje ludności
-- [ ] [#121](https://github.com/krisstoof/nations-at-play/issues/121) · P1 · Anulowanie aktywnej inwestycji i częściowy zwrot
+- [x] [#121](https://github.com/krisstoof/nations-at-play/issues/121) · P1 · Anulowanie aktywnej inwestycji i częściowy zwrot
 - [ ] [#108](https://github.com/krisstoof/nations-at-play/issues/108) · P1 · Koszty utrzymania i bilans środków
 - [ ] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
 - [ ] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych

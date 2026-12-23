@@ -2,6 +2,7 @@ extends PanelContainer
 class_name CentralInvestmentPanel
 
 signal order_selected(order_id: String, region_id: String)
+signal cancellation_requested(order_id: String, region_id: String)
 signal active_count_changed(count: int)
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
@@ -19,6 +20,8 @@ var _country_id := ""
 var _active_count := 0
 var _orders: Array[Dictionary] = []
 var _row_buttons: Dictionary = {}
+var _row_cancel_buttons: Dictionary = {}
+var _row_containers: Dictionary = {}
 var _orders_by_id: Dictionary = {}
 var _rows_container: VBoxContainer
 var _empty_message := Label.new()
@@ -129,29 +132,48 @@ func _refresh_visible_rows(source: Array) -> void:
 	for index in sorted_orders.size():
 		var order: Dictionary = sorted_orders[index]
 		var order_id := str(order.get("order_id", ""))
+		var row: HBoxContainer
 		var button: Button
-		if _row_buttons.has(order_id):
+		if _row_containers.has(order_id):
+			row = _row_containers[order_id] as HBoxContainer
 			button = _row_buttons[order_id] as Button
 			var previous_order: Dictionary = _orders_by_id.get(order_id, {})
 			if previous_order != order:
 				_update_order_row(button, order)
 				_row_update_count += 1
 		else:
+			row = HBoxContainer.new()
+			row.name = "OrderRow_%s" % order_id
+			row.add_theme_constant_override("separation", 8)
 			button = _make_order_row(order)
+			row.add_child(button)
 			_row_buttons[order_id] = button
-			_rows_container.add_child(button)
+			var cancel_button := Button.new()
+			cancel_button.name = "Cancel_%s" % order_id
+			cancel_button.text = "Anuluj"
+			cancel_button.tooltip_text = "Pokaż koszt, postęp i kwotę zwrotu przed potwierdzeniem"
+			cancel_button.custom_minimum_size.x = 96.0
+			cancel_button.pressed.connect(_on_cancel_pressed.bind(order_id))
+			row.add_child(cancel_button)
+			_row_cancel_buttons[order_id] = cancel_button
+			_row_containers[order_id] = row
+			_rows_container.add_child(row)
 			_row_creation_count += 1
-		_rows_container.move_child(button, index)
+		_rows_container.move_child(row, index)
 		next_orders_by_id[order_id] = order.duplicate(true)
 	for existing_id in _row_buttons.keys():
 		if next_orders_by_id.has(existing_id):
 			continue
 		var removed_button := _row_buttons[existing_id] as Button
-		if focused_control == removed_button:
+		var removed_cancel_button := _row_cancel_buttons[existing_id] as Button
+		var removed_row := _row_containers[existing_id] as HBoxContainer
+		if focused_control == removed_button or focused_control == removed_cancel_button:
 			removed_focused_row = true
-		_rows_container.remove_child(removed_button)
-		removed_button.queue_free()
+		_rows_container.remove_child(removed_row)
+		removed_row.queue_free()
 		_row_buttons.erase(existing_id)
+		_row_cancel_buttons.erase(existing_id)
+		_row_containers.erase(existing_id)
 	_orders = sorted_orders
 	_orders_by_id = next_orders_by_id
 	_empty_message.visible = _orders.is_empty()
@@ -270,6 +292,13 @@ func _on_order_pressed(order_id: String) -> void:
 	order_selected.emit(order_id, str(order.get("region_id", "")))
 
 
+func _on_cancel_pressed(order_id: String) -> void:
+	if not _orders_by_id.has(order_id):
+		return
+	var order: Dictionary = _orders_by_id[order_id]
+	cancellation_requested.emit(order_id, str(order.get("region_id", "")))
+
+
 func open_panel() -> void:
 	show()
 	_apply_viewport_layout()
@@ -339,6 +368,10 @@ func get_displayed_order_ids() -> Array[String]:
 
 func get_row_button(order_id: String) -> Button:
 	return _row_buttons.get(order_id) as Button
+
+
+func get_cancel_button(order_id: String) -> Button:
+	return _row_cancel_buttons.get(order_id) as Button
 
 
 func get_refresh_count() -> int:

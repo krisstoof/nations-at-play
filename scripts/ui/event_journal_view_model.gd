@@ -2,28 +2,34 @@ extends RefCounted
 class_name EventJournalViewModel
 
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
+const CancellationReport = preload("res://scripts/domain/world/investment_cancellation_report.gd")
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 
 const EVENT_INVESTMENT_COMPLETED := "INVESTMENT_COMPLETED"
+const EVENT_INVESTMENT_CANCELLED := "INVESTMENT_CANCELLED"
 
 var _entries: Array[Dictionary] = []
 var _reports_by_id: Dictionary = {}
+var _entries_by_event_id: Dictionary = {}
 var _sorted_cache: Dictionary = {}
 var _catalog
 var _revision := 0
 
 
-func configure(reports: Array[Dictionary], catalog) -> void:
+func configure(reports: Array[Dictionary], catalog,
+		cancellation_reports: Array[Dictionary] = []) -> void:
 	_revision += 1
 	_entries.clear()
 	_reports_by_id.clear()
+	_entries_by_event_id.clear()
 	_sorted_cache.clear()
 	_catalog = catalog
-	add_reports(reports)
+	add_reports(reports, cancellation_reports)
 
 
-func add_reports(reports: Array[Dictionary]) -> bool:
+func add_reports(reports: Array[Dictionary], cancellation_reports: Array[Dictionary] = []) -> bool:
 	var changed := false
 	var added_entries: Array[Dictionary] = []
 	for report: Dictionary in reports:
@@ -35,6 +41,19 @@ func add_reports(reports: Array[Dictionary]) -> bool:
 		var entry := build_entry(report, _catalog)
 		_entries.append(entry)
 		_reports_by_id[report_id] = entry
+		_entries_by_event_id[str(entry.event_id)] = entry
+		added_entries.append(entry)
+		changed = true
+	for report: Dictionary in cancellation_reports:
+		if not CancellationReport.is_valid(report):
+			continue
+		var report_id := str(report.report_id)
+		if _reports_by_id.has(report_id):
+			continue
+		var entry := build_cancellation_entry(report, _catalog)
+		_entries.append(entry)
+		_reports_by_id[report_id] = entry
+		_entries_by_event_id[str(entry.event_id)] = entry
 		added_entries.append(entry)
 		changed = true
 	if changed:
@@ -75,9 +94,7 @@ func get_entry_by_report_id(report_id: String) -> Dictionary:
 
 
 func get_entry_by_event_id(event_id: String) -> Dictionary:
-	if not event_id.begins_with(EVENT_INVESTMENT_COMPLETED + ":"):
-		return {}
-	return get_entry_by_report_id(event_id.substr(EVENT_INVESTMENT_COMPLETED.length() + 1))
+	return _entries_by_event_id.get(event_id, {})
 
 
 func get_sorted_entries(sort_order: String) -> Array[Dictionary]:
@@ -122,6 +139,43 @@ static func build_entry(report: Dictionary, catalog) -> Dictionary:
 		"investment_scale": str(report.investment_scale),
 		"scale_name": scale,
 		"infrastructure_delta": delta,
+		"report": report,
+		"_normalized_region_name": normalized_region_name,
+	}
+
+
+static func build_cancellation_entry(report: Dictionary, catalog) -> Dictionary:
+	if not CancellationReport.is_valid(report):
+		return {}
+	var report_id := str(report.report_id)
+	var region_id := str(report.region_id)
+	var region_name := ""
+	if catalog != null:
+		var definition = catalog.get_region(region_id)
+		if definition != null:
+			region_name = str(definition.name).strip_edges()
+	if region_name.is_empty():
+		region_name = "Nieznany region"
+	var scale := scale_name(str(report.investment_scale))
+	var normalized_region_name := Filter.normalize_search(region_name)
+	return {
+		"event_id": EVENT_INVESTMENT_CANCELLED + ":" + report_id,
+		"event_type": EVENT_INVESTMENT_CANCELLED,
+		"occurrence_date": str(report.cancellation_date),
+		"occurrence_ordinal": DomainDate.ordinal_day(str(report.cancellation_date)),
+		"country_id": str(report.country_id),
+		"region_id": region_id,
+		"region_name": region_name,
+		"short_title": "Anulowano inwestycję · %s" % region_name,
+		"summary": "%s · koszt %s zł · zwrot %s zł" % [scale,
+			Formatter.format_population(int(report.cost_pln)),
+			Formatter.format_population(int(report.refund_pln))],
+		"report_id": report_id,
+		"investment_scale": str(report.investment_scale),
+		"scale_name": scale,
+		"infrastructure_delta": 0,
+		"refund_pln": int(report.refund_pln),
+		"net_cost_pln": int(report.net_cost_pln),
 		"report": report,
 		"_normalized_region_name": normalized_region_name,
 	}

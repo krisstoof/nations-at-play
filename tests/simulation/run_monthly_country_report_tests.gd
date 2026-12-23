@@ -112,6 +112,14 @@ func _test_first_close_and_migration() -> void:
 		"report shows both regional sides of the migration flow")
 	_check(summary.monthly_completed_projects.is_empty() and summary.finance_reconciled,
 		"report has an explicit empty project period and reconciled finances")
+	_check(summary.get("investment_refunds_pln") == 0
+		and Report.is_valid_month_summary(summary, engine.get_active_region_ids(), "T"),
+		"closed monthly report carries the refund ledger and passes reconciliation validation")
+	var invalid_refund_summary: Dictionary = summary.duplicate(true)
+	invalid_refund_summary["investment_refunds_pln"] = 1
+	_check(not Report.is_valid_month_summary(invalid_refund_summary,
+		engine.get_active_region_ids(), "T"),
+		"monthly report rejects a refund amount inconsistent with its net change")
 
 
 func _test_zero_movement() -> void:

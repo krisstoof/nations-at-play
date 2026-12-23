@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
+const CancellationReport = preload("res://scripts/domain/world/investment_cancellation_report.gd")
 const ViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
@@ -67,6 +68,25 @@ func _run() -> void:
 	var missing_region := _make_report("missing-region", "NO-CATALOG-ENTRY", "2025-01-01", "SMALL", 2)
 	_check(ViewModel.build_entry(missing_region, catalog).region_name == "Nieznany region",
 		"missing catalog names use a safe user-facing fallback")
+	var cancellation := CancellationReport.create({"order_id": "investment-00000001",
+		"region_id": "R1", "country_id": "T", "investment_scale": "SMALL",
+		"start_date": "2025-01-01", "cost_pln": 50_000_000,
+		"duration_days": 30, "completed_days": 29}, "2025-01-30", 1_333_333).to_dictionary()
+	var cancellation_entry: Dictionary = ViewModel.build_cancellation_entry(cancellation, catalog)
+	_check(cancellation_entry.event_id == "INVESTMENT_CANCELLED:investment-00000001"
+		and cancellation_entry.event_type == ViewModel.EVENT_INVESTMENT_CANCELLED
+		and cancellation_entry.occurrence_date == "2025-01-30"
+		and cancellation_entry.region_name == "Łódzkie"
+		and cancellation_entry.report.cost_pln == 50_000_000
+		and cancellation_entry.report.refund_pln == 1_333_333
+		and cancellation_entry.infrastructure_delta == 0,
+		"cancellation journal entry preserves its date, financial result and lack of an infrastructure effect")
+	model.configure([single], catalog, [cancellation])
+	_check(model.get_entries().size() == 2
+		and model.get_entry_by_event_id("INVESTMENT_CANCELLED:investment-00000001").report == cancellation,
+		"configuration restores completion and cancellation entries in one campaign history")
+	_check(not model.add_reports([], [cancellation]),
+		"incremental cancellation history deduplicates the same order ID")
 
 	var reports: Array[Dictionary] = [
 		_make_report("z-last", "R2", "2025-02-01", "LARGE", 10),

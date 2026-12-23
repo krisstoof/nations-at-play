@@ -40,6 +40,8 @@ func configure_investments(engine, action_window = null) -> void:
 	engine.investment_started.connect(_on_investment_progressed)
 	engine.investment_progressed.connect(_on_investment_progressed)
 	engine.investment_completed.connect(_on_investment_progressed)
+	engine.investment_cancelled.connect(func(order: Dictionary, _report: Dictionary):
+		_on_investment_progressed(order))
 
 
 func configure(catalog: WorldCatalog, selection_controller: SelectionController, panel: RegionInfoPanelScript,
