@@ -8,10 +8,12 @@ signal game_menu_requested
 signal event_journal_requested
 signal active_investments_requested
 signal region_comparison_requested
+signal development_program_requested
 
 const Money = preload("res://scripts/ui/finance_format.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
+const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
 const BRAND_LABEL_MIN_WIDTH := 1400.0
 
 var _country := Label.new()
@@ -21,6 +23,7 @@ var _finance_button := Button.new()
 var _event_journal_button := Button.new()
 var _active_investments_button := Button.new()
 var _region_comparison_button := Button.new()
+var _development_program_button := Button.new()
 var _game_menu := Button.new()
 var _finance_panel := PopupPanel.new()
 var _finance_values: Array[Label] = []
@@ -82,6 +85,13 @@ func _ready() -> void:
 	_region_comparison_button.tooltip_text = "Porównaj i sortuj wskaźniki 16 województw"
 	_region_comparison_button.pressed.connect(func() -> void: region_comparison_requested.emit())
 	row.add_child(_region_comparison_button)
+	_development_program_button.text = "Cel"
+	_development_program_button.custom_minimum_size.x = 48
+	_development_program_button.add_theme_font_size_override("font_size", 14)
+	_development_program_button.tooltip_text = "Opcjonalny program rozwoju kraju"
+	_development_program_button.pressed.connect(func() -> void:
+		development_program_requested.emit())
+	row.add_child(_development_program_button)
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -202,6 +212,24 @@ func set_active_investment_count(count: int) -> void:
 	var safe_count := maxi(0, count)
 	_active_investments_button.text = "Inwestycje (%d)" % safe_count
 	_active_investments_button.tooltip_text = "Pokaż aktywne inwestycje kraju · %d projektów" % safe_count
+
+
+func set_development_program(program: Dictionary) -> void:
+	_development_program_button.text = "Cel"
+	if program.is_empty():
+		_development_program_button.tooltip_text = "Opcjonalny program rozwoju kraju"
+		return
+	var status := "w toku"
+	match program.get("status", ""):
+		DevelopmentProgram.STATUS_SUCCEEDED:
+			status = "osiągnięty"
+		DevelopmentProgram.STATUS_EXPIRED:
+			status = "termin minął"
+		DevelopmentProgram.STATUS_CANCELLED:
+			status = "anulowany"
+	var title := DevelopmentProgram.template_name(str(program.get("type", "")))
+	var progress: float = float(program.get("progress_basis_points", 0)) / 100.0
+	_development_program_button.tooltip_text = "%s · %s · %.2f%%" % [title, status, progress]
 
 
 func configure_finances(reader, country_id: String) -> void:

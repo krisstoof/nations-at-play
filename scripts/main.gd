@@ -29,6 +29,7 @@ const InvestmentCancellationConfirmation = preload("res://scripts/ui/investment_
 const RegionComparisonPanelScript = preload("res://scripts/ui/region_comparison_panel.gd")
 const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
 const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
+const DevelopmentProgramPanel = preload("res://scripts/ui/development_program_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
@@ -70,6 +71,7 @@ var _monthly_country_report_panel: MonthlyCountryReportPanel
 var _active_investment_panel: CentralInvestmentPanelScript
 var _investment_cancellation_confirmation: InvestmentCancellationConfirmation
 var _region_comparison_panel: RegionComparisonPanelScript
+var _development_program_panel: DevelopmentProgramPanel
 var _pending_investment_reports: Array[Dictionary] = []
 var _pending_investment_cancellation_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
@@ -313,6 +315,17 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_region_comparison_panel.layout_in_viewport(size)
 	_region_comparison_panel.configure(simulation_engine.get_reader(), data.get_catalog(), country_id)
 	$TopBar.region_comparison_requested.connect(_open_region_comparison_panel)
+	_development_program_panel = DevelopmentProgramPanel.new()
+	_development_program_panel.name = "DevelopmentProgramPanel"
+	_development_program_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_development_program_panel.z_index = 34
+	add_child(_development_program_panel)
+	_development_program_panel.visibility_changed.connect(_queue_investment_notice_layout)
+	_development_program_panel.layout_in_viewport(size, _ui_scale_factor())
+	_development_program_panel.configure(simulation_engine, data.get_catalog())
+	$TopBar.development_program_requested.connect(_toggle_development_program_panel)
+	$TopBar.set_development_program(simulation_engine.get_development_program())
+	simulation_engine.development_program_changed.connect(_on_development_program_changed)
 	simulation_engine.regions_changed.connect(func(region_ids: Array[String]) -> void:
 		if not region_ids.is_empty():
 			_region_comparison_panel.queue_reader_refresh())
@@ -366,6 +379,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 			_event_journal_panel.set_current_date(value)
 		if _active_investment_panel != null:
 			_active_investment_panel.queue_reader_refresh()
+		if _development_program_panel != null:
+			_development_program_panel.refresh_for_date()
 	)
 	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.queue_refresh_selected_state())
 	simulation_engine.month_closed.connect(_on_month_closed)
@@ -628,7 +643,7 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 		if notice_rect.has_area():
 			result.append(notice_rect)
 	for overlay in [_event_journal_panel, _monthly_country_report_panel, _active_investment_panel,
-			_region_comparison_panel]:
+			_region_comparison_panel, _development_program_panel]:
 		if is_instance_valid(overlay) and overlay.is_visible_in_tree():
 			var overlay_rect: Rect2 = to_map_area * overlay.get_global_transform() * Rect2(Vector2.ZERO, overlay.size)
 			if overlay_rect.has_area():
@@ -723,6 +738,8 @@ func _on_main_resized() -> void:
 		_active_investment_panel.layout_in_viewport(size, ui_scale)
 	if _region_comparison_panel != null:
 		_region_comparison_panel.layout_in_viewport(size, ui_scale)
+	if _development_program_panel != null:
+		_development_program_panel.layout_in_viewport(size, ui_scale)
 
 
 func _ui_scale_factor() -> float:
@@ -752,7 +769,8 @@ func _apply_ui_scale() -> void:
 	var controls: Array[Control] = [status, region_info_panel, region_action_window,
 		map_mode_selector, $MapScaleOverlay]
 	for control in [_investment_notice_scroll, _event_journal_panel,
-			_monthly_country_report_panel, _active_investment_panel, _region_comparison_panel]:
+			_monthly_country_report_panel, _active_investment_panel, _region_comparison_panel,
+			_development_program_panel]:
 		if control is Control:
 			controls.append(control)
 	for control in controls:
@@ -923,7 +941,7 @@ func _layout_investment_notices() -> void:
 	var safe_rect := Rect2(left, top, available_width, maxf(0.0, safe_bottom - top))
 	var obstacles: Array[Rect2] = []
 	for control in [status, region_action_window, _event_journal_panel, _monthly_country_report_panel,
-			_active_investment_panel, _region_comparison_panel]:
+			_active_investment_panel, _region_comparison_panel, _development_program_panel]:
 		if is_instance_valid(control) and control.is_visible_in_tree() and control.size.x > 0.0 and control.size.y > 0.0:
 			obstacles.append(_main_local_rect(control))
 	var notice_rect := _largest_free_notice_rect(safe_rect, obstacles)
@@ -999,6 +1017,8 @@ func _toggle_active_investment_panel() -> void:
 		return
 	if _region_comparison_panel != null:
 		_region_comparison_panel.close_panel()
+	if _development_program_panel != null:
+		_development_program_panel.close_panel()
 	if _event_journal_panel != null:
 		_event_journal_panel.close_panel()
 	if _monthly_country_report_panel != null:
@@ -1038,10 +1058,32 @@ func _open_region_comparison_panel() -> void:
 		_monthly_country_report_panel.close_panel()
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
+	if _development_program_panel != null:
+		_development_program_panel.close_panel()
 	if region_info_controller != null:
 		region_info_controller.close_action_window()
 	$TopBar.close_finances()
 	_region_comparison_panel.open_panel()
+
+
+func _toggle_development_program_panel() -> void:
+	if _development_program_panel == null:
+		return
+	if _development_program_panel.visible:
+		_development_program_panel.close_panel()
+		return
+	for panel in [_event_journal_panel, _monthly_country_report_panel,
+			_active_investment_panel, _region_comparison_panel]:
+		if panel != null:
+			panel.close_panel()
+	region_info_controller.close_action_window()
+	$TopBar.close_finances()
+	_development_program_panel.open_panel()
+
+
+func _on_development_program_changed(program: Dictionary) -> void:
+	$TopBar.set_development_program(program)
+	_mark_campaign_dirty()
 
 
 func _show_region_from_comparison(region_id: String) -> void:
@@ -1070,6 +1112,8 @@ func _toggle_event_journal() -> void:
 		_region_comparison_panel.close_panel()
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
+	if _development_program_panel != null:
+		_development_program_panel.close_panel()
 	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 		_monthly_country_report_panel.close_panel()
 		region_info_controller.close_action_window()
@@ -1088,6 +1132,8 @@ func _open_monthly_country_report() -> void:
 		_region_comparison_panel.close_panel()
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
+	if _development_program_panel != null:
+		_development_program_panel.close_panel()
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
 	if not MonthlyCountryReport.has_monthly_report(report):
 		return
@@ -1581,6 +1627,10 @@ func _input(event: InputEvent) -> void:
 			_region_comparison_panel.close_panel()
 			get_viewport().set_input_as_handled()
 			return
+		if _development_program_panel != null and _development_program_panel.visible:
+			_development_program_panel.close_panel()
+			get_viewport().set_input_as_handled()
+			return
 		if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 			_monthly_country_report_panel.close_panel()
 			get_viewport().set_input_as_handled()
@@ -1636,4 +1686,7 @@ func _on_game_loaded() -> void:
 		simulation_runner.synchronize_after_load()
 	if _region_comparison_panel != null:
 		_region_comparison_panel.queue_reader_refresh()
+	if _development_program_panel != null:
+		$TopBar.set_development_program(simulation_engine.get_development_program())
+		_development_program_panel.refresh()
 	_sync_monthly_country_report()
