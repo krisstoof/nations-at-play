@@ -254,11 +254,12 @@ func _rebuild_rows() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.tooltip_text = "Wybierz województwo i otwórz jego panel bez przesuwania mapy.\n%s" \
 			% str(row.get("migration_tooltip", ""))
+		button.tooltip_text += _regional_signal_tooltip(row)
 		button.pressed.connect(func() -> void: show_region_requested.emit(region_id))
 		var cells := HBoxContainer.new()
 		cells.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cells.add_theme_constant_override("separation", 6)
-		_add_plain_cell(cells, str(row.get("region_name", region_id)),
+		_add_plain_cell(cells, _format_region_label(row, region_id),
 			COLUMN_WIDTHS.region_name, HORIZONTAL_ALIGNMENT_LEFT)
 		_add_value_pair(cells, _format_people(row.get("population_people"), " osób"),
 			_format_delta_people(row.get("population_delta_people")),
@@ -314,6 +315,36 @@ func _add_value_pair(parent: HBoxContainer, value: String, delta: String, width:
 	change.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cell.add_child(change)
 	parent.add_child(cell)
+
+
+func _format_region_label(row: Dictionary, region_id: String) -> String:
+	var name := str(row.get("region_name", region_id))
+	var signals: Variant = row.get("regional_problem_signals", [])
+	if signals is Array and not signals.is_empty():
+		return "%s · sygnały: %d" % [name, signals.size()]
+	return name
+
+
+func _regional_signal_tooltip(row: Dictionary) -> String:
+	var signals: Variant = row.get("regional_problem_signals", [])
+	if not signals is Array or signals.is_empty():
+		return ""
+	var lines: Array[String] = ["\nSygnały regionalne:"]
+	for signal_record in signals:
+		if not signal_record is Dictionary:
+			continue
+		lines.append("%s · %s · próg: %s\n%s" % [
+			str(signal_record.get("short_title", signal_record.get("title", "Sygnał"))),
+			str(signal_record.get("metric_label", "")),
+			str(signal_record.get("threshold_label", signal_record.get("threshold", ""))),
+			str(signal_record.get("context", ""))])
+		if str(signal_record.get("evaluation_status", "confirmed")) == "unavailable":
+			var unavailable_since := str(signal_record.get("evaluation_unavailable_since_date", ""))
+			var unavailable_line := "Niepotwierdzony: brak aktualnych danych do oceny."
+			if not unavailable_since.is_empty():
+				unavailable_line += " Brak danych od %s." % unavailable_since
+			lines.append(unavailable_line)
+	return "\n".join(lines)
 
 
 func _format_people(value: Variant, suffix: String, signed := false) -> String:

@@ -20,6 +20,7 @@ const RegionActionWindowScript = preload("res://scripts/ui/region_action_window.
 const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
 const MapModeSelectorScript = preload("res://scripts/ui/map_mode_selector.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const RegionalProblemSignalMonitor = preload("res://scripts/simulation/regional_problem_signal_monitor.gd")
 const SimulationRunner = preload("res://scripts/simulation_runner.gd")
 const SaveGameService = preload("res://scripts/save/save_game_service.gd")
 const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
@@ -184,6 +185,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		"admin_level": 1,
 		"infrastructure_index": 25,
 		"expected_region_count": 16 if data_directory == DEFAULT_DATA_DIRECTORY else 0,
+		"regional_problem_signals": RegionalProblemSignalMonitor.defaults(),
 	}
 	simulation_engine = SimulationEngine.new()
 	if simulation_engine.initialize(data.get_catalog(), config) != OK:
@@ -1160,6 +1162,8 @@ func _sync_monthly_country_report() -> void:
 func _on_month_closed(_summary: Dictionary) -> void:
 	_refresh_population_change()
 	_sync_monthly_country_report()
+	if _event_journal_panel != null:
+		_event_journal_panel.set_regional_signals(simulation_engine.get_regional_problem_signals())
 	if _region_comparison_panel != null:
 		_region_comparison_panel.queue_reader_refresh()
 	if _save_service == null or simulation_runner == null or simulation_runner.clock == null:
@@ -1222,7 +1226,8 @@ func _sync_investment_reports() -> void:
 	var cancellation_reports: Array[Dictionary] = simulation_engine.get_investment_cancellation_reports()
 	_event_journal_panel.configure(simulation_engine._catalog, reports,
 		simulation_engine.get_country_id(), simulation_engine.get_active_region_ids(),
-		simulation_engine.get_current_date(), cancellation_reports)
+		simulation_engine.get_current_date(), cancellation_reports,
+		simulation_engine.get_regional_problem_signals())
 	for child in _investment_notice.get_children():
 		child.queue_free()
 
@@ -1252,7 +1257,7 @@ func _show_investment_report_region(report: Dictionary) -> void:
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
 	selection_controller.get_selection_state().select(region_id)
-	if report.get("event_type", "INVESTMENT_COMPLETED") != "INVESTMENT_CANCELLED":
+	if report.get("event_type", "INVESTMENT_COMPLETED") == "INVESTMENT_COMPLETED":
 		map_change_overlay.show_report(report, true)
 	_reveal_generation += 1
 	call_deferred("_center_report_region", region_id, _reveal_generation)

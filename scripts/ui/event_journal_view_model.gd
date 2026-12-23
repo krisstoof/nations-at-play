@@ -9,24 +9,31 @@ const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 
 const EVENT_INVESTMENT_COMPLETED := "INVESTMENT_COMPLETED"
 const EVENT_INVESTMENT_CANCELLED := "INVESTMENT_CANCELLED"
+const EVENT_REGIONAL_PROBLEM := "REGIONAL_PROBLEM"
+const REGIONAL_SIGNAL_TYPES := ["negative_net_migration", "blocked_housing_capacity",
+	"infrastructure_gap", "unpaid_maintenance"]
 
 var _entries: Array[Dictionary] = []
 var _reports_by_id: Dictionary = {}
 var _entries_by_event_id: Dictionary = {}
+var _regional_signal_entries_by_id: Dictionary = {}
 var _sorted_cache: Dictionary = {}
 var _catalog
 var _revision := 0
 
 
 func configure(reports: Array[Dictionary], catalog,
-		cancellation_reports: Array[Dictionary] = []) -> void:
+		cancellation_reports: Array[Dictionary] = [],
+		regional_signals: Array[Dictionary] = []) -> void:
 	_revision += 1
 	_entries.clear()
 	_reports_by_id.clear()
 	_entries_by_event_id.clear()
+	_regional_signal_entries_by_id.clear()
 	_sorted_cache.clear()
 	_catalog = catalog
 	add_reports(reports, cancellation_reports)
+	set_regional_signals(regional_signals)
 
 
 func add_reports(reports: Array[Dictionary], cancellation_reports: Array[Dictionary] = []) -> bool:
@@ -80,8 +87,36 @@ func get_entries() -> Array[Dictionary]:
 func get_report_dictionaries() -> Array[Dictionary]:
 	var reports: Array[Dictionary] = []
 	for entry: Dictionary in _entries:
-		reports.append(entry.report)
+		if str(entry.get("event_type", "")) != EVENT_REGIONAL_PROBLEM:
+			reports.append(entry.report)
 	return reports
+
+
+## Regional signals are current simulation state, not a second persisted event history.
+## Replacing them removes resolved conditions and refreshes ongoing context under the same ID.
+func set_regional_signals(signals: Array[Dictionary]) -> bool:
+	var next_by_id: Dictionary = {}
+	for signal_record: Dictionary in signals:
+		var entry := build_regional_signal_entry(signal_record, _catalog)
+		if entry.is_empty():
+			continue
+		next_by_id[str(entry.event_id)] = entry
+	if next_by_id == _regional_signal_entries_by_id:
+		return false
+	var retained_entries: Array[Dictionary] = []
+	for entry: Dictionary in _entries:
+		if str(entry.get("event_type", "")) != EVENT_REGIONAL_PROBLEM:
+			retained_entries.append(entry)
+	_entries = retained_entries
+	for entry: Dictionary in next_by_id.values():
+		_entries.append(entry)
+	_regional_signal_entries_by_id = next_by_id
+	_entries_by_event_id.clear()
+	for entry: Dictionary in _entries:
+		_entries_by_event_id[str(entry.get("event_id", ""))] = entry
+	_revision += 1
+	_sorted_cache.clear()
+	return true
 
 
 func get_report_by_id(report_id: String) -> Dictionary:
@@ -182,6 +217,59 @@ static func build_cancellation_entry(report: Dictionary, catalog) -> Dictionary:
 		"report": report,
 		"_normalized_region_name": normalized_region_name,
 	}
+
+
+static func build_regional_signal_entry(signal_record: Dictionary, catalog) -> Dictionary:
+	var event_id := str(signal_record.get("event_id", ""))
+	var signal_id := str(signal_record.get("signal_id", ""))
+	var signal_type := str(signal_record.get("signal_type", ""))
+	var occurrence_date := str(signal_record.get("occurrence_date", ""))
+	var country_id := str(signal_record.get("country_id", ""))
+	var region_id := str(signal_record.get("region_id", ""))
+	if event_id.is_empty() or signal_id.is_empty() or country_id.is_empty() \
+			or not REGIONAL_SIGNAL_TYPES.has(signal_type) \
+			or not signal_id.begins_with(signal_type + ":") \
+			or not DomainDate.is_valid(occurrence_date):
+		return {}
+	var region_name := str(signal_record.get("region_name", "")).strip_edges()
+	if not region_id.is_empty() and catalog != null:
+		var definition = catalog.get_region(region_id)
+		if definition != null and not str(definition.name).strip_edges().is_empty():
+			region_name = str(definition.name).strip_edges()
+	if region_name.is_empty():
+		region_name = "Kraj %s" % country_id if region_id.is_empty() else "Nieznany region"
+	var title := str(signal_record.get("title",
+		signal_record.get("short_title", "Sygnał regionalny")))
+	var evaluation_status := str(signal_record.get("evaluation_status", "confirmed"))
+	var summary := str(signal_record.get("context", ""))
+	if signal_type == "blocked_housing_capacity":
+		summary += "\nAktualny etap: pojemność mieszkaniowa wynika ze scenariusza. Gracz nie może jej bezpośrednio zwiększyć; dostępne inwestycje rozwijają infrastrukturę, nie budują mieszkań."
+	if evaluation_status == "unavailable":
+		summary += "\nBrak danych do oceny od %s; ostatnia potwierdzona ocena: %s." % [
+			str(signal_record.get("evaluation_unavailable_since_date", "")),
+			str(signal_record.get("evaluation_date", occurrence_date))]
+	return {"event_id": event_id, "event_type": EVENT_REGIONAL_PROBLEM,
+		"signal_id": signal_id, "signal_type": signal_type,
+		"scope": str(signal_record.get("scope", "region")),
+		"occurrence_date": occurrence_date,
+		"occurrence_ordinal": DomainDate.ordinal_day(occurrence_date),
+		"country_id": country_id, "region_id": region_id, "region_name": region_name,
+		"short_title": title, "summary": summary,
+		"report_id": event_id, "metric_id": str(signal_record.get("metric_id", "")),
+		"metric_label": str(signal_record.get("metric_label", "")),
+		"metric_value": signal_record.get("metric_value"),
+		"threshold": signal_record.get("threshold"),
+		"threshold_label": str(signal_record.get("threshold_label", "")),
+		"context": str(signal_record.get("context", "")),
+		"evaluation_date": str(signal_record.get("evaluation_date", occurrence_date)),
+		"period_start_date": str(signal_record.get("period_start_date", occurrence_date)),
+		"period_end_date": str(signal_record.get("period_end_date", occurrence_date)),
+		"condition_change": str(signal_record.get("condition_change", "persisted")),
+		"evaluation_status": evaluation_status,
+		"evaluation_unavailable_since_date": str(signal_record.get(
+			"evaluation_unavailable_since_date", "")),
+		"signal": signal_record.duplicate(true),
+		"_normalized_region_name": Filter.normalize_search(region_name)}
 
 
 static func scale_name(value: String) -> String:

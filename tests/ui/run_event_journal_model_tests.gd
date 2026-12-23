@@ -91,6 +91,74 @@ func _run() -> void:
 		"configuration restores completion and cancellation entries in one campaign history")
 	_check(not model.add_reports([], [cancellation]),
 		"incremental cancellation history deduplicates the same order ID")
+	var regional_signal := {"signal_id": "negative_net_migration:R1:T",
+		"event_id": "REGIONAL_PROBLEM:negative_net_migration:R1:T:2025-01-31",
+		"signal_type": "negative_net_migration", "scope": "region",
+		"country_id": "T", "region_id": "R1", "region_name": "Łódzkie",
+		"title": "Odpływ netto · Łódzkie", "metric_id": "net_migration_people",
+		"metric_label": "Saldo migracji", "metric_value": -20, "threshold": 0,
+		"threshold_label": "saldo < 0 osób", "context": "Napływ 0, odpływ 20.",
+		"occurrence_date": "2025-01-31", "evaluation_date": "2025-01-31",
+		"period_start_date": "2025-01-01", "period_end_date": "2025-01-31",
+		"condition_change": "started"}
+	model.configure([single], catalog, [cancellation], [regional_signal])
+	var signal_entry := model.get_entry_by_event_id(regional_signal.event_id)
+	_check(signal_entry.get("event_type") == ViewModel.EVENT_REGIONAL_PROBLEM
+		and signal_entry.get("region_name") == "Łódzkie"
+		and signal_entry.get("metric_label") == "Saldo migracji"
+		and signal_entry.get("summary") == regional_signal.context,
+		"current regional signal appears in the shared event journal with metric, context, place, and date")
+	_check(model.get_entries().size() == 3 and model.get_report_dictionaries().size() == 2,
+		"current signals share journal presentation without entering the saved investment report history")
+	var housing_explanation_signal: Dictionary = regional_signal.duplicate(true)
+	housing_explanation_signal["signal_id"] = "blocked_housing_capacity:R1:T"
+	housing_explanation_signal["event_id"] = "REGIONAL_PROBLEM:blocked_housing_capacity:R1:T:2025-01-31"
+	housing_explanation_signal["signal_type"] = "blocked_housing_capacity"
+	housing_explanation_signal["title"] = "Brak wolnej pojemności · Łódzkie"
+	housing_explanation_signal["metric_label"] = "Wolna pojemność mieszkaniowa"
+	var housing_entry: Dictionary = ViewModel.build_regional_signal_entry(
+		housing_explanation_signal, catalog)
+	_check(housing_entry.summary.contains("wynika ze scenariusza")
+		and housing_entry.summary.contains("nie budują mieszkań"),
+		"housing signal explains the current stage's lack of a direct housing-development action")
+	var persistent_signal: Dictionary = regional_signal.duplicate(true)
+	persistent_signal["context"] = "Napływ 0, odpływ 22."
+	persistent_signal["metric_value"] = -22
+	persistent_signal["occurrence_date"] = "2025-01-31"
+	persistent_signal["evaluation_date"] = "2025-02-28"
+	persistent_signal["period_start_date"] = "2025-02-01"
+	persistent_signal["period_end_date"] = "2025-02-28"
+	persistent_signal["condition_change"] = "persisted"
+	var revision_before_signal_refresh := model.get_revision()
+	_check(model.set_regional_signals([persistent_signal])
+		and model.get_entry_by_event_id(regional_signal.event_id).context == persistent_signal.context
+		and model.get_entry_by_event_id(regional_signal.event_id).metric_value == -22
+		and model.get_entries().size() == 3
+		and model.get_revision() == revision_before_signal_refresh + 1,
+		"a continuing signal refreshes its current context under the original occurrence ID")
+	var revision_after_signal_refresh := model.get_revision()
+	_check(not model.set_regional_signals([persistent_signal])
+		and model.get_revision() == revision_after_signal_refresh,
+		"an unchanged signal update is deduplicated by the journal model")
+	var unavailable_signal: Dictionary = persistent_signal.duplicate(true)
+	unavailable_signal["evaluation_status"] = "unavailable"
+	unavailable_signal["evaluation_unavailable_since_date"] = "2025-03-31"
+	_check(model.set_regional_signals([unavailable_signal])
+		and model.get_entry_by_event_id(regional_signal.event_id).summary.contains("Brak danych do oceny")
+		and model.get_entry_by_event_id(regional_signal.event_id).evaluation_status == "unavailable",
+		"missing evaluation data is included in the journal entry and tooltip summary")
+	_check(model.set_regional_signals([]) and model.get_entries().size() == 2,
+		"a resolved signal closes and disappears from the current journal list")
+	var returned_signal: Dictionary = persistent_signal.duplicate(true)
+	returned_signal["event_id"] = "REGIONAL_PROBLEM:negative_net_migration:R1:T:2025-03-31"
+	returned_signal["occurrence_date"] = "2025-03-31"
+	returned_signal["evaluation_date"] = "2025-03-31"
+	returned_signal["period_start_date"] = "2025-03-01"
+	returned_signal["period_end_date"] = "2025-03-31"
+	returned_signal["condition_change"] = "started"
+	_check(model.set_regional_signals([returned_signal])
+		and model.get_entry_by_event_id(returned_signal.event_id).get("occurrence_date") == "2025-03-31",
+		"a signal that returns after resolution gets one new journal occurrence")
 
 	var reports: Array[Dictionary] = [
 		_make_report("z-last", "R2", "2025-02-01", "LARGE", 10),

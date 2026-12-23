@@ -572,6 +572,41 @@ func _run() -> void:
 	_check(parallel_report_panel._selected_report_id == selected_report_id
 		and parallel_report_panel._detail_render_count == renders_after_open,
 		"visible report selection persists and an unchanged selection is not rendered twice")
+	var regional_signal := {"signal_id": "infrastructure_gap:%s:%s" % [region_id,
+		main.simulation_engine.get_country_id()],
+		"event_id": "REGIONAL_PROBLEM:infrastructure_gap:%s:%s:2025-01-31" % [region_id,
+			main.simulation_engine.get_country_id()],
+		"signal_type": "infrastructure_gap", "scope": "region",
+		"country_id": main.simulation_engine.get_country_id(), "region_id": region_id,
+		"region_name": "Test region", "title": "Infrastruktura poniżej średniej",
+		"metric_id": "infrastructure_gap_points", "metric_label": "Różnica infrastruktury od średniej",
+		"metric_value": 12.5, "threshold": 10,
+		"threshold_label": "co najmniej 10 pkt poniżej średniej",
+		"context": "Infrastruktura 10 pkt; okres 01.01.2025–31.01.2025.",
+		"occurrence_date": "2025-01-31", "evaluation_date": "2025-01-31",
+		"period_start_date": "2025-01-01", "period_end_date": "2025-01-31",
+		"condition_change": "started"}
+	parallel_report_panel.configure(main.simulation_engine._catalog, [],
+		main.simulation_engine.get_country_id(), main.simulation_engine.get_active_region_ids(),
+		"2025-01-31", [], [regional_signal])
+	parallel_report_panel.open_panel()
+	_check(parallel_report_panel.select_event(str(regional_signal.event_id))
+		and parallel_report_panel._list.get_item_count() == 1
+		and parallel_report_panel._list.get_item_text(0).contains("Infrastruktura poniżej średniej")
+		and parallel_report_panel._title.text == "Infrastruktura poniżej średniej"
+		and parallel_report_panel._details.text.contains("Okres danych")
+		and parallel_report_panel._impact.text.contains("Infrastruktura 10 pkt")
+		and parallel_report_panel._table_cells[5].text == "12.5"
+		and not parallel_report_panel._show_region_button.disabled,
+		"journal opens current signal context, measured threshold and region navigation")
+	var signal_navigation: Array[Dictionary] = []
+	parallel_report_panel.show_region_requested.connect(
+		func(report: Dictionary) -> void: signal_navigation.append(report))
+	parallel_report_panel._show_region_button.pressed.emit()
+	_check(signal_navigation.size() == 1
+		and signal_navigation[0].get("event_type") == "REGIONAL_PROBLEM"
+		and signal_navigation[0].get("region_id") == region_id,
+		"regional signal journal action navigates to its source region without investment data")
 	parallel_report_panel.free()
 	top._event_journal_button.pressed.emit()
 	await _settle()
@@ -1197,7 +1232,60 @@ func _test_event_journal_scroll(viewport: SubViewport, main, template_report: Di
 		"incoming reports do not force-scroll while the player browses older history")
 	panel.queue_free()
 	await _settle()
+	await _test_same_id_regional_signal_refresh(main, region_id)
 	viewport.size = old_size
+
+
+func _test_same_id_regional_signal_refresh(main, region_id: String) -> void:
+	var panel := EventJournalPanel.new()
+	main.add_child(panel)
+	var signal_id := "negative_net_migration:%s:PL" % region_id
+	var event_id := "REGIONAL_PROBLEM:%s:2025-01-31" % signal_id
+	var signal_record := {"signal_id": signal_id, "event_id": event_id,
+		"signal_type": "negative_net_migration", "scope": "region", "country_id": "PL",
+		"region_id": region_id, "region_name": "Testowy region",
+		"title": "Odpływ netto · Testowy region", "metric_id": "net_migration_people",
+		"metric_label": "Saldo migracji", "metric_value": -20, "threshold": 0,
+		"threshold_label": "saldo < 0 osób", "context": "Odpływ: 20 osób.",
+		"occurrence_date": "2025-01-31", "evaluation_date": "2025-01-31",
+		"period_start_date": "2025-01-01", "period_end_date": "2025-01-31",
+		"condition_change": "started", "evaluation_status": "confirmed"}
+	panel.configure(main.simulation_engine._catalog, [], "PL", [region_id], "2025-01-31",
+		[], [signal_record])
+	panel.open_panel()
+	await _settle()
+	var initial_rebuild_count: int = panel._list_rebuild_count
+	var initial_detail_render_count: int = panel._detail_render_count
+	var updated_signal: Dictionary = signal_record.duplicate(true)
+	updated_signal["context"] = "Odpływ: 24 osoby; napływ: 3 osoby."
+	updated_signal["metric_value"] = -21
+	updated_signal["evaluation_date"] = "2025-02-28"
+	updated_signal["period_start_date"] = "2025-02-01"
+	updated_signal["period_end_date"] = "2025-02-28"
+	updated_signal["condition_change"] = "persisted"
+	panel.set_regional_signals([updated_signal])
+	await _settle()
+	_check(panel._selected_event_id == event_id
+		and _selected_journal_item_index(panel) == 0,
+		"refreshing a selected signal under the same ID preserves journal selection")
+	_check(panel._list_rebuild_count == initial_rebuild_count
+		and panel._list.get_item_tooltip(0).contains(updated_signal.context),
+		"same-ID signal updates refresh the existing tooltip without rebuilding the list")
+	_check(panel._detail_render_count == initial_detail_render_count + 1
+		and panel._impact.text.contains(updated_signal.context)
+		and panel._table_cells[5].text == "-21",
+		"same-ID signal updates refresh selected details and measurements")
+	var unavailable_signal: Dictionary = updated_signal.duplicate(true)
+	unavailable_signal["evaluation_status"] = "unavailable"
+	unavailable_signal["evaluation_unavailable_since_date"] = "2025-03-31"
+	panel.set_regional_signals([unavailable_signal])
+	await _settle()
+	_check(panel._selected_event_id == event_id
+		and panel._details.text.contains("Brak danych od:")
+		and panel._list.get_item_tooltip(0).contains("Brak danych do oceny"),
+		"unavailable evaluation is explained in the selected details and tooltip")
+	panel.queue_free()
+	await _settle()
 
 
 func _make_scroll_reports(template_report: Dictionary, count: int) -> Array[Dictionary]:

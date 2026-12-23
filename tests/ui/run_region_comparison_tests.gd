@@ -38,6 +38,7 @@ class TestReader extends RefCounted:
 	var migration := {}
 	var monthly_report := {}
 	var active_investments: Array = []
+	var regional_signals: Array[Dictionary] = []
 
 	func get_active_region_ids() -> Array[String]:
 		read_count += 1
@@ -70,6 +71,10 @@ class TestReader extends RefCounted:
 	func get_active_investments(_country_id: String) -> Array:
 		read_count += 1
 		return active_investments.duplicate(true)
+
+	func get_regional_problem_signals() -> Array[Dictionary]:
+		read_count += 1
+		return regional_signals.duplicate(true)
 
 
 var _checks := 0
@@ -162,6 +167,21 @@ func _test_view_model() -> void:
 	_check(str(active_project_row.get("migration_tooltip", "")).contains("Obecnie trwa inwestycja")
 		and str(active_project_row.get("migration_tooltip", "")).contains("po ukończeniu"),
 		"an active investment is described as a current constraint")
+	diagnostic_data.reader.regional_signals.assign([{"signal_id": "infrastructure_gap:TEST-02:T",
+		"event_id": "REGIONAL_PROBLEM:infrastructure_gap:TEST-02:T:2025-02-28",
+		"signal_type": "infrastructure_gap", "scope": "region", "region_id": "TEST-02",
+		"country_id": "T", "title": "Infrastruktura poniżej średniej",
+		"metric_label": "Różnica infrastruktury od średniej",
+		"threshold_label": "10 pkt poniżej średniej",
+		"context": "Okres: 01.02.2025–28.02.2025."}])
+	diagnostic_rows = ViewModel.build_rows(diagnostic_data.reader, diagnostic_data.catalog, "T")
+	active_project_row = _find_row(diagnostic_rows, "TEST-02")
+	var regional_signals: Variant = active_project_row.get("regional_problem_signals", [])
+	_check(regional_signals is Array and regional_signals.size() == 1
+		and regional_signals[0].get("metric_label") == "Różnica infrastruktury od średniej"
+		and str(active_project_row.get("migration_tooltip", "")).contains("Obecnie trwa inwestycja"),
+		"comparison exposes current signal context alongside the existing migration explanation")
+
 	_check(complete_rows[0].region_id == "TEST-00",
 		"source order is deterministic before the user chooses a sort")
 
@@ -222,12 +242,29 @@ func _test_panel_and_main_integration() -> void:
 			"production scenario ranks all 16 active Polish voivodeships")
 	else:
 		var display_data := _make_test_data(true)
+		display_data.reader.regional_signals.assign([{"signal_id": "infrastructure_gap:TEST-02:T",
+			"event_id": "REGIONAL_PROBLEM:infrastructure_gap:TEST-02:T:2025-02-28",
+			"signal_type": "infrastructure_gap", "scope": "region", "region_id": "TEST-02",
+			"country_id": "T", "title": "Infrastruktura poniżej średniej",
+			"metric_label": "Różnica infrastruktury od średniej",
+			"threshold_label": "10 pkt poniżej średniej",
+			"context": "Okres: 01.02.2025–28.02.2025.",
+			"evaluation_status": "unavailable",
+			"evaluation_unavailable_since_date": "2025-03-31"}])
 		panel.configure(display_data.reader, display_data.catalog, "T")
 
 	main.get_node("TopBar")._region_comparison_button.pressed.emit()
 	await _settle()
 	_check(panel.visible and panel.get_row_buttons().size() == 16,
 		"opening the HUD action shows all 16 comparison rows")
+	if not real:
+		var signal_row_button: Button = panel.get_row_button("TEST-02")
+		_check(signal_row_button != null and signal_row_button.tooltip_text.contains("Sygnały regionalne")
+			and signal_row_button.tooltip_text.contains("Okres: 01.02.2025–28.02.2025")
+			and signal_row_button.tooltip_text.contains("Niepotwierdzony")
+			and signal_row_button.tooltip_text.contains("brak aktualnych danych do oceny")
+			and signal_row_button.tooltip_text.contains("Brak danych od 2025-03-31"),
+			"comparison identifies unavailable signals as unconfirmed due to missing current data")
 	_check(not main._monthly_country_report_panel.visible,
 		"comparison does not duplicate or overlap the monthly country report")
 	for size in SIZES:

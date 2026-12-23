@@ -34,6 +34,7 @@ const InvestmentReport = preload("res://scripts/domain/world/investment_completi
 const InvestmentCancellationReport = preload("res://scripts/domain/world/investment_cancellation_report.gd")
 const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
 const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
+const RegionalProblemSignalMonitor = preload("res://scripts/simulation/regional_problem_signal_monitor.gd")
 
 var _world
 var _reader
@@ -61,6 +62,8 @@ var _development_program_sequence := 0
 var _economy_config := {}
 var _maintenance_config := {}
 var _migration_config := {}
+var _regional_problem_signal_config := {}
+var _active_regional_problem_signals: Array[Dictionary] = []
 var _demography_states := {}
 var _last_region_migration := {}
 var _last_country_migration := {}
@@ -82,11 +85,15 @@ func initialize(catalog, config: Dictionary) -> Error:
 	if not maintenance_values is Dictionary or not MaintenanceConfig.is_valid(maintenance_values):
 		return ERR_INVALID_PARAMETER
 	var migration_values: Variant = config.get("migration", MigrationConfig.defaults())
+	var regional_signal_values: Variant = config.get("regional_problem_signals",
+		RegionalProblemSignalMonitor.defaults())
 	var housing_overrides: Variant = config.get("housing_capacity_overrides", {})
 	var normalized_migration: Dictionary = {}
 	if migration_values is Dictionary:
 		normalized_migration = MigrationConfig.normalize(migration_values)
-	if normalized_migration.is_empty() or not housing_overrides is Dictionary:
+	if normalized_migration.is_empty() or not housing_overrides is Dictionary \
+			or not regional_signal_values is Dictionary \
+			or not RegionalProblemSignalMonitor.is_valid_config(regional_signal_values):
 		return ERR_INVALID_PARAMETER
 	for override_id in housing_overrides:
 		if not override_id is String or not housing_overrides[override_id] is int \
@@ -127,6 +134,8 @@ func initialize(catalog, config: Dictionary) -> Error:
 	_economy_config = economy_values.duplicate(true)
 	_maintenance_config = maintenance_values.duplicate(true)
 	_migration_config = candidate_migration_config
+	_regional_problem_signal_config = regional_signal_values.duplicate(true)
+	_active_regional_problem_signals.clear()
 	_demography_states = demography
 	_month_finances = _new_finance_period(_budget)
 	_investment_completion_reports.clear()
@@ -316,6 +325,8 @@ func export_save_state() -> Dictionary:
 		"economy_config": _economy_config.duplicate(true),
 		"infrastructure_maintenance_config": _maintenance_config.duplicate(true),
 		"migration_config": _migration_config.duplicate(true),
+		"regional_problem_signal_config": _regional_problem_signal_config.duplicate(true),
+		"active_regional_problem_signals": _active_regional_problem_signals.duplicate(true),
 		"development_program": _development_program.duplicate(true),
 		"development_program_sequence": _development_program_sequence,
 		"regions": regions,
@@ -497,6 +508,9 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	if _date_ordinal(current_date) - _date_ordinal(start_date) != step:
 		return ERR_INVALID_DATA
 	var normalized_migration_config: Dictionary = MigrationConfig.normalize(snapshot.migration_config)
+	var regional_signal_values: Variant = snapshot.get("regional_problem_signal_config",
+		_regional_problem_signal_config)
+	var active_signal_rows: Variant = snapshot.get("active_regional_problem_signals", [])
 	var maintenance_values: Variant = snapshot.get("infrastructure_maintenance_config",
 		MaintenanceConfig.defaults())
 	if not snapshot.get("economy_config") is Dictionary \
@@ -504,7 +518,11 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			or not maintenance_values is Dictionary \
 			or not MaintenanceConfig.is_valid(maintenance_values) \
 			or not snapshot.get("migration_config") is Dictionary \
-			or normalized_migration_config.is_empty():
+			or normalized_migration_config.is_empty() \
+			or not regional_signal_values is Dictionary \
+			or not RegionalProblemSignalMonitor.is_valid_config(regional_signal_values) \
+			or not RegionalProblemSignalMonitor.is_valid_active_signals(active_signal_rows,
+				_country_id, ids, current_date):
 		return ERR_INVALID_DATA
 	var finances: Variant = snapshot.get("month_finances")
 	var last_finances: Variant = snapshot.get("last_month_finances")
@@ -658,6 +676,10 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_economy_config = snapshot.economy_config.duplicate(true)
 	_maintenance_config = maintenance_values.duplicate(true)
 	_migration_config = normalized_migration_config
+	_regional_problem_signal_config = regional_signal_values.duplicate(true)
+	_active_regional_problem_signals.clear()
+	for signal_record: Dictionary in active_signal_rows:
+		_active_regional_problem_signals.append(signal_record.duplicate(true))
 	_last_region_migration = {}
 	_last_country_migration = {}
 	if _last_month_summary.get("migration") is Dictionary:
@@ -1440,6 +1462,23 @@ func get_last_country_migration(country_id: String) -> Dictionary:
 	return _last_country_migration.duplicate(true) if _world != null and country_id == _country_id else {}
 
 
+func get_regional_problem_signals() -> Array[Dictionary]:
+	return _active_regional_problem_signals.duplicate(true) if _world != null else []
+
+
+func get_last_regional_problem_signal_changes() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if _world == null:
+		return result
+	var changes: Variant = _last_month_summary.get("regional_problem_signal_changes", [])
+	if not changes is Array:
+		return result
+	for change in changes:
+		if change is Dictionary:
+			result.append(change.duplicate(true))
+	return result
+
+
 func get_active_investment(region_id: String) -> Dictionary:
 	return _orders.get(region_id, {}).duplicate(true)
 
@@ -2073,6 +2112,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 	var candidate_last_month_finances := {}
 	var candidate_last_region_migration := {}
 	var candidate_last_country_migration := {}
+	var candidate_active_regional_signals: Array[Dictionary] = _active_regional_problem_signals.duplicate(true)
+	var candidate_regional_signal_changes: Array[Dictionary] = []
 	if closes_month:
 		var finance_income_and_refunds := _checked_add(candidate_period.investment_income_pln,
 			candidate_period.get("investment_refunds_pln", 0))
@@ -2125,6 +2166,35 @@ func execute_command(command: Dictionary) -> Dictionary:
 			MonthlyCountryReport.sort_project_completions(candidate_month_completed_projects)
 		candidate_last_month_summary["production_source"] = "regional_economy_daily_ledger"
 		candidate_last_month_summary["finance_reconciled"] = true
+		var regional_signal_snapshots: Array[Dictionary] = []
+		for id in active_region_ids:
+			var state: RegionState = candidate_states[id]
+			var definition = _catalog.get_region(id)
+			var population_known: bool = state.population != null
+			var available_housing: Variant = null
+			var demography_state: DemographyState = _demography_states[id]
+			if population_known and demography_state.housing_capacity_people is int:
+				available_housing = maxi(0,
+					demography_state.housing_capacity_people - state.population.total_population)
+			regional_signal_snapshots.append({"region_id": id,
+				"country_id": str(definition.country_id), "region_name": str(definition.name),
+				"infrastructure_index": state.infrastructure_index,
+				"attractiveness_score": state.infrastructure_index,
+				"available_housing_people": available_housing})
+		var country_definition = _catalog.get_country(_country_id)
+		candidate_last_month_summary["country_name"] = str(country_definition.name) \
+			if country_definition != null else _country_id
+		var signal_result := RegionalProblemSignalMonitor.update(regional_signal_snapshots,
+			candidate_last_month_summary, _country_id, _regional_problem_signal_config,
+			_active_regional_problem_signals)
+		if not signal_result.get("success", false):
+			result.error = ERR_INVALID_DATA
+			result["reason"] = signal_result.get("error", "regional_signal_evaluation_failed")
+			return result
+		candidate_active_regional_signals.assign(signal_result.get("active_signals", []))
+		candidate_regional_signal_changes.assign(signal_result.get("changes", []))
+		candidate_last_month_summary["regional_problem_signal_changes"] = \
+			candidate_regional_signal_changes.duplicate(true)
 	for id in candidate_states:
 		var replacement: RegionState = candidate_states[id]
 		var original: RegionState = _world.get_region_state(id)
@@ -2157,6 +2227,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 		_last_month_finances = candidate_last_month_finances
 		_last_region_migration = candidate_last_region_migration
 		_last_country_migration = candidate_last_country_migration
+		_active_regional_problem_signals = candidate_active_regional_signals
 		_days_in_period = 0
 		_month_finances = _new_finance_period(_budget)
 		_month_report_elapsed_days = 0
@@ -2165,6 +2236,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 		_month_report_data_complete = true
 		result.month_summary = _last_month_summary.duplicate(true)
 		result["migration_summary"] = _last_month_summary.migration.duplicate(true)
+		result["regional_problem_signals"] = get_regional_problem_signals()
 	var program_before: Dictionary = _development_program
 	var program_after: Dictionary = program_before.duplicate(true)
 	if result.month_closed and not program_after.is_empty():
