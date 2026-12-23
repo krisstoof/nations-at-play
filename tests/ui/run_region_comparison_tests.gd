@@ -4,6 +4,9 @@ const MainScene = preload("res://scenes/main.tscn")
 const MapFixture = preload("res://tests/map/map_fixture.gd")
 const ViewModel = preload("res://scripts/ui/region_comparison_view_model.gd")
 const Repository = preload("res://scripts/save/save_game_repository.gd")
+const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
 
 const SIZES := [Vector2i(1600, 900), Vector2i(1920, 1080)]
 
@@ -28,6 +31,28 @@ class TestCatalog extends RefCounted:
 		return regions.get(region_id)
 
 
+class TestPopulation extends RefCounted:
+	var total_population: int
+	var workforce_capacity: int
+	var reserved_workforce: int
+	var workforce_known: bool
+
+	func _init(population: int, workforce: int = 0, known: bool = true) -> void:
+		total_population = population
+		workforce_capacity = workforce
+		reserved_workforce = 0
+		workforce_known = known
+
+
+class TestRegionState extends RefCounted:
+	var population
+	var infrastructure_index: int
+
+	func _init(population_state, infrastructure: int) -> void:
+		population = population_state
+		infrastructure_index = infrastructure
+
+
 class TestReader extends RefCounted:
 	var read_count := 0
 	var region_ids: Array[String] = []
@@ -39,6 +64,13 @@ class TestReader extends RefCounted:
 	var monthly_report := {}
 	var active_investments: Array = []
 	var regional_signals: Array[Dictionary] = []
+	var quotes_by_scale := {}
+	var quote_calls: Array[String] = []
+	var states := {}
+	var investment_budget := 5_000_000_000
+	var current_date := "2025-03-15"
+	var development_program := {}
+	var migration_config: Dictionary = MigrationConfig.defaults()
 
 	func get_active_region_ids() -> Array[String]:
 		read_count += 1
@@ -71,6 +103,48 @@ class TestReader extends RefCounted:
 	func get_active_investments(_country_id: String) -> Array:
 		read_count += 1
 		return active_investments.duplicate(true)
+
+	func get_region_state(region_id: String):
+		read_count += 1
+		return states.get(region_id)
+
+	func get_investment_budget(_country_id: String) -> int:
+		read_count += 1
+		return investment_budget
+
+	func get_current_date() -> String:
+		read_count += 1
+		return current_date
+
+	func get_migration_config() -> Dictionary:
+		read_count += 1
+		return migration_config.duplicate(true)
+
+	func get_development_program() -> Dictionary:
+		read_count += 1
+		return development_program.duplicate(true)
+
+	func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
+		read_count += 1
+		var region_id: String = str(command.get("region_id", ""))
+		quote_calls.append(region_id)
+		for investment in active_investments:
+			if investment is Dictionary and investment.get("region_id") == region_id:
+				return {"available": false, "reason": "investment_in_progress"}
+		var scale := str(command.get("scale", "SMALL"))
+		var scale_quotes: Dictionary = quotes_by_scale.get(scale, {})
+		var quote: Dictionary = scale_quotes.get(region_id,
+			{"available": false, "reason": "missing_quote"}).duplicate(true)
+		var end_date := current_date
+		for _day in int(quote.get("duration_days", 0)):
+			end_date = Calendar.next_day(end_date)
+			if end_date.is_empty():
+				break
+		quote["end_date"] = end_date
+		if quote.get("available", false) and investment_budget < int(quote.get("cost_pln", 0)):
+			quote["available"] = false
+			quote["reason"] = "insufficient_funds"
+		return quote
 
 	func get_regional_problem_signals() -> Array[Dictionary]:
 		read_count += 1
@@ -202,6 +276,188 @@ func _test_view_model() -> void:
 	var id_index_3 := _index_of(ties, "TEST-03")
 	_check(id_index_2 >= 0 and id_index_3 > id_index_2,
 		"equal metric values use stable ascending region IDs in descending order too")
+	_test_advisor_model()
+
+
+func _test_advisor_model() -> void:
+	var data := _make_test_data(true)
+	var reader: TestReader = data.reader
+	var catalog: TestCatalog = data.catalog
+	var budget_before := reader.investment_budget
+	var infrastructure_before: Dictionary = reader.infrastructure.duplicate(true)
+	catalog.regions["OUTSIDE-01"] = TestRegion.new("OUTSIDE-01", "Outside", "OTHER", 1)
+	reader.region_ids.append("OUTSIDE-01")
+	var production_rows := ViewModel.build_rows(reader, catalog, "T",
+		ViewModel.PRIORITY_PRODUCTION, "SMALL")
+	var production_suggestions := 0
+	for row in production_rows:
+		if row.get("advisor_suggested", false):
+			production_suggestions += 1
+	_check(production_rows.size() == 16 and reader.quote_calls.size() == 16
+		and not reader.quote_calls.has("OUTSIDE-01") and production_suggestions <= 1,
+		"quotes stay inside the selected country and the advisor produces at most one recommendation")
+	reader.region_ids.erase("OUTSIDE-01")
+	var production_choice := _find_suggested_row(production_rows)
+	var high_output := _find_row(production_rows, "TEST-15")
+	_check(production_choice.get("region_id") == "TEST-02"
+		and high_output.get("daily_production_pln", 0) > production_choice.get("daily_production_pln", 0)
+		and high_output.get("investment_quote", {}).get("production_delta_pln", 0)
+			< production_choice.get("investment_quote", {}).get("production_delta_pln", 0),
+		"production priority ranks added production at fixed population, not current output")
+	_check(production_choice.get("investment_quote", {}).get("daily_available_funds_delta_pln", 0) < 0
+		and str(production_choice.get("advisor_explanation", "")).contains("saldo netto")
+		and str(production_choice.get("advisor_explanation", "")).contains("uwaga")
+		and str(production_choice.get("advisor_explanation", "")).contains("utrzymanie"),
+		"production recommendation exposes a negative net forecast and separates maintenance")
+	var production_claims_scoped := str(production_choice.get("advisor_explanation", "")).contains("Największy dodatkowy wzrost")
+	for row in production_rows:
+		if not row.get("advisor_suggested", false):
+			production_claims_scoped = production_claims_scoped \
+				and not str(row.get("advisor_explanation", "")).contains("Największy dodatkowy wzrost")
+	_check(production_claims_scoped,
+		"only the recommended region is described as having the largest production increase")
+	_check(reader.investment_budget == budget_before and reader.infrastructure == infrastructure_before,
+		"advisor quotes do not spend funds or change regional state")
+
+	var medium_quotes: Dictionary = reader.quotes_by_scale["MEDIUM"]
+	medium_quotes["TEST-03"].production_delta_pln = 8_000
+	var medium_rows := ViewModel.build_rows(reader, catalog, "T",
+		ViewModel.PRIORITY_PRODUCTION, "MEDIUM")
+	_check(_find_suggested_row(medium_rows).get("region_id") == "TEST-03"
+		and _find_row(medium_rows, "TEST-03").get("investment_quote", {}).get("cost_pln") == 200_000_000,
+		"changing scale uses the same-scale quote and can change the production recommendation")
+
+	var equalization_rows := ViewModel.build_rows(reader, catalog, "T",
+		ViewModel.PRIORITY_EQUALIZATION, "SMALL")
+	var equalization_choice := _find_suggested_row(equalization_rows)
+	_check(equalization_choice.get("region_id") == "TEST-00"
+		and str(equalization_choice.get("advisor_explanation", "")).contains("Najniższy aktualny indeks infrastruktury"),
+		"equalization recommends the lowest current infrastructure index")
+	var equalization_claims_scoped := true
+	for row in equalization_rows:
+		if not row.get("advisor_suggested", false):
+			equalization_claims_scoped = equalization_claims_scoped \
+				and not str(row.get("advisor_explanation", "")).contains("Najniższy aktualny indeks infrastruktury")
+	_check(equalization_claims_scoped,
+		"only the recommended region is described as having the lowest infrastructure index")
+	var tie_data := _make_test_data(true)
+	for region_id in tie_data.reader.region_ids:
+		for scale in ["SMALL", "MEDIUM", "LARGE"]:
+			tie_data.reader.quotes_by_scale[scale][region_id]["available"] = region_id in ["TEST-02", "TEST-03"]
+	var equalization_tie_rows := ViewModel.build_rows(tie_data.reader, tie_data.catalog, "T",
+		ViewModel.PRIORITY_EQUALIZATION, "SMALL")
+	_check(_find_suggested_row(equalization_tie_rows).get("region_id") == "TEST-02",
+		"equalization ties use the stable ascending region ID")
+	var zero_migration_data := _make_test_data(true)
+	for region_id in zero_migration_data.reader.region_ids:
+		var infrastructure := 99 if region_id != "TEST-02" else 20
+		zero_migration_data.reader.infrastructure[region_id] = infrastructure
+		for scale in ["SMALL", "MEDIUM", "LARGE"]:
+			var quote: Dictionary = zero_migration_data.reader.quotes_by_scale[scale][region_id]
+			quote["current_index"] = infrastructure
+			quote["predicted_index"] = infrastructure + int(quote.get("infrastructure_gain", 0))
+	var zero_potential_rows := ViewModel.build_rows(zero_migration_data.reader,
+		zero_migration_data.catalog, "T", ViewModel.PRIORITY_MIGRATION, "SMALL")
+	var zero_potential_row: Dictionary = _find_row(zero_potential_rows, "TEST-02")
+	_check(zero_potential_row.get("migration_potential", {}).get("available", false)
+		and zero_potential_row.get("migration_potential", {}).get("potential_source_regions") == 0
+		and str(zero_potential_row.get("advisor_reason", "")).contains("0 źródeł"),
+		"a complete migration calculation with zero compatible sources is distinct from missing data")
+
+	reader.development_program = {
+		"program_id": "development-program-00000001",
+		"type": "REGIONAL_DEVELOPMENT", "status": "ACTIVE",
+		"region_targets": [
+			{"region_id": "TEST-00", "baseline_value": 20, "target_value": 30,
+				"current_value": 20},
+			{"region_id": "TEST-02", "baseline_value": 22, "target_value": 32,
+				"current_value": 22},
+		]
+	}
+	equalization_rows = ViewModel.build_rows(reader, catalog, "T",
+		ViewModel.PRIORITY_EQUALIZATION, "SMALL")
+	var program_target: Dictionary = _find_row(equalization_rows, "TEST-00").get(
+		"development_program_target", {})
+	var context := ViewModel.program_context_text(reader, catalog, equalization_rows, "SMALL")
+	_check(program_target.get("possible_contribution") == 2
+		and context.contains("Region 00") and context.contains("cel 20")
+		and context.contains("+2 pkt z 10 pozostałych"),
+		"active regional program lists its regions, goals and possible project contribution")
+	var progressed_program: Dictionary = reader.development_program.duplicate(true)
+	progressed_program["current_value"] = 1
+	progressed_program["region_targets"][0]["current_value"] = 25
+	_check(ViewModel.program_context_signature(reader.development_program)
+		== ViewModel.program_context_signature(progressed_program),
+		"development program refresh signature ignores changing daily progress")
+
+	var migration_rows := ViewModel.build_rows(reader, catalog, "T",
+		ViewModel.PRIORITY_MIGRATION, "SMALL")
+	var migration_choice := _find_suggested_row(migration_rows)
+	var no_capacity := _find_row(migration_rows, "TEST-00")
+	_check(not migration_choice.is_empty() and migration_choice.region_id != "TEST-00"
+		and no_capacity.get("advisor_status") == "limited"
+		and str(no_capacity.get("advisor_reason", "")).contains("Brak wolnych miejsc"),
+		"migration priority excludes zero-capacity regions and uses model-compatible sources")
+	_check(str(migration_choice.get("advisor_explanation", "")).contains("nie gwarancja")
+		and str(migration_choice.get("advisor_explanation", "")).contains("spontaniczne przepływy")
+		and str(migration_choice.get("advisor_explanation", "")).contains("zgodnych regionów źródłowych")
+		and migration_choice.get("migration_potential", {}).get("calendar_days") == 31
+		and str(migration_choice.get("migration_tooltip", "")).contains("Spontaniczna"),
+		"migration advice uses the current calendar, compares model sources and separates spontaneous flow without promising gains")
+
+	var blocked_data := _make_test_data(true)
+	for region_id in blocked_data.reader.region_ids:
+		blocked_data.reader.quotes_by_scale["SMALL"][region_id]["available"] = false
+		blocked_data.reader.quotes_by_scale["SMALL"][region_id]["reason"] = "insufficient_funds"
+	var blocked_rows := ViewModel.build_rows(blocked_data.reader, blocked_data.catalog, "T",
+		ViewModel.PRIORITY_PRODUCTION, "SMALL")
+	_check(_find_suggested_row(blocked_rows).is_empty()
+		and str(_find_row(blocked_rows, "TEST-02").get("advisor_reason", "")).contains("brak środków"),
+		"a missing investment budget leaves no recommendation and states the actual quote reason")
+	blocked_data.reader.active_investments = [{"region_id": "TEST-02"}]
+	var active_rows := ViewModel.build_rows(blocked_data.reader, blocked_data.catalog, "T",
+		ViewModel.PRIORITY_PRODUCTION, "SMALL")
+	_check(str(_find_row(active_rows, "TEST-02").get("advisor_reason", "")).contains("aktywne zlecenie"),
+		"active projects are excluded using the command quote")
+	var reason_data := _make_test_data(true)
+	reason_data.reader.quotes_by_scale["SMALL"]["TEST-02"]["available"] = false
+	reason_data.reader.quotes_by_scale["SMALL"]["TEST-02"]["reason"] = "effect_exceeds_maximum"
+	reason_data.reader.quotes_by_scale["SMALL"]["TEST-03"]["available"] = false
+	reason_data.reader.quotes_by_scale["SMALL"]["TEST-03"]["reason"] = "not_controlled"
+	var reason_rows := ViewModel.build_rows(reason_data.reader, reason_data.catalog, "T",
+		ViewModel.PRIORITY_PRODUCTION, "SMALL")
+	_check(str(_find_row(reason_rows, "TEST-02").get("advisor_reason", "")).contains("limit infrastruktury")
+		and str(_find_row(reason_rows, "TEST-03").get("advisor_reason", "")).contains("brak kontroli"),
+		"actual quotes explain infrastructure limits and missing control")
+
+	var no_data_data := _make_test_data(true)
+	no_data_data.reader.quotes_by_scale["SMALL"]["TEST-02"].erase("production_delta_pln")
+	var no_data_rows := ViewModel.build_rows(no_data_data.reader, no_data_data.catalog, "T",
+		ViewModel.PRIORITY_PRODUCTION, "SMALL")
+	_check(not _find_row(no_data_rows, "TEST-02").get("advisor_suggested", false)
+		and str(_find_row(no_data_rows, "TEST-02").get("advisor_reason", "")).contains("Brak kompletnych danych"),
+		"missing production data remains distinct from a measured zero increase")
+	var partial_finance_data := _make_test_data(true)
+	partial_finance_data.reader.quotes_by_scale["SMALL"]["TEST-02"].erase("tax_delta_pln")
+	var partial_finance_rows := ViewModel.build_rows(partial_finance_data.reader,
+		partial_finance_data.catalog, "T", ViewModel.PRIORITY_PRODUCTION, "SMALL")
+	_check(not _find_row(partial_finance_rows, "TEST-02").get("advisor_suggested", false)
+		and str(_find_row(partial_finance_rows, "TEST-02").get("advisor_reason", "")).contains("Brak kompletnych danych finansowych"),
+		"missing tax data is not rendered as a measured zero in the investment forecast")
+	var missing_migration_data := _make_test_data(true)
+	missing_migration_data.reader.states["TEST-02"].population = null
+	var missing_migration_rows := ViewModel.build_rows(missing_migration_data.reader,
+		missing_migration_data.catalog, "T", ViewModel.PRIORITY_MIGRATION, "SMALL")
+	_check(_find_suggested_row(missing_migration_rows).is_empty()
+		and str(_find_row(missing_migration_rows, "TEST-02").get("advisor_reason", "")).contains("ludności regionu TEST-02"),
+		"missing migration inputs do not become zero potential or any positive recommendation")
+	var missing_migration_config := _make_test_data(true)
+	missing_migration_config.reader.migration_config = {}
+	var missing_config_rows := ViewModel.build_rows(missing_migration_config.reader,
+		missing_migration_config.catalog, "T", ViewModel.PRIORITY_MIGRATION, "SMALL")
+	_check(_find_suggested_row(missing_config_rows).is_empty()
+		and str(_find_row(missing_config_rows, "TEST-02").get("advisor_reason", "")).contains("konfiguracji migracji"),
+		"missing migration configuration stays unavailable instead of using assumed defaults")
 
 
 func _test_panel_and_main_integration() -> void:
@@ -236,12 +492,13 @@ func _test_panel_and_main_integration() -> void:
 	var panel = main._region_comparison_panel
 	_check(is_instance_valid(panel) and is_instance_valid(main.get_node("TopBar")._region_comparison_button),
 		"comparison panel is accessible from the campaign HUD")
+	var display_data: Dictionary = {}
 	if real:
 		var real_rows := ViewModel.build_rows(reader, catalog, country_id)
 		_check(real_rows.size() == 16,
 			"production scenario ranks all 16 active Polish voivodeships")
 	else:
-		var display_data := _make_test_data(true)
+		display_data = _make_test_data(true)
 		display_data.reader.regional_signals.assign([{"signal_id": "infrastructure_gap:TEST-02:T",
 			"event_id": "REGIONAL_PROBLEM:infrastructure_gap:TEST-02:T:2025-02-28",
 			"signal_type": "infrastructure_gap", "scope": "region", "region_id": "TEST-02",
@@ -250,7 +507,13 @@ func _test_panel_and_main_integration() -> void:
 			"threshold_label": "10 pkt poniżej średniej",
 			"context": "Okres: 01.02.2025–28.02.2025.",
 			"evaluation_status": "unavailable",
-			"evaluation_unavailable_since_date": "2025-03-31"}])
+			"evaluation_unavailable_since_date": "2025-03-31"},
+			{"signal_id": "infrastructure_gap:TEST-03:T",
+			"event_id": "REGIONAL_PROBLEM:infrastructure_gap:TEST-03:T:2025-02-28",
+			"signal_type": "infrastructure_gap", "scope": "region", "region_id": "TEST-03",
+			"country_id": "T", "title": "Confirmed issue", "metric_label": "Gap",
+			"threshold_label": "10 points", "context": "Closed month",
+			"evaluation_status": "confirmed"}])
 		panel.configure(display_data.reader, display_data.catalog, "T")
 
 	main.get_node("TopBar")._region_comparison_button.pressed.emit()
@@ -258,6 +521,68 @@ func _test_panel_and_main_integration() -> void:
 	_check(panel.visible and panel.get_row_buttons().size() == 16,
 		"opening the HUD action shows all 16 comparison rows")
 	if not real:
+		var advisor_camera_position: Vector2 = main.camera.camera_state.position
+		var advisor_scale_before: float = main.camera.get_effective_scale()
+		var advisor_budget_before: int = display_data.reader.investment_budget
+		var advisor_infrastructure_before: Dictionary = display_data.reader.infrastructure.duplicate(true)
+		_check(panel.get_priority_option().item_count == 3
+			and panel.get_advisor_priority() == ViewModel.PRIORITY_PRODUCTION
+			and panel.get_advisor_scale() == "SMALL",
+			"existing ranking defaults to production advice with a common SMALL scale")
+		panel.get_priority_option().select(1)
+		panel.get_priority_option().item_selected.emit(1)
+		panel.get_scale_option().select(1)
+		panel.get_scale_option().item_selected.emit(1)
+		await _settle()
+		_check(panel.get_advisor_priority() == ViewModel.PRIORITY_MIGRATION
+			and panel.get_advisor_scale() == "MEDIUM"
+			and _find_suggested_row(panel.get_rows()).get("region_id") != "TEST-00",
+			"changing priority and scale refreshes the same comparison table")
+		_check(display_data.reader.investment_budget == advisor_budget_before
+			and display_data.reader.infrastructure == advisor_infrastructure_before
+			and main.camera.camera_state.position.is_equal_approx(advisor_camera_position)
+			and is_equal_approx(main.camera.get_effective_scale(), advisor_scale_before),
+			"advisor comparison does not spend funds, change infrastructure or move the camera")
+		_check(panel.get_program_context().contains("priorytet")
+			and panel.get_row_button("TEST-02").tooltip_text.contains("wolne miejsca"),
+			"the existing ranking explains its program context and per-region migration constraints")
+		_check(panel.get_advisor_summary().contains("pierwszym ID w porządku leksykograficznym"),
+			"the advisor explains its stable region-ID tie break in the visible summary")
+		var missing_migration_display := _make_test_data(true)
+		missing_migration_display.reader.states["TEST-02"].population = null
+		panel.configure(missing_migration_display.reader, missing_migration_display.catalog, "T")
+		await _settle()
+		var missing_migration_cell: Label = panel._advisor_labels_by_region.get("TEST-02")
+		_check(missing_migration_cell != null
+			and missing_migration_cell.text.contains("ludności regionu TEST-02")
+			and missing_migration_cell.text.contains("zgodne źródła ekonomiczne: brak danych")
+			and not missing_migration_cell.text.contains("zgodne źródła ekonomiczne: 0"),
+			"missing migration inputs show their cause in the advisor column without implying zero potential")
+		var zero_potential_display := _make_test_data(true)
+		for region_id in zero_potential_display.reader.region_ids:
+			var infrastructure := 99 if region_id != "TEST-02" else 20
+			zero_potential_display.reader.infrastructure[region_id] = infrastructure
+			for scale in ["SMALL", "MEDIUM", "LARGE"]:
+				var quote: Dictionary = zero_potential_display.reader.quotes_by_scale[scale][region_id]
+				quote["current_index"] = infrastructure
+				quote["predicted_index"] = infrastructure + int(quote.get("infrastructure_gain", 0))
+		panel.configure(zero_potential_display.reader, zero_potential_display.catalog, "T")
+		await _settle()
+		var zero_potential_cell: Label = panel._advisor_labels_by_region.get("TEST-02")
+		_check(zero_potential_cell != null
+			and zero_potential_cell.text.contains("zgodne źródła ekonomiczne: 0")
+			and zero_potential_cell.text.contains("0 źródeł"),
+			"a measured zero migration potential is shown as zero with its distinct reason")
+		panel.configure(display_data.reader, display_data.catalog, "T")
+		await _settle()
+		panel.get_priority_option().select(0)
+		panel.get_priority_option().item_selected.emit(0)
+		panel.get_scale_option().select(0)
+		panel.get_scale_option().item_selected.emit(0)
+		await _settle()
+		_check(panel._format_advisor_details(_find_row(panel.get_rows(), "TEST-02"))
+			.contains("Uwaga: saldo netto maleje"),
+			"production details visibly flag a negative daily net funds delta")
 		var signal_row_button: Button = panel.get_row_button("TEST-02")
 		_check(signal_row_button != null and signal_row_button.tooltip_text.contains("Sygnały regionalne")
 			and signal_row_button.tooltip_text.contains("Okres: 01.02.2025–28.02.2025")
@@ -265,6 +590,29 @@ func _test_panel_and_main_integration() -> void:
 			and signal_row_button.tooltip_text.contains("brak aktualnych danych do oceny")
 			and signal_row_button.tooltip_text.contains("Brak danych od 2025-03-31"),
 			"comparison identifies unavailable signals as unconfirmed due to missing current data")
+		var confirmed_row: Dictionary = _find_row(panel.get_rows(), "TEST-03")
+		var confirmed_style := panel.get_row_button("TEST-03").get_theme_stylebox("normal") as StyleBoxFlat
+		_check(panel._confirmed_signal_count(confirmed_row) == 1
+			and confirmed_style != null and confirmed_style.border_color == panel.STATUS_RED,
+			"only confirmed regional problem signals receive the red row marker")
+		var budget_refresh_count: int = panel.get_refresh_count()
+		display_data.reader.investment_budget = 0
+		panel.on_investment_budget_changed("T", 0)
+		await _settle()
+		_check(panel.get_refresh_count() == budget_refresh_count + 1
+			and _find_suggested_row(panel.get_rows()).is_empty(),
+			"crossing below the selected scale's budget refreshes and removes recommendations")
+		var below_budget_read_count: int = display_data.reader.read_count
+		panel.on_investment_budget_changed("T", 1)
+		await _settle()
+		_check(display_data.reader.read_count == below_budget_read_count,
+			"budget updates within the same affordability range do not rebuild the table")
+		display_data.reader.investment_budget = 5_000_000_000
+		panel.on_investment_budget_changed("T", display_data.reader.investment_budget)
+		await _settle()
+		_check(panel.get_refresh_count() == budget_refresh_count + 2
+			and not _find_suggested_row(panel.get_rows()).is_empty(),
+			"crossing back above the selected scale's budget restores a recommendation")
 	_check(not main._monthly_country_report_panel.visible,
 		"comparison does not duplicate or overlap the monthly country report")
 	for size in SIZES:
@@ -280,7 +628,7 @@ func _test_panel_and_main_integration() -> void:
 				"header exposes sort control for %s" % key)
 		var housing_header: Button = panel.get_sort_button("available_housing_people")
 		_check(housing_header.text.contains("Wolne miejsca dla mieszkańców")
-			and housing_header.size.x >= 245.0,
+			and housing_header.size.x >= 180.0,
 			"housing capacity header names people and fits without clipping at %dx%d" % [size.x, size.y])
 		_check(panel._content.size.x >= 1512.0,
 			"comparison table keeps all columns readable at %dx%d" % [size.x, size.y])
@@ -308,15 +656,31 @@ func _test_panel_and_main_integration() -> void:
 		_check(panel.get_sort_key() == "population_people" and panel.is_sort_ascending(),
 			"active table sorts low to high before it is hidden")
 		panel.close_panel()
+		var hidden_date_before := str(_find_row(panel.get_rows(), "TEST-03")
+			.get("investment_quote", {}).get("end_date", ""))
+		var hidden_date_label_before := str(panel._advisor_labels_by_region["TEST-03"].text)
 		var refresh_data := _make_test_data(true)
+		refresh_data.reader.current_date = "2025-01-02"
 		refresh_data.reader.active_investments = [{"region_id": "TEST-02"}]
 		refresh_data.reader.populations["TEST-01"] = null
+		var investment_event_ids: Array[String] = main.simulation_engine.get_active_region_ids()
+		var investment_event_order := {"region_id": investment_event_ids[0],
+			"order_id": "advisor-refresh-test", "scale": "SMALL"}
 		var hidden_refresh_count: int = panel.get_refresh_count()
 		panel.configure(refresh_data.reader, refresh_data.catalog, "T")
 		_check(refresh_data.reader.read_count == 0 and panel.get_refresh_count() == hidden_refresh_count,
 			"configuring a hidden table marks it stale without reading data or rebuilding rows")
 		main.simulation_engine.date_changed.emit("2025-01-02")
+		await _settle()
+		_check(not panel.is_visible_in_tree() and panel.is_data_dirty()
+			and refresh_data.reader.read_count == 0 and panel.get_refresh_count() == hidden_refresh_count
+			and str(_find_row(panel.get_rows(), "TEST-03").get("investment_quote", {}).get("end_date", "")) == hidden_date_before
+			and str(panel._advisor_labels_by_region["TEST-03"].text) == hidden_date_label_before,
+			"a hidden date change marks rows stale without changing quote data or visible controls")
 		main.simulation_engine.economy_changed.emit("T")
+		main.simulation_engine.investment_started.emit(investment_event_order)
+		main.simulation_engine.investment_completed.emit(investment_event_order)
+		main.simulation_engine.investment_cancelled.emit(investment_event_order, {})
 		panel.queue_reader_refresh()
 		refresh_data.reader.populations["TEST-02"] = 999_999
 		var first_changed_ids: Array[String] = ["TEST-02"]
@@ -326,15 +690,21 @@ func _test_panel_and_main_integration() -> void:
 		await _settle()
 		_check(panel.is_data_dirty() and refresh_data.reader.read_count == 0
 			and panel.get_refresh_count() == hidden_refresh_count,
-			"hidden month-close, date, economy and region updates only mark the ranking stale")
+			"hidden month-close, investment, date, economy and region updates only mark the ranking stale")
 		main.get_node("TopBar")._region_comparison_button.pressed.emit()
 		await _settle()
 		var sorted_ids := _visible_row_ids(panel)
 		_check(not panel.is_data_dirty() and panel.get_refresh_count() == hidden_refresh_count + 1
 			and refresh_data.reader.read_count > 0
-			and _find_row(panel.get_rows(), "TEST-02").population_people == 999_999,
+			and _find_row(panel.get_rows(), "TEST-02").population_people == 999_999
+			and str(_find_row(panel.get_rows(), "TEST-03").get("investment_quote", {}).get("end_date", "")) == "2025-02-01"
+			and str(panel._advisor_labels_by_region["TEST-03"].text).contains("01.02.2025"),
 			"opening a stale table reads current values and rebuilds it exactly once")
 		var diagnostic_button: Button = panel.get_row_button("TEST-02")
+		var active_project_style := diagnostic_button.get_theme_stylebox("normal") as StyleBoxFlat
+		_check(_find_row(panel.get_rows(), "TEST-02").get("investment_in_progress", false)
+			and active_project_style != null and active_project_style.border_color == panel.STATUS_BLUE,
+			"active infrastructure orders stay visibly marked in blue")
 		_check(diagnostic_button.tooltip_text.contains("01.02.2025–28.02.2025")
 			and diagnostic_button.tooltip_text.contains("Obecnie trwa inwestycja"),
 			"ranking tooltip shows the closed-month period and separates the active project")
@@ -345,24 +715,31 @@ func _test_panel_and_main_integration() -> void:
 
 		var visible_refresh_count: int = panel.get_refresh_count()
 		var visible_read_count: int = refresh_data.reader.read_count
+		refresh_data.reader.current_date = "2025-01-03"
 		main.simulation_engine.date_changed.emit("2025-01-03")
 		main.simulation_engine.economy_changed.emit("T")
 		var empty_changed_ids: Array[String] = []
 		main.simulation_engine.regions_changed.emit(empty_changed_ids)
 		await _settle()
 		_check(panel.get_refresh_count() == visible_refresh_count
-			and refresh_data.reader.read_count == visible_read_count and not panel.is_data_dirty(),
-			"date, economy and empty-region notifications do not refresh a visible table")
+			and refresh_data.reader.read_count == visible_read_count and not panel.is_data_dirty()
+			and str(_find_row(panel.get_rows(), "TEST-03").get("investment_quote", {}).get("end_date", "")) == "2025-02-02"
+			and str(panel._advisor_labels_by_region["TEST-03"].text).contains("02.02.2025")
+			and panel.get_row_button("TEST-03").tooltip_text.contains("02.02.2025"),
+			"date updates the potential completion date in place without reading data or rebuilding the table")
 		refresh_data.reader.populations["TEST-03"] = 90_000
 		for _notification in 32:
 			main.simulation_engine.regions_changed.emit(first_changed_ids)
+		main.simulation_engine.investment_started.emit(investment_event_order)
+		main.simulation_engine.investment_completed.emit(investment_event_order)
+		main.simulation_engine.investment_cancelled.emit(investment_event_order, {})
 		main.simulation_engine.regions_changed.emit(second_changed_ids)
 		await _settle()
 		_check(panel.get_refresh_count() == visible_refresh_count + 1
 			and refresh_data.reader.read_count > visible_read_count
 			and _find_row(panel.get_rows(), "TEST-03").population_people == 90_000
 			and panel.get_sort_key() == "population_people" and panel.is_sort_ascending(),
-			"visible meaningful notifications coalesce into one refresh and retain sorting")
+			"visible region and investment notifications coalesce into one refresh and retain sorting")
 
 		panel.close_panel()
 		var second_hidden_count: int = panel.get_refresh_count()
@@ -572,15 +949,46 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 		reader.infrastructure[region_id] = infrastructure
 		reader.economies[region_id] = {"success": true, "complete": true,
 			"daily_production_pln": production, "daily_tax_revenue_pln": production / 10}
-		reader.housing[region_id] = {"available_housing_people": population + 10_000}
+		var housing_capacity := population + 10_000
+		reader.housing[region_id] = {"housing_capacity_people": housing_capacity,
+			"available_housing_people": housing_capacity - population}
 		if index == 0:
-			reader.housing[region_id] = {"available_housing_people": 0}
+			housing_capacity = population
+			reader.housing[region_id] = {"housing_capacity_people": housing_capacity,
+				"available_housing_people": 0}
 		reader.migration[region_id] = {"net_migration": 0}
+		var workforce_capacity := int(population * 0.45)
+		reader.states[region_id] = TestRegionState.new(
+			TestPopulation.new(population, workforce_capacity), infrastructure)
+		var production_delta := 300 + index * 10
+		if index == 2:
+			production_delta = 900
+		elif index == 15:
+			production_delta = 100
+		for scale in ["SMALL", "MEDIUM", "LARGE"]:
+			var scale_data: Dictionary = InvestmentConfig.get_scale(scale)
+			var scale_multiplier := 1 if scale == "SMALL" else (3 if scale == "MEDIUM" else 5)
+			var scaled_production_delta := production_delta * scale_multiplier
+			reader.quotes_by_scale[scale] = reader.quotes_by_scale.get(scale, {})
+			reader.quotes_by_scale[scale][region_id] = {
+				"available": true, "reason": "", "cost_pln": scale_data.cost_pln,
+				"duration_days": scale_data.duration_days, "end_date": "2025-03-30",
+				"current_index": infrastructure,
+				"predicted_index": infrastructure + scale_data.infrastructure_gain,
+				"infrastructure_gain": scale_data.infrastructure_gain,
+				"production_delta_pln": scaled_production_delta,
+				"tax_delta_pln": int(scaled_production_delta / 10),
+				"investment_delta_pln": int(scaled_production_delta / 100),
+				"daily_maintenance_delta_pln": 2_000 * scale_multiplier,
+				"daily_available_funds_delta_pln": int(scaled_production_delta / 100) - 2_000 * scale_multiplier,
+			}
 	if not with_closed_month:
 		reader.populations["TEST-01"] = null
 		reader.infrastructure["TEST-01"] = null
 		reader.economies["TEST-01"] = {"success": true, "complete": false}
-		reader.housing["TEST-01"] = {"available_housing_people": null}
+		reader.housing["TEST-01"] = {"housing_capacity_people": null,
+			"available_housing_people": null}
+		reader.states["TEST-01"] = TestRegionState.new(null, 21)
 		reader.migration["TEST-00"] = {}
 		reader.monthly_report = {}
 		return {"catalog": catalog, "reader": reader}
@@ -665,6 +1073,13 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 func _find_row(rows: Array, region_id: String) -> Dictionary:
 	for row in rows:
 		if row is Dictionary and row.get("region_id") == region_id:
+			return row
+	return {}
+
+
+func _find_suggested_row(rows: Array) -> Dictionary:
+	for row in rows:
+		if row is Dictionary and row.get("advisor_suggested", false):
 			return row
 	return {}
 

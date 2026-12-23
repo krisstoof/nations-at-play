@@ -1435,6 +1435,10 @@ func get_region_demography(region_id: String) -> Dictionary:
 		"last_migration": get_last_region_migration(region_id)}
 
 
+func get_migration_config() -> Dictionary:
+	return _migration_config.duplicate(true) if _world != null else {}
+
+
 func get_region_attractiveness(region_id: String):
 	if _world == null:
 		return null

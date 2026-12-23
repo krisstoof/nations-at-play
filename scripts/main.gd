@@ -331,6 +331,18 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine.regions_changed.connect(func(region_ids: Array[String]) -> void:
 		if not region_ids.is_empty():
 			_region_comparison_panel.queue_reader_refresh())
+	simulation_engine.date_changed.connect(func(value: String) -> void:
+		_region_comparison_panel.on_date_changed(value))
+	simulation_engine.investment_started.connect(func(_order: Dictionary) -> void:
+		_region_comparison_panel.queue_reader_refresh())
+	simulation_engine.investment_completed.connect(func(_order: Dictionary) -> void:
+		_region_comparison_panel.queue_reader_refresh())
+	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
+		_region_comparison_panel.queue_reader_refresh())
+	simulation_engine.investment_budget_changed.connect(func(changed_country_id: String, budget: int) -> void:
+		_region_comparison_panel.on_investment_budget_changed(changed_country_id, budget))
+	simulation_engine.development_program_changed.connect(func(program: Dictionary) -> void:
+		_region_comparison_panel.on_development_program_changed(program))
 	simulation_engine.investment_started.connect(func(_order: Dictionary) -> void:
 		_active_investment_panel.queue_reader_refresh())
 	simulation_engine.investment_progressed.connect(func(_order: Dictionary) -> void:
