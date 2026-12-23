@@ -279,7 +279,8 @@ static func is_valid(program: Variant, active_region_ids: Array[String], current
 		return false
 	if program.status == STATUS_SUCCEEDED:
 		return program.end_date <= program.deadline_date \
-			and program.progress_basis_points == FULL_PROGRESS_BASIS_POINTS
+			and program.progress_basis_points == FULL_PROGRESS_BASIS_POINTS \
+			and program.current_value >= program.target_value
 	if program.status == STATUS_EXPIRED:
 		return current_date > program.deadline_date and program.end_date == program.deadline_date \
 			and program.progress_basis_points < FULL_PROGRESS_BASIS_POINTS
@@ -302,16 +303,27 @@ static func _average_region_progress(region_targets: Array) -> int:
 	if region_targets.is_empty():
 		return 0
 	var total := 0
+	var all_targets_achieved := true
 	for target in region_targets:
 		total += int(target.get("progress_basis_points", 0))
-	return roundi(float(total) / float(region_targets.size()))
+		if int(target.get("current_value", 0)) < int(target.get("target_value", 0)):
+			all_targets_achieved = false
+	if all_targets_achieved:
+		return FULL_PROGRESS_BASIS_POINTS
+	return mini(roundi(float(total) / float(region_targets.size())),
+		FULL_PROGRESS_BASIS_POINTS - 1)
 
 
 static func _progress_basis_points(current: int, baseline: int, target: int) -> int:
-	if target <= baseline:
+	if current >= target:
 		return FULL_PROGRESS_BASIS_POINTS
+	if target <= baseline:
+		return 0
+	if current <= baseline:
+		return 0
 	var ratio := clampf(float(current - baseline) / float(target - baseline), 0.0, 1.0)
-	return clampi(roundi(ratio * FULL_PROGRESS_BASIS_POINTS), 0, FULL_PROGRESS_BASIS_POINTS)
+	return clampi(roundi(ratio * FULL_PROGRESS_BASIS_POINTS), 0,
+		FULL_PROGRESS_BASIS_POINTS - 1)
 
 
 static func _country_production_increase(baseline: int) -> int:

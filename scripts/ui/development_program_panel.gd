@@ -11,6 +11,14 @@ var _feedback := Label.new()
 var _close_button := Button.new()
 var _layout_viewport_size := Vector2.ZERO
 var _layout_ui_scale := 1.0
+var _rendered_mode := ""
+var _rendered_program_id := ""
+var _rendered_program_type := ""
+var _summary_widgets := {}
+var _region_widgets: Array[Label] = []
+var _choice_widgets := {}
+var _rebuild_count := 0
+var _dirty := true
 
 
 func _ready() -> void:
@@ -59,6 +67,7 @@ func configure(engine, catalog) -> void:
 	_catalog = catalog
 	if _engine != null and not _engine.development_program_changed.is_connected(_on_program_changed):
 		_engine.development_program_changed.connect(_on_program_changed)
+	_dirty = true
 	refresh()
 
 
@@ -82,84 +91,86 @@ func close_panel() -> void:
 func refresh() -> void:
 	if _body == null or _engine == null:
 		return
-	for child in _body.get_children():
-		_body.remove_child(child)
-		child.queue_free()
+	if not visible:
+		_dirty = true
+		return
 	var program: Dictionary = _engine.get_development_program()
-	if program.is_empty():
-		_add_intro("Nie musisz wybierać programu. Możesz rozpocząć jeden dobrowolny cel na najbliższe 24 miesiące.")
-	else:
-		_add_program_summary(program)
-	if program.get("status", "") != DevelopmentProgram.STATUS_ACTIVE:
-		_add_heading("Dostępne programy")
-		_add_program_choices()
-	_feedback.text = ""
-	if visible:
-		_apply_viewport_layout()
+	var mode := "intro" if program.is_empty() else ("active" \
+		if program.get("status", "") == DevelopmentProgram.STATUS_ACTIVE else "terminal")
+	var program_id := str(program.get("program_id", ""))
+	var program_type := str(program.get("type", ""))
+	if mode != _rendered_mode or program_id != _rendered_program_id \
+			or program_type != _rendered_program_type:
+		_rebuild_content(program, mode)
+		_rendered_mode = mode
+		_rendered_program_id = program_id
+		_rendered_program_type = program_type
+		_feedback.text = ""
+		_rebuild_count += 1
+	_update_content(program, mode)
+	_dirty = false
+	_apply_viewport_layout()
 
 
 func refresh_for_date() -> void:
-	if visible:
-		refresh()
+	refresh()
 
 
-func _add_program_summary(program: Dictionary) -> void:
-	_add_heading(DevelopmentProgram.template_name(str(program.get("type", ""))))
-	var status: String = str(program.get("status", ""))
-	var status_label := Label.new()
-	status_label.text = "Status: %s" % _status_name(status)
-	status_label.theme_type_variation = &"Secondary"
-	_body.add_child(status_label)
-	_add_text("Start: %s · termin: %s" % [
-		DateFormat.format_date(str(program.get("start_date", ""))),
-		DateFormat.format_date(str(program.get("deadline_date", "")))])
-	if status == DevelopmentProgram.STATUS_ACTIVE:
-		var remaining := DevelopmentProgram.remaining_days(program, _engine.get_current_date())
-		_add_text("Pozostało %d dni czasu gry" % remaining)
+func _rebuild_content(program: Dictionary, mode: String) -> void:
+	for child in _body.get_children():
+		_body.remove_child(child)
+		child.queue_free()
+	_summary_widgets.clear()
+	_region_widgets.clear()
+	_choice_widgets.clear()
+	if mode == "intro":
+		_summary_widgets["intro"] = _add_text(
+			"Nie musisz wybierać programu. Możesz rozpocząć jeden dobrowolny cel na najbliższe 24 miesiące.")
 	else:
-		_add_text("Zakończono: %s" % DateFormat.format_date(str(program.get("end_date", ""))))
-	var progress: int = int(program.get("progress_basis_points", 0))
-	_add_text("Postęp: %.2f%%" % (float(progress) / 100.0))
+		_build_program_summary(program, mode)
+	if mode != "active":
+		_add_heading("Dostępne programy")
+		_build_program_choices()
+
+
+func _build_program_summary(program: Dictionary, mode: String) -> void:
+	_summary_widgets["title"] = _add_heading(DevelopmentProgram.template_name(
+		str(program.get("type", ""))))
+	var status_label := _add_text("")
+	status_label.theme_type_variation = &"Secondary"
+	_summary_widgets["status"] = status_label
+	_summary_widgets["dates"] = _add_text("")
+	_summary_widgets["time"] = _add_text("")
+	_summary_widgets["progress"] = _add_text("")
 	var bar := ProgressBar.new()
 	bar.max_value = DevelopmentProgram.FULL_PROGRESS_BASIS_POINTS
-	bar.value = progress
 	bar.show_percentage = false
 	_body.add_child(bar)
+	_summary_widgets["progress_bar"] = bar
 	match program.get("type", ""):
 		DevelopmentProgram.TYPE_COUNTRY_PRODUCTION:
-			_add_text("Produkcja modelowa: %s PLN/dzień · cel: %s PLN/dzień" % [
-				_number(program.get("current_value", 0)),
-				_number(program.get("target_value", 0))])
-			_add_text("Baza przy wyborze: %s PLN/dzień" % _number(program.get("baseline_value", 0)))
+			_summary_widgets["production"] = _add_text("")
+			_summary_widgets["baseline"] = _add_text("")
 		DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT:
 			_add_text("Średnia postępu to średnia trzech osobnych, znormalizowanych celów infrastruktury.")
-			for target in program.get("region_targets", []):
-				if not target is Dictionary:
-					continue
-				var region_id: String = str(target.get("region_id", ""))
-				var region = _catalog.get_region(region_id) if _catalog != null else null
-				var region_name: String = region.name if region != null else region_id
-				_add_text("%s: %d → %d punktów · obecnie %d · %.2f%%" % [
-					region_name, int(target.get("baseline_value", 0)),
-					int(target.get("target_value", 0)), int(target.get("current_value", 0)),
-					float(target.get("progress_basis_points", 0)) / 100.0])
+			for _target in program.get("region_targets", []):
+				_region_widgets.append(_add_text(""))
 		DevelopmentProgram.TYPE_POSITIVE_MONTHLY_NET:
-			_add_text("Kolejne miesiące z wynikiem netto ≥ 0: %d z %d" % [
-				int(program.get("consecutive_months", 0)), DevelopmentProgram.MONTHLY_NET_TARGET])
-			var last_counted: String = str(program.get("last_counted_month_end_date", ""))
-			if not last_counted.is_empty():
-				_add_text("Ostatnio rozliczono miesiąc kończący się %s" % DateFormat.format_date(last_counted))
-	if status == DevelopmentProgram.STATUS_ACTIVE:
+			_summary_widgets["monthly_goal"] = _add_text("")
+			var last_month := _add_text("")
+			last_month.visible = false
+			_summary_widgets["last_month"] = last_month
+	if mode == "active":
 		var cancel_button := Button.new()
 		cancel_button.name = "CancelDevelopmentProgram"
 		cancel_button.text = "Anuluj program"
 		cancel_button.pressed.connect(_cancel_program.bind(str(program.get("program_id", ""))))
 		_body.add_child(cancel_button)
 	else:
-		_add_text(_result_text(status))
+		_summary_widgets["result"] = _add_text("")
 
 
-func _add_program_choices() -> void:
+func _build_program_choices() -> void:
 	for program_type in DevelopmentProgram.template_types():
 		var card := VBoxContainer.new()
 		card.add_theme_constant_override("separation", 5)
@@ -172,19 +183,80 @@ func _add_program_choices() -> void:
 		description.text = DevelopmentProgram.template_description(program_type)
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.add_child(description)
-		var quote: Dictionary = _engine.quote_development_program({
-			"type": "start_development_program", "program_type": program_type})
 		var details := Label.new()
 		details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		details.theme_type_variation = &"Secondary"
-		details.text = _quote_text(program_type, quote)
 		card.add_child(details)
 		var choose := Button.new()
 		choose.name = "StartDevelopmentProgram_" + program_type
 		choose.text = "Wybierz program"
-		choose.disabled = not quote.get("available", false)
 		choose.pressed.connect(_start_program.bind(program_type))
 		card.add_child(choose)
+		_choice_widgets[program_type] = {"details": details, "button": choose}
+
+
+func _update_content(program: Dictionary, mode: String) -> void:
+	if not program.is_empty():
+		_update_program_summary(program, mode)
+	if mode != "active":
+		_update_program_choices()
+
+
+func _update_program_summary(program: Dictionary, mode: String) -> void:
+	var status: String = str(program.get("status", ""))
+	_summary_widgets.title.text = DevelopmentProgram.template_name(str(program.get("type", "")))
+	_summary_widgets.status.text = "Status: %s" % _status_name(status)
+	_summary_widgets.dates.text = "Start: %s · termin: %s" % [
+		DateFormat.format_date(str(program.get("start_date", ""))),
+		DateFormat.format_date(str(program.get("deadline_date", "")))]
+	if mode == "active":
+		_summary_widgets.time.text = "Pozostało %d dni czasu gry" % \
+			DevelopmentProgram.remaining_days(program, _engine.get_current_date())
+	else:
+		_summary_widgets.time.text = "Zakończono: %s" % \
+			DateFormat.format_date(str(program.get("end_date", "")))
+	var progress: int = int(program.get("progress_basis_points", 0))
+	_summary_widgets.progress.text = "Postęp: %.2f%%" % (float(progress) / 100.0)
+	_summary_widgets.progress_bar.value = progress
+	match program.get("type", ""):
+		DevelopmentProgram.TYPE_COUNTRY_PRODUCTION:
+			_summary_widgets.production.text = "Produkcja modelowa: %s PLN/dzień · cel: %s PLN/dzień" % [
+				_number(program.get("current_value", 0)), _number(program.get("target_value", 0))]
+			_summary_widgets.baseline.text = "Baza przy wyborze: %s PLN/dzień" % \
+				_number(program.get("baseline_value", 0))
+		DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT:
+			var targets: Array = program.get("region_targets", [])
+			for index in mini(_region_widgets.size(), targets.size()):
+				var target: Dictionary = targets[index]
+				var region_id: String = str(target.get("region_id", ""))
+				var region = _catalog.get_region(region_id) if _catalog != null else null
+				var region_name: String = region.name if region != null else region_id
+				_region_widgets[index].text = "%s: %d → %d punktów · obecnie %d · %.2f%%" % [
+					region_name, int(target.get("baseline_value", 0)),
+					int(target.get("target_value", 0)), int(target.get("current_value", 0)),
+					float(target.get("progress_basis_points", 0)) / 100.0]
+		DevelopmentProgram.TYPE_POSITIVE_MONTHLY_NET:
+			_summary_widgets.monthly_goal.text = "Kolejne miesiące z wynikiem netto ≥ 0: %d z %d" % [
+				int(program.get("consecutive_months", 0)), DevelopmentProgram.MONTHLY_NET_TARGET]
+			var last_counted: String = str(program.get("last_counted_month_end_date", ""))
+			var last_month: Label = _summary_widgets.last_month
+			last_month.visible = not last_counted.is_empty()
+			if last_month.visible:
+				last_month.text = "Ostatnio rozliczono miesiąc kończący się %s" % \
+					DateFormat.format_date(last_counted)
+	if mode == "terminal":
+		_summary_widgets.result.text = _result_text(status)
+
+
+func _update_program_choices() -> void:
+	for program_type in _choice_widgets:
+		var quote: Dictionary = _engine.quote_development_program({
+			"type": "start_development_program", "program_type": program_type})
+		var widgets: Dictionary = _choice_widgets[program_type]
+		var details: Label = widgets.details
+		var choose: Button = widgets.button
+		details.text = _quote_text(program_type, quote)
+		choose.disabled = not quote.get("available", false)
 
 
 func _quote_text(program_type: String, quote: Dictionary) -> String:
@@ -220,23 +292,25 @@ func _cancel_program(program_id: String) -> void:
 		if result.get("success", false) else "Nie udało się anulować programu."
 
 
-func _add_heading(value: String) -> void:
+func _add_heading(value: String) -> Label:
 	var label := Label.new()
 	label.text = value
 	label.theme_type_variation = &"Heading"
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body.add_child(label)
+	return label
 
 
 func _add_intro(value: String) -> void:
 	_add_text(value)
 
 
-func _add_text(value: String) -> void:
+func _add_text(value: String) -> Label:
 	var label := Label.new()
 	label.text = value
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body.add_child(label)
+	return label
 
 
 func _number(value: Variant) -> String:
@@ -273,6 +347,8 @@ func _unavailable_reason(reason: String) -> String:
 			return "Najpierw zakończ albo anuluj aktywny program."
 		"country_production_unavailable":
 			return "Brak kompletnych danych produkcji krajowej do wyznaczenia bazy."
+		"country_production_target_unreachable":
+			return "Nawet przy maksymalnym poziomie infrastruktury modelowana produkcja nie osiągnie celu."
 		"regional_data_unavailable":
 			return "Potrzeba co najmniej trzech kontrolowanych regionów z danymi infrastruktury."
 		"all_regions_at_maximum":

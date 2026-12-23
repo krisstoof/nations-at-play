@@ -88,6 +88,16 @@ func _run() -> void:
 	_check(national_quote.available
 		and national_quote.target_value > national_quote.baseline_value
 		and national_quote.unit == "PLN/day", "national production quote uses a complete modelled baseline")
+	var maxed_infrastructure := {}
+	for index in 16:
+		maxed_infrastructure["R%02d" % index] = 100
+	var maxed_fixture := _make_fixture("2025-01-01", 1, maxed_infrastructure)
+	var unreachable_quote: Dictionary = maxed_fixture.engine.quote_development_program({
+		"type": "start_development_program",
+		"program_type": DevelopmentProgram.TYPE_COUNTRY_PRODUCTION})
+	_check(not unreachable_quote.available
+		and unreachable_quote.reason == "country_production_target_unreachable",
+		"country production objective is unavailable when max infrastructure cannot reach its target")
 	var national_budget_before: int = national_engine.get_investment_budget("PL")
 	var national_finances_before: Dictionary = national_engine.get_current_month_finances("PL")
 	var national_started := _start(national_engine, DevelopmentProgram.TYPE_COUNTRY_PRODUCTION)
@@ -248,6 +258,35 @@ func _run() -> void:
 	_check(expired.status == DevelopmentProgram.STATUS_EXPIRED
 		and expired.end_date == expired.deadline_date,
 		"program expires exactly after the 24-month deadline")
+	var near_expiry := DevelopmentProgram.create("development-program-00000001",
+		DevelopmentProgram.TYPE_COUNTRY_PRODUCTION, "2025-01-01", 1_000_000, 1_100_000)
+	near_expiry = DevelopmentProgram.update_day(near_expiry, near_expiry.deadline_date, 1_099_999)
+	_check(near_expiry.status == DevelopmentProgram.STATUS_ACTIVE
+		and near_expiry.progress_basis_points == DevelopmentProgram.FULL_PROGRESS_BASIS_POINTS - 1,
+		"a production goal just short of its target remains below 100% on the deadline")
+	var near_expired := DevelopmentProgram.update_day(near_expiry, "2027-01-02", 1_100_000)
+	_check(near_expired.status == DevelopmentProgram.STATUS_EXPIRED
+		and near_expired.progress_basis_points == DevelopmentProgram.FULL_PROGRESS_BASIS_POINTS - 1,
+		"an unachieved near-complete goal expires below 100% even when late data meets the target")
+	var partial_regional_goal := DevelopmentProgram.create("development-program-00000001",
+		DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT, "2025-01-01", 0, 10000, [
+			{"region_id": "R00", "baseline_value": 0, "target_value": 10},
+			{"region_id": "R01", "baseline_value": 0, "target_value": 10},
+			{"region_id": "R02", "baseline_value": 0, "target_value": 10}])
+	partial_regional_goal = DevelopmentProgram.update_day(partial_regional_goal,
+		"2025-01-02", null, {"R00": 10, "R01": 10, "R02": 9})
+	_check(partial_regional_goal.status == DevelopmentProgram.STATUS_ACTIVE
+		and partial_regional_goal.progress_basis_points < DevelopmentProgram.FULL_PROGRESS_BASIS_POINTS,
+		"regional average remains below 100% while one frozen region target is incomplete")
+	var near_expiry_save: Dictionary = expiry_engine.export_save_state()
+	near_expiry_save.development_program = near_expired
+	near_expiry_save.development_program_sequence = 1
+	var near_expiry_restore = _restore_engine(expiry_fixture.catalog, expiry_fixture.config,
+		near_expiry_save)
+	_check(near_expiry_restore.get_development_program() == near_expired
+		and near_expiry_restore.get_development_program().progress_basis_points
+			== DevelopmentProgram.FULL_PROGRESS_BASIS_POINTS - 1,
+		"a near-100% expired result survives save and load")
 	_check(expiry_engine.execute_command({"type": "start_infrastructure_investment",
 		"region_id": "R00", "scale": "LARGE"}).success,
 		"economy can change after the program expires")

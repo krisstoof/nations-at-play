@@ -1227,6 +1227,39 @@ func get_country_economy(country_id: String,
 	return result
 
 
+func _get_country_max_infrastructure_production() -> Dictionary:
+	var result := {"success": _world != null, "complete": _world != null,
+		"daily_production_pln": 0, "error": ""}
+	if _world == null:
+		result.error = "world_unavailable"
+		return result
+	for id in _world.get_active_region_ids():
+		var state: RegionState = _world.get_region_state(id)
+		if state == null:
+			result.success = false
+			result.error = "region_state_unavailable"
+			return result
+		var economy := Economy.calculate(
+			state.population.total_population if state.population != null else null,
+			100, _economy_config)
+		if not economy.get("success", false):
+			result.success = false
+			result.complete = false
+			result.error = economy.get("error", "calculation_failed")
+			return result
+		if not economy.get("complete", false):
+			result.complete = false
+			continue
+		var addition := _checked_add(result.daily_production_pln,
+			int(economy.get("daily_production_pln", 0)))
+		if not addition.success:
+			result.success = false
+			result.error = "overflow"
+			return result
+		result.daily_production_pln = addition.value
+	return result
+
+
 func _checked_add(left: int, right: int) -> Dictionary:
 	if right > 0 and left > 9223372036854775807 - right:
 		return {"success": false, "value": 0}
@@ -1657,6 +1690,15 @@ func quote_development_program(command: Dictionary) -> Dictionary:
 		var target := DevelopmentProgram.country_production_target(economy.daily_production_pln)
 		if target <= economy.daily_production_pln:
 			result.reason = "country_production_unavailable"
+			return result
+		var maximum_economy := _get_country_max_infrastructure_production()
+		if not maximum_economy.get("success", false) \
+				or not maximum_economy.get("complete", false) \
+				or not maximum_economy.get("daily_production_pln") is int:
+			result.reason = "country_production_unavailable"
+			return result
+		if maximum_economy.daily_production_pln < target:
+			result.reason = "country_production_target_unreachable"
 			return result
 		result.baseline_value = economy.daily_production_pln
 		result.target_value = target
