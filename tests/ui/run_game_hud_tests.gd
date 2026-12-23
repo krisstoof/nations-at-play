@@ -1232,7 +1232,60 @@ func _test_event_journal_scroll(viewport: SubViewport, main, template_report: Di
 		"incoming reports do not force-scroll while the player browses older history")
 	panel.queue_free()
 	await _settle()
+	await _test_same_id_regional_signal_refresh(main, region_id)
 	viewport.size = old_size
+
+
+func _test_same_id_regional_signal_refresh(main, region_id: String) -> void:
+	var panel := EventJournalPanel.new()
+	main.add_child(panel)
+	var signal_id := "negative_net_migration:%s:PL" % region_id
+	var event_id := "REGIONAL_PROBLEM:%s:2025-01-31" % signal_id
+	var signal_record := {"signal_id": signal_id, "event_id": event_id,
+		"signal_type": "negative_net_migration", "scope": "region", "country_id": "PL",
+		"region_id": region_id, "region_name": "Testowy region",
+		"title": "Odpływ netto · Testowy region", "metric_id": "net_migration_people",
+		"metric_label": "Saldo migracji", "metric_value": -20, "threshold": 0,
+		"threshold_label": "saldo < 0 osób", "context": "Odpływ: 20 osób.",
+		"occurrence_date": "2025-01-31", "evaluation_date": "2025-01-31",
+		"period_start_date": "2025-01-01", "period_end_date": "2025-01-31",
+		"condition_change": "started", "evaluation_status": "confirmed"}
+	panel.configure(main.simulation_engine._catalog, [], "PL", [region_id], "2025-01-31",
+		[], [signal_record])
+	panel.open_panel()
+	await _settle()
+	var initial_rebuild_count: int = panel._list_rebuild_count
+	var initial_detail_render_count: int = panel._detail_render_count
+	var updated_signal: Dictionary = signal_record.duplicate(true)
+	updated_signal["context"] = "Odpływ: 24 osoby; napływ: 3 osoby."
+	updated_signal["metric_value"] = -21
+	updated_signal["evaluation_date"] = "2025-02-28"
+	updated_signal["period_start_date"] = "2025-02-01"
+	updated_signal["period_end_date"] = "2025-02-28"
+	updated_signal["condition_change"] = "persisted"
+	panel.set_regional_signals([updated_signal])
+	await _settle()
+	_check(panel._selected_event_id == event_id
+		and _selected_journal_item_index(panel) == 0,
+		"refreshing a selected signal under the same ID preserves journal selection")
+	_check(panel._list_rebuild_count == initial_rebuild_count
+		and panel._list.get_item_tooltip(0).contains(updated_signal.context),
+		"same-ID signal updates refresh the existing tooltip without rebuilding the list")
+	_check(panel._detail_render_count == initial_detail_render_count + 1
+		and panel._impact.text.contains(updated_signal.context)
+		and panel._table_cells[5].text == "-21",
+		"same-ID signal updates refresh selected details and measurements")
+	var unavailable_signal: Dictionary = updated_signal.duplicate(true)
+	unavailable_signal["evaluation_status"] = "unavailable"
+	unavailable_signal["evaluation_unavailable_since_date"] = "2025-03-31"
+	panel.set_regional_signals([unavailable_signal])
+	await _settle()
+	_check(panel._selected_event_id == event_id
+		and panel._details.text.contains("Brak danych od:")
+		and panel._list.get_item_tooltip(0).contains("Brak danych do oceny"),
+		"unavailable evaluation is explained in the selected details and tooltip")
+	panel.queue_free()
+	await _settle()
 
 
 func _make_scroll_reports(template_report: Dictionary, count: int) -> Array[Dictionary]:

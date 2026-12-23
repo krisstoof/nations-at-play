@@ -59,14 +59,17 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 		if not signal_id.is_empty():
 			previous_by_id[signal_id] = signal_record
 	var current_by_id := {}
+	var evaluated_by_id := {}
 	var migration: Variant = month_summary.get("migration", {})
 	var migration_regions: Dictionary = migration.get("regions", {}) \
 		if migration is Dictionary and migration.get("regions") is Dictionary else {}
+	var country_rows: Array[Dictionary] = []
 	var infrastructure_rows: Array[Dictionary] = []
 	var infrastructure_sum := 0
 	for row: Dictionary in region_snapshots:
 		if str(row.get("country_id", "")) != country_id:
 			continue
+		country_rows.append(row)
 		var infrastructure: Variant = row.get("infrastructure_index")
 		if infrastructure is int and infrastructure >= 0 and infrastructure <= 100:
 			infrastructure_rows.append(row)
@@ -79,11 +82,15 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 			continue
 		var region_name := str(row.get("region_name", region_id))
 		var migration_row: Variant = migration_regions.get(region_id)
-		if migration_row is Dictionary and migration_row.get("data_complete", false) \
+		var migration_signal_id := _signal_id(SIGNAL_NEGATIVE_MIGRATION, region_id, country_id)
+		var migration_known: bool = migration_row is Dictionary \
+			and migration_row.get("data_complete", false) \
 				and migration_row.get("net_migration") is int \
 				and migration_row.get("incoming_people") is int \
-				and migration_row.get("outgoing_people") is int \
-				and migration_row.net_migration < config.negative_net_migration_threshold_people:
+				and migration_row.get("outgoing_people") is int
+		if migration_known:
+			evaluated_by_id[migration_signal_id] = true
+		if migration_known and migration_row.net_migration < config.negative_net_migration_threshold_people:
 			var net: int = migration_row.net_migration
 			_add_candidate(current_by_id, SIGNAL_NEGATIVE_MIGRATION, region_id, country_id,
 				region_name, "net_migration_people", "Saldo migracji",
@@ -94,8 +101,11 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 
 		var housing: Variant = row.get("available_housing_people")
 		var attractiveness: Variant = row.get("attractiveness_score")
-		if housing is int and housing >= 0 and attractiveness is int \
-				and housing <= config.no_free_housing_threshold_people:
+		var housing_signal_id := _signal_id(SIGNAL_BLOCKED_HOUSING, region_id, country_id)
+		if housing is int and housing >= 0 \
+				and housing > config.no_free_housing_threshold_people:
+			evaluated_by_id[housing_signal_id] = true
+		if housing is int and housing >= 0 and attractiveness is int:
 			var lower_regions: Array[String] = []
 			for other: Dictionary in infrastructure_rows:
 				var other_id := str(other.get("region_id", ""))
@@ -106,17 +116,35 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 						>= config.minimum_attractiveness_difference:
 					lower_regions.append(str(other.get("region_name", other_id)))
 			lower_regions.sort()
-			if not lower_regions.is_empty():
+			if housing > config.no_free_housing_threshold_people:
+				evaluated_by_id[housing_signal_id] = true
+			elif not lower_regions.is_empty():
+				evaluated_by_id[housing_signal_id] = true
 				_add_candidate(current_by_id, SIGNAL_BLOCKED_HOUSING, region_id, country_id,
 					region_name, "available_housing_people", "Wolna pojemność mieszkaniowa",
 					housing, config.no_free_housing_threshold_people,
 					"Dostępne miejsca: %d. Atrakcyjność: %d pkt; niższa atrakcyjność ma co najmniej jeden znany region (%s). To nie dowodzi, że brak miejsc spowodował odpływ."
 					% [housing, attractiveness, ", ".join(lower_regions)],
 					period_start, period_end, previous_by_id)
+			else:
+				var all_other_attractiveness_known := true
+				for other: Dictionary in country_rows:
+					if str(other.get("region_id", "")) == region_id:
+						continue
+					var other_attractiveness: Variant = other.get("attractiveness_score",
+						other.get("infrastructure_index"))
+					if not other_attractiveness is int:
+						all_other_attractiveness_known = false
+						break
+				if all_other_attractiveness_known:
+					evaluated_by_id[housing_signal_id] = true
 
 		var infrastructure_value: Variant = row.get("infrastructure_index")
 		if average_available and infrastructure_value is int \
 				and infrastructure_value >= 0 and infrastructure_value <= 100:
+			var infrastructure_signal_id := _signal_id(SIGNAL_INFRASTRUCTURE_GAP, region_id,
+				country_id)
+			evaluated_by_id[infrastructure_signal_id] = true
 			var gap_numerator: int = infrastructure_sum - infrastructure_value * infrastructure_rows.size()
 			if gap_numerator >= config.infrastructure_gap_points * infrastructure_rows.size():
 				var gap := float(gap_numerator) / float(infrastructure_rows.size())
@@ -129,6 +157,9 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 					period_start, period_end, previous_by_id)
 
 	var unpaid: Variant = month_summary.get("infrastructure_maintenance_unpaid_pln")
+	var upkeep_signal_id := _signal_id(SIGNAL_UNPAID_MAINTENANCE, "", country_id)
+	if unpaid is int:
+		evaluated_by_id[upkeep_signal_id] = true
 	if unpaid is int and unpaid > config.unpaid_maintenance_threshold_pln:
 		_add_candidate(current_by_id, SIGNAL_UNPAID_MAINTENANCE, "", country_id,
 			str(month_summary.get("country_name", country_id)),
@@ -156,16 +187,31 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 			signal_record["change_date"] = period_end
 			signal_record["event_id"] = "REGIONAL_PROBLEM:%s:%s" % [signal_id, period_end]
 			changes.append(signal_record.duplicate(true))
+		signal_record["evaluation_status"] = "confirmed"
 		active.append(signal_record)
 	for previous_id in previous_by_id:
 		if current_by_id.has(previous_id):
 			continue
+		if not evaluated_by_id.has(previous_id):
+			var unavailable: Dictionary = previous_by_id[previous_id].duplicate(true)
+			if str(unavailable.get("evaluation_status", "confirmed")) != "unavailable":
+				unavailable["evaluation_unavailable_since_date"] = period_end
+			unavailable["evaluation_status"] = "unavailable"
+			unavailable["condition_change"] = "persisted"
+			active.append(unavailable)
+			continue
 		var resolved: Dictionary = previous_by_id[previous_id].duplicate(true)
 		resolved["condition_change"] = "resolved"
+		resolved["evaluation_status"] = "confirmed"
+		resolved["evaluation_date"] = period_end
+		resolved["period_start_date"] = period_start
+		resolved["period_end_date"] = period_end
 		resolved["change_date"] = period_end
 		resolved["transition_period_start_date"] = period_start
 		resolved["transition_period_end_date"] = period_end
 		changes.append(resolved)
+	active.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.get("signal_id", "")) < str(b.get("signal_id", "")))
 	changes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return str(a.get("signal_id", "")) < str(b.get("signal_id", "")))
 	return {"success": true, "active_signals": active, "changes": changes}
@@ -209,6 +255,14 @@ static func is_valid_active_signals(value: Variant, country_id: String,
 				or occurrence_date > evaluation_date or evaluation_date > current_date \
 				or period_start > period_end or period_end > evaluation_date:
 			return false
+		var evaluation_status := str(signal_record.get("evaluation_status", "confirmed"))
+		if not ["confirmed", "unavailable"].has(evaluation_status):
+			return false
+		if evaluation_status == "unavailable":
+			var unavailable_since: Variant = signal_record.get("evaluation_unavailable_since_date")
+			if not unavailable_since is String or not DomainDate.is_valid(unavailable_since) \
+					or unavailable_since < evaluation_date or unavailable_since > current_date:
+				return false
 		if signal_type == SIGNAL_UNPAID_MAINTENANCE:
 			if scope != "country" or not region_id.is_empty():
 				return false
@@ -243,7 +297,8 @@ static func _add_candidate(target: Dictionary, signal_type: String, region_id: S
 		"context": context, "summary": context,
 		"occurrence_date": occurrence_date, "evaluation_date": period_end,
 		"period_start_date": period_start, "period_end_date": period_end,
-		"condition_change": "persisted" if previous_by_id.has(signal_id) else "started"}
+		"condition_change": "persisted" if previous_by_id.has(signal_id) else "started",
+		"evaluation_status": "confirmed"}
 
 
 static func _signal_id(signal_type: String, region_id: String, country_id: String) -> String:

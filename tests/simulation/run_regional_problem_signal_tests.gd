@@ -98,6 +98,53 @@ func _run() -> void:
 	var unknown := SignalMonitor.update(_unknown_snapshots(), unknown_summary, "T", config, [])
 	_check(unknown.success and unknown.active_signals.is_empty(),
 		"missing migration, housing, infrastructure, and upkeep data do not become false problems")
+	var temporarily_unknown := SignalMonitor.update(_unknown_snapshots(),
+		_summary("2025-05-01", "2025-05-31", null, null), "T", config,
+		ongoing.active_signals)
+	_check(temporarily_unknown.success and temporarily_unknown.active_signals.size() == 4
+		and temporarily_unknown.changes.is_empty(),
+		"missing monthly data keeps existing signals active without emitting resolved transitions")
+	var unavailable_migration := _find_signal(temporarily_unknown.active_signals,
+		SignalMonitor.SIGNAL_NEGATIVE_MIGRATION)
+	_check(unavailable_migration.get("event_id") == first_migration.get("event_id")
+		and unavailable_migration.get("evaluation_status") == "unavailable"
+		and unavailable_migration.get("metric_value") == -22
+		and unavailable_migration.get("evaluation_unavailable_since_date") == "2025-05-31",
+		"unknown evaluation preserves the occurrence and last confirmed measurement")
+	var still_unknown := SignalMonitor.update(_unknown_snapshots(),
+		_summary("2025-06-01", "2025-06-30", null, null), "T", config,
+		temporarily_unknown.active_signals)
+	_check(still_unknown.active_signals.size() == 4 and still_unknown.changes.is_empty()
+		and _find_signal(still_unknown.active_signals,
+			SignalMonitor.SIGNAL_NEGATIVE_MIGRATION).get("evaluation_unavailable_since_date")
+			== "2025-05-31",
+		"consecutive missing-data months keep the original unavailable date and deduplicate")
+	_check(SignalMonitor.is_valid_active_signals(temporarily_unknown.active_signals, "T",
+		["R1", "R2", "R3"], "2025-05-31"),
+		"saved active signals accept the unavailable-evaluation status")
+	var data_returned := SignalMonitor.update(snapshots,
+		_summary("2025-07-01", "2025-07-31", -22, 1_800), "T", config,
+		still_unknown.active_signals)
+	var restored_migration := _find_signal(data_returned.active_signals,
+		SignalMonitor.SIGNAL_NEGATIVE_MIGRATION)
+	_check(data_returned.changes.is_empty()
+		and restored_migration.get("event_id") == first_migration.get("event_id")
+		and restored_migration.get("evaluation_status") == "confirmed"
+		and not restored_migration.has("evaluation_unavailable_since_date"),
+		"returning data confirms the same ongoing occurrence without a duplicate start")
+	var unavailable_before_resolution := SignalMonitor.update(_unknown_snapshots(),
+		_summary("2025-08-01", "2025-08-31", null, null), "T", config,
+		data_returned.active_signals)
+	var resolved_after_data_returns := SignalMonitor.update(_snapshots(true),
+		_summary("2025-09-01", "2025-09-30", 0, 0), "T", config,
+		unavailable_before_resolution.active_signals)
+	_check(resolved_after_data_returns.active_signals.is_empty()
+		and resolved_after_data_returns.changes.size() == 4,
+		"a later complete evaluation confirms and emits each resolution exactly once")
+	_check(not SignalMonitor.update(_snapshots(true),
+		_summary("2025-10-01", "2025-10-31", 0, 0), "T", config,
+		resolved_after_data_returns.active_signals).changes.size(),
+		"confirmed resolutions do not repeat in subsequent months")
 
 	_test_month_close_and_save()
 

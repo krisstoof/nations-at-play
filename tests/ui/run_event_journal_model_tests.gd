@@ -118,10 +118,24 @@ func _run() -> void:
 	persistent_signal["period_start_date"] = "2025-02-01"
 	persistent_signal["period_end_date"] = "2025-02-28"
 	persistent_signal["condition_change"] = "persisted"
+	var revision_before_signal_refresh := model.get_revision()
 	_check(model.set_regional_signals([persistent_signal])
 		and model.get_entry_by_event_id(regional_signal.event_id).context == persistent_signal.context
-		and model.get_entries().size() == 3,
+		and model.get_entry_by_event_id(regional_signal.event_id).metric_value == -22
+		and model.get_entries().size() == 3
+		and model.get_revision() == revision_before_signal_refresh + 1,
 		"a continuing signal refreshes its current context under the original occurrence ID")
+	var revision_after_signal_refresh := model.get_revision()
+	_check(not model.set_regional_signals([persistent_signal])
+		and model.get_revision() == revision_after_signal_refresh,
+		"an unchanged signal update is deduplicated by the journal model")
+	var unavailable_signal: Dictionary = persistent_signal.duplicate(true)
+	unavailable_signal["evaluation_status"] = "unavailable"
+	unavailable_signal["evaluation_unavailable_since_date"] = "2025-03-31"
+	_check(model.set_regional_signals([unavailable_signal])
+		and model.get_entry_by_event_id(regional_signal.event_id).summary.contains("Brak danych do oceny")
+		and model.get_entry_by_event_id(regional_signal.event_id).evaluation_status == "unavailable",
+		"missing evaluation data is included in the journal entry and tooltip summary")
 	_check(model.set_regional_signals([]) and model.get_entries().size() == 2,
 		"a resolved signal closes and disappears from the current journal list")
 	var returned_signal: Dictionary = persistent_signal.duplicate(true)

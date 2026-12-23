@@ -240,13 +240,21 @@ static func build_regional_signal_entry(signal_record: Dictionary, catalog) -> D
 		region_name = "Kraj %s" % country_id if region_id.is_empty() else "Nieznany region"
 	var title := str(signal_record.get("title",
 		signal_record.get("short_title", "Sygnał regionalny")))
+	var evaluation_status := str(signal_record.get("evaluation_status", "confirmed"))
+	var summary := str(signal_record.get("context", ""))
+	if signal_type == "blocked_housing_capacity":
+		summary += "\nAktualny etap: pojemność mieszkaniowa wynika ze scenariusza. Gracz nie może jej bezpośrednio zwiększyć; dostępne inwestycje rozwijają infrastrukturę, nie budują mieszkań."
+	if evaluation_status == "unavailable":
+		summary += "\nBrak danych do oceny od %s; ostatnia potwierdzona ocena: %s." % [
+			str(signal_record.get("evaluation_unavailable_since_date", "")),
+			str(signal_record.get("evaluation_date", occurrence_date))]
 	return {"event_id": event_id, "event_type": EVENT_REGIONAL_PROBLEM,
 		"signal_id": signal_id, "signal_type": signal_type,
 		"scope": str(signal_record.get("scope", "region")),
 		"occurrence_date": occurrence_date,
 		"occurrence_ordinal": DomainDate.ordinal_day(occurrence_date),
 		"country_id": country_id, "region_id": region_id, "region_name": region_name,
-		"short_title": title, "summary": str(signal_record.get("context", "")),
+		"short_title": title, "summary": summary,
 		"report_id": event_id, "metric_id": str(signal_record.get("metric_id", "")),
 		"metric_label": str(signal_record.get("metric_label", "")),
 		"metric_value": signal_record.get("metric_value"),
@@ -257,6 +265,9 @@ static func build_regional_signal_entry(signal_record: Dictionary, catalog) -> D
 		"period_start_date": str(signal_record.get("period_start_date", occurrence_date)),
 		"period_end_date": str(signal_record.get("period_end_date", occurrence_date)),
 		"condition_change": str(signal_record.get("condition_change", "persisted")),
+		"evaluation_status": evaluation_status,
+		"evaluation_unavailable_since_date": str(signal_record.get(
+			"evaluation_unavailable_since_date", "")),
 		"signal": signal_record.duplicate(true),
 		"_normalized_region_name": Filter.normalize_search(region_name)}
 
