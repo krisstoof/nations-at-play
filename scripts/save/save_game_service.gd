@@ -6,6 +6,7 @@ const Validator = preload("res://scripts/save/save_game_validator.gd")
 const Repository = preload("res://scripts/save/save_game_repository.gd")
 const Clock = preload("res://scripts/simulation/simulation_clock.gd")
 const EconomyConfig = preload("res://scripts/simulation/economy_config.gd")
+const MaintenanceConfig = preload("res://scripts/simulation/infrastructure_maintenance_config.gd")
 const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const FORMAT_VERSION := 1
@@ -301,6 +302,7 @@ static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = 
 		"active_region_ids": ids}
 	signature["rules_fingerprint"] = Codec._sha256(Codec._canonical_json({
 		"economy": EconomyConfig.defaults(), "migration": MigrationConfig.defaults(),
+		"infrastructure_maintenance": MaintenanceConfig.defaults(),
 		"investments": InvestmentConfig.SCALES}))
 	var population_baseline: Array[Dictionary] = []
 	for id in ids:
@@ -319,7 +321,13 @@ static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = 
 		"investments": InvestmentConfig.SCALES}))
 	legacy_signature.erase("fingerprint")
 	legacy_signature["fingerprint"] = Codec._sha256(Codec._canonical_json(legacy_signature))
-	signature[Validator.LEGACY_COMPATIBILITY_KEY] = [legacy_signature]
+	var previous_signature := signature.duplicate(true)
+	previous_signature["rules_fingerprint"] = Codec._sha256(Codec._canonical_json({
+		"economy": EconomyConfig.defaults(), "migration": MigrationConfig.defaults(),
+		"investments": InvestmentConfig.SCALES}))
+	previous_signature.erase("fingerprint")
+	previous_signature["fingerprint"] = Codec._sha256(Codec._canonical_json(previous_signature))
+	signature[Validator.LEGACY_COMPATIBILITY_KEY] = [legacy_signature, previous_signature]
 	return signature
 
 

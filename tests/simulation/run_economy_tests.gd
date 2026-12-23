@@ -8,6 +8,8 @@ const Snapshot = preload("res://scripts/domain/population/population_snapshot.gd
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
 const Calculator = preload("res://scripts/simulation/regional_economy_calculator.gd")
 const Config = preload("res://scripts/simulation/economy_config.gd")
+const MaintenanceConfig = preload("res://scripts/simulation/infrastructure_maintenance_config.gd")
+const RegionState = preload("res://scripts/domain/world/region_state.gd")
 const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 
 var failures := 0
@@ -19,7 +21,8 @@ func check(ok: bool, label: String) -> void:
 		printerr("FAIL: ", label)
 
 
-func fixture(population: Variant, start_date := "2025-01-01") -> Dictionary:
+func fixture(population: Variant, start_date := "2025-01-01", infrastructure_index := 25,
+		maintenance_config: Dictionary = {}) -> Dictionary:
 	var catalog := Catalog.new()
 	catalog.add_country(Country.new("PL", "Polska", "PL"))
 	catalog.add_region(Region.new("R", "Region", "PL", "PL", 1, "01",
@@ -27,9 +30,12 @@ func fixture(population: Variant, start_date := "2025-01-01") -> Dictionary:
 	if population != null:
 		catalog.add_population_snapshot(Snapshot.new("R", population, "fixture", "2024-12-31", true))
 	var engine := SimulationEngine.new()
-	var error := engine.initialize(catalog, {"scenario_id": "test", "country_id": "PL",
-		"start_date": start_date, "admin_level": 1, "infrastructure_index": 25,
-		"expected_region_count": 1})
+	var scenario := {"scenario_id": "test", "country_id": "PL",
+		"start_date": start_date, "admin_level": 1, "infrastructure_index": infrastructure_index,
+		"expected_region_count": 1}
+	if not maintenance_config.is_empty():
+		scenario["infrastructure_maintenance"] = maintenance_config
+	var error := engine.initialize(catalog, scenario)
 	return {"engine": engine, "error": error, "catalog": catalog}
 
 
@@ -44,6 +50,23 @@ func _initialize() -> void:
 	check(Calculator.calculate(0, 25).complete and Calculator.calculate(0, 25).employed_people == 0,
 		"zero population is known zero")
 	check(not Calculator.calculate(null, 25).complete, "missing population remains incomplete")
+	var upkeep_config := MaintenanceConfig.defaults()
+	check(MaintenanceConfig.daily_cost(25, upkeep_config).amount_pln == 0
+		and MaintenanceConfig.daily_cost(35, upkeep_config).amount_pln == 10_000
+		and MaintenanceConfig.daily_cost(100, upkeep_config).amount_pln == 75_000,
+		"daily public upkeep charges only infrastructure above the versioned baseline")
+	var overflow_upkeep := MaintenanceConfig.defaults()
+	overflow_upkeep.daily_cost_per_point_pln = MaintenanceConfig.MAX_INT / 100
+	check(MaintenanceConfig.is_valid(overflow_upkeep)
+		and not MaintenanceConfig.total_daily_cost([100, 100], overflow_upkeep).success,
+		"aggregate public upkeep rejects overflow before returning a total")
+	var excessive_upkeep_rate := MaintenanceConfig.defaults()
+	excessive_upkeep_rate.daily_cost_per_point_pln = MaintenanceConfig.MAX_INT
+	check(not MaintenanceConfig.is_valid(excessive_upkeep_rate),
+		"maintenance rate bound rejects values that could overflow one regional cost")
+	var invalid_upkeep := MaintenanceConfig.defaults()
+	invalid_upkeep.erase("daily_cost_per_point_pln")
+	check(not MaintenanceConfig.is_valid(invalid_upkeep), "missing maintenance balance field rejected")
 	var zero_fixture := fixture(0)
 	var zero_view := ViewModel.new(zero_fixture.catalog, "R", zero_fixture.engine.get_reader())
 	check(zero_view.has_population and zero_view.economy_text.contains("Pracujący: 0"),
@@ -88,11 +111,35 @@ func _initialize() -> void:
 	var last: Dictionary = engine.get_last_month_finances("PL")
 	check(last.days == 31 and last.investment_income_pln == 2_790_000, "monthly ledger reports real days and income")
 	check(last.opening_balance_pln + last.net_change_pln == last.closing_balance_pln, "monthly balance equation")
+	var level_35: SimulationEngine = fixture(0, "2025-01-01", 35).engine
+	var level_100: SimulationEngine = fixture(0, "2025-01-01", 100).engine
+	check(level_35.step().success and level_35.get_investment_budget("PL") == 4_999_990_000
+		and level_35.get_current_month_finances("PL").infrastructure_maintenance_due_pln == 10_000,
+		"infrastructure 35 pays 10000 PLN per day from available investment funds")
+	check(level_100.step().success and level_100.get_investment_budget("PL") == 4_999_925_000
+		and level_100.get_current_month_finances("PL").infrastructure_maintenance_due_pln == 75_000,
+		"infrastructure 100 pays 75000 PLN per day from available investment funds")
+	var maintenance_close: SimulationEngine = fixture(0, "2025-01-31", 35).engine
+	var maintenance_close_result: Dictionary = maintenance_close.step()
+	var maintenance_close_report: Dictionary = maintenance_close.get_last_month_summary()
+	check(maintenance_close_result.month_closed
+		and maintenance_close_report.infrastructure_maintenance_due_pln == 10_000
+		and maintenance_close_report.infrastructure_maintenance_paid_pln == 10_000
+		and maintenance_close_report.infrastructure_maintenance_unpaid_pln == 0
+		and maintenance_close_report.opening_balance_pln + maintenance_close_report.net_change_pln
+		== maintenance_close_report.closing_balance_pln,
+		"month-boundary finance closes with upkeep due and paid in the same period")
 	var no_data := fixture(null)
 	check(no_data.error == OK and no_data.engine.get_country_economy("PL").unknown_regions == 1,
 		"missing population does not block scenario")
 	check(no_data.engine.step().success and no_data.engine.get_investment_budget("PL") == 5_000_000_000,
 		"unknown population produces no fictional income")
+	var unknown_upkeep: SimulationEngine = fixture(null, "2025-01-01", 35).engine
+	var unknown_upkeep_forecast: Dictionary = unknown_upkeep.get_reader().get_country_finances("PL")
+	check(unknown_upkeep.step().success and unknown_upkeep.get_investment_budget("PL") == 4_999_990_000
+		and unknown_upkeep_forecast.daily_infrastructure_maintenance_pln == 10_000
+		and unknown_upkeep_forecast.daily_available_funds_delta_pln == null,
+		"known infrastructure incurs upkeep while unknown population leaves net income forecast unavailable")
 	var missing_forecast: Dictionary = no_data.engine.get_reader().get_country_finances("PL")
 	check(missing_forecast.forecast_success and not missing_forecast.forecast_complete
 		and missing_forecast.known_regions == 0 and missing_forecast.unknown_regions == 1,
@@ -119,7 +166,9 @@ func _initialize() -> void:
 	var invest_command := {"type": "start_infrastructure_investment", "region_id": "R", "scale": "SMALL"}
 	var quote: Dictionary = invest_engine.quote_infrastructure_investment(invest_command)
 	check(quote.production_delta_pln == 900_000 and quote.tax_delta_pln == 90_000 \
-		and quote.investment_delta_pln == 900, "investment quote uses calculator forecast")
+		and quote.investment_delta_pln == 900 and quote.daily_maintenance_delta_pln == 2_000 \
+		and quote.daily_available_funds_delta_pln == -1_100,
+		"investment quote shows production forecast and separate daily upkeep effect")
 	check(invest_engine.execute_command(invest_command).success \
 		and invest_engine.get_investment_budget("PL") == 4_950_000_000 \
 		and invest_engine.get_current_month_finances("PL").investment_expenses_pln == 50_000_000,
@@ -140,6 +189,40 @@ func _initialize() -> void:
 	check(last_month.days == 30 and last_month.investment_expenses_pln == 50_000_000 \
 		and last_month.complete and last_month.opening_balance_pln + last_month.net_change_pln == last_month.closing_balance_pln,
 		"month boundary ledger includes expense and reconciles")
+	check(last_month.infrastructure_maintenance_due_pln == 0
+		and invest_engine.get_investment_completion_reports()[0].maintenance_cost_before_pln == 0
+		and invest_engine.get_investment_completion_reports()[0].maintenance_cost_after_pln == 2_000,
+		"project completed at month end starts maintenance on the following day")
+	check(invest_engine.step().success
+		and invest_engine.get_current_month_finances("PL").infrastructure_maintenance_due_pln == 2_000
+		and invest_engine.get_current_month_finances("PL").infrastructure_maintenance_paid_pln == 2_000,
+		"completed project's upkeep is charged from the next simulation day")
+	var paused_investment: SimulationEngine = fixture(0, "2025-01-01", 35).engine
+	var paused_balance: int = paused_investment.get_investment_budget("PL")
+	check(paused_investment.execute_command(invest_command).success
+		and paused_investment.get_current_date() == "2025-01-01"
+		and paused_investment.get_current_month_finances("PL").infrastructure_maintenance_paid_pln == 0
+		and paused_investment.get_investment_budget("PL") == paused_balance - 50_000_000,
+		"an investment approved while paused is charged once without accruing a day of upkeep")
+	var no_funds: SimulationEngine = fixture(0, "2025-01-01", 35).engine
+	no_funds._budget = 0
+	no_funds._month_finances.opening_balance_pln = 0
+	no_funds._month_finances.closing_balance_pln = 0
+	check(no_funds.step().success and no_funds.get_investment_budget("PL") == 0
+		and no_funds.get_reader().get_region_state("R").infrastructure_index == 35
+		and no_funds.get_current_month_finances("PL").infrastructure_maintenance_due_pln == 10_000
+		and no_funds.get_current_month_finances("PL").infrastructure_maintenance_paid_pln == 0
+		and no_funds.get_current_month_finances("PL").infrastructure_maintenance_unpaid_pln == 10_000,
+		"unfunded upkeep records an unpaid period shortfall without debt or degradation")
+	var huge_maintenance_config := MaintenanceConfig.defaults()
+	huge_maintenance_config.daily_cost_per_point_pln = MaintenanceConfig.MAX_INT / 100
+	var upkeep_overflow: SimulationEngine = fixture(0, "2025-01-01", 100,
+		huge_maintenance_config).engine
+	check(upkeep_overflow.step().success, "large upkeep balance can record a single period day")
+	var before_upkeep_overflow: Dictionary = upkeep_overflow.export_save_state()
+	check(not upkeep_overflow.step().success
+		and upkeep_overflow.export_save_state() == before_upkeep_overflow,
+		"maintenance ledger overflow rejects the complete next day atomically")
 	var report_case: SimulationEngine = fixture(100_000, "2025-01-02").engine
 	var country_before: Dictionary = report_case.get_country_finances("PL")
 	check(report_case.execute_command(invest_command).success, "start reference report investment")

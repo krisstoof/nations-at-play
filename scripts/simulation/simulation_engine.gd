@@ -17,6 +17,7 @@ const Initializer = preload("res://scripts/simulation/scenario_initializer.gd")
 const Reader = preload("res://scripts/simulation/world_state_reader.gd")
 const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+const MaintenanceConfig = preload("res://scripts/simulation/infrastructure_maintenance_config.gd")
 const RegionState = preload("res://scripts/domain/world/region_state.gd")
 const TerritorialControl = preload("res://scripts/domain/politics/territorial_control.gd")
 const InvestmentOrder = preload("res://scripts/domain/world/infrastructure_investment_order.gd")
@@ -54,6 +55,7 @@ var _month_completed_projects: Array[Dictionary] = []
 var _month_report_elapsed_days := 0
 var _month_report_data_complete := true
 var _economy_config := {}
+var _maintenance_config := {}
 var _migration_config := {}
 var _demography_states := {}
 var _last_region_migration := {}
@@ -71,6 +73,9 @@ func initialize(catalog, config: Dictionary) -> Error:
 		return ERR_INVALID_DATA
 	var economy_values: Variant = config.get("economy", EconomyConfig.defaults())
 	if not economy_values is Dictionary or not EconomyConfig.is_valid(economy_values):
+		return ERR_INVALID_PARAMETER
+	var maintenance_values: Variant = config.get("infrastructure_maintenance", MaintenanceConfig.defaults())
+	if not maintenance_values is Dictionary or not MaintenanceConfig.is_valid(maintenance_values):
 		return ERR_INVALID_PARAMETER
 	var migration_values: Variant = config.get("migration", MigrationConfig.defaults())
 	var housing_overrides: Variant = config.get("housing_capacity_overrides", {})
@@ -116,6 +121,7 @@ func initialize(catalog, config: Dictionary) -> Error:
 	_start_date = config.start_date
 	_current_date = _start_date
 	_economy_config = economy_values.duplicate(true)
+	_maintenance_config = maintenance_values.duplicate(true)
 	_migration_config = candidate_migration_config
 	_demography_states = demography
 	_month_finances = _new_finance_period(_budget)
@@ -278,7 +284,9 @@ func export_save_state() -> Dictionary:
 	orders.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.order_id < b.order_id)
 	var saved_last_summary := _last_month_summary.duplicate(true)
 	for key in ["production_pln", "tax_revenue_pln", "investment_income_pln",
-			"investment_expenses_pln", "investment_refunds_pln", "opening_balance_pln", "net_change_pln",
+			"investment_expenses_pln", "investment_refunds_pln", "finance_ledger_version",
+			"infrastructure_maintenance_due_pln", "infrastructure_maintenance_paid_pln",
+			"infrastructure_maintenance_unpaid_pln", "opening_balance_pln", "net_change_pln",
 			"closing_balance_pln", "complete"]:
 		saved_last_summary.erase(key)
 	if saved_last_summary.get("migration") is Dictionary:
@@ -298,6 +306,7 @@ func export_save_state() -> Dictionary:
 			"regional_production": _month_regional_production.duplicate(true),
 			"completed_projects": _month_completed_projects.duplicate(true)},
 		"economy_config": _economy_config.duplicate(true),
+		"infrastructure_maintenance_config": _maintenance_config.duplicate(true),
 		"migration_config": _migration_config.duplicate(true),
 		"regions": regions,
 		"investment_completion_reports": get_investment_completion_reports(),
@@ -473,8 +482,12 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	if _date_ordinal(current_date) - _date_ordinal(start_date) != step:
 		return ERR_INVALID_DATA
 	var normalized_migration_config: Dictionary = MigrationConfig.normalize(snapshot.migration_config)
+	var maintenance_values: Variant = snapshot.get("infrastructure_maintenance_config",
+		MaintenanceConfig.defaults())
 	if not snapshot.get("economy_config") is Dictionary \
 			or not EconomyConfig.is_valid(snapshot.economy_config) \
+			or not maintenance_values is Dictionary \
+			or not MaintenanceConfig.is_valid(maintenance_values) \
 			or not snapshot.get("migration_config") is Dictionary \
 			or normalized_migration_config.is_empty():
 		return ERR_INVALID_DATA
@@ -486,9 +499,11 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		return ERR_INVALID_DATA
 	var normalized_finances: Dictionary = finances.duplicate(true)
 	normalized_finances["investment_refunds_pln"] = finances.get("investment_refunds_pln", 0)
+	_normalize_finance_ledger(normalized_finances)
 	var normalized_last_finances: Dictionary = last_finances.duplicate(true)
 	if not normalized_last_finances.is_empty():
 		normalized_last_finances["investment_refunds_pln"] = last_finances.get("investment_refunds_pln", 0)
+		_normalize_finance_ledger(normalized_last_finances)
 	if not _valid_migration_snapshot(last_summary, ids):
 		return ERR_INVALID_DATA
 	if not last_summary.is_empty():
@@ -624,6 +639,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_month_regional_production = restored_monthly_state.regional_production.duplicate(true)
 	_month_completed_projects.assign(restored_monthly_state.completed_projects)
 	_economy_config = snapshot.economy_config.duplicate(true)
+	_maintenance_config = maintenance_values.duplicate(true)
 	_migration_config = normalized_migration_config
 	_last_region_migration = {}
 	_last_country_migration = {}
@@ -647,6 +663,15 @@ func _investment_order_number(order_id: Variant) -> int:
 	return order_number
 
 
+func _normalize_finance_ledger(value: Dictionary) -> void:
+	if value.has("finance_ledger_version"):
+		return
+	value["finance_ledger_version"] = 2
+	value["infrastructure_maintenance_due_pln"] = 0
+	value["infrastructure_maintenance_paid_pln"] = 0
+	value["infrastructure_maintenance_unpaid_pln"] = 0
+
+
 func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
 	if not value is Dictionary:
 		return false
@@ -662,11 +687,30 @@ func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
 	var refunds: Variant = value.get("investment_refunds_pln", 0)
 	if not refunds is int or refunds < 0:
 		return false
+	var maintenance_paid := 0
+	var has_maintenance_ledger: bool = value.has("finance_ledger_version") \
+		or value.has("infrastructure_maintenance_due_pln") \
+		or value.has("infrastructure_maintenance_paid_pln") \
+		or value.has("infrastructure_maintenance_unpaid_pln")
+	if has_maintenance_ledger:
+		for key in ["infrastructure_maintenance_due_pln", "infrastructure_maintenance_paid_pln",
+				"infrastructure_maintenance_unpaid_pln"]:
+			if not value.get(key) is int or value[key] < 0:
+				return false
+		if value.get("finance_ledger_version") != 2 \
+				or value.infrastructure_maintenance_due_pln < value.infrastructure_maintenance_paid_pln \
+				or value.infrastructure_maintenance_due_pln - value.infrastructure_maintenance_paid_pln \
+				!= value.infrastructure_maintenance_unpaid_pln:
+			return false
+		maintenance_paid = value.infrastructure_maintenance_paid_pln
 	var calculated_closing := _checked_add(value.opening_balance_pln, value.net_change_pln)
 	var income_and_refunds := _checked_add(value.investment_income_pln, refunds)
 	if not income_and_refunds.success:
 		return false
-	var calculated_net := _checked_add(income_and_refunds.value, -value.investment_expenses_pln)
+	var total_expenses := _checked_add(value.investment_expenses_pln, maintenance_paid)
+	if not total_expenses.success:
+		return false
+	var calculated_net := _checked_add(income_and_refunds.value, -total_expenses.value)
 	if not value.get("complete") is bool or value.year < 1 or value.month < 1 or value.month > 12 \
 			or value.days < 0 or value.days > 31 or not calculated_closing.success \
 			or not calculated_net.success or calculated_closing.value != value.closing_balance_pln \
@@ -1093,9 +1137,25 @@ func _new_finance_period(opening_balance: int) -> Dictionary:
 		"month": _current_date.substr(5, 2).to_int(), "days": 0,
 		"production_pln": 0, "tax_revenue_pln": 0, "investment_income_pln": 0,
 		"investment_expenses_pln": 0, "investment_refunds_pln": 0,
+		"finance_ledger_version": 2,
+		"infrastructure_maintenance_due_pln": 0,
+		"infrastructure_maintenance_paid_pln": 0,
+		"infrastructure_maintenance_unpaid_pln": 0,
 		"opening_balance_pln": opening_balance,
 		"net_change_pln": 0, "closing_balance_pln": opening_balance,
 		"complete": true}
+
+
+func _daily_maintenance_cost() -> Dictionary:
+	if _world == null:
+		return {"success": false, "error": "uninitialized"}
+	var indexes: Array[int] = []
+	for id in _world.get_active_region_ids():
+		var state: RegionState = _world.get_region_state(id)
+		if state == null:
+			return {"success": false, "error": "missing_region_state"}
+		indexes.append(state.infrastructure_index)
+	return MaintenanceConfig.total_daily_cost(indexes, _maintenance_config)
 
 
 func get_current_month_finances(country_id: String) -> Dictionary:
@@ -1258,8 +1318,15 @@ func get_country_finances(country_id: String) -> Dictionary:
 	if _world == null or country_id != _country_id:
 		return {}
 	var economy := get_country_economy(country_id)
+	var maintenance := _daily_maintenance_cost()
+	var maintenance_cost: Variant = maintenance.amount_pln if maintenance.get("success", false) else null
+	var net_forecast: Variant = economy.daily_investment_contribution_pln - maintenance.amount_pln \
+		if economy.get("success", false) and economy.get("complete", false) \
+			and maintenance.get("success", false) else null
 	return {"investment_budget_pln": _budget,
 		"daily_investment_forecast_pln": economy.daily_investment_contribution_pln,
+		"daily_infrastructure_maintenance_pln": maintenance_cost,
+		"daily_available_funds_delta_pln": net_forecast,
 		"forecast_success": economy.success, "forecast_complete": economy.complete,
 		"known_regions": economy.known_regions, "unknown_regions": economy.unknown_regions}
 
@@ -1358,14 +1425,26 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 	quote.merge({"budget_pln": _budget, "balance_after_pln": _budget - scale.cost_pln,
 		"end_date": end_date, "current_index": state.infrastructure_index,
 		"predicted_index": state.infrastructure_index + scale.infrastructure_gain})
+	var predicted_index: int = state.infrastructure_index + scale.infrastructure_gain
+	var maintenance_delta := {"success": true, "amount_pln": 0}
+	if predicted_index <= 100:
+		maintenance_delta = MaintenanceConfig.daily_delta(state.infrastructure_index,
+			predicted_index, _maintenance_config)
+	if not maintenance_delta.success:
+		quote.reason = "invalid_maintenance_data"
+		return quote
+	quote["daily_maintenance_delta_pln"] = maintenance_delta.amount_pln
 	var population = state.population.total_population if state.population != null else null
 	var before_economy := Economy.calculate(population, state.infrastructure_index, _economy_config)
 	var after_economy := Economy.calculate(population, state.infrastructure_index + scale.infrastructure_gain,
 		_economy_config)
 	if before_economy.success and after_economy.success and before_economy.complete and after_economy.complete:
+		var investment_delta: int = after_economy.daily_investment_contribution_pln \
+			- before_economy.daily_investment_contribution_pln
 		quote.merge({"production_delta_pln": after_economy.daily_production_pln - before_economy.daily_production_pln,
 			"tax_delta_pln": after_economy.daily_tax_revenue_pln - before_economy.daily_tax_revenue_pln,
-			"investment_delta_pln": after_economy.daily_investment_contribution_pln - before_economy.daily_investment_contribution_pln})
+			"investment_delta_pln": investment_delta,
+			"daily_available_funds_delta_pln": investment_delta - maintenance_delta.amount_pln})
 	else:
 		quote.merge({"economy_forecast_available": false})
 	if _orders.has(id):
@@ -1624,15 +1703,37 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result["reason"] = daily_economy.error
 		return result
 	var daily_income: int = daily_economy.daily_investment_contribution_pln
-	var candidate_budget := _checked_add(_budget, daily_income)
+	var daily_maintenance := _daily_maintenance_cost()
+	if not daily_maintenance.get("success", false):
+		result.error = ERR_INVALID_DATA
+		result["reason"] = daily_maintenance.get("error", "maintenance_calculation_failed")
+		return result
+	var maintenance_due: int = daily_maintenance.amount_pln
+	var budget_after_income := _checked_add(_budget, daily_income)
+	var maintenance_paid: int = mini(maintenance_due, budget_after_income.value)
+	var maintenance_unpaid: int = maintenance_due - maintenance_paid
+	var candidate_budget := _checked_add(budget_after_income.value, -maintenance_paid)
 	var candidate_production := _checked_add(_month_finances.production_pln, daily_economy.daily_production_pln)
 	var candidate_taxes := _checked_add(_month_finances.tax_revenue_pln, daily_economy.daily_tax_revenue_pln)
 	var candidate_income := _checked_add(_month_finances.investment_income_pln, daily_income)
-	var candidate_net := _checked_add(_month_finances.net_change_pln, daily_income)
-	if not candidate_budget.success or not candidate_production.success or not candidate_taxes.success \
-			or not candidate_income.success or not candidate_net.success \
+	var candidate_net_after_income := _checked_add(_month_finances.net_change_pln, daily_income)
+	var candidate_maintenance_due := _checked_add(
+		_month_finances.get("infrastructure_maintenance_due_pln", 0), maintenance_due)
+	var candidate_maintenance_paid := _checked_add(
+		_month_finances.get("infrastructure_maintenance_paid_pln", 0), maintenance_paid)
+	var candidate_maintenance_unpaid := _checked_add(
+		_month_finances.get("infrastructure_maintenance_unpaid_pln", 0), maintenance_unpaid)
+	if not budget_after_income.success or not candidate_budget.success \
+			or not candidate_production.success or not candidate_taxes.success \
+			or not candidate_income.success or not candidate_net_after_income.success \
+			or not candidate_maintenance_due.success or not candidate_maintenance_paid.success \
+			or not candidate_maintenance_unpaid.success \
 			or _month_finances.days >= 9223372036854775807 \
 			or _days_in_period >= 9223372036854775807 or _step_index >= 9223372036854775807:
+		result.error = ERR_INVALID_DATA
+		return result
+	var candidate_net := _checked_add(candidate_net_after_income.value, -maintenance_paid)
+	if not candidate_net.success:
 		result.error = ERR_INVALID_DATA
 		return result
 	var active_region_ids: Array[String] = _world.get_active_region_ids()
@@ -1698,6 +1799,13 @@ func execute_command(command: Dictionary) -> Dictionary:
 			if not economy_after.get("success", false):
 				result.error = ERR_INVALID_DATA
 				return result
+			var maintenance_before := MaintenanceConfig.daily_cost(
+				state.infrastructure_index, _maintenance_config)
+			var maintenance_after := MaintenanceConfig.daily_cost(
+				next_infrastructure, _maintenance_config)
+			if not maintenance_before.success or not maintenance_after.success:
+				result.error = ERR_INVALID_DATA
+				return result
 			order_ids.erase(order.order_id)
 			var replacement = RegionState.new(id, state.territorial_control,
 				next_infrastructure, state.population, order_ids)
@@ -1705,7 +1813,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 			order.status = "COMPLETED"
 			completed.append(order.duplicate(true))
 			completed_reports.append(InvestmentReport.create(order, next, population_value,
-				state.infrastructure_index, next_infrastructure, economy_before, economy_after))
+				state.infrastructure_index, next_infrastructure, economy_before, economy_after,
+				maintenance_before.amount_pln, maintenance_after.amount_pln))
 			next_orders.erase(id)
 		else:
 			progressed.append(order.duplicate(true))
@@ -1730,6 +1839,9 @@ func execute_command(command: Dictionary) -> Dictionary:
 	candidate_period.production_pln = candidate_production.value
 	candidate_period.tax_revenue_pln = candidate_taxes.value
 	candidate_period.investment_income_pln = candidate_income.value
+	candidate_period["infrastructure_maintenance_due_pln"] = candidate_maintenance_due.value
+	candidate_period["infrastructure_maintenance_paid_pln"] = candidate_maintenance_paid.value
+	candidate_period["infrastructure_maintenance_unpaid_pln"] = candidate_maintenance_unpaid.value
 	candidate_period.net_change_pln = candidate_net.value
 	candidate_period.closing_balance_pln = candidate_budget.value
 	candidate_period.complete = candidate_period.complete and daily_economy.complete
@@ -1763,12 +1875,18 @@ func execute_command(command: Dictionary) -> Dictionary:
 	if closes_month:
 		var finance_income_and_refunds := _checked_add(candidate_period.investment_income_pln,
 			candidate_period.get("investment_refunds_pln", 0))
+		var finance_expenses := _checked_add(candidate_period.investment_expenses_pln,
+			candidate_period.infrastructure_maintenance_paid_pln)
 		var finance_revenue_minus_costs := _checked_add(
 			finance_income_and_refunds.value if finance_income_and_refunds.success else 0,
-			-candidate_period.investment_expenses_pln)
+			-finance_expenses.value if finance_expenses.success else 0)
 		var expected_close := _checked_add(candidate_period.opening_balance_pln,
 			candidate_period.net_change_pln)
-		if not finance_income_and_refunds.success or not finance_revenue_minus_costs.success or not expected_close.success \
+		if not finance_income_and_refunds.success or not finance_expenses.success \
+				or not finance_revenue_minus_costs.success or not expected_close.success \
+				or candidate_period.infrastructure_maintenance_due_pln \
+				!= candidate_period.infrastructure_maintenance_paid_pln \
+				+ candidate_period.infrastructure_maintenance_unpaid_pln \
 				or finance_revenue_minus_costs.value != candidate_period.net_change_pln \
 				or expected_close.value != candidate_period.closing_balance_pln:
 			result.error = ERR_INVALID_DATA

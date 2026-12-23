@@ -424,13 +424,13 @@ func _run() -> void:
 	_check(engine.get_active_investment(region_id).is_empty()
 		and engine.get_reader().get_infrastructure_index(region_id) == index_before_cancel
 		and engine.get_investment_budget(country_id) == budget_after_start + cancellation_quote.refund_pln
-		and top._finance_rows["Investment refunds"].text == Money.exact(cancellation_quote.refund_pln)
+		and top._finance_rows["Zwroty inwestycyjne"].text == Money.exact(cancellation_quote.refund_pln)
 		and engine.get_investment_cancellation_reports().size() == 1,
 		"confirmed cancellation refunds once, leaves infrastructure unchanged and updates the finance ledger: active=%s index=%s expected_index=%s budget=%s expected_budget=%s refund=%s ledger=%s reports=%s" % [
 			not engine.get_active_investment(region_id).is_empty(),
 			engine.get_reader().get_infrastructure_index(region_id), index_before_cancel,
 			engine.get_investment_budget(country_id), budget_after_start + cancellation_quote.refund_pln,
-			cancellation_quote.refund_pln, top._finance_rows["Investment refunds"].text,
+			cancellation_quote.refund_pln, top._finance_rows["Zwroty inwestycyjne"].text,
 			engine.get_investment_cancellation_reports().size()])
 	top._finance_panel.hide()
 	_check(main._event_journal_panel.get_reports().size() == started_order_count + 1

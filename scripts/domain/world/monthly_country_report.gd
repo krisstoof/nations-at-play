@@ -112,10 +112,30 @@ static func is_valid_month_summary(summary: Variant, active_region_ids: Array[St
 		return false
 	var has_finance_details: bool = summary.has("investment_income_pln") \
 		or summary.has("investment_expenses_pln") or summary.has("opening_balance_pln") \
-		or summary.has("net_change_pln") or summary.has("closing_balance_pln")
+		or summary.has("net_change_pln") or summary.has("closing_balance_pln") \
+		or summary.has("finance_ledger_version") \
+		or summary.has("infrastructure_maintenance_due_pln") \
+		or summary.has("infrastructure_maintenance_paid_pln") \
+		or summary.has("infrastructure_maintenance_unpaid_pln")
 	var refunds: Variant = summary.get("investment_refunds_pln", 0)
 	if not refunds is int or refunds < 0:
 		return false
+	var maintenance_paid := 0
+	var has_maintenance_ledger: bool = summary.has("finance_ledger_version") \
+		or summary.has("infrastructure_maintenance_due_pln") \
+		or summary.has("infrastructure_maintenance_paid_pln") \
+		or summary.has("infrastructure_maintenance_unpaid_pln")
+	if has_maintenance_ledger:
+		for key in ["infrastructure_maintenance_due_pln", "infrastructure_maintenance_paid_pln",
+				"infrastructure_maintenance_unpaid_pln"]:
+			if not summary.get(key) is int or summary[key] < 0:
+				return false
+		if summary.get("finance_ledger_version") != 2 \
+				or summary.infrastructure_maintenance_due_pln < summary.infrastructure_maintenance_paid_pln \
+				or summary.infrastructure_maintenance_due_pln - summary.infrastructure_maintenance_paid_pln \
+				!= summary.infrastructure_maintenance_unpaid_pln:
+			return false
+		maintenance_paid = summary.infrastructure_maintenance_paid_pln
 	if has_finance_details:
 		for key in ["investment_income_pln", "investment_expenses_pln", "opening_balance_pln",
 				"net_change_pln", "closing_balance_pln"]:
@@ -124,10 +144,11 @@ static func is_valid_month_summary(summary: Variant, active_region_ids: Array[St
 		if summary.investment_income_pln < 0 \
 				or summary.investment_expenses_pln < 0 or summary.opening_balance_pln < 0 \
 				or summary.closing_balance_pln < 0 \
-				or summary.investment_income_pln > 9223372036854775807 - refunds:
+				or summary.investment_income_pln > 9223372036854775807 - refunds \
+				or summary.investment_expenses_pln > 9223372036854775807 - maintenance_paid:
 			return false
 		var calculated_net: int = summary.investment_income_pln + refunds \
-			- summary.investment_expenses_pln
+			- summary.investment_expenses_pln - maintenance_paid
 		if calculated_net != summary.net_change_pln \
 				or (calculated_net > 0 and summary.opening_balance_pln > 9223372036854775807 - calculated_net) \
 				or (calculated_net < 0 and summary.opening_balance_pln < -calculated_net) \

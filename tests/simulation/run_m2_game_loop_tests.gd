@@ -122,11 +122,13 @@ func _run_first_loop() -> void:
 		check(current_reader.get_infrastructure_index(selected_region) == 30
 			and current_reader.get_active_investment(selected_region).is_empty(),
 			"MEDIUM effect applies once and order completes")
-		check(current_reader.get_investment_budget(WorldFixture.COUNTRY_ID) >= budget_before - 200_000_000,
-			"tax income does not charge the investment a second time")
 		var finances: Dictionary = current_reader.get_last_month_finances(WorldFixture.COUNTRY_ID)
 		check(not finances.is_empty() and finances.tax_revenue_pln > 0,
 			"monthly economy records positive tax revenue")
+		check(current_reader.get_investment_budget(WorldFixture.COUNTRY_ID) >= 0
+			and finances.investment_expenses_pln == 0
+			and finances.infrastructure_maintenance_paid_pln > 0,
+			"completed project is not charged again; late-period upkeep stays a separate expense")
 		var migration: Dictionary = current_reader.get_last_country_migration(WorldFixture.COUNTRY_ID)
 		check(not migration.is_empty() and migration.data_complete == false
 			and migration.unknown_regions == 1,

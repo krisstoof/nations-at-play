@@ -270,7 +270,14 @@ func _initialize() -> void:
 	check(reader.get_region_state("R00").territorial_control == original_control and reader.get_region_state("R00").population == original_population, "completion preserves control and population")
 	check(reader.get_active_investment("R00").is_empty() and reader.get_region_state("R00").active_order_ids.is_empty(), "active IDs cleared")
 	engine.step()
-	check(reader.get_infrastructure_index("R00") == 27 and reader.get_investment_budget("PL") == 4_900_000_000, "effect and charge once")
+	var completed_day_finances: Dictionary = reader.get_last_month_finances("PL")
+	check(reader.get_infrastructure_index("R00") == 27
+		and reader.get_investment_budget("PL") == 4_899_996_000
+		and completed_day_finances.infrastructure_maintenance_due_pln == 4_000
+		and completed_day_finances.infrastructure_maintenance_paid_pln == 4_000,
+		"completion applies infrastructure once and charges upkeep starting the next day (budget=%d, due=%d, paid=%d)" % [
+			reader.get_investment_budget("PL"), completed_day_finances.infrastructure_maintenance_due_pln,
+			completed_day_finances.infrastructure_maintenance_paid_pln])
 	for invalid in [
 		{"type": "start_infrastructure_investment", "region_id": "missing", "scale": "SMALL"},
 		{"type": "start_infrastructure_investment", "region_id": "R02", "scale": "INVALID"},

@@ -829,6 +829,11 @@ func _render_report(entry: Dictionary) -> void:
 		["Infrastruktura", "%s pkt" % Formatter.format_population(int(report.infrastructure_before)),
 			"%s pkt" % Formatter.format_population(int(report.infrastructure_after)),
 			_signed(int(report.infrastructure_after) - int(report.infrastructure_before)) + " pkt"]]
+	var maintenance_before: int = int(report.get("maintenance_cost_before_pln", 0))
+	var maintenance_after: int = int(report.get("maintenance_cost_after_pln", 0))
+	rows.append(["Utrzymanie infrastruktury", "%s zł/d" % Formatter.format_population(maintenance_before),
+		"%s zł/d" % Formatter.format_population(maintenance_after),
+		_signed(maintenance_after - maintenance_before) + " zł/d"])
 	var explanation := "Porównanie przy stałej populacji %s osób. Zmiany ludności po ukończeniu nie są przypisywane projektowi." % Formatter.format_population(int(report.population_people)) \
 		if report.population_people != null else "Brak danych populacyjnych; wpływ gospodarczy pozostaje nieznany."
 	if report.economy_before.is_empty() or report.economy_after.is_empty():
@@ -847,7 +852,7 @@ func _render_report(entry: Dictionary) -> void:
 				"%s zł/d" % Formatter.format_population(after), "%s zł/d" % _signed(after - before)])
 		var production_delta: int = report.economy_after.daily_production_pln - report.economy_before.daily_production_pln
 		var contribution_delta: int = report.economy_after.daily_investment_contribution_pln - report.economy_before.daily_investment_contribution_pln
-		_impact.text = "Wpływ infrastruktury przy niezmienionej populacji. Produkcja: %s zł/d; wkład do budżetu inwestycyjnego: %s zł/d. To wynik modelu, nie gwarantowany dochód. Rozliczenie zaczyna się następnego dnia.\n%s" % [
+		_impact.text = "Wpływ infrastruktury przy niezmienionej populacji. Produkcja: %s zł/d; wkład do budżetu inwestycyjnego: %s zł/d. Utrzymanie jest osobnym kosztem publicznym. Produkcja i wkład do budżetu są wynikiem modelu, nie gwarantowanym dochodem firm. Rozliczenie kosztu i efektu zaczyna się następnego dnia.\n%s" % [
 			_signed(production_delta), _signed(contribution_delta), explanation]
 	_fill_table(rows)
 	_show_region_button.disabled = not _can_navigate(entry)

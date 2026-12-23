@@ -211,9 +211,17 @@ func refresh() -> void:
 					Formatter.format_population(quote.production_delta_pln),
 					Formatter.format_population(quote.tax_delta_pln),
 					Formatter.format_population(quote.investment_delta_pln)]
+				_quote.text += "\nDodatkowe utrzymanie publiczne: %s zł/dzień" % \
+					Formatter.format_population(int(quote.get("daily_maintenance_delta_pln", 0)))
+				var daily_funds_delta: int = int(quote.daily_available_funds_delta_pln)
+				var formatted_delta := Formatter.format_population(daily_funds_delta)
+				if daily_funds_delta > 0:
+					formatted_delta = "+" + formatted_delta
+				_quote.text += "\nZmiana netto środków: %s zł/dzień" % formatted_delta
 				_quote.tooltip_text = "Prognoza zakłada niezmienioną populację i pozostałe warunki gospodarcze."
 			else:
-				_quote.text += "\nBrak danych do prognozy ekonomicznej."
+				_quote.text += "\nDodatkowe utrzymanie publiczne: %s zł/dzień\nZmiana netto środków: brak danych przy nieznanej populacji." % \
+					Formatter.format_population(int(quote.get("daily_maintenance_delta_pln", 0)))
 		else:
 			_quote.text = _region_name
 		if not quote.available:
