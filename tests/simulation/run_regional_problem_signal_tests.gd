@@ -98,6 +98,17 @@ func _run() -> void:
 	var unknown := SignalMonitor.update(_unknown_snapshots(), unknown_summary, "T", config, [])
 	_check(unknown.success and unknown.active_signals.is_empty(),
 		"missing migration, housing, infrastructure, and upkeep data do not become false problems")
+	var partial_housing_snapshots: Array[Dictionary] = [{
+		"region_id": "R1", "country_id": "T", "region_name": "Mazowieckie",
+		"infrastructure_index": 30, "attractiveness_score": 30,
+		"available_housing_people": 0}]
+	var partial_housing := SignalMonitor.update(partial_housing_snapshots,
+		_summary("2025-05-01", "2025-05-31", null, null), "T", config, [housing_signal])
+	var partial_housing_signal := _find_signal(partial_housing.active_signals,
+		SignalMonitor.SIGNAL_BLOCKED_HOUSING)
+	_check(partial_housing.active_signals.size() == 1 and partial_housing.changes.is_empty()
+		and partial_housing_signal.get("evaluation_status") == "unavailable",
+		"a missing regional comparison cannot confirm that a housing signal resolved")
 	var temporarily_unknown := SignalMonitor.update(_unknown_snapshots(),
 		_summary("2025-05-01", "2025-05-31", null, null), "T", config,
 		ongoing.active_signals)

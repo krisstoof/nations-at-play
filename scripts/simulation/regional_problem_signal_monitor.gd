@@ -127,7 +127,7 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 					% [housing, attractiveness, ", ".join(lower_regions)],
 					period_start, period_end, previous_by_id)
 			else:
-				var all_other_attractiveness_known := true
+				var all_other_attractiveness_known := country_rows.size() > 1
 				for other: Dictionary in country_rows:
 					if str(other.get("region_id", "")) == region_id:
 						continue
