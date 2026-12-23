@@ -38,6 +38,10 @@ Prognoza zmienia jeden parametr, infrastrukturę. Rozliczenie używa stanu z poc
 
 ## Jak odczytać migrację
 
+### Bieżące sygnały regionalne
+
+Po zamknięciu miesiąca dziennik i porównanie regionów pokazują sygnały modelu: ujemne saldo migracji, brak wolnych miejsc w atrakcyjniejszym regionie, infrastrukturę co najmniej 10 punktów poniżej średniej znanych regionów oraz niepokryty koszt utrzymania na poziomie kraju. Braki danych nie tworzą sygnału. Sygnał mieszkaniowy nie dowodzi przyczyny odpływu, a koszt kraju nie wskazuje regionu. Utrzymujący się warunek aktualizuje jeden wpis; po ustąpieniu znika z listy aktywnych, a powrót rozpoczyna nowe wystąpienie. Sygnały nie uruchamiają wydatków ani pauzy. Szczegóły opisuje [kontrakt sygnałów regionalnych](../architecture/REGIONAL_PROBLEM_SIGNALS.md).
+
 Wybierz **Zmiana ludności**, aby porównać otwarcie i zamknięcie ostatniego rozliczonego miesiąca. Strzałki ▲ i ▼ oznaczają wzrost i spadek, = oznacza zero, a kreska oznacza brak danych. Daty w legendzie obejmują faktyczne dni porównania. Na początku kampanii porównanie pojawi się po pierwszym zamknięciu miesiąca.
 
 Na granicy miesiąca mieszkańcy mogą przenieść się do atrakcyjniejszego regionu z wolnymi mieszkaniami. Przeniesienie 100 osób pomiędzy regionami daje zmiany −100 i +100. Suma krajowa pozostaje taka sama. Historyczny pomiar GUS pozostaje punktem odniesienia. Powiatów nie dodajemy do sumy ich województwa. Brak danych nie oznacza zera.

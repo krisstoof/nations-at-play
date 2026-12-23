@@ -572,6 +572,41 @@ func _run() -> void:
 	_check(parallel_report_panel._selected_report_id == selected_report_id
 		and parallel_report_panel._detail_render_count == renders_after_open,
 		"visible report selection persists and an unchanged selection is not rendered twice")
+	var regional_signal := {"signal_id": "infrastructure_gap:%s:%s" % [region_id,
+		main.simulation_engine.get_country_id()],
+		"event_id": "REGIONAL_PROBLEM:infrastructure_gap:%s:%s:2025-01-31" % [region_id,
+			main.simulation_engine.get_country_id()],
+		"signal_type": "infrastructure_gap", "scope": "region",
+		"country_id": main.simulation_engine.get_country_id(), "region_id": region_id,
+		"region_name": "Test region", "title": "Infrastruktura poniżej średniej",
+		"metric_id": "infrastructure_gap_points", "metric_label": "Różnica infrastruktury od średniej",
+		"metric_value": 12.5, "threshold": 10,
+		"threshold_label": "co najmniej 10 pkt poniżej średniej",
+		"context": "Infrastruktura 10 pkt; okres 01.01.2025–31.01.2025.",
+		"occurrence_date": "2025-01-31", "evaluation_date": "2025-01-31",
+		"period_start_date": "2025-01-01", "period_end_date": "2025-01-31",
+		"condition_change": "started"}
+	parallel_report_panel.configure(main.simulation_engine._catalog, [],
+		main.simulation_engine.get_country_id(), main.simulation_engine.get_active_region_ids(),
+		"2025-01-31", [], [regional_signal])
+	parallel_report_panel.open_panel()
+	_check(parallel_report_panel.select_event(str(regional_signal.event_id))
+		and parallel_report_panel._list.get_item_count() == 1
+		and parallel_report_panel._list.get_item_text(0).contains("Infrastruktura poniżej średniej")
+		and parallel_report_panel._title.text == "Infrastruktura poniżej średniej"
+		and parallel_report_panel._details.text.contains("Okres danych")
+		and parallel_report_panel._impact.text.contains("Infrastruktura 10 pkt")
+		and parallel_report_panel._table_cells[5].text == "12.5"
+		and not parallel_report_panel._show_region_button.disabled,
+		"journal opens current signal context, measured threshold and region navigation")
+	var signal_navigation: Array[Dictionary] = []
+	parallel_report_panel.show_region_requested.connect(
+		func(report: Dictionary) -> void: signal_navigation.append(report))
+	parallel_report_panel._show_region_button.pressed.emit()
+	_check(signal_navigation.size() == 1
+		and signal_navigation[0].get("event_type") == "REGIONAL_PROBLEM"
+		and signal_navigation[0].get("region_id") == region_id,
+		"regional signal journal action navigates to its source region without investment data")
 	parallel_report_panel.free()
 	top._event_journal_button.pressed.emit()
 	await _settle()

@@ -25,6 +25,19 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 	ids.sort()
 	var report: Dictionary = reader.get_last_month_summary()
 	var production_deltas := _production_deltas(report, ids)
+	var signals_by_region: Dictionary = {}
+	if reader.has_method("get_regional_problem_signals"):
+		var regional_signals: Variant = reader.get_regional_problem_signals()
+		if regional_signals is Array:
+			for signal_record in regional_signals:
+				if not signal_record is Dictionary or str(signal_record.get("scope", "")) != "region":
+					continue
+				var signal_region_id := str(signal_record.get("region_id", ""))
+				if signal_region_id.is_empty():
+					continue
+				if not signals_by_region.has(signal_region_id):
+					signals_by_region[signal_region_id] = []
+				signals_by_region[signal_region_id].append(signal_record.duplicate(true))
 	var active_investment_regions := {}
 	if reader.has_method("get_active_investments"):
 		var active_investments: Variant = reader.get_active_investments(country_id)
@@ -75,6 +88,11 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 			migration_tooltip += "\n" + current_migration_note
 		var population_delta: Variant = migration_balance
 		var production_delta: Variant = production_deltas.get(region_id)
+		var regional_problem_signals: Array[Dictionary] = []
+		for signal_record: Dictionary in signals_by_region.get(region_id, []):
+			regional_problem_signals.append(signal_record.duplicate(true))
+		regional_problem_signals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return str(a.get("signal_type", "")) < str(b.get("signal_type", "")))
 		result.append({
 			"region_id": region_id,
 			"region_name": region.name,
@@ -89,6 +107,7 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 			"available_housing_people": available_housing,
 			"last_month_net_migration": migration_balance,
 			"migration_tooltip": migration_tooltip,
+			"regional_problem_signals": regional_problem_signals,
 		})
 	return result
 

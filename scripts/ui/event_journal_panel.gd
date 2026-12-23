@@ -112,14 +112,15 @@ func _ready() -> void:
 
 func configure(catalog, reports: Array[Dictionary] = [], country_id: String = "",
 		active_region_ids: Array[String] = [], current_date: String = "",
-		cancellation_reports: Array[Dictionary] = []) -> void:
+		cancellation_reports: Array[Dictionary] = [],
+		regional_signals: Array[Dictionary] = []) -> void:
 	if visible:
 		close_panel()
 	_catalog = catalog
 	_country_id = country_id
 	_active_region_ids = active_region_ids.duplicate()
 	_active_region_ids.sort()
-	_view_model.configure(reports, catalog, cancellation_reports)
+	_view_model.configure(reports, catalog, cancellation_reports, regional_signals)
 	_filter.clear()
 	_filter.current_date = current_date
 	_filtered_entries.clear()
@@ -195,6 +196,16 @@ func add_reports(reports: Array[Dictionary],
 	_last_batch_update_usec = Time.get_ticks_usec() - started_usec
 
 
+func set_regional_signals(signals: Array[Dictionary]) -> void:
+	if not _view_model.set_regional_signals(signals):
+		return
+	_results_dirty = true
+	if visible:
+		_queue_results_refresh()
+	else:
+		_refresh_results(false, _selected_event_id)
+
+
 func set_current_date(current_date: String) -> void:
 	if not _filter.set_current_date(current_date):
 		return
@@ -247,9 +258,16 @@ func select_report(report_id: String) -> bool:
 	var entry := _view_model.get_entry_by_report_id(report_id)
 	if entry.is_empty():
 		return false
+	return select_event(str(entry.get("event_id", "")))
+
+
+func select_event(event_id: String) -> bool:
+	var entry := _view_model.get_entry_by_event_id(event_id)
+	if entry.is_empty():
+		return false
 	if _results_dirty:
 		_refresh_pending_results_now()
-	var result_index := _find_event_index(_filtered_entries, str(entry.event_id))
+	var result_index := _find_event_index(_filtered_entries, event_id)
 	if result_index < 0:
 		_filter.clear()
 		_updating_controls = true
@@ -258,12 +276,12 @@ func select_report(report_id: String) -> bool:
 		_updating_controls = false
 		_results_dirty = true
 		_refresh_results(true)
-		result_index = _find_event_index(_filtered_entries, str(entry.event_id))
+		result_index = _find_event_index(_filtered_entries, event_id)
 	if result_index < 0:
 		return false
 	_current_page = result_index / Filter.PAGE_SIZE + 1
-	_selected_event_id = str(entry.event_id)
-	_selected_report_id = report_id
+	_selected_event_id = event_id
+	_selected_report_id = str(entry.get("report_id", ""))
 	_refresh_page(true, false, true)
 	return true
 
@@ -690,6 +708,11 @@ func _ensure_selected_item_visible_after_layout(request_id: int) -> void:
 
 
 func _list_text(entry: Dictionary) -> String:
+	if str(entry.get("event_type", "")) == ViewModel.EVENT_REGIONAL_PROBLEM:
+		return "%s · %s · %s" % [
+			Formatter.format_date(str(entry.get("occurrence_date", ""))),
+			str(entry.get("region_name", "Nieznany region")),
+			str(entry.get("short_title", "Sygnał regionalny"))]
 	var short_scale: String = {
 		"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża",
 	}.get(str(entry.investment_scale), "Inwestycja")
@@ -815,6 +838,10 @@ func _render_selected_report() -> void:
 func _render_report(entry: Dictionary) -> void:
 	if not is_visible_in_tree() or _rendered_event_id == str(entry.event_id):
 		return
+	if str(entry.get("event_type", "")) == ViewModel.EVENT_REGIONAL_PROBLEM:
+		_render_regional_problem(entry)
+		_rendered_event_id = str(entry.event_id)
+		return
 	var report: Dictionary = entry.report
 	_detail_render_count += 1
 	_title.text = str(entry.short_title)
@@ -859,6 +886,33 @@ func _render_report(entry: Dictionary) -> void:
 	_rendered_event_id = str(entry.event_id)
 
 
+func _render_regional_problem(entry: Dictionary) -> void:
+	_detail_render_count += 1
+	_title.text = str(entry.get("short_title", "Sygnał regionalny"))
+	var period_start := str(entry.get("period_start_date", ""))
+	var period_end := str(entry.get("period_end_date", ""))
+	var evaluation_date := str(entry.get("evaluation_date", period_end))
+	var place := str(entry.get("region_name", "Nieznany region"))
+	var place_type := "Region" if not str(entry.get("region_id", "")).is_empty() else "Kraj"
+	_details.text = "%s: %s\nAktywny od: %s\nOstatnia ocena: %s\nOkres danych: %s–%s" % [
+		place_type, place, Formatter.format_date(str(entry.get("occurrence_date", ""))),
+		Formatter.format_date(evaluation_date), Formatter.format_date(period_start),
+		Formatter.format_date(period_end)]
+	var metric_value: Variant = entry.get("metric_value")
+	var metric_text := str(metric_value)
+	if metric_value is float:
+		metric_text = "%.1f" % metric_value
+	var rows: Array[Array] = [
+		["Metryka", "Wartość", "Próg", ""],
+		[str(entry.get("metric_label", "Sygnał")), metric_text,
+			str(entry.get("threshold_label", entry.get("threshold", ""))), ""],
+		["Status warunku", "Aktywny", "", ""],
+	]
+	_fill_table(rows)
+	_impact.text = str(entry.get("context", ""))
+	_show_region_button.disabled = not _can_navigate(entry)
+
+
 func _render_cancellation_report(entry: Dictionary, report: Dictionary) -> void:
 	_details.text = "%s\nData rozpoczęcia: %s\nData anulowania: %s\nKoszt poniesiony przy zleceniu: %s zł" % [
 		entry.scale_name, Formatter.format_date(str(report.start_date)),
@@ -880,7 +934,8 @@ func _fill_table(rows: Array[Array]) -> void:
 	for row_index in 5:
 		for column_index in 4:
 			var cell: Label = _table_cells[row_index * 4 + column_index]
-			cell.text = str(rows[row_index][column_index])
+			cell.text = str(rows[row_index][column_index]) \
+				if row_index < rows.size() and column_index < rows[row_index].size() else ""
 			cell.theme_type_variation = &"Secondary" if row_index == 0 else &""
 			cell.remove_theme_color_override("font_color")
 			if row_index > 0 and column_index == 3:
@@ -913,7 +968,11 @@ func _show_region() -> void:
 	var entry := _view_model.get_entry_by_event_id(_selected_event_id)
 	if entry.is_empty() or not _can_navigate(entry):
 		return
-	var navigation_report: Dictionary = entry.report.duplicate(true)
+	var navigation_report: Dictionary
+	if str(entry.get("event_type", "")) == ViewModel.EVENT_REGIONAL_PROBLEM:
+		navigation_report = entry.duplicate(true)
+	else:
+		navigation_report = entry.report.duplicate(true)
 	navigation_report["event_type"] = entry.event_type
 	show_region_requested.emit(navigation_report)
 

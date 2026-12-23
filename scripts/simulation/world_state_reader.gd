@@ -116,6 +116,26 @@ func get_last_country_migration(country_id: String) -> Dictionary:
 	return engine.get_last_country_migration(country_id).duplicate(true) if engine != null else {}
 
 
+func get_regional_problem_signals() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var engine = _engine.get_ref()
+	if engine == null:
+		return result
+	for signal_record: Dictionary in engine.get_regional_problem_signals():
+		result.append(signal_record.duplicate(true))
+	return result
+
+
+func get_last_regional_problem_signal_changes() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var engine = _engine.get_ref()
+	if engine == null:
+		return result
+	for change: Dictionary in engine.get_last_regional_problem_signal_changes():
+		result.append(change.duplicate(true))
+	return result
+
+
 ## Uses the saved close date and elapsed days, including a partial first month.
 func get_last_population_period() -> Dictionary:
 	var engine = _engine.get_ref()

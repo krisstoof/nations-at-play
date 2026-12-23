@@ -30,6 +30,8 @@ Zapis przechowuje `investment_completion_reports` i `investment_cancellation_rep
 
 Przy dodawaniu kolejnego typu zdarzenia trzeba wskazać jego autorytatywne dane źródłowe, stabilny typ/ID i jednoznaczne tłumaczenie; nie dodawać osobnego logu w silniku bez uzasadnienia. Raportowanie kraju i statystyki wymagane przez przyszłe zestawienia należą do osobnego zakresu.
 
+Aktywne sygnały problemów regionalnych również korzystają z widoku dziennika, ale ich źródłem jest monitor miesięcznego stanu symulacji, a nie raport inwestycji. Utrzymujący się warunek odświeża ten sam wpis; po ustąpieniu wpis znika z bieżącej listy, a powrót dostaje nowe ID wystąpienia. Wpisy sygnałów nie trafiają do `get_report_dictionaries()` ani do zapisanych tablic raportów inwestycyjnych. Podsumowanie ostatniego miesiąca jest źródłem zmian rozpoczęcia i ustąpienia dla odbiorców kampanii. Szczegóły progów i cyklu życia opisuje [kontrakt sygnałów regionalnych](REGIONAL_PROBLEM_SIGNALS.md).
+
 ## Weryfikacja
 
 - `tests/ui/run_event_journal_model_tests.gd` sprawdza model, filtry, sort, okresy dat, deduplikację i granice paginacji.
