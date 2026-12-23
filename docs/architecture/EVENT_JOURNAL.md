@@ -2,7 +2,7 @@
 
 ## Zakres
 
-Dziennik daje dostęp do historycznych raportów ukończonych i anulowanych inwestycji po wygaśnięciu krótkiego powiadomienia. Obsługuje typy `INVESTMENT_COMPLETED` i `INVESTMENT_CANCELLED`. Anulowanie pokazuje region, datę, skalę, koszt, zwrot, koszt netto i postęp, bez sugerowania efektu infrastrukturalnego. Wspiera decyzję GDD §03.10, pkt 11: krótkie komunikaty mają pozostać dostępne w dzienniku. W pierwszych 30 minutach gracz powinien móc wrócić do wcześniejszego działania i odczytać jego wynik (§02).
+Dziennik daje dostęp do historycznych raportów ukończonych i anulowanych inwestycji. Raport ukończenia pozostaje dostępny po wygaśnięciu krótkiego powiadomienia, a anulowanie pojawia się w dzienniku bez takiego powiadomienia. Obsługuje typy `INVESTMENT_COMPLETED` i `INVESTMENT_CANCELLED`. Anulowanie pokazuje region, datę, skalę, koszt, zwrot, koszt netto i postęp, bez sugerowania efektu infrastrukturalnego. Wspiera decyzję GDD §03.10, pkt 11: krótkie komunikaty mają pozostać dostępne w dzienniku. W pierwszych 30 minutach gracz powinien móc wrócić do wcześniejszego działania i odczytać jego wynik (§02).
 
 ## Źródło i model prezentacji
 
