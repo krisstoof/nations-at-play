@@ -338,6 +338,12 @@ func _regional_signal_tooltip(row: Dictionary) -> String:
 			str(signal_record.get("metric_label", "")),
 			str(signal_record.get("threshold_label", signal_record.get("threshold", ""))),
 			str(signal_record.get("context", ""))])
+		if str(signal_record.get("evaluation_status", "confirmed")) == "unavailable":
+			var unavailable_since := str(signal_record.get("evaluation_unavailable_since_date", ""))
+			var unavailable_line := "Niepotwierdzony: brak aktualnych danych do oceny."
+			if not unavailable_since.is_empty():
+				unavailable_line += " Brak danych od %s." % unavailable_since
+			lines.append(unavailable_line)
 	return "\n".join(lines)
 
 

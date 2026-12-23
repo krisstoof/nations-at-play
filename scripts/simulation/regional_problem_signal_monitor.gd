@@ -59,7 +59,7 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 		if not signal_id.is_empty():
 			previous_by_id[signal_id] = signal_record
 	var current_by_id := {}
-	var evaluated_by_id := {}
+	var resolution_by_id := {}
 	var migration: Variant = month_summary.get("migration", {})
 	var migration_regions: Dictionary = migration.get("regions", {}) \
 		if migration is Dictionary and migration.get("regions") is Dictionary else {}
@@ -88,23 +88,31 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 				and migration_row.get("net_migration") is int \
 				and migration_row.get("incoming_people") is int \
 				and migration_row.get("outgoing_people") is int
-		if migration_known:
-			evaluated_by_id[migration_signal_id] = true
 		if migration_known and migration_row.net_migration < config.negative_net_migration_threshold_people:
 			var net: int = migration_row.net_migration
+			var migration_context := "W okresie %s–%s odpływ wyniósł %d osób, napływ %d, saldo %d." \
+				% [period_start, period_end, migration_row.outgoing_people,
+					migration_row.incoming_people, net]
 			_add_candidate(current_by_id, SIGNAL_NEGATIVE_MIGRATION, region_id, country_id,
 				region_name, "net_migration_people", "Saldo migracji",
 				net, config.negative_net_migration_threshold_people,
-				"W okresie %s–%s odpływ wyniósł %d osób, napływ %d, saldo %d."
-				% [period_start, period_end, migration_row.outgoing_people,
-					migration_row.incoming_people, net], period_start, period_end, previous_by_id)
+				migration_context, period_start, period_end, previous_by_id)
+		elif migration_known:
+			resolution_by_id[migration_signal_id] = {
+				"metric_value": migration_row.net_migration,
+				"context": "W okresie %s–%s odpływ wyniósł %d osób, napływ %d, saldo %d."
+					% [period_start, period_end, migration_row.outgoing_people,
+						migration_row.incoming_people, migration_row.net_migration]}
 
 		var housing: Variant = row.get("available_housing_people")
 		var attractiveness: Variant = row.get("attractiveness_score")
 		var housing_signal_id := _signal_id(SIGNAL_BLOCKED_HOUSING, region_id, country_id)
 		if housing is int and housing >= 0 \
 				and housing > config.no_free_housing_threshold_people:
-			evaluated_by_id[housing_signal_id] = true
+			resolution_by_id[housing_signal_id] = {
+				"metric_value": housing,
+				"context": "Dostępne miejsca: %d; próg: %d. Pojemność mieszkaniowa wynika z parametrów scenariusza."
+					% [housing, config.no_free_housing_threshold_people]}
 		if housing is int and housing >= 0 and attractiveness is int:
 			var lower_regions: Array[String] = []
 			for other: Dictionary in infrastructure_rows:
@@ -116,17 +124,14 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 						>= config.minimum_attractiveness_difference:
 					lower_regions.append(str(other.get("region_name", other_id)))
 			lower_regions.sort()
-			if housing > config.no_free_housing_threshold_people:
-				evaluated_by_id[housing_signal_id] = true
-			elif not lower_regions.is_empty():
-				evaluated_by_id[housing_signal_id] = true
+			if housing <= config.no_free_housing_threshold_people and not lower_regions.is_empty():
 				_add_candidate(current_by_id, SIGNAL_BLOCKED_HOUSING, region_id, country_id,
 					region_name, "available_housing_people", "Wolna pojemność mieszkaniowa",
 					housing, config.no_free_housing_threshold_people,
 					"Dostępne miejsca: %d. Atrakcyjność: %d pkt; niższa atrakcyjność ma co najmniej jeden znany region (%s). To nie dowodzi, że brak miejsc spowodował odpływ."
 					% [housing, attractiveness, ", ".join(lower_regions)],
 					period_start, period_end, previous_by_id)
-			else:
+			elif housing <= config.no_free_housing_threshold_people:
 				var all_other_attractiveness_known := country_rows.size() > 1
 				for other: Dictionary in country_rows:
 					if str(other.get("region_id", "")) == region_id:
@@ -137,29 +142,34 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 						all_other_attractiveness_known = false
 						break
 				if all_other_attractiveness_known:
-					evaluated_by_id[housing_signal_id] = true
+					resolution_by_id[housing_signal_id] = {
+						"metric_value": housing,
+						"context": "Dostępne miejsca: %d; próg: %d. Nie stwierdzono regionu o niższej atrakcyjności w wymaganej różnicy %d pkt."
+							% [housing, config.no_free_housing_threshold_people,
+								config.minimum_attractiveness_difference]}
 
 		var infrastructure_value: Variant = row.get("infrastructure_index")
 		if average_available and infrastructure_value is int \
 				and infrastructure_value >= 0 and infrastructure_value <= 100:
 			var infrastructure_signal_id := _signal_id(SIGNAL_INFRASTRUCTURE_GAP, region_id,
 				country_id)
-			evaluated_by_id[infrastructure_signal_id] = true
 			var gap_numerator: int = infrastructure_sum - infrastructure_value * infrastructure_rows.size()
+			var gap := float(gap_numerator) / float(infrastructure_rows.size())
+			var average := float(infrastructure_sum) / float(infrastructure_rows.size())
+			var infrastructure_context := "Infrastruktura: %d pkt; średnia %0.1f pkt wśród %d regionów ze znanymi danymi." \
+				% [infrastructure_value, average, infrastructure_rows.size()]
 			if gap_numerator >= config.infrastructure_gap_points * infrastructure_rows.size():
-				var gap := float(gap_numerator) / float(infrastructure_rows.size())
-				var average := float(infrastructure_sum) / float(infrastructure_rows.size())
 				_add_candidate(current_by_id, SIGNAL_INFRASTRUCTURE_GAP, region_id, country_id,
 					region_name, "infrastructure_gap_points", "Różnica infrastruktury od średniej",
 					gap, config.infrastructure_gap_points,
-					"Infrastruktura: %d pkt; średnia %0.1f pkt wśród %d regionów ze znanymi danymi."
-					% [infrastructure_value, average, infrastructure_rows.size()],
+					infrastructure_context,
 					period_start, period_end, previous_by_id)
+			else:
+				resolution_by_id[infrastructure_signal_id] = {
+					"metric_value": gap, "context": infrastructure_context}
 
 	var unpaid: Variant = month_summary.get("infrastructure_maintenance_unpaid_pln")
 	var upkeep_signal_id := _signal_id(SIGNAL_UNPAID_MAINTENANCE, "", country_id)
-	if unpaid is int:
-		evaluated_by_id[upkeep_signal_id] = true
 	if unpaid is int and unpaid > config.unpaid_maintenance_threshold_pln:
 		_add_candidate(current_by_id, SIGNAL_UNPAID_MAINTENANCE, "", country_id,
 			str(month_summary.get("country_name", country_id)),
@@ -168,6 +178,12 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 			"W okresie %s–%s nie pokryto %s zł kosztu utrzymania infrastruktury. Wartość dotyczy kraju; nie wskazuje regionu ani przyczyny braku środków."
 			% [period_start, period_end, _format_integer(unpaid)],
 			period_start, period_end, previous_by_id)
+	elif unpaid is int:
+		resolution_by_id[upkeep_signal_id] = {
+			"metric_value": unpaid,
+			"context": "W okresie %s–%s niepokryty koszt utrzymania infrastruktury wyniósł %s zł (próg: %s zł). Wartość dotyczy kraju."
+				% [period_start, period_end, _format_integer(unpaid),
+					_format_integer(config.unpaid_maintenance_threshold_pln)]}
 
 	var active: Array[Dictionary] = []
 	var changes: Array[Dictionary] = []
@@ -192,7 +208,7 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 	for previous_id in previous_by_id:
 		if current_by_id.has(previous_id):
 			continue
-		if not evaluated_by_id.has(previous_id):
+		if not resolution_by_id.has(previous_id):
 			var unavailable: Dictionary = previous_by_id[previous_id].duplicate(true)
 			if str(unavailable.get("evaluation_status", "confirmed")) != "unavailable":
 				unavailable["evaluation_unavailable_since_date"] = period_end
@@ -201,11 +217,19 @@ static func update(region_snapshots: Array[Dictionary], month_summary: Dictionar
 			active.append(unavailable)
 			continue
 		var resolved: Dictionary = previous_by_id[previous_id].duplicate(true)
+		var resolution: Dictionary = resolution_by_id[previous_id]
+		resolved["last_confirmed_metric_value"] = previous_by_id[previous_id].get("metric_value")
+		resolved["last_confirmed_context"] = str(previous_by_id[previous_id].get("context", ""))
+		resolved["last_confirmed_evaluation_date"] = str(previous_by_id[previous_id].get("evaluation_date", ""))
+		resolved["last_confirmed_period_start_date"] = str(previous_by_id[previous_id].get("period_start_date", ""))
+		resolved["last_confirmed_period_end_date"] = str(previous_by_id[previous_id].get("period_end_date", ""))
+		resolved["resolution_metric_value"] = resolution.get("metric_value")
+		resolved["resolution_context"] = str(resolution.get("context", ""))
+		resolved["resolution_evaluation_date"] = period_end
+		resolved["resolution_period_start_date"] = period_start
+		resolved["resolution_period_end_date"] = period_end
 		resolved["condition_change"] = "resolved"
 		resolved["evaluation_status"] = "confirmed"
-		resolved["evaluation_date"] = period_end
-		resolved["period_start_date"] = period_start
-		resolved["period_end_date"] = period_end
 		resolved["change_date"] = period_end
 		resolved["transition_period_start_date"] = period_start
 		resolved["transition_period_end_date"] = period_end

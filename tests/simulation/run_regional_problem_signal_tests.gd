@@ -82,8 +82,39 @@ func _run() -> void:
 		and resolved.changes.size() == 4,
 		"each signal is closed when its condition clears")
 	for change: Dictionary in resolved.changes:
-		_check(change.get("condition_change") == "resolved",
-			"resolved transition is available to campaign consumers")
+		_check(change.get("condition_change") == "resolved"
+			and change.get("resolution_evaluation_date") == "2025-03-31"
+			and change.get("resolution_period_start_date") == "2025-03-01"
+			and change.get("resolution_period_end_date") == "2025-03-31"
+			and change.get("resolution_context", "") != "",
+			"resolved transition exposes the confirming measurement and period to campaign consumers")
+	var resolved_migration := _find_signal(resolved.changes,
+		SignalMonitor.SIGNAL_NEGATIVE_MIGRATION)
+	_check(resolved_migration.get("metric_value") == -22
+		and resolved_migration.get("context", "").contains("2025-02-01–2025-02-28")
+		and resolved_migration.get("evaluation_date") == "2025-02-28"
+		and resolved_migration.get("period_start_date") == "2025-02-01"
+		and resolved_migration.get("period_end_date") == "2025-02-28"
+		and resolved_migration.get("last_confirmed_metric_value") == -22
+		and resolved_migration.get("last_confirmed_context") == resolved_migration.get("context"),
+		"resolution keeps the last confirmed metric and its context tied to February")
+	_check(resolved_migration.get("resolution_metric_value") == 0
+		and resolved_migration.get("resolution_context", "").contains("2025-03-01–2025-03-31")
+		and resolved_migration.get("resolution_evaluation_date") == "2025-03-31",
+		"resolution stores March's confirming zero separately from the prior negative balance")
+	var resolved_housing := _find_signal(resolved.changes,
+		SignalMonitor.SIGNAL_BLOCKED_HOUSING)
+	var resolved_infrastructure := _find_signal(resolved.changes,
+		SignalMonitor.SIGNAL_INFRASTRUCTURE_GAP)
+	var resolved_upkeep := _find_signal(resolved.changes,
+		SignalMonitor.SIGNAL_UNPAID_MAINTENANCE)
+	_check(resolved_housing.get("resolution_metric_value") == 50
+		and resolved_housing.get("resolution_context", "").contains("Dostępne miejsca: 50")
+		and absf(float(resolved_infrastructure.get("resolution_metric_value", 0.0)) - 3.3333) < 0.001
+		and resolved_infrastructure.get("resolution_context", "").contains("średnia")
+		and resolved_upkeep.get("resolution_metric_value") == 0
+		and resolved_upkeep.get("resolution_context", "").contains("2025-03-01–2025-03-31"),
+		"each resolved signal carries its own current-period confirming value and context")
 	var returned := SignalMonitor.update(snapshots,
 		_summary("2025-04-01", "2025-04-30", -5, 800), "T", config,
 		resolved.active_signals)

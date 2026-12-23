@@ -248,7 +248,9 @@ func _test_panel_and_main_integration() -> void:
 			"country_id": "T", "title": "Infrastruktura poniżej średniej",
 			"metric_label": "Różnica infrastruktury od średniej",
 			"threshold_label": "10 pkt poniżej średniej",
-			"context": "Okres: 01.02.2025–28.02.2025."}])
+			"context": "Okres: 01.02.2025–28.02.2025.",
+			"evaluation_status": "unavailable",
+			"evaluation_unavailable_since_date": "2025-03-31"}])
 		panel.configure(display_data.reader, display_data.catalog, "T")
 
 	main.get_node("TopBar")._region_comparison_button.pressed.emit()
@@ -258,8 +260,11 @@ func _test_panel_and_main_integration() -> void:
 	if not real:
 		var signal_row_button: Button = panel.get_row_button("TEST-02")
 		_check(signal_row_button != null and signal_row_button.tooltip_text.contains("Sygnały regionalne")
-			and signal_row_button.tooltip_text.contains("Okres: 01.02.2025–28.02.2025"),
-			"comparison links the region to its active signal and period")
+			and signal_row_button.tooltip_text.contains("Okres: 01.02.2025–28.02.2025")
+			and signal_row_button.tooltip_text.contains("Niepotwierdzony")
+			and signal_row_button.tooltip_text.contains("brak aktualnych danych do oceny")
+			and signal_row_button.tooltip_text.contains("Brak danych od 2025-03-31"),
+			"comparison identifies unavailable signals as unconfirmed due to missing current data")
 	_check(not main._monthly_country_report_panel.visible,
 		"comparison does not duplicate or overlap the monthly country report")
 	for size in SIZES:
