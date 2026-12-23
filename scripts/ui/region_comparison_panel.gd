@@ -169,6 +169,9 @@ func refresh_from_reader() -> void:
 
 
 func on_date_changed(current_date: String) -> void:
+	if not is_visible_in_tree():
+		_data_dirty = true
+		return
 	if not DomainDate.is_valid(current_date):
 		return
 	for index in _rows.size():

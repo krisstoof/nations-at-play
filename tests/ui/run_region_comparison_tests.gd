@@ -6,6 +6,7 @@ const ViewModel = preload("res://scripts/ui/region_comparison_view_model.gd")
 const Repository = preload("res://scripts/save/save_game_repository.gd")
 const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
 
 const SIZES := [Vector2i(1600, 900), Vector2i(1920, 1080)]
 
@@ -67,6 +68,7 @@ class TestReader extends RefCounted:
 	var quote_calls: Array[String] = []
 	var states := {}
 	var investment_budget := 5_000_000_000
+	var current_date := "2025-03-15"
 	var development_program := {}
 	var migration_config: Dictionary = MigrationConfig.defaults()
 
@@ -112,7 +114,7 @@ class TestReader extends RefCounted:
 
 	func get_current_date() -> String:
 		read_count += 1
-		return "2025-03-15"
+		return current_date
 
 	func get_migration_config() -> Dictionary:
 		read_count += 1
@@ -133,6 +135,12 @@ class TestReader extends RefCounted:
 		var scale_quotes: Dictionary = quotes_by_scale.get(scale, {})
 		var quote: Dictionary = scale_quotes.get(region_id,
 			{"available": false, "reason": "missing_quote"}).duplicate(true)
+		var end_date := current_date
+		for _day in int(quote.get("duration_days", 0)):
+			end_date = Calendar.next_day(end_date)
+			if end_date.is_empty():
+				break
+		quote["end_date"] = end_date
 		if quote.get("available", false) and investment_budget < int(quote.get("cost_pln", 0)):
 			quote["available"] = false
 			quote["reason"] = "insufficient_funds"
@@ -648,7 +656,11 @@ func _test_panel_and_main_integration() -> void:
 		_check(panel.get_sort_key() == "population_people" and panel.is_sort_ascending(),
 			"active table sorts low to high before it is hidden")
 		panel.close_panel()
+		var hidden_date_before := str(_find_row(panel.get_rows(), "TEST-03")
+			.get("investment_quote", {}).get("end_date", ""))
+		var hidden_date_label_before := str(panel._advisor_labels_by_region["TEST-03"].text)
 		var refresh_data := _make_test_data(true)
+		refresh_data.reader.current_date = "2025-01-02"
 		refresh_data.reader.active_investments = [{"region_id": "TEST-02"}]
 		refresh_data.reader.populations["TEST-01"] = null
 		var investment_event_ids: Array[String] = main.simulation_engine.get_active_region_ids()
@@ -659,6 +671,12 @@ func _test_panel_and_main_integration() -> void:
 		_check(refresh_data.reader.read_count == 0 and panel.get_refresh_count() == hidden_refresh_count,
 			"configuring a hidden table marks it stale without reading data or rebuilding rows")
 		main.simulation_engine.date_changed.emit("2025-01-02")
+		await _settle()
+		_check(not panel.is_visible_in_tree() and panel.is_data_dirty()
+			and refresh_data.reader.read_count == 0 and panel.get_refresh_count() == hidden_refresh_count
+			and str(_find_row(panel.get_rows(), "TEST-03").get("investment_quote", {}).get("end_date", "")) == hidden_date_before
+			and str(panel._advisor_labels_by_region["TEST-03"].text) == hidden_date_label_before,
+			"a hidden date change marks rows stale without changing quote data or visible controls")
 		main.simulation_engine.economy_changed.emit("T")
 		main.simulation_engine.investment_started.emit(investment_event_order)
 		main.simulation_engine.investment_completed.emit(investment_event_order)
@@ -678,7 +696,9 @@ func _test_panel_and_main_integration() -> void:
 		var sorted_ids := _visible_row_ids(panel)
 		_check(not panel.is_data_dirty() and panel.get_refresh_count() == hidden_refresh_count + 1
 			and refresh_data.reader.read_count > 0
-			and _find_row(panel.get_rows(), "TEST-02").population_people == 999_999,
+			and _find_row(panel.get_rows(), "TEST-02").population_people == 999_999
+			and str(_find_row(panel.get_rows(), "TEST-03").get("investment_quote", {}).get("end_date", "")) == "2025-02-01"
+			and str(panel._advisor_labels_by_region["TEST-03"].text).contains("01.02.2025"),
 			"opening a stale table reads current values and rebuilds it exactly once")
 		var diagnostic_button: Button = panel.get_row_button("TEST-02")
 		var active_project_style := diagnostic_button.get_theme_stylebox("normal") as StyleBoxFlat
@@ -695,6 +715,7 @@ func _test_panel_and_main_integration() -> void:
 
 		var visible_refresh_count: int = panel.get_refresh_count()
 		var visible_read_count: int = refresh_data.reader.read_count
+		refresh_data.reader.current_date = "2025-01-03"
 		main.simulation_engine.date_changed.emit("2025-01-03")
 		main.simulation_engine.economy_changed.emit("T")
 		var empty_changed_ids: Array[String] = []
