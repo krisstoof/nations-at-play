@@ -95,6 +95,12 @@ func _run() -> void:
 	var territory: RegionInfoPanel = main.region_info_panel
 	var selection = main.selection_controller.get_selection_state()
 	var outline: Node2D = main.renderer.get_selection_overlay()
+	if "--only-action-bar-150" in OS.get_cmdline_user_args():
+		await _verify_action_bar_150_smoke(viewport, main, region_id)
+		main.queue_free()
+		print("HUD #150 tests: %d passed, %d failed" % [_checks - _errors, _errors])
+		quit(0 if _errors == 0 else 1)
+		return
 	selection.select(region_id)
 	await _settle()
 	var ui_layers: Array[CanvasItem] = [territory, main.region_action_window, selector, top,
@@ -334,15 +340,21 @@ func _run() -> void:
 		and investment._form.visible,
 		"quick investment control opens an independent window and its quote")
 	_check(investment._form.visible and not investment._confirm.disabled, "investment quote available")
-	_check(investment._quote.text.contains("Dodatkowe utrzymanie publiczne:")
-		and investment._quote.text.contains("Zmiana netto środków:"),
-		"investment quote explains the added public upkeep and projected net funds")
+	_check(investment._quote.tooltip_text.contains("Dodatkowe utrzymanie publiczne:")
+		and investment._quote.tooltip_text.contains("Zmiana netto środków:"),
+		"investment quote keeps public upkeep and projected net funds available in its details")
 	if real:
+		var previous_action_quote: String = investment._quote.text
 		selection.select(other_id)
-		_check(not investment._form.visible and investment._open.visible, "selection change closes old investment form")
+		var other_region = main.simulation_engine._catalog.get_region(other_id)
+		_check(investment._form.visible and main.region_action_window.get_region_id() == other_id
+			and other_region != null and main.region_action_window._region_label.text.contains(other_region.name)
+			and investment._quote.text != previous_action_quote,
+			"selection change retargets the open action quote to the new region")
 		_check(main.simulation_engine.get_reader().get_active_investment(region_id).is_empty() and main.simulation_engine.get_reader().get_active_investment(other_id).is_empty(), "selection change starts no investment")
 		selection.select(region_id)
-		investment._open.pressed.emit()
+		_check(investment._form.visible and main.region_action_window.get_region_id() == region_id,
+			"changing back refreshes the quote for the original region")
 	investment._form.get_child(3).pressed.emit()
 	_check(investment._open.visible and main.simulation_engine.get_reader().get_active_investment(region_id).is_empty(), "cancelling investment does not mutate world")
 	investment._open.pressed.emit()
@@ -770,6 +782,9 @@ func _test_action_window_position_stability(viewport: SubViewport, main, region_
 					_check(not first_display_rect.intersects(obstacle.get_global_rect()),
 						"first action window position avoids %s at %s, UI scale %.1f" % [
 							obstacle.name, resolution, ui_scale])
+			var scale_rect: Rect2 = main.get_node("MapScaleOverlay").get_global_rect()
+			_check(first_display_rect.end.y <= scale_rect.position.y - 15.0,
+				"action bar leaves a 16 px gap above the map scale at %s, UI scale %.1f" % [resolution, ui_scale])
 
 			for reopen_index in 10:
 				action_window.close_window()
@@ -827,7 +842,9 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 		"unavailable quotes explain funds, occupied region, infrastructure limit and control")
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_center)
 		and is_equal_approx(main.camera.camera_state.zoom, camera_zoom),
-		"opening the independent action window preserves camera position and zoom")
+		"opening the bottom action bar preserves camera position and zoom")
+	if "--capture-150" in OS.get_cmdline_user_args():
+		await _capture_region_action_bar_150(viewport, main, action_window)
 	if "--capture" in OS.get_cmdline_user_args() or "--capture-118" in OS.get_cmdline_user_args():
 		await _capture_investment_quote(viewport, main)
 	var previous_size: Vector2i = viewport.size
@@ -888,12 +905,14 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 		var other_region := active_regions[1] if active_regions[0] == region_id else active_regions[0]
 		main.selection_controller.get_selection_state().select(other_region)
 		await _settle()
-		_check(action_window.get_region_id() == other_region and not investment._form_open,
-			"changing the selected region retargets the action window and closes the unconfirmed form")
+		_check(action_window.get_region_id() == other_region and investment._form_open
+			and investment._form.visible,
+			"changing the selected region retargets the open bar and refreshes its quote")
 		main.selection_controller.get_selection_state().select(region_id)
 		await _settle()
-		_check(action_window.get_region_id() == region_id and not investment._form_open,
-			"returning to the previous region cannot leave a stale action target")
+		_check(action_window.get_region_id() == region_id and investment._form_open
+			and investment._form.visible,
+			"returning to the previous region refreshes the same action bar target")
 	var close_button: Button = action_window.get_node("Padding/Content/Header/CloseButton")
 	var camera_after_restore: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var zoom_after_restore: float = main.camera.camera_state.zoom
@@ -920,6 +939,9 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 		viewport.size = resolution
 		var engine = fixture.make_engine()
 		var panel = InfrastructurePanel.new()
+		panel.set_compact_mode(true)
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		scroll.get_node("ActionDetails").add_child(panel)
 		panel.configure(engine)
 		panel.set_region("R00", "Region testowy")
@@ -1778,6 +1800,75 @@ func _capture_investment_quote(viewport: SubViewport, main) -> void:
 			"investment quote screenshot at %s" % resolution)
 	viewport.size = previous_size
 	await _settle()
+
+
+func _capture_region_action_bar_150(viewport: SubViewport, main, action_window: Control) -> void:
+	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-150-bottom-action-bar")
+	_check(DirAccess.make_dir_recursive_absolute(output_dir) == OK,
+		"create #150 action bar evidence directory")
+	var previous_size: Vector2i = viewport.size
+	var previous_ui_scale: float = main._user_ui_scale
+	main._user_ui_scale = 1.0
+	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		main._on_main_resized()
+		await _settle()
+		await _await_layout_observation_frame()
+		var path := "res://artifacts/pr-150-bottom-action-bar/bar-%dx%d.png" % [resolution.x, resolution.y]
+		var texture: Texture2D = viewport.get_texture()
+		if texture == null:
+			_check(false, "render target is unavailable for bottom action bar screenshot at %s" % resolution)
+			continue
+		_check(texture.get_image().save_png(path) == OK,
+			"save bottom action bar screenshot at %s" % resolution)
+		var rect: Rect2 = action_window.get_global_rect()
+		var map_left: float = main.map_mode_selector.get_global_rect().end.x
+		var map_right: float = main.region_info_panel.get_global_rect().position.x
+		var map_top: float = main.get_node("TopBar").get_global_rect().end.y
+		var map_rect := Rect2(Vector2(map_left, map_top),
+			Vector2(maxf(0.0, map_right - map_left), maxf(0.0, resolution.y - map_top)))
+		var overlap := rect.intersection(map_rect)
+		print("ACTION_BAR_LAYOUT variant=bar resolution=%s rect=%s map_overlap_px2=%.0f" % [
+			resolution, rect, overlap.size.x * overlap.size.y])
+	viewport.size = previous_size
+	main._user_ui_scale = previous_ui_scale
+	main._on_main_resized()
+	await _settle()
+
+
+func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String) -> void:
+	var selection = main.selection_controller.get_selection_state()
+	var territory: RegionInfoPanel = main.region_info_panel
+	selection.select(region_id)
+	await _settle()
+	territory.select_investment_tab()
+	await _settle()
+	var action_window = main.region_action_window
+	var investment = main.region_info_controller._infrastructure_panel
+	_check(action_window.visible and investment._form.visible and not investment._confirm.disabled,
+		"selected region opens an available bottom action quote")
+	var original_quote: String = investment._quote.text
+	var other_id := "PL-ADM1-04"
+	selection.select(other_id)
+	await _settle()
+	var other_region = main.simulation_engine._catalog.get_region(other_id)
+	_check(action_window.visible and action_window.get_region_id() == other_id
+		and investment._form.visible and other_region != null
+		and action_window._region_label.text.contains(other_region.name)
+		and investment._quote.text != original_quote,
+		"selection change retargets the visible quote without carrying the previous region")
+	_check(main.simulation_engine.get_reader().get_active_investment(region_id).is_empty()
+		and main.simulation_engine.get_reader().get_active_investment(other_id).is_empty(),
+		"retargeting a quote does not create an investment")
+	selection.select(region_id)
+	await _settle()
+	_check(action_window.visible and action_window.get_region_id() == region_id
+		and investment._form.visible and investment._quote.text == original_quote,
+		"returning to the previous selection refreshes its quote")
+	await _capture_region_action_bar_150(viewport, main, action_window)
+	selection.clear()
+	await _settle()
+	_check(not action_window.visible, "clearing the selection hides the empty action bar")
 
 
 func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: String) -> void:

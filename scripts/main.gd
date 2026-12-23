@@ -848,31 +848,26 @@ func _layout_action_window() -> void:
 		right_edge = minf(right_edge, _main_local_rect(region_info_panel).position.x - margin)
 	var available_width := maxf(0.0, right_edge - left_edge)
 	var factor := _ui_scale_factor()
-	var width := minf(520.0, available_width / factor)
+	var width := minf(920.0, available_width / factor)
 	var top_edge: float = _main_local_rect($TopBar).end.y + margin
-	var max_height := maxf(0.0, size.y - top_edge - margin)
-	var height := minf(480.0, max_height / factor)
-	var minimum_size := Vector2(minf(420.0, width), minf(230.0, height))
+	var scale_overlay_rect := _main_local_rect($MapScaleOverlay)
+	var bottom_edge := maxf(top_edge, scale_overlay_rect.position.y - margin)
+	var max_height := maxf(0.0, bottom_edge - top_edge)
+	var height := minf(168.0, max_height / factor)
+	var minimum_size := Vector2(minf(360.0, width), minf(152.0, height))
 	if region_action_window.custom_minimum_size != minimum_size:
 		region_action_window.custom_minimum_size = minimum_size
 	region_action_window.size = Vector2(width, height)
 	var actual_size := _main_local_rect(region_action_window).size
 	var x := left_edge + maxf(0.0, (available_width - actual_size.x) * 0.5)
-	var y := size.y - margin - actual_size.y
-	var scale_overlay := $MapScaleOverlay as Control
-	var scale_overlay_rect := _main_local_rect(scale_overlay)
-	var actual_action_rect := Rect2(Vector2(x, y), actual_size)
-	if actual_action_rect.intersects(scale_overlay_rect):
-		var available_height_above_overlay := maxf(0.0,
-			scale_overlay_rect.position.y - top_edge - margin)
-		if actual_size.y > available_height_above_overlay:
-			height = minf(height, available_height_above_overlay / factor)
-			minimum_size.y = minf(230.0, height)
-			region_action_window.custom_minimum_size = minimum_size
-			region_action_window.size = Vector2(width, height)
-			actual_size = _main_local_rect(region_action_window).size
-			x = left_edge + maxf(0.0, (available_width - actual_size.x) * 0.5)
-		y = maxf(top_edge, scale_overlay_rect.position.y - margin - actual_size.y)
+	if actual_size.y > max_height:
+		height = max_height / factor
+		minimum_size.y = minf(152.0, height)
+		region_action_window.custom_minimum_size = minimum_size
+		region_action_window.size = Vector2(width, height)
+		actual_size = _main_local_rect(region_action_window).size
+		x = left_edge + maxf(0.0, (available_width - actual_size.x) * 0.5)
+	var y := maxf(top_edge, bottom_edge - actual_size.y)
 	region_action_window.position = Vector2(x, y)
 	_queue_investment_notice_layout()
 	_refresh_labels_after_layout()
