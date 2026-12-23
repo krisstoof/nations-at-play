@@ -140,6 +140,24 @@ func _initialize() -> void:
 		and unknown_upkeep_forecast.daily_infrastructure_maintenance_pln == 10_000
 		and unknown_upkeep_forecast.daily_available_funds_delta_pln == null,
 		"known infrastructure incurs upkeep while unknown population leaves net income forecast unavailable")
+	var shortfall_engine: SimulationEngine = fixture(0, "2025-01-01", 35).engine
+	shortfall_engine._budget = 5_000
+	shortfall_engine._month_finances.opening_balance_pln = 5_000
+	shortfall_engine._month_finances.closing_balance_pln = 5_000
+	var shortfall_budget_events: Array[int] = []
+	shortfall_engine.investment_budget_changed.connect(func(country_id: String, budget: int) -> void:
+		if country_id == "PL":
+			shortfall_budget_events.append(budget))
+	var shortfall_forecast: Dictionary = shortfall_engine.get_reader().get_country_finances("PL")
+	check(shortfall_forecast.daily_economic_balance_delta_pln == -10_000
+		and shortfall_forecast.daily_actual_balance_delta_pln == -5_000
+		and shortfall_forecast.daily_unpaid_maintenance_forecast_pln == 5_000,
+		"economic forecast records full upkeep while settled balance change is capped at available funds")
+	check(shortfall_engine.step().success and shortfall_engine.get_investment_budget("PL") == 0
+		and shortfall_budget_events == [0],
+		"zero daily income with paid upkeep emits the actual balance change")
+	check(shortfall_engine.step().success and shortfall_budget_events == [0],
+		"unpaid upkeep at a zero balance emits no false budget change")
 	var missing_forecast: Dictionary = no_data.engine.get_reader().get_country_finances("PL")
 	check(missing_forecast.forecast_success and not missing_forecast.forecast_complete
 		and missing_forecast.known_regions == 0 and missing_forecast.unknown_regions == 1,

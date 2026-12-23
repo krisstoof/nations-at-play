@@ -428,13 +428,15 @@ func _run() -> void:
 		and top._finance_rows["Poprzedni wynik"].text.ends_with("zł") and top._finance_rows["Poprzednia kompletność"].text == completeness,
 		"last month finance summary includes taxes, net change and completeness")
 	_check(top._finance_rows["Utrzymanie infrastruktury"].text == Money.exact(2_000) + "/d"
-		and top._finance_rows["Prognozowana zmiana netto"].text == "Brak danych"
+		and top._finance_rows["Prognozowany bilans ekonomiczny"].text == "Brak danych"
+		and top._finance_rows["Zmiana salda po rozliczeniu"].text == "Brak danych"
+		and top._finance_rows["Niedobór utrzymania w prognozie"].text == "Brak danych"
 		and top._finance_rows["Utrzymanie zapłacone"].text == Money.exact(2_000)
 		and top._finance_rows["Niedobór utrzymania"].text == Money.exact(0)
 		and top._finance_rows["Poprzednie utrzymanie zapłacone"].text == Money.exact(0),
 		"finance panel shows current upkeep, unknown-population forecast and period payment (%s | %s | %s | %s | %s)" % [
 			top._finance_rows["Utrzymanie infrastruktury"].text,
-			top._finance_rows["Prognozowana zmiana netto"].text,
+			top._finance_rows["Prognozowany bilans ekonomiczny"].text,
 			top._finance_rows["Utrzymanie zapłacone"].text,
 			top._finance_rows["Niedobór utrzymania"].text,
 			top._finance_rows["Poprzednie utrzymanie zapłacone"].text,

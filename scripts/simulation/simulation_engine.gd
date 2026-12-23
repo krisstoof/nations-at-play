@@ -1320,13 +1320,29 @@ func get_country_finances(country_id: String) -> Dictionary:
 	var economy := get_country_economy(country_id)
 	var maintenance := _daily_maintenance_cost()
 	var maintenance_cost: Variant = maintenance.amount_pln if maintenance.get("success", false) else null
+	var forecast_available: bool = economy.get("success", false) \
+		and (economy.get("known_regions", 0) > 0 or economy.get("complete", false)) \
+		and maintenance.get("success", false)
 	var net_forecast: Variant = economy.daily_investment_contribution_pln - maintenance.amount_pln \
-		if economy.get("success", false) and economy.get("complete", false) \
-			and maintenance.get("success", false) else null
+		if forecast_available else null
+	var actual_balance_delta: Variant = null
+	var unpaid_maintenance_forecast: Variant = null
+	if economy.get("success", false) and economy.get("complete", false) \
+			and maintenance.get("success", false):
+		var funds_after_income := _checked_add(_budget, economy.daily_investment_contribution_pln)
+		if funds_after_income.success:
+			var maintenance_paid: int = mini(maintenance.amount_pln, funds_after_income.value)
+			var settled_delta := _checked_add(economy.daily_investment_contribution_pln, -maintenance_paid)
+			if settled_delta.success:
+				actual_balance_delta = settled_delta.value
+				unpaid_maintenance_forecast = maintenance.amount_pln - maintenance_paid
 	return {"investment_budget_pln": _budget,
 		"daily_investment_forecast_pln": economy.daily_investment_contribution_pln,
 		"daily_infrastructure_maintenance_pln": maintenance_cost,
+		"daily_economic_balance_delta_pln": net_forecast,
 		"daily_available_funds_delta_pln": net_forecast,
+		"daily_actual_balance_delta_pln": actual_balance_delta,
+		"daily_unpaid_maintenance_forecast_pln": unpaid_maintenance_forecast,
 		"forecast_success": economy.success, "forecast_complete": economy.complete,
 		"known_regions": economy.known_regions, "unknown_regions": economy.unknown_regions}
 
@@ -1684,13 +1700,15 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result.success = true
 		result["cancellation_report"] = report.to_dictionary()
 		result.changed_region_ids.append(region_id)
-		investment_budget_changed.emit(_country_id, _budget)
+		if refund_pln > 0:
+			investment_budget_changed.emit(_country_id, _budget)
 		investment_cancelled.emit(cancelled_order, report.to_dictionary())
 		regions_changed.emit(result.changed_region_ids.duplicate())
 		return result
 	if command.size() != 1 or not command_type is String or command_type != "step":
 		result.error = ERR_INVALID_PARAMETER
 		return result
+	var budget_before_step: int = _budget
 	var next := Calendar.next_day(_current_date)
 	if next.is_empty():
 		result.error = ERR_INVALID_DATA
@@ -1973,7 +1991,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 	if not changed_region_ids.is_empty():
 		regions_changed.emit(changed_region_ids.duplicate())
 	date_changed.emit(next)
-	if daily_income > 0:
+	if candidate_budget.value != budget_before_step:
 		investment_budget_changed.emit(_country_id, _budget)
 	economy_changed.emit(_country_id)
 	if result.month_closed:
