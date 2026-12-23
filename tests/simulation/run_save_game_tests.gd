@@ -40,6 +40,13 @@ func make_engine(start_date: String = "2025-01-01") -> SimulationEngine:
 	return engine
 
 
+func check_atomic_restore_rejection(engine: SimulationEngine, invalid_state: Dictionary,
+		message: String) -> void:
+	var before: Dictionary = engine.export_save_state()
+	check(engine.restore_save_state(invalid_state) != OK and engine.export_save_state() == before,
+		message)
+
+
 func _initialize() -> void:
 	_test_codec()
 	_test_round_trip_and_atomic_rejection()
@@ -167,6 +174,10 @@ func _test_round_trip_and_atomic_rejection() -> void:
 	check(second.get_active_investment("R00").completed_days == 13, "investment progress restored")
 	check(second.get_active_investment("R01").completed_days == 13, "parallel investment progress restored")
 	check(second.get_reader().get_region_state("R00").active_order_ids == ["investment-00000001"], "order linkage restored")
+	var reused_active_id_state: Dictionary = engine.export_save_state()
+	reused_active_id_state.next_order_id = 1
+	check_atomic_restore_rejection(second, reused_active_id_state,
+		"restore rejects a next investment ID reused by an active order atomically")
 	check(second_clock.is_paused() and second_clock.get_speed() == 3
 		and second_clock.get_accumulated_usec() == clock.get_accumulated_usec()
 		and is_equal_approx(second_clock.get_fractional_usec(), clock.get_fractional_usec()),
@@ -239,11 +250,50 @@ func _test_investment_cancellation_round_trip() -> void:
 	check(target.restore_save_state(invalid_report_state) != OK
 		and target.get_investment_budget("PL") == balance,
 		"restore rejects a self-consistent but formula-invalid cancellation refund atomically")
+	var reused_cancelled_id_state: Dictionary = source.export_save_state()
+	reused_cancelled_id_state.next_order_id = 1
+	check_atomic_restore_rejection(target, reused_cancelled_id_state,
+		"restore rejects a next investment ID reused by a cancelled order atomically")
+	var mismatched_current_refunds: Dictionary = source.export_save_state()
+	mismatched_current_refunds.month_finances.investment_refunds_pln += 1
+	mismatched_current_refunds.month_finances.net_change_pln += 1
+	mismatched_current_refunds.month_finances.closing_balance_pln += 1
+	mismatched_current_refunds.budget_pln += 1
+	check_atomic_restore_rejection(target, mismatched_current_refunds,
+		"restore rejects a current-month refund ledger that differs from cancellation reports atomically")
+	var completed := make_engine()
+	check(completed.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "SMALL"}).success,
+		"completed report fixture starts an investment")
+	for _day in 30:
+		completed.step()
+	var reused_completed_id_state: Dictionary = completed.export_save_state()
+	reused_completed_id_state.next_order_id = 1
+	check(reused_completed_id_state.investment_completion_reports.size() == 1,
+		"completed report fixture records a historical order")
+	check_atomic_restore_rejection(make_engine(), reused_completed_id_state,
+		"restore rejects a next investment ID reused by a completed order atomically")
+	var closed_refund := make_engine("2025-01-31")
+	var closed_start: Dictionary = closed_refund.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "SMALL"})
+	check(closed_start.success and closed_refund.execute_command({"type": "cancel_infrastructure_investment",
+		"order_id": closed_start.order.order_id}).success and closed_refund.step().success,
+		"closed refund fixture cancels and closes its month")
+	var mismatched_closed_refunds: Dictionary = closed_refund.export_save_state()
+	mismatched_closed_refunds.last_month_finances.investment_refunds_pln += 1
+	mismatched_closed_refunds.last_month_finances.net_change_pln += 1
+	mismatched_closed_refunds.last_month_finances.closing_balance_pln += 1
+	mismatched_closed_refunds.month_finances.opening_balance_pln += 1
+	mismatched_closed_refunds.month_finances.closing_balance_pln += 1
+	mismatched_closed_refunds.budget_pln += 1
+	check_atomic_restore_rejection(make_engine("2025-01-31"), mismatched_closed_refunds,
+		"restore rejects a latest closed-month refund ledger that differs from cancellation reports atomically")
 	var legacy := make_engine()
 	check(legacy.execute_command({"type": "start_infrastructure_investment",
 		"region_id": "R00", "scale": "SMALL"}).success,
 		"legacy finance fixture starts without a cancellation")
 	var legacy_state: Dictionary = legacy.export_save_state()
+	legacy_state.erase("investment_cancellation_reports")
 	legacy_state.month_finances.erase("investment_refunds_pln")
 	var legacy_target := make_engine()
 	check(legacy_target.restore_save_state(legacy_state) == OK
@@ -252,7 +302,9 @@ func _test_investment_cancellation_round_trip() -> void:
 	var legacy_closed := make_engine("2025-01-31")
 	check(legacy_closed.step().success, "legacy closed-period fixture creates a prior month")
 	var legacy_closed_state: Dictionary = legacy_closed.export_save_state()
+	legacy_closed_state.erase("investment_cancellation_reports")
 	legacy_closed_state.last_month_finances.erase("investment_refunds_pln")
+	legacy_closed_state.month_finances.erase("investment_refunds_pln")
 	var legacy_closed_target := make_engine("2025-01-31")
 	check(legacy_closed_target.restore_save_state(legacy_closed_state) == OK
 		and legacy_closed_target.get_last_month_finances("PL").investment_refunds_pln == 0

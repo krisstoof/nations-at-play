@@ -463,14 +463,12 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			expected_current = Calendar.next_day(expected_current)
 		if expected_end != order_end_date or expected_current != current_date:
 			return ERR_INVALID_DATA
-		var order_number: int = order_id.trim_prefix("investment-").to_int()
-		if order_number < 1 or "investment-%08d" % order_number != order_id:
+		var order_number := _investment_order_number(order_id)
+		if order_number < 1:
 			return ERR_INVALID_DATA
 		largest_order_number = maxi(largest_order_number, order_number)
 		candidate_orders[id] = order.duplicate(true)
 	if seen_orders.size() != order_rows.size():
-		return ERR_INVALID_DATA
-	if next_id <= largest_order_number:
 		return ERR_INVALID_DATA
 	if _date_ordinal(current_date) - _date_ordinal(start_date) != step:
 		return ERR_INVALID_DATA
@@ -561,9 +559,19 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 				or not ids.has(report.region_id) or report.country_id != _country_id \
 				or report.completion_date > current_date:
 			return ERR_INVALID_DATA
+		var order_number := _investment_order_number(report.get("order_id", ""))
+		if order_number < 1:
+			return ERR_INVALID_DATA
+		largest_order_number = maxi(largest_order_number, order_number)
 		report_ids[report.get("report_id", "")] = true
 		candidate_reports.append(InvestmentReport.from_dictionary(report))
 	var candidate_cancellation_reports: Array[InvestmentCancellationReport] = []
+	var current_period_refunds := 0
+	var last_period_refunds := 0
+	var current_period_key: String = current_date.substr(0, 7)
+	var last_period_key := ""
+	if not normalized_last_finances.is_empty():
+		last_period_key = "%04d-%02d" % [normalized_last_finances.year, normalized_last_finances.month]
 	for report in cancellation_rows:
 		if not InvestmentCancellationReport.is_valid(report) \
 				or report_ids.has(report.get("report_id", "")) \
@@ -571,8 +579,29 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 				or not ids.has(report.region_id) or report.country_id != _country_id \
 				or report.cancellation_date > current_date:
 			return ERR_INVALID_DATA
+		var order_number := _investment_order_number(report.get("order_id", ""))
+		if order_number < 1:
+			return ERR_INVALID_DATA
+		largest_order_number = maxi(largest_order_number, order_number)
 		report_ids[report.report_id] = true
-		candidate_cancellation_reports.append(InvestmentCancellationReport.from_dictionary(report))
+		var candidate_report := InvestmentCancellationReport.from_dictionary(report)
+		candidate_cancellation_reports.append(candidate_report)
+		var report_period_key: String = candidate_report.cancellation_date.substr(0, 7)
+		if report_period_key == current_period_key:
+			var current_refunds := _checked_add(current_period_refunds, candidate_report.refund_pln)
+			if not current_refunds.success:
+				return ERR_INVALID_DATA
+			current_period_refunds = current_refunds.value
+		elif report_period_key == last_period_key:
+			var last_refunds := _checked_add(last_period_refunds, candidate_report.refund_pln)
+			if not last_refunds.success:
+				return ERR_INVALID_DATA
+			last_period_refunds = last_refunds.value
+	if next_id <= largest_order_number \
+		or current_period_refunds != normalized_finances.get("investment_refunds_pln", 0) \
+		or (not normalized_last_finances.is_empty() \
+			and last_period_refunds != normalized_last_finances.get("investment_refunds_pln", 0)):
+		return ERR_INVALID_DATA
 	if _world.replace_region_states(replacements) != OK:
 		return ERR_INVALID_DATA
 	_step_index = step
@@ -607,6 +636,15 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			migration_summary.country["flows"] = migration_summary.flows.duplicate(true)
 	_demography_states = candidate_demography
 	return OK
+
+
+func _investment_order_number(order_id: Variant) -> int:
+	if not order_id is String or not order_id.begins_with("investment-"):
+		return -1
+	var order_number: int = order_id.trim_prefix("investment-").to_int()
+	if order_number < 1 or "investment-%08d" % order_number != order_id:
+		return -1
+	return order_number
 
 
 func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
