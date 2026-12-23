@@ -29,6 +29,7 @@ const CentralInvestmentPanelScript = preload("res://scripts/ui/central_investmen
 const InvestmentCancellationConfirmation = preload("res://scripts/ui/investment_cancellation_confirmation.gd")
 const RegionComparisonPanelScript = preload("res://scripts/ui/region_comparison_panel.gd")
 const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
+const AnnualCountryReport = preload("res://scripts/domain/world/annual_country_report.gd")
 const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
 const DevelopmentProgramPanel = preload("res://scripts/ui/development_program_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
@@ -398,6 +399,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	)
 	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.queue_refresh_selected_state())
 	simulation_engine.month_closed.connect(_on_month_closed)
+	simulation_engine.annual_report_closed.connect(func(_report: Dictionary) -> void:
+		_sync_monthly_country_report())
 	map_mode_controller.mode_changed.connect(_on_map_mode_changed)
 	map_mode_selector.mode_requested.connect(_on_map_mode_requested)
 	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
@@ -1149,11 +1152,13 @@ func _open_monthly_country_report() -> void:
 	if _development_program_panel != null:
 		_development_program_panel.close_panel()
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
-	if not MonthlyCountryReport.has_monthly_report(report):
+	var annual_report: Dictionary = simulation_engine.get_reader().get_last_annual_report()
+	if not MonthlyCountryReport.has_monthly_report(report) \
+			and not AnnualCountryReport.has_annual_report(annual_report):
 		return
 	region_info_controller.close_action_window()
 	_event_journal_panel.close_panel()
-	_monthly_country_report_panel.configure(report, simulation_engine._catalog)
+	_monthly_country_report_panel.configure(report, simulation_engine._catalog, annual_report)
 	_monthly_country_report_panel.open_panel()
 
 
@@ -1162,13 +1167,15 @@ func _sync_monthly_country_report() -> void:
 			or simulation_engine == null:
 		return
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
-	var available := MonthlyCountryReport.has_monthly_report(report)
-	_event_journal_panel.set_monthly_report_available(available)
-	if available:
-		_monthly_country_report_panel.configure(report, simulation_engine._catalog)
+	var annual_report: Dictionary = simulation_engine.get_reader().get_last_annual_report()
+	var monthly_available := MonthlyCountryReport.has_monthly_report(report)
+	var annual_available := AnnualCountryReport.has_annual_report(annual_report)
+	_event_journal_panel.set_country_reports_available(monthly_available, annual_available)
+	if monthly_available or annual_available:
+		_monthly_country_report_panel.configure(report, simulation_engine._catalog, annual_report)
 	else:
 		_monthly_country_report_panel.close_panel()
-		_monthly_country_report_panel.configure({}, simulation_engine._catalog)
+		_monthly_country_report_panel.configure({}, simulation_engine._catalog, {})
 
 
 func _on_month_closed(_summary: Dictionary) -> void:

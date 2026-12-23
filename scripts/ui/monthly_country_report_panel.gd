@@ -8,9 +8,13 @@ const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 
 var _catalog
 var _report: Dictionary = {}
+var _annual_report: Dictionary = {}
+var _show_annual_report := false
 var _content := VBoxContainer.new()
 var _title := Label.new()
 var _close_button := Button.new()
+var _monthly_report_button := Button.new()
+var _annual_report_button := Button.new()
 var _region_buttons: Array[Button] = []
 
 
@@ -30,6 +34,17 @@ func _ready() -> void:
 	_close_button.pressed.connect(close_panel)
 	header.add_child(_close_button)
 	column.add_child(header)
+	var report_switch := HBoxContainer.new()
+	report_switch.add_theme_constant_override("separation", 8)
+	_monthly_report_button.text = "Miesięczny"
+	_monthly_report_button.toggle_mode = true
+	_monthly_report_button.pressed.connect(func() -> void: _set_report_mode(false))
+	report_switch.add_child(_monthly_report_button)
+	_annual_report_button.text = "Roczny"
+	_annual_report_button.toggle_mode = true
+	_annual_report_button.pressed.connect(func() -> void: _set_report_mode(true))
+	report_switch.add_child(_annual_report_button)
+	column.add_child(report_switch)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -42,8 +57,12 @@ func _ready() -> void:
 	hide()
 
 
-func configure(report: Dictionary, catalog) -> void:
+func configure(report: Dictionary, catalog, annual_report: Dictionary = {}) -> void:
+	var was_showing_annual := _show_annual_report
 	_report = report.duplicate(true)
+	_annual_report = annual_report.duplicate(true)
+	_show_annual_report = not _annual_report.is_empty() \
+		and (was_showing_annual or _report.is_empty())
 	_catalog = catalog
 	_rebuild()
 
@@ -87,11 +106,25 @@ func _rebuild() -> void:
 	for child in _content.get_children():
 		child.queue_free()
 	_region_buttons.clear()
+	_monthly_report_button.disabled = _report.is_empty()
+	_annual_report_button.disabled = _annual_report.is_empty()
+	_monthly_report_button.button_pressed = not _show_annual_report
+	_annual_report_button.button_pressed = _show_annual_report
 	var country_id := str(_report.get("country_id", ""))
+	if country_id.is_empty():
+		country_id = str(_annual_report.get("country_id", ""))
 	var country = _catalog.get_country(country_id) if _catalog != null else null
-	_title.text = "RAPORT PAŃSTWA · %s" % (country.name if country != null else country_id)
+	var report_kind := "ROCZNY" if _show_annual_report else "MIESIĘCZNY"
+	_title.text = "RAPORT PAŃSTWA · %s · %s" % [
+		report_kind, country.name if country != null else country_id]
+	if _show_annual_report:
+		if _annual_report.is_empty():
+			_add_text("Brak zamkniętego raportu rocznego do pokazania.")
+		else:
+			_build_annual_report()
+		return
 	if _report.is_empty():
-		_add_text("Brak zamkniętego miesiąca do pokazania.")
+		_add_text("Brak zamkniętego raportu miesięcznego do pokazania.")
 		return
 	var start_date := str(_report.get("period_start_date", ""))
 	var end_date := str(_report.get("end_date", ""))
@@ -101,6 +134,158 @@ func _rebuild() -> void:
 	_add_migration_section()
 	_add_project_section()
 	_add_finance_section()
+
+
+func _set_report_mode(show_annual: bool) -> void:
+	if show_annual and _annual_report.is_empty() or not show_annual and _report.is_empty():
+		return
+	_show_annual_report = show_annual
+	_rebuild()
+
+
+func _build_annual_report() -> void:
+	var start_date := str(_annual_report.get("period_start_date", ""))
+	var end_date := str(_annual_report.get("end_date", ""))
+	var period_note := " · niepełny rok" if _annual_report.get("partial_period", false) else ""
+	_add_text("%s – %s · %d dni · %d zamkniętych miesięcy%s" % [
+		_format_date(start_date), _format_date(end_date),
+		int(_annual_report.get("days", 0)), int(_annual_report.get("months", 0)), period_note])
+	if not _annual_report.get("data_complete", false):
+		_add_text("Okres jest niepełny po odczycie starszego zapisu. Brakujących miesięcy nie odtworzono.")
+	_add_section("Rok w liczbach")
+	var production: Variant = _annual_report.get("production_pln")
+	_add_pair("Produkcja modelowa w okresie",
+		Money.exact(production) if production is int else "Brak danych")
+	_add_pair("Dni z rozliczoną produkcją", "%d dni" % int(_annual_report.get("days", 0)))
+	_add_annual_region_section()
+	_add_annual_projects_section()
+	_add_annual_program_section()
+	_add_annual_finance_section()
+
+
+func _add_annual_region_section() -> void:
+	_add_section("Migawka regionów")
+	_add_text("Stan na początek i koniec obserwowanego okresu. Saldo migracji obejmuje rozliczone miesiące. Produkcja modelowa pokazuje zmianę, nie jej przyczynę.")
+	var regions: Array = _annual_report.get("regions", [])
+	for row in regions:
+		if not row is Dictionary:
+			continue
+		var population_start: Variant = row.get("population_start_people")
+		var population_end: Variant = row.get("population_end_people")
+		var migration: Variant = row.get("net_migration_people")
+		var population_text := "%s → %s osób" % [
+			"Brak danych" if not population_start is int else _people_exact(population_start),
+			"Brak danych" if not population_end is int else _people_exact(population_end)]
+		var infrastructure_start: Variant = row.get("infrastructure_start_index")
+		var infrastructure_end: Variant = row.get("infrastructure_end_index")
+		var infrastructure_text := "%s → %s pkt" % [
+			str(infrastructure_start) if infrastructure_start is int else "Brak danych",
+			str(infrastructure_end) if infrastructure_end is int else "Brak danych"]
+		var migration_text := "Brak danych" if not migration is int \
+			else _people_exact(migration, true) + " osób"
+		var production_start: Variant = row.get("model_production_start_milli_pln_per_person_day")
+		var production_end: Variant = row.get("model_production_end_milli_pln_per_person_day")
+		var production_text := "%s → %s PLN/osobę/dzień" % [
+			_per_capita_text(production_start), _per_capita_text(production_end)]
+		_add_region_metric(str(row.get("region_id", "")), population_text,
+			"Infrastruktura: %s · saldo migracji: %s\nProdukcja modelowa na mieszkańca: %s" % [
+			infrastructure_text, migration_text, production_text])
+	_add_annual_change_highlight("Największa zmiana infrastruktury",
+		_annual_report.get("largest_infrastructure_change"), "change_points", "pkt")
+	_add_annual_change_highlight("Najmniejsza zmiana infrastruktury",
+		_annual_report.get("smallest_infrastructure_change"), "change_points", "pkt")
+	_add_annual_change_highlight("Największa zmiana produkcji na mieszkańca",
+		_annual_report.get("largest_production_per_capita_change"),
+		"change_milli_pln_per_person_day", "PLN/osobę/dzień")
+	_add_annual_change_highlight("Najmniejsza zmiana produkcji na mieszkańca",
+		_annual_report.get("smallest_production_per_capita_change"),
+		"change_milli_pln_per_person_day", "PLN/osobę/dzień")
+
+
+func _add_annual_change_highlight(title: String, raw_change: Variant,
+		value_key: String, unit: String) -> void:
+	if not raw_change is Dictionary:
+		_add_pair(title, "Brak porównania z nieznanym stanem początkowym lub brakiem danych.")
+		return
+	var value: Variant = raw_change.get(value_key)
+	if not value is int:
+		_add_pair(title, "Brak danych")
+		return
+	var point_value := ("+" if value > 0 else "") + str(value) \
+		if value_key == "change_points" else ""
+	var formatted := "%s %s" % [point_value, unit] if value_key == "change_points" \
+		else _per_capita_text(value, true) + " " + unit
+	_add_region_metric(str(raw_change.get("region_id", "")), title, formatted)
+
+
+func _add_annual_projects_section() -> void:
+	_add_section("Projekty ukończone w okresie")
+	var projects: Array = _annual_report.get("completed_projects", [])
+	if projects.is_empty():
+		_add_text("Brak ukończonych projektów w obserwowanym okresie.")
+		return
+	_add_text("Raport pokazuje identyfikatory i daty ukończenia; szczegóły pozostają w Dzienniku.")
+	for project in projects:
+		if not project is Dictionary:
+			continue
+		_add_region_metric(str(project.get("region_id", "")),
+			"Ukończono %s" % _format_date(str(project.get("completion_date", ""))),
+			"ID %s · koszt %s" % [str(project.get("order_id", "")),
+				Money.exact(int(project.get("cost_pln", 0)))])
+
+
+func _add_annual_program_section() -> void:
+	_add_section("Program rozwoju na koniec roku")
+	var program: Dictionary = _annual_report.get("development_program", {})
+	if program.is_empty():
+		_add_text("Brak aktywnego lub zakończonego programu w migawce końca okresu.")
+		return
+	_add_pair("ID programu", str(program.get("program_id", "Brak danych")))
+	_add_pair("Rodzaj i status", "%s · %s" % [
+		str(program.get("type", "Brak danych")), str(program.get("status", "Brak danych"))])
+	_add_pair("Baza → cel → wynik", "%s → %s → %s %s" % [
+		str(program.get("baseline_value", "Brak danych")),
+		str(program.get("target_value", "Brak danych")),
+		str(program.get("current_value", "Brak danych")), str(program.get("unit", ""))])
+	_add_pair("Postęp", "%.2f%%" % (float(program.get("progress_basis_points", 0)) / 100.0))
+	if not str(program.get("end_date", "")).is_empty():
+		_add_pair("Data wyniku", _format_date(str(program.end_date)))
+
+
+func _add_annual_finance_section() -> void:
+	_add_section("Roczne rozliczenie środków")
+	_add_text("Podatki modelowe i środki przekazane do funduszu są osobnymi wielkościami.")
+	for pair in [["Stan otwarcia", "opening_balance_pln"],
+		["Wpływ przydzielony do budżetu", "investment_income_pln"],
+		["Zwroty po anulowaniu inwestycji", "investment_refunds_pln"],
+		["Wydatki budowlane", "investment_expenses_pln"],
+		["Utrzymanie należne", "infrastructure_maintenance_due_pln"],
+		["Utrzymanie zapłacone", "infrastructure_maintenance_paid_pln"],
+		["Utrzymanie niezaspokojone", "infrastructure_maintenance_unpaid_pln"],
+		["Zmiana netto", "net_change_pln"],
+		["Stan zamknięcia", "closing_balance_pln"]]:
+		var signed: bool = pair[1] == "net_change_pln"
+		var value: Variant = _annual_report.get(pair[1])
+		_add_pair(pair[0], Money.exact(value, signed) if value is int else "Brak danych")
+	_add_pair("Podatki modelowe", Money.exact(int(_annual_report.tax_revenue_pln))
+		if _annual_report.has("tax_revenue_pln") else "Brak danych")
+	_add_pair("Uzgodnienie salda", "zgodne" if _annual_report.get("finance_reconciled", false)
+		else "brak pełnych danych do uzgodnienia")
+	_add_text("Stan otwarcia + wpływ budżetowy + zwroty − budowa − zapłacone utrzymanie = stan zamknięcia.")
+
+
+func _per_capita_text(value: Variant, signed: bool = false) -> String:
+	if not value is int:
+		return "Brak danych"
+	var prefix := "+" if signed and value > 0 else ""
+	var sign := "−" if value < 0 else ""
+	var absolute_value: int = absi(value)
+	return "%s%s%d,%03d" % [prefix if sign.is_empty() else "", sign,
+		absolute_value / 1000, absolute_value % 1000]
+
+
+func _people_exact(value: int, signed: bool = false) -> String:
+	return Money.exact(value, signed).trim_suffix(" zł")
 
 
 func _add_production_section() -> void:

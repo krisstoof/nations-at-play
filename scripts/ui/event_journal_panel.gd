@@ -149,9 +149,14 @@ func configure(catalog, reports: Array[Dictionary] = [], country_id: String = ""
 
 
 func set_monthly_report_available(available: bool) -> void:
+	set_country_reports_available(available, false)
+
+
+func set_country_reports_available(monthly_available: bool, annual_available: bool) -> void:
+	var available := monthly_available or annual_available
 	_monthly_report_button.disabled = not available
-	_monthly_report_button.tooltip_text = "Otwórz ostatni zamknięty raport miesięczny" \
-		if available else "Raport będzie dostępny po zamknięciu pierwszego miesiąca."
+	_monthly_report_button.tooltip_text = "Otwórz ostatni zamknięty raport miesięczny lub roczny" \
+		if available else "Raport będzie dostępny po zamknięciu pierwszego okresu."
 
 
 func add_report(report: Dictionary) -> void:

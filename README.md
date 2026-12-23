@@ -79,7 +79,7 @@ Skrót Home oraz ustawienia mapy są dostępne w **Ustawienia → Sterowanie** i
 
 Skróty można zmienić w **Ustawienia → Sterowanie**. Preferencje ekranu, mapy, sterowania i automatycznych pauz zapisują się osobno od kampanii; ten sam ekran ustawień jest dostępny z menu pauzy.
 
-- **Raport państwa** w Dzienniku pokazuje zamknięty miesiąc: zmiany produkcji modelowej, przepływy migracji, ukończone projekty i rozliczenie środków. Raport i przejście do regionu nie wymuszają pauzy.
+- **Raport państwa** w Dzienniku pokazuje zamknięty miesiąc oraz ostatni raport roczny z rzeczywiście rozliczonych dni i miesięcy. Raport roczny zestawia migawki regionów, projekty, stan programu i uzgodnioną księgę środków. Podatki modelowe pozostają oddzielone od wpływu przydzielonego do budżetu; oba widoki i przejście do regionu nie wymuszają pauzy. Zasady: [raport roczny państwa](docs/architecture/ANNUAL_COUNTRY_REPORT.md).
 
 - Kampania zaczyna się na pauzie. Space wznawia lub zatrzymuje czas; N wykonuje jeden dzień, gdy gra jest zapauzowana.
 - Przyciski „−” i „+” zmieniają prędkość między 1, 3 i 7 dniami na sekundę, nie zmieniając stanu pauzy; Space wznawia lub zatrzymuje czas. Klawisze 1–3 wybierają odpowiedni poziom i wznawiają kampanię, a zachowane skróty 4–5 wybierają najszybszy poziom. Podpowiedź pokazuje tempo.
