@@ -110,6 +110,17 @@ func _run() -> void:
 		"current regional signal appears in the shared event journal with metric, context, place, and date")
 	_check(model.get_entries().size() == 3 and model.get_report_dictionaries().size() == 2,
 		"current signals share journal presentation without entering the saved investment report history")
+	var housing_explanation_signal: Dictionary = regional_signal.duplicate(true)
+	housing_explanation_signal["signal_id"] = "blocked_housing_capacity:R1:T"
+	housing_explanation_signal["event_id"] = "REGIONAL_PROBLEM:blocked_housing_capacity:R1:T:2025-01-31"
+	housing_explanation_signal["signal_type"] = "blocked_housing_capacity"
+	housing_explanation_signal["title"] = "Brak wolnej pojemności · Łódzkie"
+	housing_explanation_signal["metric_label"] = "Wolna pojemność mieszkaniowa"
+	var housing_entry: Dictionary = ViewModel.build_regional_signal_entry(
+		housing_explanation_signal, catalog)
+	_check(housing_entry.summary.contains("wynika ze scenariusza")
+		and housing_entry.summary.contains("nie budują mieszkań"),
+		"housing signal explains the current stage's lack of a direct housing-development action")
 	var persistent_signal: Dictionary = regional_signal.duplicate(true)
 	persistent_signal["context"] = "Napływ 0, odpływ 22."
 	persistent_signal["metric_value"] = -22
