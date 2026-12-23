@@ -62,6 +62,9 @@ func _run() -> void:
 		await _settle()
 		_check(top._region_comparison_button.visible,
 			"region comparison remains available at %s" % size)
+		_check(top._development_program_button.visible
+			and viewport.get_visible_rect().encloses(top._development_program_button.get_global_rect()),
+			"development program action remains available inside the HUD at %s" % size)
 		_check(top._brand_title.visible == (size.x >= 1400.0),
 			"brand title adapts to available width at %s" % size)
 		var button_rect: Rect2 = top._finance_button.get_global_rect()

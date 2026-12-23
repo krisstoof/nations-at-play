@@ -234,6 +234,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 13. Skróty klawiaturowe są konfigurowalne.
 14. Wznowienie kampanii pokazuje krótkie podsumowanie ostatnich decyzji i ich efektów.
 15. Po pół godzinie gracz chce poznać rezultaty następnych decyzji.
+16. W M2.3 gracz może dobrowolnie prowadzić jeden program rozwoju przez 24 miesiące: wzrost modelowej dziennej produkcji kraju o 10%, rozwój trzech najsłabszych regionów o maksymalnie 10 punktów infrastruktury albo sześć kolejnych pełnych miesięcy z nieujemnym wynikiem netto. Wynik jest miernikiem kampanii; jego osiągnięcie ani wygaśnięcie nie zmienia budżetu i nie zatrzymuje czasu.
 
 ## 04 · Stan repozytorium i różnice
 

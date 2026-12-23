@@ -12,6 +12,7 @@ signal investment_cancelled(order: Dictionary, report: Dictionary)
 signal investment_budget_changed(country_id: String, budget: int)
 signal economy_changed(country_id: String)
 signal migration_changed(summary: Dictionary)
+signal development_program_changed(program: Dictionary)
 
 const Initializer = preload("res://scripts/simulation/scenario_initializer.gd")
 const Reader = preload("res://scripts/simulation/world_state_reader.gd")
@@ -32,6 +33,7 @@ const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const InvestmentReport = preload("res://scripts/domain/world/investment_completion_report.gd")
 const InvestmentCancellationReport = preload("res://scripts/domain/world/investment_cancellation_report.gd")
 const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
+const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
 
 var _world
 var _reader
@@ -54,6 +56,8 @@ var _month_regional_production := {}
 var _month_completed_projects: Array[Dictionary] = []
 var _month_report_elapsed_days := 0
 var _month_report_data_complete := true
+var _development_program := {}
+var _development_program_sequence := 0
 var _economy_config := {}
 var _maintenance_config := {}
 var _migration_config := {}
@@ -179,6 +183,10 @@ func get_scenario_id() -> String:
 
 func get_country_id() -> String:
 	return _country_id
+
+
+func get_development_program() -> Dictionary:
+	return _development_program.duplicate(true)
 
 
 func get_region_name(region_id: String) -> String:
@@ -308,6 +316,8 @@ func export_save_state() -> Dictionary:
 		"economy_config": _economy_config.duplicate(true),
 		"infrastructure_maintenance_config": _maintenance_config.duplicate(true),
 		"migration_config": _migration_config.duplicate(true),
+		"development_program": _development_program.duplicate(true),
+		"development_program_sequence": _development_program_sequence,
 		"regions": regions,
 		"investment_completion_reports": get_investment_completion_reports(),
 		"investment_cancellation_reports": get_investment_cancellation_reports()}
@@ -344,12 +354,17 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	var budget: int = snapshot.budget_pln
 	var next_id: int = snapshot.next_order_id
 	var last_summary: Dictionary = snapshot.last_month_summary
+	var saved_program: Variant = snapshot.get("development_program", {})
+	var saved_program_sequence: Variant = snapshot.get("development_program_sequence", 0)
 	if scenario_id != _scenario_id or country_id != _country_id \
 			or not DomainDate.is_valid(start_date) or not DomainDate.is_valid(current_date) \
 			or current_date < start_date or step < 0 or period_days < 0 \
 			or budget < 0 or next_id < 1:
 		return ERR_INVALID_DATA
 	var ids: Array[String] = _world.get_active_region_ids()
+	if not saved_program is Dictionary or not saved_program_sequence is int \
+			or not DevelopmentProgram.is_valid(saved_program, ids, current_date, saved_program_sequence):
+		return ERR_INVALID_DATA
 	var region_rows: Variant = snapshot.get("regions")
 	var order_rows: Variant = snapshot.get("orders")
 	if not region_rows is Array or region_rows.size() != ids.size() or not order_rows is Array:
@@ -629,6 +644,8 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_investment_completion_reports = candidate_reports
 	_investment_cancellation_reports = candidate_cancellation_reports
 	_next_order_id = next_id
+	_development_program = saved_program.duplicate(true)
+	_development_program_sequence = saved_program_sequence
 	_month_finances = normalized_finances
 	_last_month_finances = normalized_last_finances
 	if not _last_month_finances.is_empty():
@@ -1610,6 +1627,95 @@ static func _multiply_divide_nonnegative(left: int, right: int, denominator: int
 	return quotient
 
 
+func quote_development_program(command: Dictionary) -> Dictionary:
+	var result := {"available": false, "reason": "invalid_command",
+		"program_type": "", "deadline_date": "", "baseline_value": 0,
+		"target_value": 0, "unit": "", "region_targets": []}
+	if _world == null or command.size() != 2 or command.get("type") != "start_development_program" \
+			or not command.get("program_type") is String:
+		return result
+	var program_type: String = command.program_type
+	result.program_type = program_type
+	if program_type not in DevelopmentProgram.template_types():
+		result.reason = "unknown_program_type"
+		return result
+	if _development_program.get("status", "") == DevelopmentProgram.STATUS_ACTIVE:
+		result.reason = "program_already_active"
+		return result
+	var deadline_date := DevelopmentProgram.deadline_for(_current_date)
+	if deadline_date.is_empty():
+		result.reason = "deadline_out_of_range"
+		return result
+	result.deadline_date = deadline_date
+	if program_type == DevelopmentProgram.TYPE_COUNTRY_PRODUCTION:
+		var economy := get_country_economy(_country_id)
+		if not economy.get("success", false) or not economy.get("complete", false) \
+				or not economy.get("daily_production_pln") is int \
+				or economy.daily_production_pln <= 0:
+			result.reason = "country_production_unavailable"
+			return result
+		var target := DevelopmentProgram.country_production_target(economy.daily_production_pln)
+		if target <= economy.daily_production_pln:
+			result.reason = "country_production_unavailable"
+			return result
+		result.baseline_value = economy.daily_production_pln
+		result.target_value = target
+		result.unit = "PLN/day"
+	elif program_type == DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT:
+		var candidates: Array[Dictionary] = []
+		for region_id in _world.get_active_region_ids():
+			var state: RegionState = _world.get_region_state(region_id)
+			if state == null or state.territorial_control.controller_country_id != _country_id:
+				continue
+			candidates.append({"region_id": region_id,
+				"baseline_value": state.infrastructure_index})
+		if candidates.size() < DevelopmentProgram.REGIONAL_TARGET_COUNT:
+			result.reason = "regional_data_unavailable"
+			return result
+		candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if a.baseline_value != b.baseline_value:
+				return a.baseline_value < b.baseline_value
+			return a.region_id < b.region_id)
+		var has_room_to_develop := false
+		var region_targets: Array[Dictionary] = []
+		for state in candidates:
+			if state.baseline_value < 100:
+				has_room_to_develop = true
+		for index in DevelopmentProgram.REGIONAL_TARGET_COUNT:
+			var candidate: Dictionary = candidates[index]
+			region_targets.append({"region_id": candidate.region_id,
+				"baseline_value": candidate.baseline_value,
+				"target_value": mini(100, candidate.baseline_value + DevelopmentProgram.REGIONAL_GAIN_POINTS)})
+		if not has_room_to_develop:
+			result.reason = "all_regions_at_maximum"
+			return result
+		result.region_targets = region_targets
+		result.baseline_value = 0
+		result.target_value = 10000
+		result.unit = "basis_points"
+	else:
+		result.baseline_value = 0
+		result.target_value = DevelopmentProgram.MONTHLY_NET_TARGET
+		result.unit = "months"
+	result.available = true
+	result.reason = ""
+	return result
+
+
+func quote_development_program_cancellation(command: Dictionary) -> Dictionary:
+	var result := {"available": false, "reason": "invalid_program"}
+	if _world == null or command.size() != 2 \
+			or command.get("type") != "cancel_development_program" \
+			or not command.get("program_id") is String:
+		return result
+	if _development_program.get("status", "") != DevelopmentProgram.STATUS_ACTIVE \
+			or command.program_id != _development_program.get("program_id", ""):
+		return result
+	result.available = true
+	result.reason = ""
+	return result
+
+
 func execute_command(command: Dictionary) -> Dictionary:
 	var changed_region_ids: Array[String] = []
 	var result := {"success": false, "error": OK, "step_index": _step_index,
@@ -1619,6 +1725,41 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result.error = ERR_UNCONFIGURED
 		return result
 	var command_type: Variant = command.get("type")
+	if command_type is String and command_type == "start_development_program":
+		var quote := quote_development_program(command)
+		if not quote.available:
+			result.error = ERR_INVALID_PARAMETER
+			result["reason"] = quote.reason
+			return result
+		var sequence := _development_program_sequence + 1
+		if sequence > 99999999:
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "program_id_limit"
+			return result
+		var program_id := "development-program-%08d" % sequence
+		var program := DevelopmentProgram.create(program_id, quote.program_type, _current_date,
+			quote.baseline_value, quote.target_value, quote.region_targets)
+		if program.is_empty():
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "invalid_program_state"
+			return result
+		_development_program = program
+		_development_program_sequence = sequence
+		result.success = true
+		result["program"] = _development_program.duplicate(true)
+		development_program_changed.emit(_development_program.duplicate(true))
+		return result
+	if command_type is String and command_type == "cancel_development_program":
+		var quote := quote_development_program_cancellation(command)
+		if not quote.available:
+			result.error = ERR_INVALID_PARAMETER
+			result["reason"] = quote.reason
+			return result
+		_development_program = DevelopmentProgram.cancel(_development_program, _current_date)
+		result.success = true
+		result["program"] = _development_program.duplicate(true)
+		development_program_changed.emit(_development_program.duplicate(true))
+		return result
 	if command_type is String and command_type == "start_infrastructure_investment":
 		var quote := quote_infrastructure_investment(command)
 		if not quote.available:
@@ -1982,6 +2123,29 @@ func execute_command(command: Dictionary) -> Dictionary:
 		_month_report_data_complete = true
 		result.month_summary = _last_month_summary.duplicate(true)
 		result["migration_summary"] = _last_month_summary.migration.duplicate(true)
+	var program_before: Dictionary = _development_program
+	var program_after: Dictionary = program_before.duplicate(true)
+	if result.month_closed and not program_after.is_empty():
+		program_after = DevelopmentProgram.record_month(program_after,
+			str(_last_month_summary.get("end_date", "")),
+			int(_last_month_summary.get("net_change_pln", 0)))
+	if program_after.get("status", "") == DevelopmentProgram.STATUS_ACTIVE:
+		var current_production: Variant = null
+		var regional_infrastructure := {}
+		if program_after.type == DevelopmentProgram.TYPE_COUNTRY_PRODUCTION:
+			var current_economy := get_country_economy(_country_id)
+			if current_economy.get("success", false) and current_economy.get("complete", false):
+				current_production = current_economy.get("daily_production_pln")
+		elif program_after.type == DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT:
+			for target in program_after.region_targets:
+				var region_state: RegionState = _world.get_region_state(target.region_id)
+				if region_state != null:
+					regional_infrastructure[target.region_id] = region_state.infrastructure_index
+		program_after = DevelopmentProgram.update_day(program_after, _current_date,
+			current_production, regional_infrastructure)
+	if program_after != program_before:
+		_development_program = program_after
+		development_program_changed.emit(_development_program.duplicate(true))
 	for order in progressed:
 		investment_progressed.emit(order)
 	for order in completed:
