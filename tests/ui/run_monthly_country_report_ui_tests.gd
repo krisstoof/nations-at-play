@@ -51,6 +51,7 @@ func _run() -> void:
 	var region_id: String = Fixture.ID
 	var engine = main.simulation_engine
 	var clock = main.simulation_runner.clock
+	main._save_service = null
 	_check(engine.execute_command({"type": "start_infrastructure_investment",
 		"region_id": region_id, "scale": "SMALL"}).success,
 		"synthetic region accepts a project for the monthly report")
@@ -129,11 +130,54 @@ func _run() -> void:
 	_check(not clock.is_paused(), "opening a reported region does not force a pause")
 	_check(engine.get_reader().get_last_month_summary() == report,
 		"opening the report and region leaves the closed snapshot unchanged")
+	var reached_year_boundary := true
+	var boundary_steps := 0
+	while engine.get_current_date().substr(0, 4) == "2025" and boundary_steps < 400:
+		var advanced: Dictionary = clock.advance(1.0 / float(clock.get_days_per_second()))
+		if not advanced.get("success", false) or advanced.get("steps", 0) != 1:
+			reached_year_boundary = false
+			break
+		boundary_steps += 1
+	var annual_report: Dictionary = engine.get_reader().get_last_annual_report()
+	_check(reached_year_boundary and engine.get_current_date() == "2026-01-01"
+		and annual_report.get("end_date") == "2025-12-31"
+		and annual_report.get("days") == 365 and annual_report.get("months") == 12,
+		"annual report becomes available after settling the full year through December 31 (%s / %s / days=%s / months=%s)" % [
+			str(reached_year_boundary), engine.get_current_date(), str(annual_report.get("days")),
+			str(annual_report.get("months"))])
+	main._event_journal_panel.open_panel()
+	main._event_journal_panel._monthly_report_button.pressed.emit()
+	_check(main._monthly_country_report_panel.visible
+		and not main._event_journal_panel.visible,
+		"annual report remains reachable from the existing event journal report action")
+	main._monthly_country_report_panel._annual_report_button.pressed.emit()
+	var annual_text := _collect_label_text(main._monthly_country_report_panel)
+	_check(annual_text.contains("RAPORT PAŃSTWA · ROCZNY")
+		and annual_text.contains("365 dni · 12 zamkniętych miesięcy")
+		and annual_text.contains("Produkcja modelowa na mieszkańca")
+		and annual_text.contains("Wpływ przydzielony do budżetu")
+		and annual_text.contains("Podatki modelowe")
+		and annual_text.contains("Wydatki budowlane")
+		and annual_text.contains("Program rozwoju na koniec roku"),
+		"annual panel separates model output, regional comparisons, program status and budget ledger")
+	var annual_report_date: String = engine.get_current_date()
+	for size in SIZES:
+		viewport.size = size
+		await _settle()
+		_check(main._monthly_country_report_panel.get_global_rect().position.x >= 0.0
+			and main._monthly_country_report_panel.get_global_rect().end.x <= size.x
+			and main._monthly_country_report_panel.get_global_rect().end.y <= size.y,
+			"annual report panel remains in the %dx%d viewport" % [size.x, size.y])
+	main._monthly_country_report_panel._monthly_report_button.pressed.emit()
+	var monthly_return_text := _collect_label_text(main._monthly_country_report_panel)
+	_check(monthly_return_text.contains("RAPORT PAŃSTWA · MIESIĘCZNY")
+		and not clock.is_paused(),
+		"report switch returns to the monthly report without pausing the running campaign")
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	main._input(escape)
-	_check(engine.get_current_date() >= report_date,
+	_check(engine.get_current_date() >= report_date and engine.get_current_date() >= annual_report_date,
 		"simulation date remains monotonic while the report is open")
 	print("Monthly country report UI tests: %d checks, %d failures" % [_checks, _failures])
 	fixture.cleanup()

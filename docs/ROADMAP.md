@@ -71,7 +71,7 @@ Uwaga właściciela: ranking w obecnym stanie gry nie zwiększa grywalności ani
 - [ ] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
 - [ ] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych
 - [x] [#162](https://github.com/krisstoof/nations-at-play/issues/162) · P1 · Doradca inwestycyjny i strategiczne wyróżnianie regionów
-- [ ] [#111](https://github.com/krisstoof/nations-at-play/issues/111) · P1 · Roczny raport państwa
+- [x] [#111](https://github.com/krisstoof/nations-at-play/issues/111) · P1 · Roczny raport państwa
 - [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski
 
 ## M3 — Europa i kampania wielopaństwowa · v0.2.0

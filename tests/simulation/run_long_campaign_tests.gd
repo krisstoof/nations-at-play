@@ -179,6 +179,12 @@ func _set_budget(engine, value: int) -> void:
 	engine._budget = value
 	engine._month_finances.opening_balance_pln += adjustment
 	engine._month_finances.closing_balance_pln += adjustment
+	var annual_state: Dictionary = engine._annual_report_state.duplicate(true)
+	var annual_accumulator: Dictionary = annual_state.get("accumulator", {}).duplicate(true)
+	annual_accumulator["opening_balance_pln"] = value
+	annual_accumulator["closing_balance_pln"] = value
+	annual_state["accumulator"] = annual_accumulator
+	engine._annual_report_state = annual_state
 
 
 func _region_id(index: int) -> String:

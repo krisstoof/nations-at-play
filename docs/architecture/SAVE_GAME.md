@@ -46,7 +46,9 @@ Pozycja i przybliżenie kamery, tryb mapy, wybrany aktywny region i stan legendy
 
 Format v1 akceptuje dodatkowo `map_mode: 2` dla warstwy **Zmiana ludności**. Starsze zapisy z trybem 0 lub 1 pozostają zgodne. Po odczycie legenda i kolory wynikają z zapisanego zamknięcia miesiąca oraz raportów migracji. Tymczasowe znaczniki inwestycji z poprzedniej sesji są czyszczone. Historyczny efekt można przywrócić z wybranego raportu. Wersje sprzed #79 nie rozpoznają trybu 2.
 
-Migawka raportu zapisywana jest w opcjonalnym polu `monthly_report_state`: wersja schematu, liczba dni, kompletność regionalnych liczników produkcji oraz ukończenia projektów z bieżącego miesiąca. Przy odczycie walidowane są regiony, daty, sumy gospodarki i powiązania projektu. Brak tego pola w starszym zapisie pozostaje zgodny; przy wznowieniu środka miesiąca brakujące wcześniejsze liczniki oznaczają niepełny następny raport. Zamknięte raporty zachowują własną migawkę i nie są odtwarzane z ograniczonego dziennika.
+Migawka raportu miesięcznego zapisywana jest w opcjonalnym polu `monthly_report_state`: wersja schematu, liczba dni, kompletność regionalnych liczników produkcji oraz ukończenia projektów z bieżącego miesiąca. Przy odczycie walidowane są regiony, daty, sumy gospodarki i powiązania projektu. Brak tego pola w starszym zapisie pozostaje zgodny; przy wznowieniu środka miesiąca brakujące wcześniejsze liczniki oznaczają niepełny następny raport. Zamknięte raporty zachowują własną migawkę i nie są odtwarzane z ograniczonego dziennika.
+
+Roczny raport używa opcjonalnego pola `annual_report_state` w wersji schematu 1. Zawiera wyłącznie akumulator bieżącego roku i ostatnie zamknięte rozliczenie. Akumulator przechowuje sumy zamkniętych ksiąg miesięcznych, początkową i końcową migawkę regionów oraz skrócone odnośniki do ukończonych projektów; nie powiela raportów inwestycji ani pełnej historii świata. Zapis po zmianie roku zachowuje ostatni raport i rozpoczyna pusty akumulator 1 stycznia. Starszy zapis bez tego pola rozpoczyna oznaczony jako niepełny okres bez odtwarzania poprzednich miesięcy i bez porównania z nieznaną migawką początkową.
 
 ## Bezpieczny zapis i kopie
 
