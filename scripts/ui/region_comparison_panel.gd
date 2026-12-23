@@ -7,6 +7,8 @@ const ViewModel = preload("res://scripts/ui/region_comparison_view_model.gd")
 const Money = preload("res://scripts/ui/finance_format.gd")
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 const SCALE_OPTIONS := ["SMALL", "MEDIUM", "LARGE"]
 const STATUS_GREEN := Color(0.36, 0.88, 0.58)
@@ -31,6 +33,7 @@ var _catalog
 var _country_id := ""
 var _rows: Array[Dictionary] = []
 var _row_buttons: Dictionary = {}
+var _advisor_labels_by_region: Dictionary = {}
 var _sort_buttons: Dictionary = {}
 var _sort_key := "population_people"
 var _ascending := false
@@ -163,6 +166,33 @@ func queue_reader_refresh() -> void:
 
 func refresh_from_reader() -> void:
 	queue_reader_refresh()
+
+
+func on_date_changed(current_date: String) -> void:
+	if not DomainDate.is_valid(current_date):
+		return
+	for index in _rows.size():
+		var row: Dictionary = _rows[index]
+		var quote: Dictionary = row.get("investment_quote", {})
+		var duration: Variant = quote.get("duration_days")
+		if not duration is int or duration < 1:
+			continue
+		var end_date := current_date
+		for _day in duration:
+			end_date = Calendar.next_day(end_date)
+			if end_date.is_empty():
+				break
+		if quote.get("end_date", "") == end_date:
+			continue
+		quote["end_date"] = end_date
+		row["investment_quote"] = quote
+		_rows[index] = row
+		var advisor_label: Variant = _advisor_labels_by_region.get(str(row.get("region_id", "")))
+		if is_instance_valid(advisor_label):
+			advisor_label.text = _format_advisor_details(row)
+		var button: Variant = _row_buttons.get(str(row.get("region_id", "")))
+		if is_instance_valid(button):
+			button.tooltip_text = _row_tooltip_text(row)
 
 
 func _rebuild_rows_from_reader() -> void:
@@ -312,11 +342,12 @@ func _update_budget_affordability() -> void:
 
 
 func _update_advisor_summary() -> void:
+	var tie_note := "Przy remisie wybierany jest region o pierwszym ID w porządku leksykograficznym."
 	for row in _rows:
 		if row.get("advisor_suggested", false):
-			_advisor_summary.text = str(row.get("advisor_explanation", ""))
+			_advisor_summary.text = str(row.get("advisor_explanation", "")) + "\n" + tie_note
 			return
-	_advisor_summary.text = "Brak rekomendacji dla wybranego priorytetu i skali. Zobacz żółte oznaczenia ograniczeń przy regionach."
+	_advisor_summary.text = "Brak rekomendacji dla wybranego priorytetu i skali. Zobacz żółte oznaczenia ograniczeń przy regionach.\n" + tie_note
 
 
 func _on_priority_selected(index: int) -> void:
@@ -402,6 +433,7 @@ func _rebuild_rows() -> void:
 		_table.remove_child(child)
 		child.queue_free()
 	_row_buttons.clear()
+	_advisor_labels_by_region.clear()
 	var sorted := ViewModel.sort_rows(_rows, _sort_key, _ascending)
 	for row in sorted:
 		var region_id := str(row.get("region_id", ""))
@@ -409,16 +441,7 @@ func _rebuild_rows() -> void:
 		button.name = "RegionRow_" + region_id
 		button.custom_minimum_size = Vector2(0, 58)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = "Wybierz województwo i otwórz jego panel bez przesuwania mapy.\n%s" \
-			% str(row.get("migration_tooltip", ""))
-		var advisor_explanation := str(row.get("advisor_explanation", ""))
-		if not advisor_explanation.is_empty():
-			button.tooltip_text += "\n" + advisor_explanation
-		var advisor_reason := str(row.get("advisor_reason", ""))
-		if not advisor_reason.is_empty():
-			button.tooltip_text += "\n" + advisor_reason
-		button.tooltip_text += "\n" + _investment_details_tooltip(row)
-		button.tooltip_text += _regional_signal_tooltip(row)
+		button.tooltip_text = _row_tooltip_text(row)
 		button.pressed.connect(func() -> void: show_region_requested.emit(region_id))
 		var cells := HBoxContainer.new()
 		cells.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -440,7 +463,7 @@ func _rebuild_rows() -> void:
 			COLUMN_WIDTHS.available_housing_people, HORIZONTAL_ALIGNMENT_RIGHT)
 		_add_plain_cell(cells, _format_people(row.get("last_month_net_migration"), " osób", true),
 			COLUMN_WIDTHS.last_month_net_migration, HORIZONTAL_ALIGNMENT_RIGHT)
-		_add_advisor_cell(cells, row)
+		_advisor_labels_by_region[region_id] = _add_advisor_cell(cells, row)
 		_apply_row_status_style(button, row)
 		button.add_child(cells)
 		_table.add_child(button)
@@ -519,7 +542,7 @@ func _add_status_badge(parent: HBoxContainer, text: String, color: Color) -> voi
 	parent.add_child(label)
 
 
-func _add_advisor_cell(parent: HBoxContainer, row: Dictionary) -> void:
+func _add_advisor_cell(parent: HBoxContainer, row: Dictionary) -> Label:
 	var label := Label.new()
 	label.custom_minimum_size.x = COLUMN_WIDTHS.advisor
 	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -528,6 +551,21 @@ func _add_advisor_cell(parent: HBoxContainer, row: Dictionary) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.text = _format_advisor_details(row)
 	parent.add_child(label)
+	return label
+
+
+func _row_tooltip_text(row: Dictionary) -> String:
+	var tooltip := "Wybierz województwo i otwórz jego panel bez przesuwania mapy.\n%s" \
+		% str(row.get("migration_tooltip", ""))
+	var advisor_explanation := str(row.get("advisor_explanation", ""))
+	if not advisor_explanation.is_empty():
+		tooltip += "\n" + advisor_explanation
+	var advisor_reason := str(row.get("advisor_reason", ""))
+	if not advisor_reason.is_empty():
+		tooltip += "\n" + advisor_reason
+	tooltip += "\n" + _investment_details_tooltip(row)
+	tooltip += _regional_signal_tooltip(row)
+	return tooltip
 
 
 func _format_advisor_details(row: Dictionary) -> String:
@@ -563,10 +601,13 @@ func _format_advisor_details(row: Dictionary) -> String:
 				var current: Variant = row.get("infrastructure_index")
 				var predicted: Variant = quote.get("predicted_index")
 				var sources: int = int(migration.get("potential_source_regions", 0))
-				lines.append("Atrakcyjność %s → %s · wolne miejsca: %s · zgodne źródła ekonomiczne: %d" % [
+				var source_count_text := str(sources) if migration.get("available", false) else "brak danych"
+				lines.append("Atrakcyjność %s → %s · wolne miejsca: %s · zgodne źródła ekonomiczne: %s" % [
 					str(current) if current is int else "brak danych",
 					str(predicted) if predicted is int else "brak danych",
-					_format_people(row.get("available_housing_people"), " osób"), sources])
+					_format_people(row.get("available_housing_people"), " osób"), source_count_text])
+				if not migration.get("available", false) or sources == 0:
+					lines.append(str(row.get("advisor_reason", "Brak kompletnych danych migracyjnych.")))
 				lines.append("Nie prognozuje liczby ani salda migracji; przepływy spontaniczne są osobnym składnikiem, nie efektem projektu.")
 			ViewModel.PRIORITY_EQUALIZATION:
 				var target: Dictionary = row.get("development_program_target", {})

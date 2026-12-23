@@ -331,6 +331,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine.regions_changed.connect(func(region_ids: Array[String]) -> void:
 		if not region_ids.is_empty():
 			_region_comparison_panel.queue_reader_refresh())
+	simulation_engine.date_changed.connect(func(value: String) -> void:
+		_region_comparison_panel.on_date_changed(value))
 	simulation_engine.investment_started.connect(func(_order: Dictionary) -> void:
 		_region_comparison_panel.queue_reader_refresh())
 	simulation_engine.investment_completed.connect(func(_order: Dictionary) -> void:

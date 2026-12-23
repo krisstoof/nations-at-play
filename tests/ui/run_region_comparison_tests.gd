@@ -301,6 +301,13 @@ func _test_advisor_model() -> void:
 		and str(production_choice.get("advisor_explanation", "")).contains("uwaga")
 		and str(production_choice.get("advisor_explanation", "")).contains("utrzymanie"),
 		"production recommendation exposes a negative net forecast and separates maintenance")
+	var production_claims_scoped := str(production_choice.get("advisor_explanation", "")).contains("Największy dodatkowy wzrost")
+	for row in production_rows:
+		if not row.get("advisor_suggested", false):
+			production_claims_scoped = production_claims_scoped \
+				and not str(row.get("advisor_explanation", "")).contains("Największy dodatkowy wzrost")
+	_check(production_claims_scoped,
+		"only the recommended region is described as having the largest production increase")
 	_check(reader.investment_budget == budget_before and reader.infrastructure == infrastructure_before,
 		"advisor quotes do not spend funds or change regional state")
 
@@ -314,8 +321,17 @@ func _test_advisor_model() -> void:
 
 	var equalization_rows := ViewModel.build_rows(reader, catalog, "T",
 		ViewModel.PRIORITY_EQUALIZATION, "SMALL")
-	_check(_find_suggested_row(equalization_rows).get("region_id") == "TEST-00",
+	var equalization_choice := _find_suggested_row(equalization_rows)
+	_check(equalization_choice.get("region_id") == "TEST-00"
+		and str(equalization_choice.get("advisor_explanation", "")).contains("Najniższy aktualny indeks infrastruktury"),
 		"equalization recommends the lowest current infrastructure index")
+	var equalization_claims_scoped := true
+	for row in equalization_rows:
+		if not row.get("advisor_suggested", false):
+			equalization_claims_scoped = equalization_claims_scoped \
+				and not str(row.get("advisor_explanation", "")).contains("Najniższy aktualny indeks infrastruktury")
+	_check(equalization_claims_scoped,
+		"only the recommended region is described as having the lowest infrastructure index")
 	var tie_data := _make_test_data(true)
 	for region_id in tie_data.reader.region_ids:
 		for scale in ["SMALL", "MEDIUM", "LARGE"]:
@@ -324,6 +340,21 @@ func _test_advisor_model() -> void:
 		ViewModel.PRIORITY_EQUALIZATION, "SMALL")
 	_check(_find_suggested_row(equalization_tie_rows).get("region_id") == "TEST-02",
 		"equalization ties use the stable ascending region ID")
+	var zero_migration_data := _make_test_data(true)
+	for region_id in zero_migration_data.reader.region_ids:
+		var infrastructure := 99 if region_id != "TEST-02" else 20
+		zero_migration_data.reader.infrastructure[region_id] = infrastructure
+		for scale in ["SMALL", "MEDIUM", "LARGE"]:
+			var quote: Dictionary = zero_migration_data.reader.quotes_by_scale[scale][region_id]
+			quote["current_index"] = infrastructure
+			quote["predicted_index"] = infrastructure + int(quote.get("infrastructure_gain", 0))
+	var zero_potential_rows := ViewModel.build_rows(zero_migration_data.reader,
+		zero_migration_data.catalog, "T", ViewModel.PRIORITY_MIGRATION, "SMALL")
+	var zero_potential_row: Dictionary = _find_row(zero_potential_rows, "TEST-02")
+	_check(zero_potential_row.get("migration_potential", {}).get("available", false)
+		and zero_potential_row.get("migration_potential", {}).get("potential_source_regions") == 0
+		and str(zero_potential_row.get("advisor_reason", "")).contains("0 źródeł"),
+		"a complete migration calculation with zero compatible sources is distinct from missing data")
 
 	reader.development_program = {
 		"program_id": "development-program-00000001",
@@ -410,14 +441,14 @@ func _test_advisor_model() -> void:
 	var missing_migration_rows := ViewModel.build_rows(missing_migration_data.reader,
 		missing_migration_data.catalog, "T", ViewModel.PRIORITY_MIGRATION, "SMALL")
 	_check(_find_suggested_row(missing_migration_rows).is_empty()
-		and str(_find_row(missing_migration_rows, "TEST-02").get("advisor_reason", "")).contains("Brak kompletnych danych"),
+		and str(_find_row(missing_migration_rows, "TEST-02").get("advisor_reason", "")).contains("ludności regionu TEST-02"),
 		"missing migration inputs do not become zero potential or any positive recommendation")
 	var missing_migration_config := _make_test_data(true)
 	missing_migration_config.reader.migration_config = {}
 	var missing_config_rows := ViewModel.build_rows(missing_migration_config.reader,
 		missing_migration_config.catalog, "T", ViewModel.PRIORITY_MIGRATION, "SMALL")
 	_check(_find_suggested_row(missing_config_rows).is_empty()
-		and str(_find_row(missing_config_rows, "TEST-02").get("advisor_reason", "")).contains("Brak kompletnych danych"),
+		and str(_find_row(missing_config_rows, "TEST-02").get("advisor_reason", "")).contains("konfiguracji migracji"),
 		"missing migration configuration stays unavailable instead of using assumed defaults")
 
 
@@ -507,6 +538,35 @@ func _test_panel_and_main_integration() -> void:
 		_check(panel.get_program_context().contains("priorytet")
 			and panel.get_row_button("TEST-02").tooltip_text.contains("wolne miejsca"),
 			"the existing ranking explains its program context and per-region migration constraints")
+		_check(panel.get_advisor_summary().contains("pierwszym ID w porządku leksykograficznym"),
+			"the advisor explains its stable region-ID tie break in the visible summary")
+		var missing_migration_display := _make_test_data(true)
+		missing_migration_display.reader.states["TEST-02"].population = null
+		panel.configure(missing_migration_display.reader, missing_migration_display.catalog, "T")
+		await _settle()
+		var missing_migration_cell: Label = panel._advisor_labels_by_region.get("TEST-02")
+		_check(missing_migration_cell != null
+			and missing_migration_cell.text.contains("ludności regionu TEST-02")
+			and missing_migration_cell.text.contains("zgodne źródła ekonomiczne: brak danych")
+			and not missing_migration_cell.text.contains("zgodne źródła ekonomiczne: 0"),
+			"missing migration inputs show their cause in the advisor column without implying zero potential")
+		var zero_potential_display := _make_test_data(true)
+		for region_id in zero_potential_display.reader.region_ids:
+			var infrastructure := 99 if region_id != "TEST-02" else 20
+			zero_potential_display.reader.infrastructure[region_id] = infrastructure
+			for scale in ["SMALL", "MEDIUM", "LARGE"]:
+				var quote: Dictionary = zero_potential_display.reader.quotes_by_scale[scale][region_id]
+				quote["current_index"] = infrastructure
+				quote["predicted_index"] = infrastructure + int(quote.get("infrastructure_gain", 0))
+		panel.configure(zero_potential_display.reader, zero_potential_display.catalog, "T")
+		await _settle()
+		var zero_potential_cell: Label = panel._advisor_labels_by_region.get("TEST-02")
+		_check(zero_potential_cell != null
+			and zero_potential_cell.text.contains("zgodne źródła ekonomiczne: 0")
+			and zero_potential_cell.text.contains("0 źródeł"),
+			"a measured zero migration potential is shown as zero with its distinct reason")
+		panel.configure(display_data.reader, display_data.catalog, "T")
+		await _settle()
 		panel.get_priority_option().select(0)
 		panel.get_priority_option().item_selected.emit(0)
 		panel.get_scale_option().select(0)
@@ -641,8 +701,11 @@ func _test_panel_and_main_integration() -> void:
 		main.simulation_engine.regions_changed.emit(empty_changed_ids)
 		await _settle()
 		_check(panel.get_refresh_count() == visible_refresh_count
-			and refresh_data.reader.read_count == visible_read_count and not panel.is_data_dirty(),
-			"date, economy and empty-region notifications do not refresh a visible table")
+			and refresh_data.reader.read_count == visible_read_count and not panel.is_data_dirty()
+			and str(_find_row(panel.get_rows(), "TEST-03").get("investment_quote", {}).get("end_date", "")) == "2025-02-02"
+			and str(panel._advisor_labels_by_region["TEST-03"].text).contains("02.02.2025")
+			and panel.get_row_button("TEST-03").tooltip_text.contains("02.02.2025"),
+			"date updates the potential completion date in place without reading data or rebuilding the table")
 		refresh_data.reader.populations["TEST-03"] = 90_000
 		for _notification in 32:
 			main.simulation_engine.regions_changed.emit(first_changed_ids)

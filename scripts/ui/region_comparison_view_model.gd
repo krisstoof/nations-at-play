@@ -63,7 +63,7 @@ static func build_rows(reader, catalog, country_id: String,
 				if investment is Dictionary and investment.get("region_id") is String:
 					active_investment_regions[investment.region_id] = true
 	var quotes_by_region := _investment_quotes(reader, catalog, ids, country_id, scale)
-	var migration_potential_data: Dictionary = {"regions": {}}
+	var migration_potential_data: Dictionary = {"regions": {}, "reason": ""}
 	if priority == PRIORITY_MIGRATION:
 		migration_potential_data = _migration_potential_by_region(
 			reader, catalog, country_id, quotes_by_region)
@@ -141,6 +141,7 @@ static func build_rows(reader, catalog, country_id: String,
 			"advisor_reason": "",
 			"advisor_explanation": "",
 			"migration_potential": migration_potential.get(region_id, {}),
+			"migration_potential_reason": str(migration_potential_data.get("reason", "")),
 			"development_program_target": {},
 		}
 		row["development_program_target"] = _program_target_for_row(program, row, scale, quote)
@@ -255,20 +256,25 @@ static func _investment_quotes(reader, catalog, ids: Array[String], country_id: 
 
 static func _migration_potential_by_region(reader, catalog, country_id: String,
 		quotes_by_region: Dictionary) -> Dictionary:
-	var result := {"available": false, "regions": {}}
+	var result := {"available": false, "regions": {},
+		"reason": "Brak kompletnych danych migracyjnych do sprawdzenia potencjału."}
 	if reader == null or not reader.has_method("get_migration_config") \
 			or not reader.has_method("get_region_state") \
 			or not reader.has_method("get_current_date"):
+		result.reason = "Brak dostępu do danych potrzebnych do obliczenia potencjału migracyjnego."
 		return result
 	var config: Dictionary = reader.get_migration_config()
 	if config.is_empty() or not MigrationConfig.is_valid(config):
+		result.reason = "Brak prawidłowej konfiguracji migracji."
 		return result
 	var current_date: Variant = reader.get_current_date()
 	if not current_date is String or not DomainDate.is_valid(current_date):
+		result.reason = "Brak prawidłowej daty symulacji do obliczenia potencjału migracyjnego."
 		return result
 	var date_parts: PackedStringArray = current_date.split("-")
 	var calendar_days := DomainDate.days_in_month(int(date_parts[0]), int(date_parts[1]))
 	if calendar_days < 1:
+		result.reason = "Nie można ustalić długości bieżącego miesiąca dla migracji."
 		return result
 	var period_key: String = current_date.substr(0, 7)
 	var snapshots: Array[Dictionary] = []
@@ -280,6 +286,7 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 			continue
 		var state: Variant = reader.get_region_state(region_id)
 		if state == null:
+			result.reason = "Brak stanu regionu %s; nie można ocenić potencjału migracyjnego." % region_id
 			return result
 		var population_state: Variant = _read_field(state, "population")
 		var population: Variant = _read_field(population_state, "total_population") if population_state != null else null
@@ -291,11 +298,17 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 		var capacity: Variant = housing.get("housing_capacity_people")
 		var population_known: bool = population is int and population >= 0
 		if not population_known:
+			result.reason = "Brak prawidłowych danych o ludności regionu %s." % region_id
 			return result
-		if not infrastructure is int or infrastructure < 0 or infrastructure > 100 \
-				or not workforce_known is bool or not workforce_capacity is int \
-				or not reserved_workforce is int or not capacity is int \
-				or capacity < population or workforce_capacity < reserved_workforce:
+		if not infrastructure is int or infrastructure < 0 or infrastructure > 100:
+			result.reason = "Brak prawidłowego indeksu infrastruktury regionu %s." % region_id
+			return result
+		if not workforce_known is bool or not workforce_capacity is int \
+				or not reserved_workforce is int or workforce_capacity < reserved_workforce:
+			result.reason = "Brak prawidłowych danych o dostępności siły roboczej regionu %s." % region_id
+			return result
+		if not capacity is int or capacity < population:
+			result.reason = "Brak prawidłowej pojemności mieszkaniowej regionu %s." % region_id
 			return result
 		snapshots.append({
 			"region_id": region_id,
@@ -309,10 +322,12 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 			"reserved_workforce": reserved_workforce,
 		})
 	if snapshots.is_empty():
+		result.reason = "Brak aktywnych regionów do obliczenia potencjału migracyjnego."
 		return result
 	var baseline := MigrationPlanner.plan(snapshots, config, calendar_days, calendar_days,
 		"investment-advisor", period_key)
 	if not baseline.get("success", false):
+		result.reason = "Model migracji nie wyliczył kompletnego potencjału bazowego."
 		return result
 	var migration_results := {}
 	for region_id in quotes_by_region:
@@ -327,14 +342,21 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 				found = true
 				break
 		if not found:
+			migration_results[region_id] = {"available": false,
+				"reason": "Brak danych modelu migracji dla regionu %s." % region_id}
 			continue
 		var projected := MigrationPlanner.plan(predicted_snapshots, config,
 			calendar_days, calendar_days, "investment-advisor", period_key)
 		if not projected.get("success", false):
+			migration_results[region_id] = {"available": false,
+				"reason": "Model migracji nie wyliczył kompletnego potencjału po projekcie dla regionu %s." % region_id}
 			continue
 		var projected_row: Dictionary = projected.regions.get(region_id, {})
 		var baseline_row: Dictionary = baseline.regions.get(region_id, {})
-		if projected_row.is_empty() or not projected_row.get("data_complete", false):
+		if projected_row.is_empty() or not projected_row.get("data_complete", false) \
+				or baseline_row.is_empty() or not baseline_row.get("data_complete", false):
+			migration_results[region_id] = {"available": false,
+				"reason": "Model migracji nie zwrócił kompletnych danych bazowych i po projekcie dla regionu %s." % region_id}
 			continue
 		migration_results[region_id] = {
 			"available": true,
@@ -346,6 +368,7 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 		}
 	result.available = true
 	result.regions = migration_results
+	result.reason = ""
 	return result
 
 
@@ -376,6 +399,18 @@ static func _apply_recommendation(rows: Array[Dictionary], priority: String, sca
 				var row: Dictionary = rows[index]
 				row["advisor_suggested"] = true
 				row["advisor_status"] = "suggested"
+				var candidate_explanation := str(row.get("advisor_explanation", ""))
+				match priority:
+					PRIORITY_PRODUCTION:
+						candidate_explanation = "Największy dodatkowy wzrost produkcji spośród dostępnych projektów: +%s PLN/dzień. %s" % [
+							_money_number(best_value), candidate_explanation]
+					PRIORITY_MIGRATION:
+						candidate_explanation = "Po projekcie model wskazuje %d zgodnych źródeł ekonomicznych. %s" % [
+							best_value, candidate_explanation]
+					PRIORITY_EQUALIZATION:
+						candidate_explanation = "Najniższy aktualny indeks infrastruktury spośród dostępnych projektów: %d. %s" % [
+							best_value, candidate_explanation]
+				row["advisor_explanation"] = candidate_explanation
 				rows[index] = row
 	return rows
 
@@ -403,7 +438,7 @@ static func _recommendation_candidate(row: Dictionary, priority: String, scale: 
 				net_text = "zmiana prognozowanego salda netto wynosi %s PLN/dzień" % _money_number(net)
 				if net < 0:
 					net_text = "uwaga: saldo netto maleje o %s PLN/dzień" % _money_number(-net)
-			var explanation := "Największy dodatkowy wzrost produkcji w skali %s: +%s PLN/dzień. Podatki +%s PLN/dzień, pula inwestycyjna +%s PLN/dzień, utrzymanie +%s PLN/dzień; %s." % [
+			var explanation := "Przy skali %s produkcja wzrasta o %s PLN/dzień. Podatki +%s PLN/dzień, pula inwestycyjna +%s PLN/dzień, utrzymanie +%s PLN/dzień; %s." % [
 				scale, _money_number(delta),
 				_money_number(quote.get("tax_delta_pln", 0)),
 				_money_number(quote.get("investment_delta_pln", 0)),
@@ -418,11 +453,16 @@ static func _recommendation_candidate(row: Dictionary, priority: String, scale: 
 				return {"eligible": false, "status": "limited", "reason": "Brak wolnych miejsc; region nie jest rekomendowany dla napływu."}
 			var migration: Dictionary = row.get("migration_potential", {})
 			if not migration.get("available", false):
-				return {"eligible": false, "status": "limited", "reason": "Brak kompletnych danych do sprawdzenia reguł migracji."}
+				var migration_reason := str(migration.get("reason",
+					row.get("migration_potential_reason", "")))
+				if migration_reason.is_empty():
+					migration_reason = "Brak kompletnych danych migracyjnych do sprawdzenia potencjału."
+				return {"eligible": false, "status": "limited", "reason": migration_reason}
 			var sources: int = int(migration.get("potential_source_regions", 0))
 			var baseline_sources: int = int(migration.get("baseline_source_regions", 0))
 			if sources <= 0:
-				return {"eligible": false, "status": "limited", "reason": "Przy obecnych danych model nie wskazuje zgodnego źródła ekonomicznego napływu."}
+				return {"eligible": false, "status": "limited",
+					"reason": "Model nie wskazuje zgodnych źródeł ekonomicznych napływu (0 źródeł)."}
 			var predicted: int = int(quote.get("predicted_index", 0))
 			var current: int = int(row.get("infrastructure_index", 0))
 			var explanation := "Przy skali %s indeks atrakcyjności wzrasta z %d do %d; model widzi %d → %d zgodnych regionów źródłowych przed i po projekcie. Pojemność pozwala na przyjęcie mieszkańców (%s wolnych miejsc). To potencjał, nie gwarancja liczby ani salda migracji; spontaniczne przepływy pozostają osobnym składnikiem modelu." % [
@@ -438,7 +478,7 @@ static func _recommendation_candidate(row: Dictionary, priority: String, scale: 
 			if not target.is_empty():
 				program_note = " Cel aktywnego programu #109: %d; projekt może wnieść +%d pkt." % [
 					int(target.get("target_value", 0)), int(target.get("possible_contribution", 0))]
-			var equalization_explanation := "Najniższy aktualny indeks infrastruktury: %d. Skala %s może dodać %d pkt.%s" % [
+			var equalization_explanation := "Aktualny indeks infrastruktury: %d. Skala %s może dodać %d pkt.%s" % [
 				infrastructure, scale, int(quote.get("infrastructure_gain", 0)), program_note]
 			return {"eligible": true, "status": "candidate", "value": infrastructure,
 				"reason": "", "explanation": equalization_explanation}
