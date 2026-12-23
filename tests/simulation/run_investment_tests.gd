@@ -149,15 +149,29 @@ func _initialize() -> void:
 		and complete_day_engine.get_current_month_finances("PL").investment_refunds_pln == 0,
 		"completed investment cannot be cancelled or refunded")
 	var boundary_engine = fixture.make_engine("2025-01-31")
+	var boundary_state: RegionState = boundary_engine.get_reader().get_region_state("R00")
+	check(boundary_engine._world.replace_region_state(RegionState.new("R00",
+		boundary_state.territorial_control, 35, boundary_state.population,
+		boundary_state.active_order_ids)) == OK,
+		"month-boundary cancellation fixture includes nonzero infrastructure upkeep")
 	check(boundary_engine.execute_command(command).success, "month-boundary cancellation fixture starts")
 	var boundary_order: Dictionary = boundary_engine.get_active_investment("R00")
 	var boundary_cancel: Dictionary = boundary_engine.execute_command({
 		"type": "cancel_infrastructure_investment", "order_id": boundary_order.order_id})
-	check(boundary_cancel.success and boundary_engine.step().success
-		and boundary_engine.get_last_month_finances("PL").investment_refunds_pln == 40_000_000
+	var boundary_step: Dictionary = boundary_engine.step()
+	var boundary_finances: Dictionary = boundary_engine.get_last_month_finances("PL")
+	check(boundary_cancel.success and boundary_step.success
+		and boundary_finances.investment_refunds_pln == 40_000_000
+		and boundary_finances.infrastructure_maintenance_due_pln == 10_000
+		and boundary_finances.infrastructure_maintenance_paid_pln == 10_000
+		and boundary_finances.infrastructure_maintenance_unpaid_pln == 0
+		and boundary_finances.net_change_pln == -10_010_000
+		and boundary_finances.opening_balance_pln + boundary_finances.net_change_pln
+		== boundary_finances.closing_balance_pln
 		and boundary_engine.get_last_month_summary().investment_refunds_pln == 40_000_000
 		and boundary_engine.get_current_month_finances("PL").investment_refunds_pln == 0,
-		"refund immediately before a month boundary stays in the closed period ledger")
+		"cancelled-investment refund and paid upkeep settle together in the closed month ledger (%s | %s)" % [
+			boundary_step, boundary_finances])
 	var permission_catalog := Catalog.new()
 	permission_catalog.add_country(Country.new("PL", "Polska", "PL"))
 	permission_catalog.add_country(Country.new("XX", "Państwo testowe", "XX"))
@@ -270,7 +284,14 @@ func _initialize() -> void:
 	check(reader.get_region_state("R00").territorial_control == original_control and reader.get_region_state("R00").population == original_population, "completion preserves control and population")
 	check(reader.get_active_investment("R00").is_empty() and reader.get_region_state("R00").active_order_ids.is_empty(), "active IDs cleared")
 	engine.step()
-	check(reader.get_infrastructure_index("R00") == 27 and reader.get_investment_budget("PL") == 4_900_000_000, "effect and charge once")
+	var completed_day_finances: Dictionary = reader.get_last_month_finances("PL")
+	check(reader.get_infrastructure_index("R00") == 27
+		and reader.get_investment_budget("PL") == 4_899_996_000
+		and completed_day_finances.infrastructure_maintenance_due_pln == 4_000
+		and completed_day_finances.infrastructure_maintenance_paid_pln == 4_000,
+		"completion applies infrastructure once and charges upkeep starting the next day (budget=%d, due=%d, paid=%d)" % [
+			reader.get_investment_budget("PL"), completed_day_finances.infrastructure_maintenance_due_pln,
+			completed_day_finances.infrastructure_maintenance_paid_pln])
 	for invalid in [
 		{"type": "start_infrastructure_investment", "region_id": "missing", "scale": "SMALL"},
 		{"type": "start_infrastructure_investment", "region_id": "R02", "scale": "INVALID"},

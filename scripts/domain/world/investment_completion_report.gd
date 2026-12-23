@@ -8,6 +8,8 @@ const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const REQUIRED_KEYS := ["report_id", "order_id", "region_id", "country_id", "investment_scale",
 	"start_date", "completion_date", "cost_pln", "population_people", "infrastructure_before",
 	"infrastructure_after", "economy_before", "economy_after"]
+const MAINTENANCE_KEYS := ["maintenance_schema_version", "maintenance_cost_before_pln",
+	"maintenance_cost_after_pln"]
 
 var report_id: String
 var order_id: String
@@ -22,11 +24,16 @@ var infrastructure_before: int
 var infrastructure_after: int
 var economy_before: Dictionary
 var economy_after: Dictionary
+var maintenance_schema_version: int = 1
+var maintenance_cost_before_pln: int = 0
+var maintenance_cost_after_pln: int = 0
 
 
 static func create(order: Dictionary, completion_date: String, population: Variant,
 		infrastructure_before: int, infrastructure_after: int,
-		economy_before: Dictionary, economy_after: Dictionary) -> InvestmentCompletionReport:
+		economy_before: Dictionary, economy_after: Dictionary,
+		maintenance_cost_before_pln: int = 0,
+		maintenance_cost_after_pln: int = 0) -> InvestmentCompletionReport:
 	var before := _economy_values(economy_before)
 	var after := _economy_values(economy_after)
 	return from_dictionary({"report_id": order.order_id, "order_id": order.order_id,
@@ -35,15 +42,24 @@ static func create(order: Dictionary, completion_date: String, population: Varia
 		"completion_date": completion_date, "cost_pln": order.cost_pln,
 		"population_people": population, "infrastructure_before": infrastructure_before,
 		"infrastructure_after": infrastructure_after,
-		"economy_before": before, "economy_after": after})
+		"economy_before": before, "economy_after": after,
+		"maintenance_schema_version": 1,
+		"maintenance_cost_before_pln": maintenance_cost_before_pln,
+		"maintenance_cost_after_pln": maintenance_cost_after_pln})
 
 
 static func from_dictionary(value: Dictionary) -> InvestmentCompletionReport:
 	if not is_valid(value):
 		return null
+	var normalized := value.duplicate(true)
+	for key in MAINTENANCE_KEYS:
+		if not normalized.has(key):
+			normalized[key] = 1 if key == "maintenance_schema_version" else 0
 	var report := InvestmentCompletionReport.new()
 	for key in REQUIRED_KEYS:
-		report.set(key, value[key].duplicate(true) if value[key] is Dictionary else value[key])
+		report.set(key, normalized[key].duplicate(true) if normalized[key] is Dictionary else normalized[key])
+	for key in MAINTENANCE_KEYS:
+		report.set(key, normalized[key])
 	return report
 
 
@@ -55,12 +71,25 @@ func to_dictionary() -> Dictionary:
 		"infrastructure_before": infrastructure_before,
 		"infrastructure_after": infrastructure_after,
 		"economy_before": economy_before.duplicate(true),
-		"economy_after": economy_after.duplicate(true)}
+		"economy_after": economy_after.duplicate(true),
+		"maintenance_schema_version": maintenance_schema_version,
+		"maintenance_cost_before_pln": maintenance_cost_before_pln,
+		"maintenance_cost_after_pln": maintenance_cost_after_pln}
 
 
 static func is_valid(value: Variant) -> bool:
 	if not value is Dictionary or not value.has_all(REQUIRED_KEYS):
 		return false
+	var has_maintenance_data := false
+	for key in MAINTENANCE_KEYS:
+		has_maintenance_data = has_maintenance_data or value.has(key)
+	if has_maintenance_data:
+		if not value.has_all(MAINTENANCE_KEYS) or value.get("maintenance_schema_version") != 1 \
+				or not value.get("maintenance_cost_before_pln") is int \
+				or not value.get("maintenance_cost_after_pln") is int \
+				or value.maintenance_cost_before_pln < 0 \
+				or value.maintenance_cost_after_pln < value.maintenance_cost_before_pln:
+			return false
 	for key in ["report_id", "order_id", "region_id", "country_id", "investment_scale", "start_date", "completion_date"]:
 		if not value.get(key) is String or value[key].is_empty():
 			return false

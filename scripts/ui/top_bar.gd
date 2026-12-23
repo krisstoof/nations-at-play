@@ -147,7 +147,7 @@ func _ready() -> void:
 	columns.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_finance_button.add_child(columns)
 	columns.position = Vector2(6, 0)
-	for title_text in ["Dostępne", "Wynik miesiąca", "Prognoza"]:
+	for title_text in ["Dostępne", "Wynik miesiąca", "Prognoza netto"]:
 		var column := VBoxContainer.new()
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL | Control.SIZE_SHRINK_BEGIN
 		column.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -237,20 +237,27 @@ func _build_finance_panel() -> void:
 	close.pressed.connect(close_finances)
 	heading.add_child(close)
 	_add_section("Podsumowanie")
-	for key in ["Kraj i okres", "Dostępne środki", "Wynik miesiąca", "Prognoza dzienna"]:
+	for key in ["Kraj i okres", "Dostępne środki", "Wynik miesiąca", "Prognozowane wpływy dzienne",
+			"Utrzymanie infrastruktury", "Prognozowany bilans ekonomiczny",
+			"Zmiana salda po rozliczeniu", "Niedobór utrzymania w prognozie"]:
 		_add_finance_row(key)
 	_add_section("Bieżący miesiąc")
-	for key in ["Stan początkowy", "Środki na inwestycje", "Investment refunds", "Wydatki inwestycyjne", "Wynik netto", "Stan bieżący", "Rozliczone dni", "Rozliczenie"]:
+	for key in ["Stan początkowy", "Środki na inwestycje", "Zwroty inwestycyjne", "Wydatki inwestycyjne",
+			"Utrzymanie należne", "Utrzymanie zapłacone", "Niedobór utrzymania", "Wynik netto",
+			"Stan bieżący", "Rozliczone dni", "Rozliczenie"]:
 		_add_finance_row(key)
 	_add_section("Dochody państwa")
 	for key in ["Wpływy podatkowe", "Przekazano na inwestycje", "Prognoza na dzień", "Kompletność danych"]:
 		_add_finance_row(key)
 	var explanation := Label.new()
-	explanation.text = "Do budżetu inwestycyjnego trafia część podatków. Prognoza nie jest zaksięgowanym wpływem."
+	explanation.text = "Do budżetu inwestycyjnego trafia część podatków. Prognoza nie jest zaksięgowanym wpływem. Niedobór utrzymania nie staje się długiem."
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_finance_content.add_child(explanation)
 	_add_section("Poprzedni miesiąc")
-	for key in ["Okres", "Poprzedni stan początkowy", "Poprzednie wpływy", "Previous refunds", "Poprzednie wydatki", "Poprzedni wynik", "Poprzedni stan końcowy", "Poprzednie podatki", "Poprzednie dni", "Poprzednia kompletność"]:
+	for key in ["Okres", "Poprzedni stan początkowy", "Poprzednie wpływy", "Poprzednie zwroty",
+			"Poprzednie wydatki inwestycyjne", "Poprzednie utrzymanie należne",
+			"Poprzednie utrzymanie zapłacone", "Poprzedni niedobór utrzymania", "Poprzedni wynik",
+			"Poprzedni stan końcowy", "Poprzednie podatki", "Poprzednie dni", "Poprzednia kompletność"]:
 		_add_finance_row(key)
 
 
@@ -266,10 +273,7 @@ func _add_finance_row(key: String) -> void:
 	var row := HBoxContainer.new()
 	_finance_content.add_child(row)
 	var label := Label.new()
-	label.text = {
-		"Investment refunds": "Zwroty inwestycyjne",
-		"Previous refunds": "Poprzednie zwroty",
-	}.get(key, key)
+	label.text = key
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(label)
 	var value := Label.new()
@@ -302,22 +306,31 @@ func _refresh_finances() -> void:
 	var forecast_available: bool = state.get("forecast_success", false) and (state.get("known_regions", 0) > 0 or state.get("forecast_complete", false))
 	var partial: bool = forecast_available and not state.get("forecast_complete", false)
 	var forecast: int = state.get("daily_investment_forecast_pln", 0)
+	var economic_forecast: Variant = state.get("daily_economic_balance_delta_pln",
+		state.get("daily_available_funds_delta_pln"))
+	var actual_balance_delta: Variant = state.get("daily_actual_balance_delta_pln")
+	var unpaid_maintenance: Variant = state.get("daily_unpaid_maintenance_forecast_pln")
 	var budget: Variant = state.get("investment_budget_pln")
 	var net: Variant = current.get("net_change_pln")
 	_finance_values[0].text = Money.short(budget) if budget != null else "—"
 	_finance_values[1].text = Money.short(net, true) if net != null else "—"
-	_finance_values[2].text = (Money.short(forecast, true) + "/d" + ("*" if partial else "")) if forecast_available else "—"
+	_finance_values[2].text = (Money.short(economic_forecast, true) + "/d" + ("*" if partial else "")) \
+		if forecast_available and economic_forecast is int else "—"
 	for i in [1, 2]:
-		var number: Variant = net if i == 1 else (forecast if forecast_available else null)
+		var number: Variant = net if i == 1 else (economic_forecast if forecast_available else null)
 		var color := Color("a0a9b5") if number == null else (Color("80c99b") if number > 0 else (Color("ed8585") if number < 0 else Color("e4e6eb")))
 		_finance_values[i].add_theme_color_override("font_color", color)
 	var coverage := "Dane kompletne" if state.get("forecast_complete", false) else "Prognoza częściowa – dostępne dane dla %d z %d regionów." % [state.get("known_regions", 0), state.get("known_regions", 0) + state.get("unknown_regions", 0)]
 	if not forecast_available:
 		coverage = "Brak możliwości wyliczenia prognozy."
+	var economic_forecast_text: String = Money.exact(economic_forecast, true) + "/d" if economic_forecast is int else "Brak danych"
+	var actual_balance_text: String = Money.exact(actual_balance_delta, true) + "/d" if actual_balance_delta is int else "Brak danych"
+	var unpaid_maintenance_text: String = Money.exact(unpaid_maintenance) + "/d" if unpaid_maintenance is int else "Brak danych"
 	var hints := [
 		"Kwota, którą możesz obecnie przeznaczyć na nowe inwestycje.\n%s" % _amount(state, "investment_budget_pln"),
 		"Różnica między środkami przekazanymi na inwestycje a wydatkami od początku miesiąca.\n%s" % _amount(current, "net_change_pln", true),
-		"Przewidywana kwota przekazywana na inwestycje w ciągu jednego dnia przy obecnym stanie gospodarki. Może się zmienić.\n%s\n%s" % [Money.exact(forecast, true) if forecast_available else "Brak danych", coverage]]
+		"Prognozowany bilans ekonomiczny to dzienne wpływy inwestycyjne minus pełne należne utrzymanie infrastruktury.\n%s\nZmiana salda po rozliczeniu, przy obecnie dostępnych środkach: %s\nNiedobór utrzymania przy obecnie dostępnych środkach: %s\n%s" % [
+			economic_forecast_text, actual_balance_text, unpaid_maintenance_text, coverage]]
 	_finance_button.tooltip_text = "\n".join(hints)
 	for i in 3:
 		_finance_hints[i].tooltip_text = hints[i]
@@ -329,11 +342,19 @@ func _refresh_finances() -> void:
 	_row("Kraj i okres", current_period)
 	_row("Dostępne środki", _amount(state, "investment_budget_pln"))
 	_row("Wynik miesiąca", _amount(current, "net_change_pln", true))
-	_row("Prognoza dzienna", Money.exact(forecast, true) + "/d" if forecast_available else "Brak danych")
+	_row("Prognozowane wpływy dzienne", Money.exact(forecast, true) + "/d" if forecast_available else "Brak danych")
+	var maintenance_forecast: Variant = state.get("daily_infrastructure_maintenance_pln")
+	_row("Utrzymanie infrastruktury", Money.exact(maintenance_forecast) + "/d" if maintenance_forecast is int else "Brak danych")
+	_row("Prognozowany bilans ekonomiczny", Money.exact(economic_forecast, true) + "/d" if economic_forecast is int else "Brak danych")
+	_row("Zmiana salda po rozliczeniu", Money.exact(actual_balance_delta, true) + "/d" if actual_balance_delta is int else "Brak danych")
+	_row("Niedobór utrzymania w prognozie", Money.exact(unpaid_maintenance) + "/d" if unpaid_maintenance is int else "Brak danych")
 	_row("Stan początkowy", _amount(current, "opening_balance_pln"))
 	_row("Środki na inwestycje", _amount(current, "investment_income_pln"))
-	_row("Investment refunds", _amount(current, "investment_refunds_pln"))
+	_row("Zwroty inwestycyjne", _amount(current, "investment_refunds_pln"))
 	_row("Wydatki inwestycyjne", _amount(current, "investment_expenses_pln"))
+	_row("Utrzymanie należne", _amount(current, "infrastructure_maintenance_due_pln"))
+	_row("Utrzymanie zapłacone", _amount(current, "infrastructure_maintenance_paid_pln"))
+	_row("Niedobór utrzymania", _amount(current, "infrastructure_maintenance_unpaid_pln"))
 	_row("Wynik netto", _amount(current, "net_change_pln", true))
 	_row("Stan bieżący", _amount(state, "investment_budget_pln"))
 	_row("Rozliczone dni", str(current.get("days", "—")))
@@ -343,7 +364,15 @@ func _refresh_finances() -> void:
 	_row("Prognoza na dzień", Money.exact(forecast, true) + "/d" if forecast_available else "Brak danych")
 	_row("Kompletność danych", coverage)
 	_row("Okres", "%02d.%04d" % [last.month, last.year] if not last.is_empty() else "Brak zakończonego miesiąca.")
-	for pair in [["Poprzedni stan początkowy", "opening_balance_pln"], ["Poprzednie wpływy", "investment_income_pln"], ["Previous refunds", "investment_refunds_pln"], ["Poprzednie wydatki", "investment_expenses_pln"], ["Poprzedni wynik", "net_change_pln"], ["Poprzedni stan końcowy", "closing_balance_pln"], ["Poprzednie podatki", "tax_revenue_pln"]]:
+	for pair in [["Poprzedni stan początkowy", "opening_balance_pln"],
+		["Poprzednie wpływy", "investment_income_pln"],
+		["Poprzednie zwroty", "investment_refunds_pln"],
+		["Poprzednie wydatki inwestycyjne", "investment_expenses_pln"],
+		["Poprzednie utrzymanie należne", "infrastructure_maintenance_due_pln"],
+		["Poprzednie utrzymanie zapłacone", "infrastructure_maintenance_paid_pln"],
+		["Poprzedni niedobór utrzymania", "infrastructure_maintenance_unpaid_pln"],
+		["Poprzedni wynik", "net_change_pln"], ["Poprzedni stan końcowy", "closing_balance_pln"],
+		["Poprzednie podatki", "tax_revenue_pln"]]:
 		_row(pair[0], _amount(last, pair[1], pair[1] == "net_change_pln"))
 	_row("Poprzednie dni", str(last.get("days", "—")))
 	_row("Poprzednia kompletność", ("kompletne" if last.get("complete", false) else "niekompletne") if not last.is_empty() else "—")

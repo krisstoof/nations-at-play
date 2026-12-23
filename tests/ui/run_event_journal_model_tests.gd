@@ -50,6 +50,7 @@ func _run() -> void:
 	_check(model.get_sorted_entries(Filter.SORT_NEWEST).is_empty(), "empty history sorts safely")
 
 	var single := _make_report("one", "R3", "2025-01-01", "SMALL", 2)
+	single["maintenance_cost_after_pln"] = 2_000
 	var original := single.duplicate(true)
 	model.configure([single], catalog)
 	var single_entries := model.get_entries()
@@ -63,7 +64,10 @@ func _run() -> void:
 	_check(single_entries[0].occurrence_ordinal == DomainDate.ordinal_day("2025-01-01"),
 		"presentation entry caches its Gregorian ordinal once")
 	_check(single_entries[0].summary.contains("Mała inwestycja")
-		and single_entries[0].summary.contains("+2 pkt"), "entry summarizes the actual infrastructure delta")
+		and single_entries[0].summary.contains("+2 pkt")
+		and single_entries[0].summary.contains("utrzymanie")
+		and single_entries[0].summary.contains("zł/d"),
+		"entry summarizes the infrastructure delta and its separate upkeep cause")
 	_check(single == original, "preparing and reading an entry does not mutate its report")
 	var missing_region := _make_report("missing-region", "NO-CATALOG-ENTRY", "2025-01-01", "SMALL", 2)
 	_check(ViewModel.build_entry(missing_region, catalog).region_name == "Nieznany region",

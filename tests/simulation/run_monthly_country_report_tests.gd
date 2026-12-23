@@ -113,13 +113,43 @@ func _test_first_close_and_migration() -> void:
 	_check(summary.monthly_completed_projects.is_empty() and summary.finance_reconciled,
 		"report has an explicit empty project period and reconciled finances")
 	_check(summary.get("investment_refunds_pln") == 0
+		and summary.get("finance_ledger_version") == 2
+		and summary.get("infrastructure_maintenance_due_pln") == 155_000
+		and summary.get("infrastructure_maintenance_paid_pln") == 155_000
+		and summary.get("infrastructure_maintenance_unpaid_pln") == 0
 		and Report.is_valid_month_summary(summary, engine.get_active_region_ids(), "T"),
-		"closed monthly report carries the refund ledger and passes reconciliation validation")
+		"closed monthly report carries versioned refund and upkeep ledgers and passes reconciliation validation (%s; valid=%s)" % [
+			str({"version": summary.get("finance_ledger_version"),
+				"refunds": summary.get("investment_refunds_pln"),
+				"due": summary.get("infrastructure_maintenance_due_pln"),
+				"paid": summary.get("infrastructure_maintenance_paid_pln"),
+				"unpaid": summary.get("infrastructure_maintenance_unpaid_pln"),
+				"income": summary.get("investment_income_pln"),
+				"expenses": summary.get("investment_expenses_pln"),
+				"net": summary.get("net_change_pln"),
+				"opening": summary.get("opening_balance_pln"),
+				"closing": summary.get("closing_balance_pln")}),
+			str(Report.is_valid_month_summary(summary, engine.get_active_region_ids(), "T"))])
 	var invalid_refund_summary: Dictionary = summary.duplicate(true)
 	invalid_refund_summary["investment_refunds_pln"] = 1
 	_check(not Report.is_valid_month_summary(invalid_refund_summary,
 		engine.get_active_region_ids(), "T"),
 		"monthly report rejects a refund amount inconsistent with its net change")
+	var invalid_upkeep_summary: Dictionary = summary.duplicate(true)
+	invalid_upkeep_summary["infrastructure_maintenance_due_pln"] = 1
+	_check(not Report.is_valid_month_summary(invalid_upkeep_summary,
+		engine.get_active_region_ids(), "T"),
+		"monthly report rejects due upkeep that does not reconcile to paid and unpaid totals")
+	var legacy_summary: Dictionary = summary.duplicate(true)
+	for key in ["finance_ledger_version", "infrastructure_maintenance_due_pln",
+			"infrastructure_maintenance_paid_pln", "infrastructure_maintenance_unpaid_pln"]:
+		legacy_summary.erase(key)
+	legacy_summary["net_change_pln"] = legacy_summary.investment_income_pln \
+		+ legacy_summary.investment_refunds_pln - legacy_summary.investment_expenses_pln
+	legacy_summary["closing_balance_pln"] = legacy_summary.opening_balance_pln \
+		+ legacy_summary.net_change_pln
+	_check(Report.is_valid_month_summary(legacy_summary, engine.get_active_region_ids(), "T"),
+		"historical monthly finance without upkeep fields remains readable with zero historical upkeep (%s)" % str(legacy_summary))
 
 
 func _test_zero_movement() -> void:

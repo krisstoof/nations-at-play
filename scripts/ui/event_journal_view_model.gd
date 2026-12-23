@@ -124,6 +124,8 @@ static func build_entry(report: Dictionary, catalog) -> Dictionary:
 	var scale := scale_name(str(report.investment_scale))
 	var delta := int(report.infrastructure_after) - int(report.infrastructure_before)
 	var delta_text := signed_number(delta)
+	var maintenance_delta := int(report.get("maintenance_cost_after_pln", 0)) \
+		- int(report.get("maintenance_cost_before_pln", 0))
 	var normalized_region_name := Filter.normalize_search(region_name)
 	return {
 		"event_id": EVENT_INVESTMENT_COMPLETED + ":" + report_id,
@@ -134,7 +136,8 @@ static func build_entry(report: Dictionary, catalog) -> Dictionary:
 		"region_id": region_id,
 		"region_name": region_name,
 		"short_title": "Ukończono inwestycję · %s" % region_name,
-		"summary": "%s · %s pkt infrastruktury" % [scale, delta_text],
+		"summary": "%s · %s pkt infrastruktury · utrzymanie %s zł/d" % [
+			scale, delta_text, signed_number(maintenance_delta)],
 		"report_id": report_id,
 		"investment_scale": str(report.investment_scale),
 		"scale_name": scale,

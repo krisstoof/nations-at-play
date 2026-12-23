@@ -6,11 +6,13 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const RegionState = preload("res://scripts/domain/world/region_state.gd")
 const Clock = preload("res://scripts/simulation/simulation_clock.gd")
 const Codec = preload("res://scripts/save/save_game_codec.gd")
 const Repository = preload("res://scripts/save/save_game_repository.gd")
 const Service = preload("res://scripts/save/save_game_service.gd")
 const Validator = preload("res://scripts/save/save_game_validator.gd")
+const MaintenanceConfig = preload("res://scripts/simulation/infrastructure_maintenance_config.gd")
 const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 
 var passed := 0
@@ -52,6 +54,7 @@ func _initialize() -> void:
 	_test_round_trip_and_atomic_rejection()
 	_test_investment_cancellation_round_trip()
 	_test_legacy_migration_save_compatibility()
+	_test_legacy_upkeep_save_compatibility()
 	_test_backup_recovery()
 	_test_overwrite_preserves_campaigns()
 	_test_semantic_rejections()
@@ -335,6 +338,13 @@ func _test_legacy_migration_save_compatibility() -> void:
 	var legacy_document: Dictionary = created.document.duplicate(true)
 	legacy_document.compatibility = compatibility[Validator.LEGACY_COMPATIBILITY_KEY][0].duplicate(true)
 	legacy_document.payload.simulation.migration_config = MigrationConfig.legacy_defaults()
+	legacy_document.payload.simulation.erase("infrastructure_maintenance_config")
+	for period in [legacy_document.payload.simulation.month_finances,
+		legacy_document.payload.simulation.last_month_finances]:
+		period.erase("finance_ledger_version")
+		period.erase("infrastructure_maintenance_due_pln")
+		period.erase("infrastructure_maintenance_paid_pln")
+		period.erase("infrastructure_maintenance_unpaid_pln")
 	check(Validator.validate_document(legacy_document, compatibility).success,
 		"previous rules fingerprint and four-field migration config remain compatible")
 	check(_write_checksummed_document(service.repository, "slot_01", legacy_document),
@@ -345,11 +355,72 @@ func _test_legacy_migration_save_compatibility() -> void:
 	var restored: Dictionary = service.restore("slot_01", resumed, resumed_clock, compatibility)
 	check(restored.success and resumed.export_save_state().migration_config == MigrationConfig.defaults(),
 		"legacy migration save restores and normalizes to the v2 default config")
+	check(resumed.export_save_state().infrastructure_maintenance_config == MaintenanceConfig.defaults(),
+		"legacy save without maintenance parameters adopts the versioned default balance")
 	var incompatible_legacy := legacy_document.duplicate(true)
 	incompatible_legacy.compatibility.dataset_id = "other-fixture"
 	check(not Validator.validate_document(incompatible_legacy, compatibility).success,
 		"legacy fingerprint compatibility still rejects a different dataset")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_legacy_upkeep_save_compatibility() -> void:
+	var source := make_engine("2025-01-31")
+	check(source.step().success, "legacy upkeep fixture closes a month without maintenance")
+	var clock := Clock.new()
+	check(clock.configure(source) == OK, "legacy upkeep source clock configures")
+	var compatibility := Service.build_compatibility(source, source._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+			"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var service := Service.new()
+	service.repository = Repository.new("res://.godot/save-legacy-upkeep-%d" % Time.get_ticks_usec())
+	var created: Dictionary = service.create_document(source, clock, "Legacy upkeep", compatibility)
+	check(created.success and compatibility.get(Validator.LEGACY_COMPATIBILITY_KEY, []).size() >= 2,
+		"compatibility builder retains the immediately previous rules signature")
+	if not created.success:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(service.repository.directory))
+		return
+	var legacy_document: Dictionary = created.document.duplicate(true)
+	legacy_document.compatibility = compatibility[Validator.LEGACY_COMPATIBILITY_KEY][1].duplicate(true)
+	legacy_document.payload.simulation.erase("infrastructure_maintenance_config")
+	for period in [legacy_document.payload.simulation.month_finances,
+		legacy_document.payload.simulation.last_month_finances]:
+		period.erase("finance_ledger_version")
+		period.erase("infrastructure_maintenance_due_pln")
+		period.erase("infrastructure_maintenance_paid_pln")
+		period.erase("infrastructure_maintenance_unpaid_pln")
+	for key in ["finance_ledger_version", "infrastructure_maintenance_due_pln",
+			"infrastructure_maintenance_paid_pln", "infrastructure_maintenance_unpaid_pln"]:
+		legacy_document.payload.simulation.last_month_summary.erase(key)
+	for region in legacy_document.payload.simulation.regions:
+		if region.region_id == "R00":
+			region.infrastructure_index = 35
+	check(_write_checksummed_document(service.repository, "slot_01", legacy_document),
+		"legacy upkeep campaign is stored with its original checksum")
+	var target := make_engine("2025-01-31")
+	var target_clock := Clock.new()
+	check(target_clock.configure(target) == OK, "legacy upkeep target clock configures")
+	var loaded: Dictionary = service.restore("slot_01", target, target_clock, compatibility)
+	var historical: Dictionary = target.get_last_month_summary()
+	check(loaded.success and historical.get("infrastructure_maintenance_due_pln") == 0
+		and historical.get("infrastructure_maintenance_paid_pln") == 0
+		and target.get_last_month_finances("PL").infrastructure_maintenance_unpaid_pln == 0,
+		"legacy closed months keep zero historical upkeep and no reconstructed debt")
+	var next_day: Dictionary = target.step()
+	var current: Dictionary = target.get_current_month_finances("PL")
+	check(next_day.success and current.infrastructure_maintenance_due_pln == 10_000
+		and current.infrastructure_maintenance_paid_pln == 10_000
+		and target.get_investment_budget("PL") == 4_999_990_000,
+		"legacy campaign begins charging known upkeep from its next simulation day")
+	var invalid_config: Dictionary = target.export_save_state()
+	invalid_config.infrastructure_maintenance_config.config_version = 2
+	check_atomic_restore_rejection(target, invalid_config,
+		"restore rejects an unknown maintenance configuration version atomically")
+	var invalid_ledger: Dictionary = target.export_save_state()
+	invalid_ledger.month_finances.infrastructure_maintenance_unpaid_pln += 1
+	check_atomic_restore_rejection(target, invalid_ledger,
+		"restore rejects a maintenance shortfall that does not reconcile with the ledger")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(service.repository.directory))
 
 
 func _test_deterministic_continuation() -> void:
@@ -360,6 +431,11 @@ func _test_deterministic_continuation() -> void:
 	check(control_clock.configure(control) == OK and saved_clock.configure(resumed) == OK,
 		"determinism clocks configured")
 	for engine in [control, resumed]:
+		var base_state: RegionState = engine._world.get_region_state("R00")
+		check(engine._world.replace_region_state(RegionState.new("R00",
+			base_state.territorial_control, 35, base_state.population,
+			base_state.active_order_ids)) == OK,
+			"determinism fixture has known infrastructure upkeep")
 		check(engine.execute_command({"type": "start_infrastructure_investment",
 			"region_id": "R00", "scale": "MEDIUM"}).success, "determinism investment")
 		check(engine.execute_command({"type": "start_infrastructure_investment",

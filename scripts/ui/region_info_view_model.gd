@@ -229,7 +229,10 @@ func _investment_report_text(report: Dictionary) -> String:
 	var lines: Array[String] = [
 		"Ukończono: %s" % completion_date,
 		"Infrastruktura: %d → %d (%s pkt indeksu)" % [infrastructure_before, infrastructure_after, infrastructure_change],
-		"Koszt: %s zł" % format_population(int(report.get("cost_pln", 0)))
+		"Koszt budowy: %s zł" % format_population(int(report.get("cost_pln", 0))),
+		"Utrzymanie publiczne: %s → %s zł/dzień" % [
+			format_population(int(report.get("maintenance_cost_before_pln", 0))),
+			format_population(int(report.get("maintenance_cost_after_pln", 0)))]
 	]
 	var economy_before: Variant = report.get("economy_before", {})
 	var economy_after: Variant = report.get("economy_after", {})

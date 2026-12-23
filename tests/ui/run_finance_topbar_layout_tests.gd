@@ -2,7 +2,13 @@ extends SceneTree
 
 class FinanceReader:
 	extends RefCounted
-	var state := {"investment_budget_pln": 107970000, "daily_investment_forecast_pln": 3370000, "forecast_success": true, "forecast_complete": true, "known_regions": 16, "unknown_regions": 0}
+	var state := {"investment_budget_pln": 107970000, "daily_investment_forecast_pln": 3370000,
+		"daily_infrastructure_maintenance_pln": 10000,
+		"daily_economic_balance_delta_pln": 3360000,
+		"daily_available_funds_delta_pln": 3360000,
+		"daily_actual_balance_delta_pln": 3360000,
+		"daily_unpaid_maintenance_forecast_pln": 0,
+		"forecast_success": true, "forecast_complete": true, "known_regions": 16, "unknown_regions": 0}
 	var current := {"year": 2025, "month": 2, "net_change_pln": -496630000}
 	func get_country_finances(_id: String) -> Dictionary: return state
 	func get_current_month_finances(_id: String) -> Dictionary: return current

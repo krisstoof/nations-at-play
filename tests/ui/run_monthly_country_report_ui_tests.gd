@@ -64,6 +64,9 @@ func _run() -> void:
 	_check(report.get("end_date") == "2025-01-31"
 		and report.monthly_completed_projects.size() == 1,
 		"closed report exposes the completed project to the UI")
+	_check(report.monthly_completed_projects[0].maintenance_cost_before_pln == 0
+		and report.monthly_completed_projects[0].maintenance_cost_after_pln == 2_000,
+		"closed report preserves the project's separate daily public upkeep change")
 	_check(not main._monthly_country_report_panel.visible
 		and not main._event_journal_panel._monthly_report_button.disabled,
 		"journal enables report access after the first month closes")
@@ -78,6 +81,12 @@ func _run() -> void:
 		and report_text.contains("Stawka spontaniczna: 1–2 bps")
 		and report_text.contains("Napływ brutto") and report_text.contains("Saldo kraju"),
 		"country report shows migration components, the configured rate and combined flows")
+	_check(report_text.contains("Utrzymanie należne")
+		and report_text.contains("Utrzymanie zapłacone")
+		and report_text.contains("Niedobór utrzymania")
+		and report_text.contains("nie przechodzi dalej jako dług")
+		and report_text.contains("Stały koszt publicznego utrzymania: 0 zł/dzień → 2 000 zł/dzień"),
+		"country report separates due upkeep, paid upkeep, shortfall and project cause")
 	var report_with_refund: Dictionary = report.duplicate(true)
 	report_with_refund["investment_refunds_pln"] = 8_000_000
 	report_with_refund["net_change_pln"] += 8_000_000

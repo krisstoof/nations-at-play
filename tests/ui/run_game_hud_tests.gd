@@ -334,6 +334,9 @@ func _run() -> void:
 		and investment._form.visible,
 		"quick investment control opens an independent window and its quote")
 	_check(investment._form.visible and not investment._confirm.disabled, "investment quote available")
+	_check(investment._quote.text.contains("Dodatkowe utrzymanie publiczne:")
+		and investment._quote.text.contains("Zmiana netto środków:"),
+		"investment quote explains the added public upkeep and projected net funds")
 	if real:
 		selection.select(other_id)
 		_check(not investment._form.visible and investment._open.visible, "selection change closes old investment form")
@@ -424,6 +427,20 @@ func _run() -> void:
 	_check(top._finance_panel.visible and top._finance_rows["Poprzednie podatki"].text.ends_with("zł") \
 		and top._finance_rows["Poprzedni wynik"].text.ends_with("zł") and top._finance_rows["Poprzednia kompletność"].text == completeness,
 		"last month finance summary includes taxes, net change and completeness")
+	_check(top._finance_rows["Utrzymanie infrastruktury"].text == Money.exact(2_000) + "/d"
+		and top._finance_rows["Prognozowany bilans ekonomiczny"].text == "Brak danych"
+		and top._finance_rows["Zmiana salda po rozliczeniu"].text == "Brak danych"
+		and top._finance_rows["Niedobór utrzymania w prognozie"].text == "Brak danych"
+		and top._finance_rows["Utrzymanie zapłacone"].text == Money.exact(2_000)
+		and top._finance_rows["Niedobór utrzymania"].text == Money.exact(0)
+		and top._finance_rows["Poprzednie utrzymanie zapłacone"].text == Money.exact(0),
+		"finance panel shows current upkeep, unknown-population forecast and period payment (%s | %s | %s | %s | %s)" % [
+			top._finance_rows["Utrzymanie infrastruktury"].text,
+			top._finance_rows["Prognozowany bilans ekonomiczny"].text,
+			top._finance_rows["Utrzymanie zapłacone"].text,
+			top._finance_rows["Niedobór utrzymania"].text,
+			top._finance_rows["Poprzednie utrzymanie zapłacone"].text,
+			])
 	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
 	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().size() == 1,
@@ -432,6 +449,9 @@ func _run() -> void:
 		and main._event_journal_panel._list.get_item_text(0).contains("Mała · +2 pkt"),
 		"the completed report appears as one compact event row")
 	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
+	_check(first_report.get("maintenance_cost_before_pln") == 0
+		and first_report.get("maintenance_cost_after_pln") == 2_000,
+		"completion snapshot records the project's separate daily public upkeep")
 	var actual_notice: Control = main._investment_notice.get_child(0)
 	main._event_journal_panel.open_panel()
 	main._event_journal_panel._search.text = "no-matching-region"
@@ -447,8 +467,13 @@ func _run() -> void:
 	_check(main._event_journal_panel.visible
 		and main._event_journal_panel._selected_report_id == str(first_report.report_id)
 		and main._event_journal_panel.get_result_count() == 1
-		and main._event_journal_panel._search.text.is_empty(),
-		"clicking a completion notification opens its exact historical report")
+		and main._event_journal_panel._search.text.is_empty()
+		and main._event_journal_panel._table_cells[10].text.contains(ViewModel.format_population(2_000)),
+		"clicking a completion notification opens its exact historical report (visible=%s, selected=%s, expected=%s, results=%d, search=%s, cell10=%s)" % [
+			str(main._event_journal_panel.visible), main._event_journal_panel._selected_report_id,
+			str(first_report.report_id), main._event_journal_panel.get_result_count(),
+			main._event_journal_panel._search.text,
+			main._event_journal_panel._table_cells[10].text])
 	await _capture_event_journal(viewport, "03-notification-opens-report-1600x900.png")
 	main._event_journal_panel.close_panel()
 	await _test_event_journal_scroll(viewport, main, first_report, region_id)

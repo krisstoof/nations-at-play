@@ -218,6 +218,9 @@ func _add_project_section() -> void:
 		_add_region_metric(region_id,
 			"%s · ukończono %s" % [scale, _format_date(str(project.get("completion_date", "")))],
 			"Koszt: %s" % Money.exact(int(project.get("cost_pln", 0))))
+		_add_text("Stały koszt publicznego utrzymania: %s/dzień → %s/dzień, od następnego dnia." % [
+			Money.exact(int(project.get("maintenance_cost_before_pln", 0))),
+			Money.exact(int(project.get("maintenance_cost_after_pln", 0)))])
 		var before: Dictionary = project.get("economy_before", {})
 		var after: Dictionary = project.get("economy_after", {})
 		if before.has("daily_production_pln") and after.has("daily_production_pln"):
@@ -235,12 +238,16 @@ func _add_finance_section() -> void:
 		["Środki przekazane", "investment_income_pln"],
 		["Zwroty inwestycyjne", "investment_refunds_pln"],
 		["Wydatki inwestycyjne", "investment_expenses_pln"],
+		["Utrzymanie należne", "infrastructure_maintenance_due_pln"],
+		["Utrzymanie zapłacone", "infrastructure_maintenance_paid_pln"],
+		["Niedobór utrzymania", "infrastructure_maintenance_unpaid_pln"],
 		["Wynik netto", "net_change_pln"],
 		["Stan końcowy", "closing_balance_pln"]]:
 		var signed: bool = pair[1] == "net_change_pln"
 		var value: Variant = _report.get(pair[1], 0 if pair[1] == "investment_refunds_pln" else null)
 		_add_pair(pair[0], Money.exact(value, signed) if value is int else "Brak danych")
-	_add_pair("Uzgodnienie", "stan początkowy + wpływy + zwroty − wydatki = stan końcowy"
+	_add_text("Niedobór utrzymania dotyczy wyłącznie tego okresu; nie przechodzi dalej jako dług.")
+	_add_pair("Uzgodnienie", "stan początkowy + wpływy + zwroty − budowa − zapłacone utrzymanie = stan końcowy"
 		if _report.get("finance_reconciled", false) else "niezgodne")
 	_add_pair("Wpływy podatkowe", Money.exact(int(_report.tax_revenue_pln))
 		if _report.has("tax_revenue_pln") else "Brak danych")

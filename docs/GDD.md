@@ -142,7 +142,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 11. Sektory strategiczne to energia, wydobycie, transport i logistyka, wodociągi i odpady, telekomunikacja, żywność i leki. Dalszych sektorów nie nazwano.
 12. Umowa inwestycyjna może określać liczbę i trwałość etatów, szkolenia mieszkańców i minimalną wartość inwestycji.
 13. Firmy automatycznie wybierają dostawców, uwzględniając terminy i ryzyko przerw.
-14. Utrzymanie infrastruktury generuje obowiązkowe stałe koszty.
+14. Utrzymanie infrastruktury generuje obowiązkowe stałe koszty. W M2.3 parametr balansu wynosi 1000 PLN dziennie za każdy punkt powyżej indeksu bazowego 25. To osobny koszt publiczny, niezależny od podatków, wpływów inwestycyjnych i kosztu budowy; brak środków nie tworzy długu ani degradacji.
 15. Pierwsza próba przemysłowa obejmuje śląską kopalnię węgla.
 
 ### 6. Polityka i administracja
@@ -252,7 +252,7 @@ Przegląd statyczny [main po PR #49](https://github.com/krisstoof/nations-at-pla
 |---|---|---|
 | Geografia | Stabilny identyfikator łączy geometrię, hierarchię i zmienny stan. Właściciel i podmiot kontrolujący to osobne pola. | Zmiana kontroli pozostawia źródłowy wielokąt bez zmian. |
 | Demografia | Stan końcowy = początkowy + urodzenia − zgony + napływ − odpływ. Transfery policzyć na wspólnym stanie wejściowym. | Dojazd do pracy nie jest przeprowadzką. Nie sumować aktywnego rodzica z jego dziećmi. |
-| Finanse | Całkowite PLN i punkty bazowe. Saldo zamknięcia = otwarcie + wpływy − wydatki. Odróżnić stan środków od wyniku okresu. | Wydatku zaakceptowanego w pauzie nie księgować drugi raz po wznowieniu. |
+| Finanse | Całkowite PLN i punkty bazowe. Saldo zamknięcia = otwarcie + wpływy + zwroty − koszty projektów − zapłacone utrzymanie. Odróżnić stan środków od wyniku okresu. | Wydatku zaakceptowanego w pauzie nie księgować drugi raz po wznowieniu; niedobór utrzymania nie staje się długiem. |
 | Produkcja | Zapas końcowy = zapas początkowy + produkcja − sprzedaż − zużycie. Zysk producenta liczony od sprzedaży po kosztach. | Niesprzedany zapas nie tworzy przychodu. Brak trasy wyklucza odbiorcę. |
 | Kadencja | Po zamknięciu okresu oceń obietnice względem zapisanych baz i terminów, następnie zadowolenie, zaufanie, ocenę rządu i preferencje partii. Stabilność pozostaje osobną miarą. | W dniu wyborów zatrzymaj czas, rozlicz wynik raz i zachowaj go po odczycie. Sondaż jest datowaną obserwacją. |
 | Ciągłość rządów | Zapisz tryb, kraj, profil i ID partii, daty i numer kadencji, cele, preferencje, historię i etap rozliczenia. | Nowy program ma własne bazy. Poprzedni raport, finanse, inwestycje, umowy i zaufanie przetrwają zmianę kadencji. |
