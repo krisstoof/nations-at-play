@@ -240,7 +240,7 @@ func _build_finance_panel() -> void:
 	for key in ["Kraj i okres", "Dostępne środki", "Wynik miesiąca", "Prognoza dzienna"]:
 		_add_finance_row(key)
 	_add_section("Bieżący miesiąc")
-	for key in ["Stan początkowy", "Środki na inwestycje", "Wydatki inwestycyjne", "Wynik netto", "Stan bieżący", "Rozliczone dni", "Rozliczenie"]:
+	for key in ["Stan początkowy", "Środki na inwestycje", "Investment refunds", "Wydatki inwestycyjne", "Wynik netto", "Stan bieżący", "Rozliczone dni", "Rozliczenie"]:
 		_add_finance_row(key)
 	_add_section("Dochody państwa")
 	for key in ["Wpływy podatkowe", "Przekazano na inwestycje", "Prognoza na dzień", "Kompletność danych"]:
@@ -250,7 +250,7 @@ func _build_finance_panel() -> void:
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_finance_content.add_child(explanation)
 	_add_section("Poprzedni miesiąc")
-	for key in ["Okres", "Poprzedni stan początkowy", "Poprzednie wpływy", "Poprzednie wydatki", "Poprzedni wynik", "Poprzedni stan końcowy", "Poprzednie podatki", "Poprzednie dni", "Poprzednia kompletność"]:
+	for key in ["Okres", "Poprzedni stan początkowy", "Poprzednie wpływy", "Previous refunds", "Poprzednie wydatki", "Poprzedni wynik", "Poprzedni stan końcowy", "Poprzednie podatki", "Poprzednie dni", "Poprzednia kompletność"]:
 		_add_finance_row(key)
 
 
@@ -266,7 +266,10 @@ func _add_finance_row(key: String) -> void:
 	var row := HBoxContainer.new()
 	_finance_content.add_child(row)
 	var label := Label.new()
-	label.text = key
+	label.text = {
+		"Investment refunds": "Zwroty inwestycyjne",
+		"Previous refunds": "Poprzednie zwroty",
+	}.get(key, key)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(label)
 	var value := Label.new()
@@ -329,6 +332,7 @@ func _refresh_finances() -> void:
 	_row("Prognoza dzienna", Money.exact(forecast, true) + "/d" if forecast_available else "Brak danych")
 	_row("Stan początkowy", _amount(current, "opening_balance_pln"))
 	_row("Środki na inwestycje", _amount(current, "investment_income_pln"))
+	_row("Investment refunds", _amount(current, "investment_refunds_pln"))
 	_row("Wydatki inwestycyjne", _amount(current, "investment_expenses_pln"))
 	_row("Wynik netto", _amount(current, "net_change_pln", true))
 	_row("Stan bieżący", _amount(state, "investment_budget_pln"))
@@ -339,7 +343,7 @@ func _refresh_finances() -> void:
 	_row("Prognoza na dzień", Money.exact(forecast, true) + "/d" if forecast_available else "Brak danych")
 	_row("Kompletność danych", coverage)
 	_row("Okres", "%02d.%04d" % [last.month, last.year] if not last.is_empty() else "Brak zakończonego miesiąca.")
-	for pair in [["Poprzedni stan początkowy", "opening_balance_pln"], ["Poprzednie wpływy", "investment_income_pln"], ["Poprzednie wydatki", "investment_expenses_pln"], ["Poprzedni wynik", "net_change_pln"], ["Poprzedni stan końcowy", "closing_balance_pln"], ["Poprzednie podatki", "tax_revenue_pln"]]:
+	for pair in [["Poprzedni stan początkowy", "opening_balance_pln"], ["Poprzednie wpływy", "investment_income_pln"], ["Previous refunds", "investment_refunds_pln"], ["Poprzednie wydatki", "investment_expenses_pln"], ["Poprzedni wynik", "net_change_pln"], ["Poprzedni stan końcowy", "closing_balance_pln"], ["Poprzednie podatki", "tax_revenue_pln"]]:
 		_row(pair[0], _amount(last, pair[1], pair[1] == "net_change_pln"))
 	_row("Poprzednie dni", str(last.get("days", "—")))
 	_row("Poprzednia kompletność", ("kompletne" if last.get("complete", false) else "niekompletne") if not last.is_empty() else "—")

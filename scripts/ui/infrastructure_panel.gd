@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+signal cancellation_requested(order_id: String)
+
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const SCALE_IDS := ["SMALL", "MEDIUM", "LARGE"]
 const SCALE_NAMES := ["Mała", "Średnia", "Duża"]
@@ -22,6 +24,7 @@ var _quote := Label.new()
 var _confirm := Button.new()
 var _progress := Label.new()
 var _progress_bar := ProgressBar.new()
+var _cancel_order := Button.new()
 
 
 func _ready() -> void:
@@ -36,6 +39,10 @@ func _ready() -> void:
 	add_child(_open)
 	add_child(_progress)
 	add_child(_progress_bar)
+	_cancel_order.name = "CancelInvestmentButton"
+	_cancel_order.text = "Anuluj inwestycję"
+	_cancel_order.pressed.connect(_request_cancellation)
+	add_child(_cancel_order)
 	add_child(_form)
 	_scale_group.allow_unpress = false
 	var scale_row := HBoxContainer.new()
@@ -70,6 +77,8 @@ func configure(engine) -> void:
 	_engine.investment_progressed.connect(_on_investment_changed)
 	_engine.investment_started.connect(_on_investment_changed)
 	_engine.investment_completed.connect(_on_investment_changed)
+	_engine.investment_cancelled.connect(func(order: Dictionary, _report: Dictionary):
+		_on_investment_changed(order))
 	_engine.investment_budget_changed.connect(func(_country, _budget):
 		if _form_open and is_visible_in_tree():
 			_queue_refresh())
@@ -153,6 +162,14 @@ func _submit() -> void:
 	refresh()
 
 
+func _request_cancellation() -> void:
+	if _engine == null or _region_id.is_empty():
+		return
+	var order: Dictionary = _engine.get_reader().get_active_investment(_region_id)
+	if not order.is_empty():
+		cancellation_requested.emit(str(order.get("order_id", "")))
+
+
 func refresh() -> void:
 	if not is_node_ready():
 		return
@@ -161,6 +178,7 @@ func refresh() -> void:
 	var value = reader.get_infrastructure_index(_region_id) if reader != null else null
 	visible = value != null
 	if value == null:
+		_cancel_order.hide()
 		return
 	_index.text = "%d / 100" % value
 	_level.value = value
@@ -172,10 +190,11 @@ func refresh() -> void:
 	_form.visible = order.is_empty() and _form_open
 	_progress.visible = not order.is_empty()
 	_progress_bar.visible = not order.is_empty()
+	_cancel_order.visible = not order.is_empty()
 	if not order.is_empty():
-		_progress.text = "Inwestycja infrastrukturalna\nSkala: %s\nPostęp: %d/%d dni\nPozostało: %d dni\nPlanowane zakończenie: %s\nEfekt: %d → %d" % [
+		_progress.text = "Inwestycja infrastrukturalna\nSkala: %s\nKoszt poniesiony: %s zł\nPostęp: %d/%d dni\nPozostało: %d dni\nPlanowane zakończenie: %s\nEfekt po ukończeniu: %d → %d" % [
 			{"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[order.investment_scale],
-			order.completed_days, order.duration_days, order.duration_days - order.completed_days,
+			Formatter.format_population(int(order.cost_pln)), order.completed_days, order.duration_days, order.duration_days - order.completed_days,
 			Formatter.format_date(order.end_date), value, value + order.infrastructure_gain]
 		_progress_bar.max_value = order.duration_days
 		_progress_bar.value = order.completed_days

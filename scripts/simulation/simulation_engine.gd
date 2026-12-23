@@ -8,6 +8,7 @@ signal investment_started(order: Dictionary)
 signal investment_progressed(order: Dictionary)
 signal investment_completed(order: Dictionary)
 signal investment_report_created(report: Dictionary)
+signal investment_cancelled(order: Dictionary, report: Dictionary)
 signal investment_budget_changed(country_id: String, budget: int)
 signal economy_changed(country_id: String)
 signal migration_changed(summary: Dictionary)
@@ -28,6 +29,7 @@ const PopulationState = preload("res://scripts/domain/population/population_stat
 const Attractiveness = preload("res://scripts/simulation/regional_attractiveness_calculator.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const InvestmentReport = preload("res://scripts/domain/world/investment_completion_report.gd")
+const InvestmentCancellationReport = preload("res://scripts/domain/world/investment_cancellation_report.gd")
 const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
 
 var _world
@@ -43,6 +45,7 @@ var _country_id := ""
 var _budget: int = 0
 var _orders := {}
 var _investment_completion_reports: Array[InvestmentReport] = []
+var _investment_cancellation_reports: Array[InvestmentCancellationReport] = []
 var _next_order_id := 1
 var _month_finances := {}
 var _last_month_finances := {}
@@ -116,6 +119,8 @@ func initialize(catalog, config: Dictionary) -> Error:
 	_migration_config = candidate_migration_config
 	_demography_states = demography
 	_month_finances = _new_finance_period(_budget)
+	_investment_completion_reports.clear()
+	_investment_cancellation_reports.clear()
 	_month_regional_production = {}
 	_month_completed_projects.clear()
 	_month_report_elapsed_days = 0
@@ -211,6 +216,13 @@ func get_investment_completion_reports() -> Array[Dictionary]:
 	return reports
 
 
+func get_investment_cancellation_reports() -> Array[Dictionary]:
+	var reports: Array[Dictionary] = []
+	for report: InvestmentCancellationReport in _investment_cancellation_reports:
+		reports.append(report.to_dictionary())
+	return reports
+
+
 func get_latest_investment_completion_report(region_id: String) -> Dictionary:
 	if region_id.is_empty():
 		return {}
@@ -266,7 +278,7 @@ func export_save_state() -> Dictionary:
 	orders.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.order_id < b.order_id)
 	var saved_last_summary := _last_month_summary.duplicate(true)
 	for key in ["production_pln", "tax_revenue_pln", "investment_income_pln",
-			"investment_expenses_pln", "opening_balance_pln", "net_change_pln",
+			"investment_expenses_pln", "investment_refunds_pln", "opening_balance_pln", "net_change_pln",
 			"closing_balance_pln", "complete"]:
 		saved_last_summary.erase(key)
 	if saved_last_summary.get("migration") is Dictionary:
@@ -288,7 +300,8 @@ func export_save_state() -> Dictionary:
 		"economy_config": _economy_config.duplicate(true),
 		"migration_config": _migration_config.duplicate(true),
 		"regions": regions,
-		"investment_completion_reports": get_investment_completion_reports()}
+		"investment_completion_reports": get_investment_completion_reports(),
+		"investment_cancellation_reports": get_investment_cancellation_reports()}
 
 
 ## Applies a previously validated state as one batch. No simulation work is run
@@ -473,6 +486,11 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			or not _valid_finance_period(finances, budget) or (not last_finances.is_empty() \
 			and not _valid_finance_period(last_finances, null)):
 		return ERR_INVALID_DATA
+	var normalized_finances: Dictionary = finances.duplicate(true)
+	normalized_finances["investment_refunds_pln"] = finances.get("investment_refunds_pln", 0)
+	var normalized_last_finances: Dictionary = last_finances.duplicate(true)
+	if not normalized_last_finances.is_empty():
+		normalized_last_finances["investment_refunds_pln"] = last_finances.get("investment_refunds_pln", 0)
 	if not _valid_migration_snapshot(last_summary, ids):
 		return ERR_INVALID_DATA
 	if not last_summary.is_empty():
@@ -495,8 +513,8 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	if not monthly_state_result.success:
 		return ERR_INVALID_DATA
 	var validated_last_summary := last_summary.duplicate(true)
-	if not last_finances.is_empty():
-		validated_last_summary.merge(last_finances, true)
+	if not normalized_last_finances.is_empty():
+		validated_last_summary.merge(normalized_last_finances, true)
 	if not MonthlyCountryReport.is_valid_month_summary(validated_last_summary, ids, _country_id):
 		return ERR_INVALID_DATA
 	var has_closed_month: bool = current_month_start > start_date
@@ -507,12 +525,12 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		var previous_period_start: String = start_date if start_date > previous_month_start else previous_month_start
 		var expected_previous_days := _date_ordinal(previous_end) - _date_ordinal(previous_period_start) + 1
 		var expected_close_step := _date_ordinal(current_month_start) - _date_ordinal(start_date)
-		if last_finances.is_empty() or last_finances.year != previous_parts[0].to_int() \
-				or last_finances.month != previous_parts[1].to_int() \
-				or last_finances.days != expected_previous_days \
-				or finances.opening_balance_pln != last_finances.closing_balance_pln \
-				or last_summary.get("year") != last_finances.year \
-				or last_summary.get("month") != last_finances.month \
+		if normalized_last_finances.is_empty() or normalized_last_finances.year != previous_parts[0].to_int() \
+				or normalized_last_finances.month != previous_parts[1].to_int() \
+				or normalized_last_finances.days != expected_previous_days \
+				or normalized_finances.opening_balance_pln != normalized_last_finances.closing_balance_pln \
+				or last_summary.get("year") != normalized_last_finances.year \
+				or last_summary.get("month") != normalized_last_finances.month \
 				or last_summary.get("days") != expected_previous_days \
 				or last_summary.get("end_date") != previous_end \
 				or last_summary.get("step_index") != expected_close_step:
@@ -521,28 +539,40 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		if not migration_summary is Dictionary or not migration_summary.get("country") is Dictionary \
 				or not migration_summary.country.get("year") is int \
 				or not migration_summary.country.get("month") is int \
-				or migration_summary.country.get("year") != last_finances.year \
-				or migration_summary.country.get("month") != last_finances.month:
+				or migration_summary.country.get("year") != normalized_last_finances.year \
+				or migration_summary.country.get("month") != normalized_last_finances.month:
 			return ERR_INVALID_DATA
 	else:
 		if not last_finances.is_empty() or not last_summary.is_empty():
 			return ERR_INVALID_DATA
-	if not last_finances.is_empty() and (last_summary.get("year") != last_finances.year \
-			or last_summary.get("month") != last_finances.month \
-			or last_summary.get("days") != last_finances.days):
+	if not normalized_last_finances.is_empty() and (last_summary.get("year") != normalized_last_finances.year \
+			or last_summary.get("month") != normalized_last_finances.month \
+			or last_summary.get("days") != normalized_last_finances.days):
 		return ERR_INVALID_DATA
 	var report_rows: Variant = snapshot.get("investment_completion_reports", [])
-	if not report_rows is Array:
+	var cancellation_rows: Variant = snapshot.get("investment_cancellation_reports", [])
+	if not report_rows is Array or not cancellation_rows is Array:
 		return ERR_INVALID_DATA
 	var candidate_reports: Array[InvestmentReport] = []
 	var report_ids := {}
 	for report in report_rows:
 		if not InvestmentReport.is_valid(report) or report_ids.has(report.get("report_id", "")) \
+				or seen_orders.has(report.get("order_id", "")) \
 				or not ids.has(report.region_id) or report.country_id != _country_id \
 				or report.completion_date > current_date:
 			return ERR_INVALID_DATA
 		report_ids[report.get("report_id", "")] = true
 		candidate_reports.append(InvestmentReport.from_dictionary(report))
+	var candidate_cancellation_reports: Array[InvestmentCancellationReport] = []
+	for report in cancellation_rows:
+		if not InvestmentCancellationReport.is_valid(report) \
+				or report_ids.has(report.get("report_id", "")) \
+				or seen_orders.has(report.get("order_id", "")) \
+				or not ids.has(report.region_id) or report.country_id != _country_id \
+				or report.cancellation_date > current_date:
+			return ERR_INVALID_DATA
+		report_ids[report.report_id] = true
+		candidate_cancellation_reports.append(InvestmentCancellationReport.from_dictionary(report))
 	if _world.replace_region_states(replacements) != OK:
 		return ERR_INVALID_DATA
 	_step_index = step
@@ -553,9 +583,10 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_budget = budget
 	_orders = candidate_orders
 	_investment_completion_reports = candidate_reports
+	_investment_cancellation_reports = candidate_cancellation_reports
 	_next_order_id = next_id
-	_month_finances = finances.duplicate(true)
-	_last_month_finances = last_finances.duplicate(true)
+	_month_finances = normalized_finances
+	_last_month_finances = normalized_last_finances
 	if not _last_month_finances.is_empty():
 		_last_month_summary.merge(_last_month_finances, true)
 	var restored_monthly_state: Dictionary = monthly_state_result.state
@@ -590,8 +621,14 @@ func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
 			"investment_expenses_pln", "opening_balance_pln", "closing_balance_pln"]:
 		if value[key] < 0:
 			return false
+	var refunds: Variant = value.get("investment_refunds_pln", 0)
+	if not refunds is int or refunds < 0:
+		return false
 	var calculated_closing := _checked_add(value.opening_balance_pln, value.net_change_pln)
-	var calculated_net := _checked_add(value.investment_income_pln, -value.investment_expenses_pln)
+	var income_and_refunds := _checked_add(value.investment_income_pln, refunds)
+	if not income_and_refunds.success:
+		return false
+	var calculated_net := _checked_add(income_and_refunds.value, -value.investment_expenses_pln)
 	if not value.get("complete") is bool or value.year < 1 or value.month < 1 or value.month > 12 \
 			or value.days < 0 or value.days > 31 or not calculated_closing.success \
 			or not calculated_net.success or calculated_closing.value != value.closing_balance_pln \
@@ -1017,7 +1054,8 @@ func _new_finance_period(opening_balance: int) -> Dictionary:
 	return {"year": _current_date.substr(0, 4).to_int(),
 		"month": _current_date.substr(5, 2).to_int(), "days": 0,
 		"production_pln": 0, "tax_revenue_pln": 0, "investment_income_pln": 0,
-		"investment_expenses_pln": 0, "opening_balance_pln": opening_balance,
+		"investment_expenses_pln": 0, "investment_refunds_pln": 0,
+		"opening_balance_pln": opening_balance,
 		"net_change_pln": 0, "closing_balance_pln": opening_balance,
 		"complete": true}
 
@@ -1306,6 +1344,139 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 	return quote
 
 
+func quote_investment_cancellation(command: Dictionary) -> Dictionary:
+	var quote := {"available": false, "reason": "invalid_parameters"}
+	if _world == null:
+		quote.reason = "uninitialized"
+		return quote
+	if command.size() != 2 or command.get("type") != "cancel_infrastructure_investment" \
+			or not command.get("order_id") is String or command.order_id.is_empty():
+		return quote
+	var order_id: String = command.order_id
+	var region_id := ""
+	var order: Dictionary = {}
+	for candidate_region_id in _orders:
+		var candidate: Dictionary = _orders[candidate_region_id]
+		if candidate.get("order_id") != order_id:
+			continue
+		if not order.is_empty():
+			quote.reason = "invalid_order_state"
+			return quote
+		region_id = str(candidate_region_id)
+		order = candidate
+	if order.is_empty():
+		quote.reason = "order_not_active"
+		return quote
+	var definition = _catalog.get_region(region_id)
+	var state: RegionState = _world.get_region_state(region_id)
+	if definition == null or state == null or definition.admin_level != 1:
+		quote.reason = "inactive_region"
+		return quote
+	if not order.has_all(["order_id", "region_id", "country_id", "investment_scale", "cost_pln",
+			"duration_days", "completed_days", "infrastructure_gain", "start_date",
+			"start_step_index", "end_date", "status"]):
+		quote.reason = "invalid_order_state"
+		return quote
+	if order.region_id != region_id or order.country_id != _country_id \
+			or state.territorial_control.controller_country_id != _country_id:
+		quote.reason = "not_controlled"
+		return quote
+	var scale := InvestmentConfig.get_scale(str(order.investment_scale))
+	if scale.is_empty() or order.status != "IN_PROGRESS" \
+			or not order.cost_pln is int or order.cost_pln != scale.cost_pln \
+			or not order.duration_days is int or order.duration_days != scale.duration_days \
+			or not order.infrastructure_gain is int or order.infrastructure_gain != scale.infrastructure_gain \
+			or not order.completed_days is int or order.completed_days < 0 \
+			or order.completed_days >= order.duration_days \
+			or not order.start_step_index is int or order.start_step_index < 0 \
+			or order.start_step_index > _step_index \
+			or order.completed_days != _step_index - order.start_step_index \
+			or not order.start_date is String or not DomainDate.is_valid(order.start_date) \
+			or not order.end_date is String or not DomainDate.is_valid(order.end_date) \
+			or state.active_order_ids.size() != 1 or not state.active_order_ids.has(order_id):
+		quote.reason = "invalid_order_state"
+		return quote
+	var expected_current_date: String = order.start_date
+	var expected_end_date: String = order.start_date
+	for day in order.duration_days:
+		expected_end_date = Calendar.next_day(expected_end_date)
+		if expected_end_date.is_empty():
+			quote.reason = "invalid_order_state"
+			return quote
+		if day < order.completed_days:
+			expected_current_date = expected_end_date
+	if expected_current_date != _current_date or expected_end_date != order.end_date:
+		quote.reason = "invalid_order_state"
+		return quote
+	var remaining_days: int = order.duration_days - order.completed_days
+	var refund_pln: int = calculate_cancellation_refund(order.cost_pln, remaining_days,
+		order.duration_days)
+	if refund_pln < 0:
+		quote.reason = "overflow"
+		return quote
+	quote.merge({"available": true, "reason": "", "order_id": order_id,
+		"region_id": region_id, "region_name": get_region_name(region_id),
+		"investment_scale": order.investment_scale, "start_date": order.start_date,
+		"current_date": _current_date, "cost_pln": order.cost_pln,
+		"duration_days": order.duration_days, "completed_days": order.completed_days,
+		"remaining_days": remaining_days, "refund_pln": refund_pln,
+		"net_cost_pln": order.cost_pln - refund_pln}, true)
+	return quote
+
+
+## Computes floor(cost × remaining / duration × refund rate) without an
+## overflowing product or an intermediate rounding. The final division is the
+## only rounding point in the refund formula.
+static func calculate_cancellation_refund(cost_pln: int, remaining_days: int,
+		duration_days: int) -> int:
+	if cost_pln < 0 or duration_days < 1 or duration_days > 3_652_059 \
+			or remaining_days < 0 or remaining_days > duration_days:
+		return -1
+	if remaining_days == 0 or InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS == 0:
+		return 0
+	var rate_divisor: int = _greatest_common_divisor(
+		InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS, InvestmentConfig.BASIS_POINTS)
+	var numerator: int = remaining_days * (InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS / rate_divisor)
+	var denominator: int = duration_days * (InvestmentConfig.BASIS_POINTS / rate_divisor)
+	var fraction_divisor: int = _greatest_common_divisor(numerator, denominator)
+	numerator /= fraction_divisor
+	denominator /= fraction_divisor
+	var whole: int = cost_pln / denominator
+	var remainder: int = cost_pln % denominator
+	var base_refund: int = whole * numerator
+	var remaining_refund: int = _multiply_divide_nonnegative(remainder, numerator, denominator)
+	return base_refund + remaining_refund
+
+
+static func _greatest_common_divisor(left: int, right: int) -> int:
+	var a := absi(left)
+	var b := absi(right)
+	while b != 0:
+		var remainder := a % b
+		a = b
+		b = remainder
+	return maxi(1, a)
+
+
+static func _multiply_divide_nonnegative(left: int, right: int, denominator: int) -> int:
+	var quotient := 0
+	var remainder := 0
+	for bit in range(62, -1, -1):
+		quotient *= 2
+		if remainder >= denominator - remainder:
+			remainder -= denominator - remainder
+			quotient += 1
+		else:
+			remainder += remainder
+		if right & (1 << bit):
+			if remainder >= denominator - left:
+				remainder -= denominator - left
+				quotient += 1
+			else:
+				remainder += left
+	return quotient
+
+
 func execute_command(command: Dictionary) -> Dictionary:
 	var changed_region_ids: Array[String] = []
 	var result := {"success": false, "error": OK, "step_index": _step_index,
@@ -1347,6 +1518,57 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result["order"] = order.duplicate(true)
 		investment_budget_changed.emit(_country_id, _budget)
 		investment_started.emit(order.duplicate(true))
+		regions_changed.emit(result.changed_region_ids.duplicate())
+		return result
+	if command_type is String and command_type == "cancel_infrastructure_investment":
+		var quote := quote_investment_cancellation(command)
+		if not quote.available:
+			result.error = ERR_INVALID_PARAMETER
+			result["reason"] = quote.reason
+			return result
+		var order_id: String = quote.order_id
+		var region_id: String = quote.region_id
+		var order: Dictionary = _orders[region_id]
+		var state: RegionState = _world.get_region_state(region_id)
+		var refund_pln: int = quote.refund_pln
+		var next_budget := _checked_add(_budget, refund_pln)
+		var next_refunds := _checked_add(_month_finances.get("investment_refunds_pln", 0), refund_pln)
+		var next_net := _checked_add(_month_finances.net_change_pln, refund_pln)
+		if not next_budget.success or not next_refunds.success or not next_net.success:
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "overflow"
+			return result
+		var report: InvestmentCancellationReport = InvestmentCancellationReport.create(order,
+			_current_date, refund_pln)
+		if report == null or not InvestmentCancellationReport.is_valid(report.to_dictionary()):
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "invalid_cancellation_report"
+			return result
+		var order_ids: Array[String] = state.active_order_ids.duplicate()
+		if not order_ids.has(order_id):
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "invalid_order_state"
+			return result
+		order_ids.erase(order_id)
+		var replacement := RegionState.new(region_id, state.territorial_control,
+			state.infrastructure_index, state.population, order_ids)
+		if not replacement.is_valid() or _world.replace_region_state(replacement) != OK:
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "invalid_region_state"
+			return result
+		var cancelled_order := order.duplicate(true)
+		cancelled_order.status = "CANCELLED"
+		_orders.erase(region_id)
+		_budget = next_budget.value
+		_month_finances["investment_refunds_pln"] = next_refunds.value
+		_month_finances.net_change_pln = next_net.value
+		_month_finances.closing_balance_pln = _budget
+		_investment_cancellation_reports.append(report)
+		result.success = true
+		result["cancellation_report"] = report.to_dictionary()
+		result.changed_region_ids.append(region_id)
+		investment_budget_changed.emit(_country_id, _budget)
+		investment_cancelled.emit(cancelled_order, report.to_dictionary())
 		regions_changed.emit(result.changed_region_ids.duplicate())
 		return result
 	if command.size() != 1 or not command_type is String or command_type != "step":
@@ -1501,11 +1723,14 @@ func execute_command(command: Dictionary) -> Dictionary:
 	var candidate_last_region_migration := {}
 	var candidate_last_country_migration := {}
 	if closes_month:
+		var finance_income_and_refunds := _checked_add(candidate_period.investment_income_pln,
+			candidate_period.get("investment_refunds_pln", 0))
 		var finance_revenue_minus_costs := _checked_add(
-			candidate_period.investment_income_pln, -candidate_period.investment_expenses_pln)
+			finance_income_and_refunds.value if finance_income_and_refunds.success else 0,
+			-candidate_period.investment_expenses_pln)
 		var expected_close := _checked_add(candidate_period.opening_balance_pln,
 			candidate_period.net_change_pln)
-		if not finance_revenue_minus_costs.success or not expected_close.success \
+		if not finance_income_and_refunds.success or not finance_revenue_minus_costs.success or not expected_close.success \
 				or finance_revenue_minus_costs.value != candidate_period.net_change_pln \
 				or expected_close.value != candidate_period.closing_balance_pln:
 			result.error = ERR_INVALID_DATA

@@ -110,6 +110,29 @@ static func is_valid_month_summary(summary: Variant, active_region_ids: Array[St
 			or not summary.get("regional_sum_matches_country") is bool \
 			or summary.get("finance_reconciled") != true:
 		return false
+	var has_finance_details: bool = summary.has("investment_income_pln") \
+		or summary.has("investment_expenses_pln") or summary.has("opening_balance_pln") \
+		or summary.has("net_change_pln") or summary.has("closing_balance_pln")
+	var refunds: Variant = summary.get("investment_refunds_pln", 0)
+	if not refunds is int or refunds < 0:
+		return false
+	if has_finance_details:
+		for key in ["investment_income_pln", "investment_expenses_pln", "opening_balance_pln",
+				"net_change_pln", "closing_balance_pln"]:
+			if not summary.get(key) is int:
+				return false
+		if summary.investment_income_pln < 0 \
+				or summary.investment_expenses_pln < 0 or summary.opening_balance_pln < 0 \
+				or summary.closing_balance_pln < 0 \
+				or summary.investment_income_pln > 9223372036854775807 - refunds:
+			return false
+		var calculated_net: int = summary.investment_income_pln + refunds \
+			- summary.investment_expenses_pln
+		if calculated_net != summary.net_change_pln \
+				or (calculated_net > 0 and summary.opening_balance_pln > 9223372036854775807 - calculated_net) \
+				or (calculated_net < 0 and summary.opening_balance_pln < -calculated_net) \
+				or summary.opening_balance_pln + calculated_net != summary.closing_balance_pln:
+			return false
 	var start_date: Variant = summary.get("period_start_date")
 	var end_date: Variant = summary.get("end_date")
 	var days: Variant = summary.get("days")

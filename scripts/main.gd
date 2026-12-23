@@ -25,6 +25,7 @@ const SaveGameService = preload("res://scripts/save/save_game_service.gd")
 const SaveGamePanel = preload("res://scripts/ui/save_game_panel.gd")
 const EventJournalPanel = preload("res://scripts/ui/event_journal_panel.gd")
 const CentralInvestmentPanelScript = preload("res://scripts/ui/central_investment_panel.gd")
+const InvestmentCancellationConfirmation = preload("res://scripts/ui/investment_cancellation_confirmation.gd")
 const RegionComparisonPanelScript = preload("res://scripts/ui/region_comparison_panel.gd")
 const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country_report.gd")
 const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
@@ -67,8 +68,10 @@ var _investment_notice_scroll: ScrollContainer
 var _event_journal_panel: EventJournalPanel
 var _monthly_country_report_panel: MonthlyCountryReportPanel
 var _active_investment_panel: CentralInvestmentPanelScript
+var _investment_cancellation_confirmation: InvestmentCancellationConfirmation
 var _region_comparison_panel: RegionComparisonPanelScript
 var _pending_investment_reports: Array[Dictionary] = []
+var _pending_investment_cancellation_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
 var _finance_refresh_queued := false
 var _population_mode_refresh_queued := false
@@ -240,11 +243,20 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel, data, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	region_info_controller.configure_investments(simulation_engine, region_action_window)
+	_investment_cancellation_confirmation = InvestmentCancellationConfirmation.new()
+	_investment_cancellation_confirmation.name = "InvestmentCancellationConfirmation"
+	_investment_cancellation_confirmation.configure(simulation_engine)
+	_investment_cancellation_confirmation.cancellation_rejected.connect(_on_investment_cancellation_rejected)
+	add_child(_investment_cancellation_confirmation)
+	region_action_window.cancellation_requested.connect(func(order_id: String):
+		_request_investment_cancellation(order_id))
 	var country := data.get_catalog().get_country(country_id)
 	$TopBar.set_country(country.name if country != null else country_id)
 	$TopBar.configure_finances(simulation_engine.get_reader(), country_id)
 	simulation_engine.investment_started.connect(_queue_finance_refresh)
 	simulation_engine.economy_changed.connect(_queue_finance_refresh)
+	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
+		_queue_finance_refresh())
 	_investment_notice_scroll = ScrollContainer.new()
 	_investment_notice_scroll.z_index = 11
 	_investment_notice_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -289,6 +301,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_active_investment_panel.visibility_changed.connect(_queue_investment_notice_layout)
 	$TopBar.active_investments_requested.connect(_toggle_active_investment_panel)
 	_active_investment_panel.configure(simulation_engine.get_reader(), data.get_catalog(), country_id)
+	_active_investment_panel.cancellation_requested.connect(func(order_id: String, _region_id: String):
+		_request_investment_cancellation(order_id))
 	_region_comparison_panel = RegionComparisonPanelScript.new()
 	_region_comparison_panel.name = "RegionComparisonPanel"
 	_region_comparison_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
@@ -307,6 +321,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine.investment_progressed.connect(func(_order: Dictionary) -> void:
 		_active_investment_panel.queue_reader_refresh())
 	simulation_engine.investment_completed.connect(func(_order: Dictionary) -> void:
+		_active_investment_panel.queue_reader_refresh())
+	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
 		_active_investment_panel.queue_reader_refresh())
 	_sync_monthly_country_report()
 	simulation_engine.investment_completed.connect(func(order):
@@ -332,6 +348,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		expiry.start()
 	)
 	simulation_engine.investment_report_created.connect(_queue_investment_report_batch)
+	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, report: Dictionary) -> void:
+		_queue_investment_cancellation_report_batch(report))
 	_sync_investment_reports()
 	for active_id in simulation_engine.get_active_region_ids():
 		_population_cache[active_id] = simulation_engine.get_reader().get_region_population(active_id)
@@ -341,6 +359,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
 	simulation_engine.date_changed.connect(_mark_campaign_dirty)
 	simulation_engine.investment_started.connect(_mark_campaign_dirty)
+	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
+		_mark_campaign_dirty())
 	simulation_engine.date_changed.connect(func(value: String) -> void:
 		if _event_journal_panel != null:
 			_event_journal_panel.set_current_date(value)
@@ -418,16 +438,45 @@ func _queue_investment_report_batch(report: Dictionary) -> void:
 	call_deferred("_flush_investment_report_batch")
 
 
+func _queue_investment_cancellation_report_batch(report: Dictionary) -> void:
+	_pending_investment_cancellation_reports.append(report.duplicate(true))
+	if _investment_report_batch_queued or not is_inside_tree():
+		return
+	_investment_report_batch_queued = true
+	call_deferred("_flush_investment_report_batch")
+
+
+func _request_investment_cancellation(order_id: String) -> void:
+	if _investment_cancellation_confirmation != null:
+		_investment_cancellation_confirmation.request_order(order_id)
+
+
+func _on_investment_cancellation_rejected(reason: String) -> void:
+	if status == null or not is_instance_valid(status):
+		return
+	var message: String = {
+		"order_not_active": "To zlecenie nie jest już aktywne.",
+		"not_controlled": "Państwo nie kontroluje już regionu tego zlecenia.",
+		"invalid_order_state": "Stan zlecenia uległ zmianie. Sprawdź bieżący postęp.",
+	}.get(reason, "Nie można anulować tego zlecenia (%s)." % reason)
+	status.show_warning("Nie anulowano inwestycji", message)
+
+
 func _flush_investment_report_batch() -> void:
 	_investment_report_batch_queued = false
-	if _pending_investment_reports.is_empty() or not is_inside_tree():
+	if _pending_investment_reports.is_empty() and _pending_investment_cancellation_reports.is_empty() \
+			or not is_inside_tree():
 		_pending_investment_reports.clear()
+		_pending_investment_cancellation_reports.clear()
 		return
 	var reports := _pending_investment_reports
+	var cancellation_reports := _pending_investment_cancellation_reports
 	_pending_investment_reports = []
+	_pending_investment_cancellation_reports = []
 	_report_batch_count += 1
-	_event_journal_panel.add_reports(reports)
-	map_change_overlay.show_reports(reports)
+	_event_journal_panel.add_reports(reports, cancellation_reports)
+	if not reports.is_empty():
+		map_change_overlay.show_reports(reports)
 
 
 func _expire_investment_notice(notice: Control) -> void:
@@ -1120,12 +1169,14 @@ func _sync_investment_reports() -> void:
 	# Keep the queued flag while its deferred flush is still outstanding; that callback
 	# will reset it and can consume only reports emitted after this synchronization.
 	_pending_investment_reports.clear()
+	_pending_investment_cancellation_reports.clear()
 	if _event_journal_panel == null:
 		return
 	var reports: Array[Dictionary] = simulation_engine.get_investment_completion_reports()
+	var cancellation_reports: Array[Dictionary] = simulation_engine.get_investment_cancellation_reports()
 	_event_journal_panel.configure(simulation_engine._catalog, reports,
 		simulation_engine.get_country_id(), simulation_engine.get_active_region_ids(),
-		simulation_engine.get_current_date())
+		simulation_engine.get_current_date(), cancellation_reports)
 	for child in _investment_notice.get_children():
 		child.queue_free()
 
@@ -1155,7 +1206,8 @@ func _show_investment_report_region(report: Dictionary) -> void:
 	if _active_investment_panel != null:
 		_active_investment_panel.close_panel()
 	selection_controller.get_selection_state().select(region_id)
-	map_change_overlay.show_report(report, true)
+	if report.get("event_type", "INVESTMENT_COMPLETED") != "INVESTMENT_CANCELLED":
+		map_change_overlay.show_report(report, true)
 	_reveal_generation += 1
 	call_deferred("_center_report_region", region_id, _reveal_generation)
 

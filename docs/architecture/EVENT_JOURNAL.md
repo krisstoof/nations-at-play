@@ -2,7 +2,7 @@
 
 ## Zakres
 
-Dziennik daje dostęp do historycznych raportów ukończonych inwestycji po wygaśnięciu krótkiego powiadomienia. Zrealizowany typ zdarzenia to `INVESTMENT_COMPLETED`; moduł nie wprowadza jeszcze nowych zdarzeń symulacji. Wspiera decyzję GDD §03.10, pkt 11: krótkie komunikaty mają pozostać dostępne w dzienniku. W pierwszych 30 minutach gracz powinien móc wrócić do wcześniejszego działania i odczytać jego wynik (§02).
+Dziennik daje dostęp do historycznych raportów ukończonych i anulowanych inwestycji po wygaśnięciu krótkiego powiadomienia. Obsługuje typy `INVESTMENT_COMPLETED` i `INVESTMENT_CANCELLED`. Anulowanie pokazuje region, datę, skalę, koszt, zwrot, koszt netto i postęp, bez sugerowania efektu infrastrukturalnego. Wspiera decyzję GDD §03.10, pkt 11: krótkie komunikaty mają pozostać dostępne w dzienniku. W pierwszych 30 minutach gracz powinien móc wrócić do wcześniejszego działania i odczytać jego wynik (§02).
 
 ## Źródło i model prezentacji
 
@@ -22,11 +22,11 @@ Silnik przekazuje zakończone raporty istniejącym batchowym kanałem `investmen
 
 Przycisk **Dziennik** w `TopBar` jest dostępny również przy pustej historii. J przełącza panel, ale nie przechwytuje znaków, gdy fokus ma `LineEdit` lub `TextEdit`; zdarzenia echo są pomijane. Escape zamyka dziennik przed powrotem do menu, a panel przy zamknięciu przywraca poprzedni fokus, jeżeli kontrolka nadal istnieje.
 
-Kliknięcie powiadomienia inwestycji wybiera raport po jego ID i otwiera dziennik. Po ułożeniu listy zaznaczony wpis jest przewijany do viewportu, także gdy jest na dalszej stronie albo ukrywa go aktywny filtr. Ponowne otwarcie przywraca widoczność bieżącego wyboru. Zwykły napływ raportów nie przewija listy, gdy gracz przegląda historię. Jeżeli raport ukrywa bieżący filtr, wybór czyści filtry i wyszukiwanie, aby raport pozostał widoczny. **Pokaż region** przekazuje cały wybrany historyczny raport: UI zamyka dziennik, zaznacza jego region, odtwarza marker tego raportu i centruje kamerę. Nie szuka ostatniego zdarzenia wyłącznie po ID regionu.
+Kliknięcie powiadomienia inwestycji wybiera raport po jego ID i otwiera dziennik. Po ułożeniu listy zaznaczony wpis jest przewijany do viewportu, także gdy jest na dalszej stronie albo ukrywa go aktywny filtr. Ponowne otwarcie przywraca widoczność bieżącego wyboru. Zwykły napływ raportów nie przewija listy, gdy gracz przegląda historię. Jeżeli raport ukrywa bieżący filtr, wybór czyści filtry i wyszukiwanie, aby raport pozostał widoczny. **Pokaż region** przekazuje cały wybrany historyczny raport: UI zamyka dziennik, zaznacza jego region i centruje kamerę. Raport ukończenia odtwarza marker zmiany infrastruktury. Anulowanie nie odtwarza takiego markera, ponieważ efekt infrastrukturalny nie został zastosowany. Nawigacja nie szuka ostatniego zdarzenia wyłącznie po ID regionu.
 
 ## Zapis i przyszłe zdarzenia
 
-Zapis przechowuje już `investment_completion_reports`; patrz [format kampanii](SAVE_GAME.md). Filtry, sort, strona, fokus, otwarty raport i lista wpisów są pochodnym stanem UI i nie trafiają do pliku. Starszy zapis bez raportów nadal otwiera pusty dziennik. Odczyt zapisu z historią zastępuje listę bieżącej kampanii, a markerów nie odtwarza automatycznie.
+Zapis przechowuje `investment_completion_reports` i `investment_cancellation_reports`; patrz [format kampanii](SAVE_GAME.md). Filtry, sort, strona, fokus, otwarty raport i lista wpisów są pochodnym stanem UI i nie trafiają do pliku. Starszy zapis bez historii nadal otwiera pusty dziennik. Odczyt zapisu z historią zastępuje listę bieżącej kampanii, a markerów nie odtwarza automatycznie.
 
 Przy dodawaniu kolejnego typu zdarzenia trzeba wskazać jego autorytatywne dane źródłowe, stabilny typ/ID i jednoznaczne tłumaczenie; nie dodawać osobnego logu w silniku bez uzasadnienia. Raportowanie kraju i statystyki wymagane przez przyszłe zestawienia należą do osobnego zakresu.
 

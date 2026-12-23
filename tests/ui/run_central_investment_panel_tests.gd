@@ -4,9 +4,11 @@ const MainScene = preload("res://scenes/main.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const PanelScript = preload("res://scripts/ui/central_investment_panel.gd")
 const Repository = preload("res://scripts/save/save_game_repository.gd")
+const Money = preload("res://scripts/ui/finance_format.gd")
 const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 
 const SCREENSHOTS := "res://artifacts/pr-119-active-investments"
+const CANCELLATION_SCREENSHOTS := "res://artifacts/pr-121-investment-cancellation"
 
 class FakeReader extends RefCounted:
 	var orders: Array = []
@@ -361,6 +363,90 @@ func _run() -> void:
 	_check(viewport.get_visible_rect().encloses(panel.get_global_rect()),
 		"empty state after completion fits the campaign viewport")
 	panel.close_panel()
+	clock.set_paused(true)
+	var index_before_cancel: int = engine.get_reader().get_infrastructure_index(region_id)
+	var cancellation_start: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": region_id, "scale": "SMALL"})
+	_check(cancellation_start.success, "a new project starts for cancellation confirmation coverage")
+	await _settle()
+	var cancellation_order_id := str(cancellation_start.get("order", {}).get("order_id", ""))
+	var cancellation_quote: Dictionary = engine.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment", "order_id": cancellation_order_id})
+	var budget_after_start: int = engine.get_investment_budget(country_id)
+	var cancellation_dialog = main._investment_cancellation_confirmation
+	var region_definition = engine._catalog.get_region(region_id)
+	main.region_action_window.set_region(region_id, region_definition.name, true)
+	main.region_action_window.get_infrastructure_panel()._cancel_order.pressed.emit()
+	await _settle()
+	_check(cancellation_dialog.visible and cancellation_dialog.get_pending_order_id() == cancellation_order_id,
+		"region action panel opens the same cancellation confirmation")
+	cancellation_dialog.get_cancel_button().pressed.emit()
+	await _settle()
+	_check(not cancellation_dialog.visible and not engine.get_active_investment(region_id).is_empty()
+		and engine.get_investment_budget(country_id) == budget_after_start,
+		"region action cancellation prompt can be dismissed without applying the command")
+	panel.open_panel()
+	await _settle()
+	panel.get_cancel_button(cancellation_order_id).pressed.emit()
+	await _settle()
+	_check(cancellation_dialog.visible
+		and cancellation_dialog.dialog_text.contains(ViewModel.format_population(cancellation_quote.cost_pln))
+		and cancellation_dialog.dialog_text.contains(ViewModel.format_population(cancellation_quote.refund_pln))
+		and cancellation_dialog.dialog_text.contains(ViewModel.format_population(cancellation_quote.net_cost_pln)),
+		"central panel opens a confirmation with paid cost, progress refund and net cost")
+	if "--capture-cancellation" in OS.get_cmdline_user_args() \
+			and DisplayServer.get_name() != "headless":
+		await _capture_cancellation_confirmation(viewport, panel, cancellation_dialog, Vector2i(1600, 900))
+		await _capture_cancellation_confirmation(viewport, panel, cancellation_dialog, Vector2i(1920, 1080))
+		await _capture_cancellation_confirmation(viewport, panel, cancellation_dialog, Vector2i(1600, 900))
+	cancellation_dialog.get_cancel_button().pressed.emit()
+	await _settle()
+	_check(not cancellation_dialog.visible
+		and not engine.get_active_investment(region_id).is_empty()
+		and engine.get_investment_budget(country_id) == budget_after_start,
+		"dismissing the cancellation prompt preserves the active order and budget")
+	panel.get_cancel_button(cancellation_order_id).pressed.emit()
+	await _settle()
+	cancellation_dialog.get_ok_button().pressed.emit()
+	await _settle()
+	top._finance_button.pressed.emit()
+	_check(engine.get_active_investment(region_id).is_empty()
+		and engine.get_reader().get_infrastructure_index(region_id) == index_before_cancel
+		and engine.get_investment_budget(country_id) == budget_after_start + cancellation_quote.refund_pln
+		and top._finance_rows["Investment refunds"].text == Money.exact(cancellation_quote.refund_pln)
+		and engine.get_investment_cancellation_reports().size() == 1,
+		"confirmed cancellation refunds once, leaves infrastructure unchanged and updates the finance ledger: active=%s index=%s expected_index=%s budget=%s expected_budget=%s refund=%s ledger=%s reports=%s" % [
+			not engine.get_active_investment(region_id).is_empty(),
+			engine.get_reader().get_infrastructure_index(region_id), index_before_cancel,
+			engine.get_investment_budget(country_id), budget_after_start + cancellation_quote.refund_pln,
+			cancellation_quote.refund_pln, top._finance_rows["Investment refunds"].text,
+			engine.get_investment_cancellation_reports().size()])
+	top._finance_panel.hide()
+	_check(main._event_journal_panel.get_reports().size() == started_order_count + 1
+		and main._event_journal_panel._view_model.get_entries().any(
+			func(entry: Dictionary) -> bool: return entry.get("event_type") == "INVESTMENT_CANCELLED"),
+		"confirmed cancellation remains available in the event journal")
+	var cancellation_report: Dictionary = engine.get_investment_cancellation_reports()[0]
+	main._event_journal_panel.open_panel()
+	_check(main._event_journal_panel.select_report(cancellation_report.report_id),
+		"cancellation report can be selected in the journal")
+	await _settle()
+	_check(main._event_journal_panel._details.text.contains("Data anulowania")
+		and main._event_journal_panel._details.text.contains(ViewModel.format_date(cancellation_report.cancellation_date))
+		and main._event_journal_panel._table_cells[9].text.contains(ViewModel.format_population(cancellation_report.refund_pln))
+		and main._event_journal_panel._table_cells[13].text.contains(ViewModel.format_population(cancellation_report.net_cost_pln))
+		and main._event_journal_panel._impact.text.contains("zastosowany"),
+		"journal details show cancellation date, refund, net cost and absence of an effect: details=%s refund=%s net=%s impact=%s" % [
+			main._event_journal_panel._details.text,
+			main._event_journal_panel._table_cells[9].text,
+			main._event_journal_panel._table_cells[13].text,
+			main._event_journal_panel._impact.text])
+	var map_effect_count: int = main.map_change_overlay._effects.size()
+	main._event_journal_panel._show_region_button.pressed.emit()
+	await _settle()
+	_check(main.map_change_overlay._effects.size() == map_effect_count,
+		"cancellation navigation does not draw a completion-effect marker")
+	panel.close_panel()
 	main.queue_free()
 	viewport.queue_free()
 	fixture.cleanup()
@@ -381,6 +467,30 @@ func _capture(viewport: SubViewport, panel: Control, target_size: Vector2i) -> v
 	var output_path := output_directory.path_join("%dx%d.png" % [target_size.x, target_size.y])
 	_check(viewport.get_texture().get_image().save_png(output_path) == OK,
 		"capture active investment panel at %dx%d" % [target_size.x, target_size.y])
+
+
+func _capture_cancellation_confirmation(viewport: SubViewport, panel: Control,
+		dialog: ConfirmationDialog, target_size: Vector2i) -> void:
+	viewport.size = target_size
+	panel.layout_in_viewport(target_size)
+	dialog.popup_centered()
+	dialog.position = (target_size - dialog.size) / 2
+	await _settle()
+	var dialog_rect := Rect2i(dialog.position, dialog.size)
+	var viewport_rect := Rect2i(Vector2i.ZERO, target_size)
+	_check(viewport_rect.encloses(dialog_rect),
+		"cancellation confirmation fits the %dx%d viewport" % [target_size.x, target_size.y])
+	var output_directory := ProjectSettings.globalize_path(CANCELLATION_SCREENSHOTS)
+	if DirAccess.make_dir_recursive_absolute(output_directory) != OK:
+		_check(false, "create cancellation confirmation screenshot directory")
+		return
+	var output_path := output_directory.path_join("confirmation-%dx%d.png" % [target_size.x, target_size.y])
+	var image: Image = viewport.get_texture().get_image()
+	var dialog_image: Image = dialog.get_texture().get_image()
+	if image != null and dialog_image != null and not image.is_empty() and not dialog_image.is_empty():
+		image.blit_rect(dialog_image, Rect2i(Vector2i.ZERO, dialog_image.get_size()), dialog.position)
+	_check(image != null and not image.is_empty() and image.save_png(output_path) == OK,
+		"capture cancellation confirmation at %dx%d" % [target_size.x, target_size.y])
 
 
 func _push_click(viewport: Viewport, point: Vector2) -> void:

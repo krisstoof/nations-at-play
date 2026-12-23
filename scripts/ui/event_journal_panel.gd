@@ -5,6 +5,7 @@ const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const ViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
+const CancellationReport = preload("res://scripts/domain/world/investment_cancellation_report.gd")
 
 signal show_region_requested(report: Dictionary)
 signal monthly_report_requested
@@ -110,14 +111,15 @@ func _ready() -> void:
 
 
 func configure(catalog, reports: Array[Dictionary] = [], country_id: String = "",
-		active_region_ids: Array[String] = [], current_date: String = "") -> void:
+		active_region_ids: Array[String] = [], current_date: String = "",
+		cancellation_reports: Array[Dictionary] = []) -> void:
 	if visible:
 		close_panel()
 	_catalog = catalog
 	_country_id = country_id
 	_active_region_ids = active_region_ids.duplicate()
 	_active_region_ids.sort()
-	_view_model.configure(reports, catalog)
+	_view_model.configure(reports, catalog, cancellation_reports)
 	_filter.clear()
 	_filter.current_date = current_date
 	_filtered_entries.clear()
@@ -150,27 +152,31 @@ func set_monthly_report_available(available: bool) -> void:
 
 
 func add_report(report: Dictionary) -> void:
-	add_reports([report])
+	if CancellationReport.is_valid(report):
+		add_reports([], [report])
+	else:
+		add_reports([report])
 
 
 ## Accept one already-batched simulation update. Existing entries are never copied or rebuilt one at a time.
-func add_reports(reports: Array[Dictionary]) -> void:
+func add_reports(reports: Array[Dictionary],
+		cancellation_reports: Array[Dictionary] = []) -> void:
 	var started_usec := Time.get_ticks_usec()
-	if reports.is_empty():
+	if reports.is_empty() and cancellation_reports.is_empty():
 		_last_batch_update_usec = Time.get_ticks_usec() - started_usec
 		return
 	var previous_revision := _view_model.get_revision()
 	var added_report_ids: Array[String] = []
 	var seen_report_ids: Dictionary = {}
-	for report: Dictionary in reports:
-		if not Report.is_valid(report):
+	for report: Dictionary in reports + cancellation_reports:
+		if not Report.is_valid(report) and not CancellationReport.is_valid(report):
 			continue
 		var report_id := str(report.report_id)
 		if seen_report_ids.has(report_id) or not _view_model.get_entry_by_report_id(report_id).is_empty():
 			continue
 		seen_report_ids[report_id] = true
 		added_report_ids.append(report_id)
-	var changed := _view_model.add_reports(reports)
+	var changed := _view_model.add_reports(reports, cancellation_reports)
 	if not changed:
 		_last_batch_update_usec = Time.get_ticks_usec() - started_usec
 		return
@@ -687,6 +693,10 @@ func _list_text(entry: Dictionary) -> String:
 	var short_scale: String = {
 		"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża",
 	}.get(str(entry.investment_scale), "Inwestycja")
+	if str(entry.get("event_type", "")) == ViewModel.EVENT_INVESTMENT_CANCELLED:
+		return "%s · %s · anulowano · zwrot %s zł" % [
+			Formatter.format_date(str(entry.occurrence_date)), entry.region_name,
+			Formatter.format_population(int(entry.get("refund_pln", 0)))]
 	return "%s · %s · %s · %s pkt" % [
 		Formatter.format_date(str(entry.occurrence_date)), entry.region_name,
 		short_scale, ViewModel.signed_number(int(entry.infrastructure_delta))]
@@ -808,6 +818,10 @@ func _render_report(entry: Dictionary) -> void:
 	var report: Dictionary = entry.report
 	_detail_render_count += 1
 	_title.text = str(entry.short_title)
+	if str(entry.get("event_type", "")) == ViewModel.EVENT_INVESTMENT_CANCELLED:
+		_render_cancellation_report(entry, report)
+		_rendered_event_id = str(entry.event_id)
+		return
 	_details.text = "%s\nData rozpoczęcia: %s\nData ukończenia: %s\nKoszt poniesiony przy zleceniu: %s zł" % [
 		entry.scale_name, Formatter.format_date(str(report.start_date)),
 		Formatter.format_date(str(report.completion_date)), Formatter.format_population(int(report.cost_pln))]
@@ -838,6 +852,23 @@ func _render_report(entry: Dictionary) -> void:
 	_fill_table(rows)
 	_show_region_button.disabled = not _can_navigate(entry)
 	_rendered_event_id = str(entry.event_id)
+
+
+func _render_cancellation_report(entry: Dictionary, report: Dictionary) -> void:
+	_details.text = "%s\nData rozpoczęcia: %s\nData anulowania: %s\nKoszt poniesiony przy zleceniu: %s zł" % [
+		entry.scale_name, Formatter.format_date(str(report.start_date)),
+		Formatter.format_date(str(report.cancellation_date)), Formatter.format_population(int(report.cost_pln))]
+	var rows: Array[Array] = [
+		["Pozycja", "Kwota", "", ""],
+		["Koszt przed anulowaniem", "%s zł" % Formatter.format_population(int(report.cost_pln)), "", ""],
+		["Zwrot ujęty w księdze", "%s zł" % Formatter.format_population(int(report.refund_pln)), "", ""],
+		["Koszt netto", "%s zł" % Formatter.format_population(int(report.net_cost_pln)), "", ""],
+		["Postęp", "%d/%d dni · pozostało %d" % [int(report.completed_days),
+			int(report.duration_days), int(report.remaining_days)], "", ""],
+	]
+	_fill_table(rows)
+	_impact.text = "Częściowy zwrot został doliczony do dostępnych środków w dniu anulowania i zapisany jako osobna pozycja księgi. Ukończony efekt infrastruktury nie został zastosowany."
+	_show_region_button.disabled = not _can_navigate(entry)
 
 
 func _fill_table(rows: Array[Array]) -> void:
@@ -877,7 +908,9 @@ func _show_region() -> void:
 	var entry := _view_model.get_entry_by_event_id(_selected_event_id)
 	if entry.is_empty() or not _can_navigate(entry):
 		return
-	show_region_requested.emit(entry.report.duplicate(true))
+	var navigation_report: Dictionary = entry.report.duplicate(true)
+	navigation_report["event_type"] = entry.event_type
+	show_region_requested.emit(navigation_report)
 
 
 func _find_event_index(entries: Array[Dictionary], event_id: String) -> int:

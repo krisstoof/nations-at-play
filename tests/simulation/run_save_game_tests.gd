@@ -43,6 +43,7 @@ func make_engine(start_date: String = "2025-01-01") -> SimulationEngine:
 func _initialize() -> void:
 	_test_codec()
 	_test_round_trip_and_atomic_rejection()
+	_test_investment_cancellation_round_trip()
 	_test_legacy_migration_save_compatibility()
 	_test_backup_recovery()
 	_test_overwrite_preserves_campaigns()
@@ -200,6 +201,63 @@ func _test_round_trip_and_atomic_rejection() -> void:
 	var bad_compatibility := compatibility.duplicate(true)
 	bad_compatibility.dataset_id = "different"
 	check(not service.load_slot("slot_01", bad_compatibility).success, "incompatible dataset rejected")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_investment_cancellation_round_trip() -> void:
+	var source := make_engine()
+	var source_clock := Clock.new()
+	check(source_clock.configure(source) == OK, "cancellation source clock configures")
+	var started: Dictionary = source.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "SMALL"})
+	check(started.success and source.execute_command({"type": "cancel_infrastructure_investment",
+		"order_id": started.get("order", {}).get("order_id", "")}).success,
+		"cancellation source records a refund before saving")
+	var compatibility := Service.build_compatibility(source, source._catalog,
+		{"dataset_id": "fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "fixture-pop-v1")
+	var test_dir := "res://.godot/save-cancellation-%d" % Time.get_ticks_usec()
+	var service := Service.new()
+	service.repository = Repository.new(test_dir)
+	check(service.save("slot_01", source, source_clock, "Cancelled investment", compatibility).success,
+		"campaign with a cancellation report and refund saves")
+	var target := make_engine()
+	var target_clock := Clock.new()
+	check(target_clock.configure(target) == OK, "cancellation target clock configures")
+	var loaded: Dictionary = service.restore("slot_01", target, target_clock, compatibility)
+	check(loaded.success and target.get_investment_cancellation_reports() == source.get_investment_cancellation_reports()
+		and target.get_current_month_finances("PL").investment_refunds_pln == 40_000_000
+		and target.get_investment_budget("PL") == 4_990_000_000,
+		"save codec restores cancellation history and its reconciled balance without refunding again")
+	var balance: int = target.get_investment_budget("PL")
+	check(not target.execute_command({"type": "cancel_infrastructure_investment",
+		"order_id": started.order.order_id}).success and target.get_investment_budget("PL") == balance,
+		"loaded cancellation history cannot apply a second refund")
+	var invalid_report_state: Dictionary = source.export_save_state()
+	invalid_report_state.investment_cancellation_reports[0].refund_pln += 1
+	invalid_report_state.investment_cancellation_reports[0].net_cost_pln -= 1
+	check(target.restore_save_state(invalid_report_state) != OK
+		and target.get_investment_budget("PL") == balance,
+		"restore rejects a self-consistent but formula-invalid cancellation refund atomically")
+	var legacy := make_engine()
+	check(legacy.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "SMALL"}).success,
+		"legacy finance fixture starts without a cancellation")
+	var legacy_state: Dictionary = legacy.export_save_state()
+	legacy_state.month_finances.erase("investment_refunds_pln")
+	var legacy_target := make_engine()
+	check(legacy_target.restore_save_state(legacy_state) == OK
+		and legacy_target.get_current_month_finances("PL").investment_refunds_pln == 0,
+		"legacy save without the refund ledger normalizes the optional amount to zero")
+	var legacy_closed := make_engine("2025-01-31")
+	check(legacy_closed.step().success, "legacy closed-period fixture creates a prior month")
+	var legacy_closed_state: Dictionary = legacy_closed.export_save_state()
+	legacy_closed_state.last_month_finances.erase("investment_refunds_pln")
+	var legacy_closed_target := make_engine("2025-01-31")
+	check(legacy_closed_target.restore_save_state(legacy_closed_state) == OK
+		and legacy_closed_target.get_last_month_finances("PL").investment_refunds_pln == 0
+		and legacy_closed_target.get_last_month_summary().investment_refunds_pln == 0,
+		"legacy closed finance and monthly report both normalize missing refunds to zero")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
 
 

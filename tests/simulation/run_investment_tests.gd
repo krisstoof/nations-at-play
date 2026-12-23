@@ -11,6 +11,7 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const TerritorialControl = preload("res://scripts/domain/politics/territorial_control.gd")
 const EconomyConfig = preload("res://scripts/simulation/economy_config.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 var failures := 0
@@ -39,6 +40,151 @@ func _initialize() -> void:
 	check(engine.execute_command(command).success, "start")
 	check(reader.get_investment_budget("PL") == 4_950_000_000, "cost charged once")
 	check(not engine.execute_command(command).success and reader.get_investment_budget("PL") == 4_950_000_000, "duplicate rejected")
+	var cancellation_engine = fixture.make_engine()
+	var cancellation_reader = cancellation_engine.get_reader()
+	var medium_command := {"type": "start_infrastructure_investment", "region_id": "R00", "scale": "MEDIUM"}
+	check(cancellation_engine.execute_command(medium_command).success, "cancellation fixture starts a medium investment")
+	var cancellation_order: Dictionary = cancellation_reader.get_active_investment("R00")
+	var cancellation_command := {"type": "cancel_infrastructure_investment", "order_id": cancellation_order.order_id}
+	for invalid_cancel: Dictionary in [
+		{"type": "cancel_infrastructure_investment", "order_id": ""},
+		{"type": "cancel_infrastructure_investment", "order_id": "investment-99999999"},
+		{"type": "cancel_infrastructure_investment", "order_id": cancellation_order.order_id, "extra": true},
+		{"type": "cancel_infrastructure_investment", "order_id": 1},
+	]:
+		var invalid_quote: Dictionary = cancellation_engine.quote_investment_cancellation(invalid_cancel)
+		check(not invalid_quote.available and not cancellation_engine.execute_command(invalid_cancel).success
+			and cancellation_reader.get_active_investment("R00").order_id == cancellation_order.order_id
+			and cancellation_reader.get_investment_budget("PL") == 4_800_000_000
+			and cancellation_engine.get_investment_cancellation_reports().is_empty(),
+			"malformed and inactive cancellation IDs leave campaign state untouched")
+	for _day in 45:
+		cancellation_engine.step()
+	var budget_before_cancel: int = cancellation_reader.get_investment_budget("PL")
+	var finance_before_cancel: Dictionary = cancellation_reader.get_current_month_finances("PL")
+	var order_before_cancel: Dictionary = cancellation_reader.get_active_investment("R00")
+	var cancellation_quote: Dictionary = cancellation_engine.quote_investment_cancellation(cancellation_command)
+	check(cancellation_quote.available and cancellation_quote.cost_pln == 200_000_000
+		and cancellation_quote.completed_days == 45 and cancellation_quote.remaining_days == 45
+		and cancellation_quote.refund_pln == 80_000_000 and cancellation_quote.net_cost_pln == 120_000_000,
+		"midpoint cancellation quote applies one 80 percent recovery calculation: %s" % cancellation_quote)
+	check(cancellation_reader.get_investment_budget("PL") == budget_before_cancel
+		and cancellation_reader.get_active_investment("R00") == order_before_cancel
+		and cancellation_reader.get_current_month_finances("PL") == finance_before_cancel,
+		"cancellation quote is read only")
+	var cancellation_events: Array[Dictionary] = []
+	var cancellation_completion_events: Array[String] = []
+	cancellation_engine.investment_cancelled.connect(func(order, report):
+		cancellation_events.append({"order": order, "report": report}))
+	cancellation_engine.investment_completed.connect(func(order): cancellation_completion_events.append(order.order_id))
+	var cancellation_result: Dictionary = cancellation_engine.execute_command(cancellation_command)
+	check(cancellation_result.success, "active investment cancels through the engine command: %s" % cancellation_result)
+	var cancellation_finances: Dictionary = cancellation_reader.get_current_month_finances("PL")
+	var cancellation_previous_finances: Dictionary = cancellation_reader.get_last_month_finances("PL")
+	var cancellation_reports: Array[Dictionary] = cancellation_engine.get_investment_cancellation_reports()
+	var expected_cancel_budget: int = budget_before_cancel + cancellation_quote.refund_pln
+	check(cancellation_reader.get_investment_budget("PL") == expected_cancel_budget
+		and cancellation_previous_finances.investment_expenses_pln == 200_000_000
+		and cancellation_finances.investment_expenses_pln == 0
+		and cancellation_finances.investment_refunds_pln == 80_000_000
+		and cancellation_finances.net_change_pln == finance_before_cancel.net_change_pln + 80_000_000
+		and cancellation_finances.closing_balance_pln == expected_cancel_budget,
+		"refund is a separate current-period ledger entry while the paid cost stays in its original month")
+	check(cancellation_reader.get_active_investment("R00").is_empty()
+		and cancellation_reader.get_region_state("R00").active_order_ids.is_empty()
+		and cancellation_reader.get_infrastructure_index("R00") == 25,
+		"cancellation releases the region without applying the completion effect")
+	check(cancellation_reports.size() == 1 and cancellation_reports[0].order_id == cancellation_order.order_id
+		and cancellation_reports[0].cancellation_date == "2025-02-15"
+		and cancellation_reports[0].cost_pln == 200_000_000
+		and cancellation_reports[0].refund_pln == 80_000_000
+		and cancellation_events.size() == 1 and cancellation_completion_events.is_empty(),
+		"cancellation records one dated report and does not emit a completion event")
+	var cancelled_save: Dictionary = cancellation_engine.export_save_state()
+	var cancelled_restore = fixture.make_engine()
+	check(cancelled_restore.restore_save_state(cancelled_save) == OK
+		and cancelled_restore.get_active_investment("R00").is_empty()
+		and cancelled_restore.get_investment_budget("PL") == 4_880_000_000
+		and cancelled_restore.get_investment_cancellation_reports() == cancellation_reports,
+		"cancelled investment and its single refund survive save and load")
+	var balance_after_restore: int = cancelled_restore.get_investment_budget("PL")
+	check(not cancelled_restore.execute_command(cancellation_command).success
+		and cancelled_restore.get_investment_budget("PL") == balance_after_restore
+		and cancelled_restore.get_investment_cancellation_reports().size() == 1,
+		"a repeated cancellation after load cannot refund twice")
+	check(cancelled_restore.execute_command(command).success,
+		"a cancelled project frees the region for a new investment")
+	var start_day_engine = fixture.make_engine()
+	check(start_day_engine.execute_command(command).success, "start-day cancellation fixture starts")
+	var start_day_order: Dictionary = start_day_engine.get_active_investment("R00")
+	var start_day_quote: Dictionary = start_day_engine.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment", "order_id": start_day_order.order_id})
+	check(start_day_quote.refund_pln == 40_000_000 and start_day_quote.net_cost_pln == 10_000_000,
+		"cancellation on the start day returns 80 percent of the unused cost")
+	var paused_clock := Clock.new()
+	paused_clock.configure(start_day_engine)
+	var start_day_date: String = start_day_engine.get_current_date()
+	check(paused_clock.is_paused() and start_day_engine.execute_command({
+		"type": "cancel_infrastructure_investment", "order_id": start_day_order.order_id}).success
+		and start_day_engine.get_current_date() == start_day_date,
+		"cancellation works while paused without advancing time")
+	var last_day_engine = fixture.make_engine()
+	check(last_day_engine.execute_command(command).success, "last-day cancellation fixture starts")
+	var last_day_order: Dictionary = last_day_engine.get_active_investment("R00")
+	for _day in 29:
+		last_day_engine.step()
+	var last_day_quote: Dictionary = last_day_engine.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment", "order_id": last_day_order.order_id})
+	check(last_day_quote.completed_days == 29 and last_day_quote.remaining_days == 1
+		and last_day_quote.refund_pln == 1_333_333 and last_day_quote.net_cost_pln == 48_666_667,
+		"cancellation before the final day rounds the exact partial refund down once")
+	var complete_day_engine = fixture.make_engine()
+	check(complete_day_engine.execute_command(command).success, "post-completion cancellation fixture starts")
+	for _day in 30:
+		complete_day_engine.step()
+	var completed_order_id: String = "investment-00000001"
+	var completed_cancel: Dictionary = complete_day_engine.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment", "order_id": completed_order_id})
+	check(not completed_cancel.available and complete_day_engine.get_investment_cancellation_reports().is_empty()
+		and complete_day_engine.get_current_month_finances("PL").investment_refunds_pln == 0,
+		"completed investment cannot be cancelled or refunded")
+	var boundary_engine = fixture.make_engine("2025-01-31")
+	check(boundary_engine.execute_command(command).success, "month-boundary cancellation fixture starts")
+	var boundary_order: Dictionary = boundary_engine.get_active_investment("R00")
+	var boundary_cancel: Dictionary = boundary_engine.execute_command({
+		"type": "cancel_infrastructure_investment", "order_id": boundary_order.order_id})
+	check(boundary_cancel.success and boundary_engine.step().success
+		and boundary_engine.get_last_month_finances("PL").investment_refunds_pln == 40_000_000
+		and boundary_engine.get_last_month_summary().investment_refunds_pln == 40_000_000
+		and boundary_engine.get_current_month_finances("PL").investment_refunds_pln == 0,
+		"refund immediately before a month boundary stays in the closed period ledger")
+	var permission_catalog := Catalog.new()
+	permission_catalog.add_country(Country.new("PL", "Polska", "PL"))
+	permission_catalog.add_country(Country.new("XX", "Państwo testowe", "XX"))
+	for index in 16:
+		var permission_region_id := "R%02d" % index
+		permission_catalog.add_region(Region.new(permission_region_id, permission_region_id,
+			"PL", "PL", 1, permission_region_id,
+			Geometry.new("fixture", permission_region_id, "EPSG:2180", "2025-01-01")))
+	var permission_engine := SimulationEngine.new()
+	check(permission_engine.initialize(permission_catalog, {"scenario_id": "test", "country_id": "PL",
+		"start_date": "2025-01-01", "admin_level": 1,
+		"infrastructure_index": 25, "expected_region_count": 16}) == OK,
+		"permission engine initializes with a second controller country")
+	check(permission_engine.execute_command(command).success, "permission fixture starts an active project")
+	var permission_order: Dictionary = permission_engine.get_active_investment("R00")
+	var permission_state: RegionState = permission_engine._world.get_region_state("R00")
+	check(permission_engine._world.update_territorial_control("R00", TerritorialControl.new("PL", "XX")) == OK,
+		"permission fixture removes the player's control")
+	var permission_command := {"type": "cancel_infrastructure_investment", "order_id": permission_order.order_id}
+	check(permission_engine.quote_investment_cancellation(permission_command).reason == "not_controlled"
+		and not permission_engine.execute_command(permission_command).success
+		and not permission_engine.get_active_investment("R00").is_empty()
+		and permission_engine.get_investment_cancellation_reports().is_empty(),
+		"unauthorized cancellation is rejected without changing the order")
+	check(permission_state.active_order_ids.has(permission_order.order_id), "permission check preserves reservation")
+	check(SimulationEngine.calculate_cancellation_refund(9_223_372_036_854_775_807, 45, 90)
+		== 3_689_348_814_741_910_322, "refund arithmetic remains int64 safe for maximum cost")
 	var copy: Dictionary = reader.get_active_investment("R00")
 	copy.completed_days = 100
 	check(reader.get_active_investment("R00").completed_days == 0, "reader copy")

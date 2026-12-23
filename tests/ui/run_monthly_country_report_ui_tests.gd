@@ -2,6 +2,7 @@ extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
 const Fixture = preload("res://tests/map/map_fixture.gd")
+const Money = preload("res://scripts/ui/finance_format.gd")
 const SIZES := [Vector2i(1600, 900), Vector2i(1920, 1080)]
 
 var _checks := 0
@@ -77,6 +78,18 @@ func _run() -> void:
 		and report_text.contains("Stawka spontaniczna: 1–2 bps")
 		and report_text.contains("Napływ brutto") and report_text.contains("Saldo kraju"),
 		"country report shows migration components, the configured rate and combined flows")
+	var report_with_refund: Dictionary = report.duplicate(true)
+	report_with_refund["investment_refunds_pln"] = 8_000_000
+	report_with_refund["net_change_pln"] += 8_000_000
+	report_with_refund["closing_balance_pln"] += 8_000_000
+	main._monthly_country_report_panel.configure(report_with_refund, engine._catalog)
+	var refund_text := _collect_label_text(main._monthly_country_report_panel)
+	_check(refund_text.contains("Zwroty inwestycyjne")
+		and refund_text.contains(Money.exact(8_000_000))
+		and refund_text.contains("zwroty")
+		and report_with_refund.net_change_pln == report.net_change_pln + 8_000_000,
+		"monthly country report displays cancellation refunds and their reconciled formula")
+	main._monthly_country_report_panel.configure(report, engine._catalog)
 	_check(not clock.is_paused(), "opening the report does not pause maximum-speed play")
 	var report_date: String = engine.get_current_date()
 	for size in SIZES:
