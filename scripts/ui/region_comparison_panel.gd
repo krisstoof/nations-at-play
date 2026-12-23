@@ -6,16 +6,24 @@ signal show_region_requested(region_id: String)
 const ViewModel = preload("res://scripts/ui/region_comparison_view_model.gd")
 const Money = preload("res://scripts/ui/finance_format.gd")
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+
+const SCALE_OPTIONS := ["SMALL", "MEDIUM", "LARGE"]
+const STATUS_GREEN := Color(0.36, 0.88, 0.58)
+const STATUS_YELLOW := Color(0.96, 0.77, 0.32)
+const STATUS_RED := Color(0.96, 0.38, 0.34)
+const STATUS_BLUE := Color(0.43, 0.67, 1.0)
 
 const COLUMN_WIDTHS := {
-	"region_name": 210.0,
-	"population_people": 210.0,
-	"infrastructure_index": 95.0,
-	"daily_production_pln": 215.0,
-	"production_per_capita_pln": 165.0,
-	"daily_tax_revenue_pln": 160.0,
-	"available_housing_people": 250.0,
-	"last_month_net_migration": 165.0,
+	"region_name": 175.0,
+	"population_people": 145.0,
+	"infrastructure_index": 90.0,
+	"daily_production_pln": 155.0,
+	"production_per_capita_pln": 125.0,
+	"daily_tax_revenue_pln": 125.0,
+	"available_housing_people": 180.0,
+	"last_month_net_migration": 135.0,
+	"advisor": 420.0,
 }
 
 var _reader
@@ -26,13 +34,22 @@ var _row_buttons: Dictionary = {}
 var _sort_buttons: Dictionary = {}
 var _sort_key := "population_people"
 var _ascending := false
+var _advisor_priority := ViewModel.PRIORITY_PRODUCTION
+var _advisor_scale := ViewModel.DEFAULT_SCALE
 var _refresh_queued := false
 var _data_dirty := true
 var _refresh_count := 0
+var _program_context_signature := ""
+var _last_budget_affordable := false
+var _budget_state_initialized := false
 var _content := VBoxContainer.new()
 var _table := VBoxContainer.new()
 var _empty_message := Label.new()
 var _period_label := Label.new()
+var _priority_option := OptionButton.new()
+var _scale_option := OptionButton.new()
+var _program_context := Label.new()
+var _advisor_summary := Label.new()
 
 
 func _ready() -> void:
@@ -58,6 +75,42 @@ func _ready() -> void:
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	explanation.theme_type_variation = &"Secondary"
 	column.add_child(explanation)
+	var advisor_controls := HBoxContainer.new()
+	advisor_controls.add_theme_constant_override("separation", 8)
+	var priority_label := Label.new()
+	priority_label.text = "Priorytet doradcy"
+	priority_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	advisor_controls.add_child(priority_label)
+	_priority_option.name = "AdvisorPriority"
+	_priority_option.custom_minimum_size.x = 280
+	_priority_option.add_item("Wzrost modelowej produkcji", 0)
+	_priority_option.set_item_metadata(0, ViewModel.PRIORITY_PRODUCTION)
+	_priority_option.add_item("Potencjał przyciągania mieszkańców", 1)
+	_priority_option.set_item_metadata(1, ViewModel.PRIORITY_MIGRATION)
+	_priority_option.add_item("Wyrównywanie infrastruktury", 2)
+	_priority_option.set_item_metadata(2, ViewModel.PRIORITY_EQUALIZATION)
+	_priority_option.item_selected.connect(_on_priority_selected)
+	advisor_controls.add_child(_priority_option)
+	var scale_label := Label.new()
+	scale_label.text = "Skala"
+	scale_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	advisor_controls.add_child(scale_label)
+	_scale_option.name = "AdvisorScale"
+	_scale_option.custom_minimum_size.x = 120
+	for index in SCALE_OPTIONS.size():
+		var scale: String = SCALE_OPTIONS[index]
+		_scale_option.add_item(scale, index)
+		_scale_option.set_item_metadata(index, scale)
+	_scale_option.item_selected.connect(_on_scale_selected)
+	advisor_controls.add_child(_scale_option)
+	column.add_child(advisor_controls)
+	_program_context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_program_context.theme_type_variation = &"Secondary"
+	_program_context.name = "AdvisorProgramContext"
+	column.add_child(_program_context)
+	_advisor_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_advisor_summary.name = "AdvisorSummary"
+	column.add_child(_advisor_summary)
 	_period_label.theme_type_variation = &"Secondary"
 	column.add_child(_period_label)
 	var scroll := ScrollContainer.new()
@@ -113,11 +166,23 @@ func refresh_from_reader() -> void:
 
 
 func _rebuild_rows_from_reader() -> void:
-	_rows = ViewModel.build_rows(_reader, _catalog, _country_id)
-	_refresh_count += 1
+	var next_rows := ViewModel.build_rows(
+		_reader, _catalog, _country_id, _advisor_priority, _advisor_scale)
+	var next_program_context := ViewModel.program_context_text(
+		_reader, _catalog, next_rows, _advisor_scale)
+	var program: Dictionary = _reader.get_development_program() \
+		if _reader != null and _reader.has_method("get_development_program") else {}
+	_program_context_signature = ViewModel.program_context_signature(program)
+	var rows_changed := next_rows != _rows or next_program_context != _program_context.text
+	_rows = next_rows
+	_program_context.text = next_program_context
 	_period_label.text = _period_text()
-	_rebuild_rows()
+	_update_advisor_summary()
 	_data_dirty = false
+	_update_budget_affordability()
+	if rows_changed:
+		_refresh_count += 1
+		_rebuild_rows()
 
 
 func layout_in_viewport(viewport_size: Vector2, ui_scale: float = 1.0) -> void:
@@ -179,11 +244,97 @@ func is_sort_ascending() -> bool:
 	return _ascending
 
 
+func get_priority_option() -> OptionButton:
+	return _priority_option
+
+
+func get_scale_option() -> OptionButton:
+	return _scale_option
+
+
+func get_advisor_summary() -> String:
+	return _advisor_summary.text
+
+
+func get_program_context() -> String:
+	return _program_context.text
+
+
+func get_advisor_priority() -> String:
+	return _advisor_priority
+
+
+func get_advisor_scale() -> String:
+	return _advisor_scale
+
+
+func on_investment_budget_changed(country_id: String, budget: int) -> void:
+	if country_id != _country_id:
+		return
+	var scale_data: Dictionary = InvestmentConfig.get_scale(_advisor_scale)
+	if scale_data.is_empty():
+		return
+	var can_afford := budget >= int(scale_data.get("cost_pln", 0))
+	if not _budget_state_initialized:
+		_last_budget_affordable = can_afford
+		_budget_state_initialized = true
+		return
+	if can_afford == _last_budget_affordable:
+		return
+	_last_budget_affordable = can_afford
+	queue_reader_refresh()
+
+
+func on_development_program_changed(program: Dictionary) -> void:
+	var next_signature := ViewModel.program_context_signature(program)
+	if next_signature == _program_context_signature:
+		return
+	_program_context_signature = next_signature
+	queue_reader_refresh()
+
+
 func _flush_reader_refresh() -> void:
 	_refresh_queued = false
 	if not _data_dirty or not is_visible_in_tree():
 		return
 	_rebuild_rows_from_reader()
+
+
+func _update_budget_affordability() -> void:
+	if _reader == null or not _reader.has_method("get_investment_budget"):
+		return
+	var budget: Variant = _reader.get_investment_budget(_country_id)
+	var scale_data: Dictionary = InvestmentConfig.get_scale(_advisor_scale)
+	if not budget is int or scale_data.is_empty():
+		return
+	_last_budget_affordable = budget >= int(scale_data.get("cost_pln", 0))
+	_budget_state_initialized = true
+
+
+func _update_advisor_summary() -> void:
+	for row in _rows:
+		if row.get("advisor_suggested", false):
+			_advisor_summary.text = str(row.get("advisor_explanation", ""))
+			return
+	_advisor_summary.text = "Brak rekomendacji dla wybranego priorytetu i skali. Zobacz żółte oznaczenia ograniczeń przy regionach."
+
+
+func _on_priority_selected(index: int) -> void:
+	if index < 0 or index >= _priority_option.item_count:
+		return
+	_advisor_priority = str(_priority_option.get_item_metadata(index))
+	_data_dirty = true
+	if is_inside_tree() and is_visible_in_tree():
+		_rebuild_rows_from_reader()
+
+
+func _on_scale_selected(index: int) -> void:
+	if index < 0 or index >= _scale_option.item_count:
+		return
+	_advisor_scale = str(_scale_option.get_item_metadata(index))
+	_data_dirty = true
+	if is_inside_tree() and is_visible_in_tree():
+		_rebuild_rows_from_reader()
 
 
 func _make_header() -> HBoxContainer:
@@ -203,6 +354,12 @@ func _make_header() -> HBoxContainer:
 		COLUMN_WIDTHS.available_housing_people)
 	_add_header_button(header, "last_month_net_migration", "Saldo migracji",
 		COLUMN_WIDTHS.last_month_net_migration)
+	var advisor_header := Label.new()
+	advisor_header.custom_minimum_size.x = COLUMN_WIDTHS.advisor
+	advisor_header.text = "Doradca · wybrana skala projektu"
+	advisor_header.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	advisor_header.theme_type_variation = &"Heading"
+	header.add_child(advisor_header)
 	return header
 
 
@@ -250,17 +407,23 @@ func _rebuild_rows() -> void:
 		var region_id := str(row.get("region_id", ""))
 		var button := Button.new()
 		button.name = "RegionRow_" + region_id
-		button.custom_minimum_size = Vector2(0, 38)
+		button.custom_minimum_size = Vector2(0, 58)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.tooltip_text = "Wybierz województwo i otwórz jego panel bez przesuwania mapy.\n%s" \
 			% str(row.get("migration_tooltip", ""))
+		var advisor_explanation := str(row.get("advisor_explanation", ""))
+		if not advisor_explanation.is_empty():
+			button.tooltip_text += "\n" + advisor_explanation
+		var advisor_reason := str(row.get("advisor_reason", ""))
+		if not advisor_reason.is_empty():
+			button.tooltip_text += "\n" + advisor_reason
+		button.tooltip_text += "\n" + _investment_details_tooltip(row)
 		button.tooltip_text += _regional_signal_tooltip(row)
 		button.pressed.connect(func() -> void: show_region_requested.emit(region_id))
 		var cells := HBoxContainer.new()
 		cells.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cells.add_theme_constant_override("separation", 6)
-		_add_plain_cell(cells, _format_region_label(row, region_id),
-			COLUMN_WIDTHS.region_name, HORIZONTAL_ALIGNMENT_LEFT)
+		_add_region_cell(cells, row, region_id)
 		_add_value_pair(cells, _format_people(row.get("population_people"), " osób"),
 			_format_delta_people(row.get("population_delta_people")),
 			COLUMN_WIDTHS.population_people)
@@ -277,6 +440,8 @@ func _rebuild_rows() -> void:
 			COLUMN_WIDTHS.available_housing_people, HORIZONTAL_ALIGNMENT_RIGHT)
 		_add_plain_cell(cells, _format_people(row.get("last_month_net_migration"), " osób", true),
 			COLUMN_WIDTHS.last_month_net_migration, HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_advisor_cell(cells, row)
+		_apply_row_status_style(button, row)
 		button.add_child(cells)
 		_table.add_child(button)
 		_row_buttons[region_id] = button
@@ -315,6 +480,153 @@ func _add_value_pair(parent: HBoxContainer, value: String, delta: String, width:
 	change.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cell.add_child(change)
 	parent.add_child(cell)
+
+
+func _add_region_cell(parent: HBoxContainer, row: Dictionary, region_id: String) -> void:
+	var cell := VBoxContainer.new()
+	cell.custom_minimum_size.x = COLUMN_WIDTHS.region_name
+	cell.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	cell.add_theme_constant_override("separation", 1)
+	var name := Label.new()
+	name.text = str(row.get("region_name", region_id))
+	name.clip_text = true
+	name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(name)
+	var badges := HBoxContainer.new()
+	badges.add_theme_constant_override("separation", 5)
+	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if row.get("advisor_suggested", false):
+		_add_status_badge(badges, "★ Sugerowany", STATUS_GREEN)
+	var confirmed_signal_count := _confirmed_signal_count(row)
+	if confirmed_signal_count > 0:
+		_add_status_badge(badges, "● Problem: %d" % confirmed_signal_count, STATUS_RED)
+	if row.get("investment_in_progress", false):
+		_add_status_badge(badges, "■ Projekt aktywny", STATUS_BLUE)
+	if row.get("advisor_status", "") == "limited":
+		_add_status_badge(badges, "⚠ Ograniczenie", STATUS_YELLOW)
+	if badges.get_child_count() == 0:
+		_add_status_badge(badges, "Projekt dostępny", get_theme_color("font_color", "Label"))
+	cell.add_child(badges)
+	parent.add_child(cell)
+
+
+func _add_status_badge(parent: HBoxContainer, text: String, color: Color) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_size_override("font_size", 10)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(label)
+
+
+func _add_advisor_cell(parent: HBoxContainer, row: Dictionary) -> void:
+	var label := Label.new()
+	label.custom_minimum_size.x = COLUMN_WIDTHS.advisor
+	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", 11)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.text = _format_advisor_details(row)
+	parent.add_child(label)
+
+
+func _format_advisor_details(row: Dictionary) -> String:
+	var quote: Dictionary = row.get("investment_quote", {})
+	if quote.is_empty():
+		return str(row.get("advisor_reason", "Brak wyceny projektu."))
+	var lines: Array[String] = []
+	if not quote.get("available", false):
+		lines.append(str(row.get("advisor_reason", "Projekt jest niedostępny.")))
+	else:
+		match str(row.get("advisor_priority", "")):
+			ViewModel.PRIORITY_PRODUCTION:
+				var financial_data_complete := quote.get("production_delta_pln") is int
+				for key in ["tax_delta_pln", "investment_delta_pln", "daily_maintenance_delta_pln",
+						"daily_available_funds_delta_pln"]:
+					financial_data_complete = financial_data_complete and quote.get(key) is int
+				if financial_data_complete:
+					lines.append("Produkcja %s/d · podatki %s/d · pula inwestycyjna %s/d" % [
+						Money.short(quote.production_delta_pln, true),
+						Money.short(int(quote.get("tax_delta_pln", 0)), true),
+						Money.short(int(quote.get("investment_delta_pln", 0)), true)])
+					var net: int = int(quote.get("daily_available_funds_delta_pln", 0))
+					var net_label := "prognozowane saldo netto %s/d" % Money.short(net, true)
+					if net < 0:
+						net_label = "Uwaga: saldo netto maleje o %s/d" % Money.short(-net, true)
+					lines.append("Utrzymanie %s/d · %s" % [
+						Money.short(int(quote.get("daily_maintenance_delta_pln", 0)), true),
+						net_label])
+				else:
+					lines.append("Brak kompletnych danych do prognozy produkcji i finansów.")
+			ViewModel.PRIORITY_MIGRATION:
+				var migration: Dictionary = row.get("migration_potential", {})
+				var current: Variant = row.get("infrastructure_index")
+				var predicted: Variant = quote.get("predicted_index")
+				var sources: int = int(migration.get("potential_source_regions", 0))
+				lines.append("Atrakcyjność %s → %s · wolne miejsca: %s · zgodne źródła ekonomiczne: %d" % [
+					str(current) if current is int else "brak danych",
+					str(predicted) if predicted is int else "brak danych",
+					_format_people(row.get("available_housing_people"), " osób"), sources])
+				lines.append("Nie prognozuje liczby ani salda migracji; przepływy spontaniczne są osobnym składnikiem, nie efektem projektu.")
+			ViewModel.PRIORITY_EQUALIZATION:
+				var target: Dictionary = row.get("development_program_target", {})
+				var program_text := ""
+				if not target.is_empty():
+					program_text = " · program #109: wkład +%d z %d pkt" % [
+						int(target.get("possible_contribution", 0)),
+						int(target.get("remaining_points", 0))]
+				lines.append("Infrastruktura %s → %s · +%d pkt%s" % [
+					str(quote.get("current_index", "?")), str(quote.get("predicted_index", "?")),
+					int(quote.get("infrastructure_gain", 0)), program_text])
+	var cost: Variant = quote.get("cost_pln")
+	var duration: Variant = quote.get("duration_days")
+	var end_date := str(quote.get("end_date", ""))
+	if cost is int and duration is int:
+		var date_text := "" if end_date.is_empty() else " · termin " + Formatter.format_date(end_date)
+		lines.append("Koszt %s · %d dni%s" % [Money.short(cost), duration, date_text])
+	return "\n".join(lines)
+
+
+func _investment_details_tooltip(row: Dictionary) -> String:
+	return "Wycena wybranego projektu:\n" + _format_advisor_details(row)
+
+
+func _apply_row_status_style(button: Button, row: Dictionary) -> void:
+	var color := Color(0.35, 0.39, 0.45)
+	if row.get("advisor_suggested", false):
+		color = STATUS_GREEN
+	elif _confirmed_signal_count(row) > 0:
+		color = STATUS_RED
+	elif row.get("investment_in_progress", false):
+		color = STATUS_BLUE
+	elif row.get("advisor_status", "") == "limited":
+		color = STATUS_YELLOW
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(color.r * 0.13, color.g * 0.13, color.b * 0.13, 0.94)
+	normal.border_color = color
+	normal.set_border_width_all(1)
+	normal.border_width_left = 3
+	normal.set_corner_radius_all(4)
+	normal.set_content_margin_all(4)
+	button.add_theme_stylebox_override("normal", normal)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(color.r * 0.21, color.g * 0.21, color.b * 0.21, 0.98)
+	button.add_theme_stylebox_override("hover", hover)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(color.r * 0.28, color.g * 0.28, color.b * 0.28, 1.0)
+	button.add_theme_stylebox_override("pressed", pressed)
+
+
+func _confirmed_signal_count(row: Dictionary) -> int:
+	var count := 0
+	var signals: Variant = row.get("regional_problem_signals", [])
+	if not signals is Array:
+		return count
+	for signal_record in signals:
+		if signal_record is Dictionary \
+				and str(signal_record.get("evaluation_status", "confirmed")) == "confirmed":
+			count += 1
+	return count
 
 
 func _format_region_label(row: Dictionary, region_id: String) -> String:

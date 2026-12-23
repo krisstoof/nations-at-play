@@ -38,6 +38,11 @@ func get_active_investments(country_id: String) -> Array:
 	return engine.get_active_investments(country_id) if engine != null else []
 
 
+func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.quote_infrastructure_investment(command).duplicate(true) if engine != null else {}
+
+
 func get_latest_investment_completion_report(region_id: String) -> Dictionary:
 	var engine = _engine.get_ref()
 	return engine.get_latest_investment_completion_report(region_id) if engine != null else {}
@@ -94,6 +99,16 @@ func get_last_month_summary() -> Dictionary:
 func get_region_demography(region_id: String) -> Dictionary:
 	var engine = _engine.get_ref()
 	return engine.get_region_demography(region_id).duplicate(true) if engine != null else {}
+
+
+func get_migration_config() -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_migration_config() if engine != null else {}
+
+
+func get_development_program() -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_development_program() if engine != null else {}
 
 
 func get_region_attractiveness(region_id: String):

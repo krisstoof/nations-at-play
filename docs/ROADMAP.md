@@ -70,7 +70,7 @@ Uwaga właściciela: ranking w obecnym stanie gry nie zwiększa grywalności ani
 - [x] [#108](https://github.com/krisstoof/nations-at-play/issues/108) · P1 · Koszty utrzymania i bilans środków
 - [ ] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
 - [ ] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych
-- [ ] [#162](https://github.com/krisstoof/nations-at-play/issues/162) · P1 · Doradca inwestycyjny i strategiczne wyróżnianie regionów
+- [x] [#162](https://github.com/krisstoof/nations-at-play/issues/162) · P1 · Doradca inwestycyjny i strategiczne wyróżnianie regionów
 - [ ] [#111](https://github.com/krisstoof/nations-at-play/issues/111) · P1 · Roczny raport państwa
 - [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski
 

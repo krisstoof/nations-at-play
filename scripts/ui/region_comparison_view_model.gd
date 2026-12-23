@@ -2,6 +2,18 @@ extends RefCounted
 class_name RegionComparisonViewModel
 
 const MigrationPlanner = preload("res://scripts/simulation/migration_planner.gd")
+const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
+const Money = preload("res://scripts/ui/finance_format.gd")
+const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
+
+const PRIORITY_PRODUCTION := "production"
+const PRIORITY_MIGRATION := "migration"
+const PRIORITY_EQUALIZATION := "equalization"
+const PRIORITIES := [PRIORITY_PRODUCTION, PRIORITY_MIGRATION, PRIORITY_EQUALIZATION]
+const DEFAULT_SCALE := "SMALL"
 
 const SORTABLE_KEYS := [
 	"region_name",
@@ -17,10 +29,15 @@ const SORTABLE_KEYS := [
 ]
 
 
-static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]:
+static func build_rows(reader, catalog, country_id: String,
+		priority: String = PRIORITY_PRODUCTION, scale: String = DEFAULT_SCALE) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if reader == null or catalog == null or country_id.is_empty():
 		return result
+	if priority not in PRIORITIES:
+		priority = PRIORITY_PRODUCTION
+	if not InvestmentConfig.SCALES.has(scale):
+		scale = DEFAULT_SCALE
 	var ids: Array[String] = reader.get_active_region_ids()
 	ids.sort()
 	var report: Dictionary = reader.get_last_month_summary()
@@ -45,6 +62,14 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 			for investment in active_investments:
 				if investment is Dictionary and investment.get("region_id") is String:
 					active_investment_regions[investment.region_id] = true
+	var quotes_by_region := _investment_quotes(reader, catalog, ids, country_id, scale)
+	var migration_potential_data: Dictionary = {"regions": {}}
+	if priority == PRIORITY_MIGRATION:
+		migration_potential_data = _migration_potential_by_region(
+			reader, catalog, country_id, quotes_by_region)
+	var migration_potential: Dictionary = migration_potential_data.get("regions", {})
+	var program: Dictionary = reader.get_development_program() \
+		if reader.has_method("get_development_program") else {}
 	for region_id in ids:
 		var region = catalog.get_region(region_id)
 		if region == null or region.country_id != country_id or region.admin_level != 1:
@@ -86,21 +111,20 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 		var current_migration_note: String = migration_explanation.get("current_note", "")
 		if not current_migration_note.is_empty():
 			migration_tooltip += "\n" + current_migration_note
-		var population_delta: Variant = migration_balance
-		var production_delta: Variant = production_deltas.get(region_id)
+		var quote: Dictionary = quotes_by_region.get(region_id, {})
 		var regional_problem_signals: Array[Dictionary] = []
 		for signal_record: Dictionary in signals_by_region.get(region_id, []):
 			regional_problem_signals.append(signal_record.duplicate(true))
 		regional_problem_signals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 			return str(a.get("signal_type", "")) < str(b.get("signal_type", "")))
-		result.append({
+		var row := {
 			"region_id": region_id,
 			"region_name": region.name,
 			"population_people": population,
-			"population_delta_people": population_delta,
+			"population_delta_people": migration_balance,
 			"infrastructure_index": infrastructure,
 			"daily_production_pln": production,
-			"daily_production_delta_pln": production_delta,
+			"daily_production_delta_pln": production_deltas.get(region_id),
 			"production_per_capita_pln": per_capita,
 			"production_per_capita_reason": per_capita_reason,
 			"daily_tax_revenue_pln": taxes,
@@ -108,8 +132,76 @@ static func build_rows(reader, catalog, country_id: String) -> Array[Dictionary]
 			"last_month_net_migration": migration_balance,
 			"migration_tooltip": migration_tooltip,
 			"regional_problem_signals": regional_problem_signals,
-		})
-	return result
+			"investment_in_progress": active_investment_regions.has(region_id),
+			"investment_quote": quote.duplicate(true),
+			"advisor_priority": priority,
+			"advisor_scale": scale,
+			"advisor_suggested": false,
+			"advisor_status": "",
+			"advisor_reason": "",
+			"advisor_explanation": "",
+			"migration_potential": migration_potential.get(region_id, {}),
+			"development_program_target": {},
+		}
+		row["development_program_target"] = _program_target_for_row(program, row, scale, quote)
+		result.append(row)
+	return _apply_recommendation(result, priority, scale)
+
+
+static func program_context_text(reader, catalog, rows: Array[Dictionary], scale: String) -> String:
+	if reader == null or not reader.has_method("get_development_program"):
+		return "Program #109: brak dostępnych danych."
+	var program: Dictionary = reader.get_development_program()
+	if program.is_empty() or program.get("status", "") != DevelopmentProgram.STATUS_ACTIVE:
+		return "Program #109: brak aktywnego programu. Wybrany priorytet pozostaje bez zmian."
+	var program_type := str(program.get("type", ""))
+	var title := DevelopmentProgram.template_name(program_type)
+	if program_type == DevelopmentProgram.TYPE_COUNTRY_PRODUCTION:
+		return "Aktywny program #109: %s · baza %s PLN/dzień · cel %s PLN/dzień. Doradca nadal używa wybranego priorytetu." % [
+			title, _money_number(program.get("baseline_value", 0)),
+			_money_number(program.get("target_value", 0))]
+	if program_type == DevelopmentProgram.TYPE_POSITIVE_MONTHLY_NET:
+		return "Aktywny program #109: %s · nieujemne saldo przez 6 zamkniętych miesięcy · postęp %d/6. Doradca nadal używa wybranego priorytetu." % [
+			title, int(program.get("consecutive_months", 0))]
+	if program_type != DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT:
+		return "Aktywny program #109: %s. Doradca nadal używa wybranego priorytetu." % title
+	var rows_by_id := {}
+	for row in rows:
+		rows_by_id[str(row.get("region_id", ""))] = row
+	var target_lines: Array[String] = []
+	for target in program.get("region_targets", []):
+		if not target is Dictionary:
+			continue
+		var region_id := str(target.get("region_id", ""))
+		var region = catalog.get_region(region_id) if catalog != null else null
+		var region_name: String = region.name if region != null else region_id
+		var row: Dictionary = rows_by_id.get(region_id, {})
+		var current: Variant = row.get("infrastructure_index", target.get("current_value"))
+		var desired: int = int(target.get("target_value", 0))
+		var remaining := maxi(0, desired - int(current)) if current is int else desired
+		var possible := int(row.get("development_program_target", {}).get("possible_contribution", 0))
+		var contribution := "projekt niedostępny" if row.is_empty() or not row.get("investment_quote", {}).get("available", false) \
+			else "+%d pkt z %d pozostałych" % [possible, remaining]
+		target_lines.append("%s: cel %d→%d, teraz %s, przy skali %s %s" % [
+			region_name, int(target.get("baseline_value", 0)), desired,
+			str(current) if current is int else "brak danych", scale, contribution])
+	return "Aktywny program #109: %s. %s. Doradca nadal używa wybranego priorytetu." % [
+		title, " · ".join(target_lines)]
+
+
+static func program_context_signature(program: Dictionary) -> String:
+	if program.is_empty():
+		return ""
+	var parts: Array[String] = [str(program.get("program_id", "")),
+		str(program.get("type", "")), str(program.get("status", "")),
+		str(program.get("baseline_value", "")), str(program.get("target_value", ""))]
+	var targets: Variant = program.get("region_targets", [])
+	if targets is Array:
+		for target in targets:
+			if target is Dictionary:
+				parts.append("%s:%s:%s" % [str(target.get("region_id", "")),
+					str(target.get("baseline_value", "")), str(target.get("target_value", ""))])
+	return "|".join(parts)
 
 
 static func sort_rows(rows: Array, key: String, ascending: bool) -> Array[Dictionary]:
@@ -141,6 +233,278 @@ static func sort_rows(rows: Array, key: String, ascending: bool) -> Array[Dictio
 		return str(a.get("region_id", "")) < str(b.get("region_id", ""))
 	)
 	return result
+
+
+static func _investment_quotes(reader, catalog, ids: Array[String], country_id: String, scale: String) -> Dictionary:
+	var quotes := {}
+	if reader == null or not reader.has_method("quote_infrastructure_investment"):
+		return quotes
+	for region_id in ids:
+		var region = catalog.get_region(region_id)
+		if region == null or region.country_id != country_id or region.admin_level != 1:
+			continue
+		var quote: Variant = reader.quote_infrastructure_investment({
+			"type": "start_infrastructure_investment",
+			"region_id": region_id,
+			"scale": scale,
+		})
+		if quote is Dictionary:
+			quotes[region_id] = quote.duplicate(true)
+	return quotes
+
+
+static func _migration_potential_by_region(reader, catalog, country_id: String,
+		quotes_by_region: Dictionary) -> Dictionary:
+	var result := {"available": false, "regions": {}}
+	if reader == null or not reader.has_method("get_migration_config") \
+			or not reader.has_method("get_region_state") \
+			or not reader.has_method("get_current_date"):
+		return result
+	var config: Dictionary = reader.get_migration_config()
+	if config.is_empty() or not MigrationConfig.is_valid(config):
+		return result
+	var current_date: Variant = reader.get_current_date()
+	if not current_date is String or not DomainDate.is_valid(current_date):
+		return result
+	var date_parts: PackedStringArray = current_date.split("-")
+	var calendar_days := DomainDate.days_in_month(int(date_parts[0]), int(date_parts[1]))
+	if calendar_days < 1:
+		return result
+	var period_key: String = current_date.substr(0, 7)
+	var snapshots: Array[Dictionary] = []
+	var ids: Array[String] = reader.get_active_region_ids()
+	ids.sort()
+	for region_id in ids:
+		var region = catalog.get_region(region_id)
+		if region == null or region.country_id != country_id or region.admin_level != 1:
+			continue
+		var state: Variant = reader.get_region_state(region_id)
+		if state == null:
+			return result
+		var population_state: Variant = _read_field(state, "population")
+		var population: Variant = _read_field(population_state, "total_population") if population_state != null else null
+		var workforce_known: Variant = _read_field(population_state, "workforce_known", false) if population_state != null else false
+		var workforce_capacity: Variant = _read_field(population_state, "workforce_capacity", 0) if population_state != null else 0
+		var reserved_workforce: Variant = _read_field(population_state, "reserved_workforce", 0) if population_state != null else 0
+		var infrastructure: Variant = reader.get_infrastructure_index(region_id)
+		var housing: Dictionary = reader.get_region_housing(region_id)
+		var capacity: Variant = housing.get("housing_capacity_people")
+		var population_known: bool = population is int and population >= 0
+		if not population_known:
+			return result
+		if not infrastructure is int or infrastructure < 0 or infrastructure > 100 \
+				or not workforce_known is bool or not workforce_capacity is int \
+				or not reserved_workforce is int or not capacity is int \
+				or capacity < population or workforce_capacity < reserved_workforce:
+			return result
+		snapshots.append({
+			"region_id": region_id,
+			"country_id": country_id,
+			"population_known": true,
+			"population": population,
+			"housing_capacity_people": capacity,
+			"infrastructure_index": infrastructure,
+			"workforce_known": workforce_known,
+			"workforce_capacity": workforce_capacity,
+			"reserved_workforce": reserved_workforce,
+		})
+	if snapshots.is_empty():
+		return result
+	var baseline := MigrationPlanner.plan(snapshots, config, calendar_days, calendar_days,
+		"investment-advisor", period_key)
+	if not baseline.get("success", false):
+		return result
+	var migration_results := {}
+	for region_id in quotes_by_region:
+		var quote: Dictionary = quotes_by_region[region_id]
+		if not quote.get("available", false) or not quote.get("predicted_index") is int:
+			continue
+		var predicted_snapshots := snapshots.duplicate(true)
+		var found := false
+		for snapshot_index in predicted_snapshots.size():
+			if predicted_snapshots[snapshot_index].region_id == region_id:
+				predicted_snapshots[snapshot_index].infrastructure_index = quote.predicted_index
+				found = true
+				break
+		if not found:
+			continue
+		var projected := MigrationPlanner.plan(predicted_snapshots, config,
+			calendar_days, calendar_days, "investment-advisor", period_key)
+		if not projected.get("success", false):
+			continue
+		var projected_row: Dictionary = projected.regions.get(region_id, {})
+		var baseline_row: Dictionary = baseline.regions.get(region_id, {})
+		if projected_row.is_empty() or not projected_row.get("data_complete", false):
+			continue
+		migration_results[region_id] = {
+			"available": true,
+			"calendar_days": calendar_days,
+			"potential_source_regions": int(projected_row.get("potential_incoming_source_count", 0)),
+			"baseline_source_regions": int(baseline_row.get("potential_incoming_source_count", 0)),
+			"available_housing_people": int(projected_row.get("opening_available_housing_people", 0)),
+			"predicted_attractiveness": int(projected_row.get("attractiveness_score", 0)),
+		}
+	result.available = true
+	result.regions = migration_results
+	return result
+
+
+static func _apply_recommendation(rows: Array[Dictionary], priority: String, scale: String) -> Array[Dictionary]:
+	var best_region_id := ""
+	var best_value := 0
+	var has_best := false
+	for index in rows.size():
+		var row: Dictionary = rows[index]
+		var candidate := _recommendation_candidate(row, priority, scale)
+		row["advisor_status"] = str(candidate.get("status", ""))
+		row["advisor_reason"] = str(candidate.get("reason", ""))
+		row["advisor_explanation"] = str(candidate.get("explanation", ""))
+		row["advisor_suggested"] = false
+		if not candidate.get("eligible", false):
+			rows[index] = row
+			continue
+		var candidate_value: int = int(candidate.get("value", 0))
+		if not has_best or _candidate_is_better(candidate_value, row.region_id,
+				best_value, best_region_id, priority):
+			best_region_id = str(row.region_id)
+			best_value = candidate_value
+			has_best = true
+		rows[index] = row
+	if has_best:
+		for index in rows.size():
+			if rows[index].region_id == best_region_id:
+				var row: Dictionary = rows[index]
+				row["advisor_suggested"] = true
+				row["advisor_status"] = "suggested"
+				rows[index] = row
+	return rows
+
+
+static func _recommendation_candidate(row: Dictionary, priority: String, scale: String) -> Dictionary:
+	var quote: Dictionary = row.get("investment_quote", {})
+	if not quote.get("available", false):
+		var raw_reason := str(quote.get("reason", "investment_quote_unavailable"))
+		return {"eligible": false, "status": "limited", "reason": _availability_reason(raw_reason)}
+	match priority:
+		PRIORITY_PRODUCTION:
+			var delta: Variant = quote.get("production_delta_pln")
+			if not delta is int:
+				return {"eligible": false, "status": "limited", "reason": "Brak kompletnych danych do prognozy produkcji."}
+			for key in ["tax_delta_pln", "investment_delta_pln", "daily_maintenance_delta_pln",
+					"daily_available_funds_delta_pln"]:
+				if not quote.get(key) is int:
+					return {"eligible": false, "status": "limited",
+						"reason": "Brak kompletnych danych finansowych do prognozy projektu."}
+			if delta <= 0:
+				return {"eligible": false, "status": "limited", "reason": "Ta inwestycja nie zwiększa prognozowanej produkcji."}
+			var net: Variant = quote.get("daily_available_funds_delta_pln")
+			var net_text := "zmiana prognozowanego salda netto jest niedostępna"
+			if net is int:
+				net_text = "zmiana prognozowanego salda netto wynosi %s PLN/dzień" % _money_number(net)
+				if net < 0:
+					net_text = "uwaga: saldo netto maleje o %s PLN/dzień" % _money_number(-net)
+			var explanation := "Największy dodatkowy wzrost produkcji w skali %s: +%s PLN/dzień. Podatki +%s PLN/dzień, pula inwestycyjna +%s PLN/dzień, utrzymanie +%s PLN/dzień; %s." % [
+				scale, _money_number(delta),
+				_money_number(quote.get("tax_delta_pln", 0)),
+				_money_number(quote.get("investment_delta_pln", 0)),
+				_money_number(quote.get("daily_maintenance_delta_pln", 0)), net_text]
+			return {"eligible": true, "status": "candidate", "value": delta,
+				"reason": "", "explanation": explanation}
+		PRIORITY_MIGRATION:
+			var capacity: Variant = row.get("available_housing_people")
+			if not capacity is int:
+				return {"eligible": false, "status": "limited", "reason": "Brak aktualnych danych o pojemności mieszkaniowej."}
+			if capacity <= 0:
+				return {"eligible": false, "status": "limited", "reason": "Brak wolnych miejsc; region nie jest rekomendowany dla napływu."}
+			var migration: Dictionary = row.get("migration_potential", {})
+			if not migration.get("available", false):
+				return {"eligible": false, "status": "limited", "reason": "Brak kompletnych danych do sprawdzenia reguł migracji."}
+			var sources: int = int(migration.get("potential_source_regions", 0))
+			var baseline_sources: int = int(migration.get("baseline_source_regions", 0))
+			if sources <= 0:
+				return {"eligible": false, "status": "limited", "reason": "Przy obecnych danych model nie wskazuje zgodnego źródła ekonomicznego napływu."}
+			var predicted: int = int(quote.get("predicted_index", 0))
+			var current: int = int(row.get("infrastructure_index", 0))
+			var explanation := "Przy skali %s indeks atrakcyjności wzrasta z %d do %d; model widzi %d → %d zgodnych regionów źródłowych przed i po projekcie. Pojemność pozwala na przyjęcie mieszkańców (%s wolnych miejsc). To potencjał, nie gwarancja liczby ani salda migracji; spontaniczne przepływy pozostają osobnym składnikiem modelu." % [
+				scale, current, predicted, baseline_sources, sources, _people_number(capacity)]
+			return {"eligible": true, "status": "candidate", "value": sources,
+				"reason": "", "explanation": explanation}
+		PRIORITY_EQUALIZATION:
+			var infrastructure: Variant = row.get("infrastructure_index")
+			if not infrastructure is int:
+				return {"eligible": false, "status": "limited", "reason": "Brak aktualnego indeksu infrastruktury."}
+			var target: Dictionary = row.get("development_program_target", {})
+			var program_note := ""
+			if not target.is_empty():
+				program_note = " Cel aktywnego programu #109: %d; projekt może wnieść +%d pkt." % [
+					int(target.get("target_value", 0)), int(target.get("possible_contribution", 0))]
+			var equalization_explanation := "Najniższy aktualny indeks infrastruktury: %d. Skala %s może dodać %d pkt.%s" % [
+				infrastructure, scale, int(quote.get("infrastructure_gain", 0)), program_note]
+			return {"eligible": true, "status": "candidate", "value": infrastructure,
+				"reason": "", "explanation": equalization_explanation}
+	return {"eligible": false, "status": "limited", "reason": "Nieznany priorytet doradcy."}
+
+
+static func _candidate_is_better(candidate_value: int, candidate_id: String,
+		best_value: int, best_id: String, priority: String) -> bool:
+	if candidate_value != best_value:
+		return candidate_value < best_value if priority == PRIORITY_EQUALIZATION else candidate_value > best_value
+	return candidate_id < best_id
+
+
+static func _program_target_for_row(program: Dictionary, row: Dictionary,
+		scale: String, quote: Dictionary) -> Dictionary:
+	if program.get("status", "") != DevelopmentProgram.STATUS_ACTIVE \
+			or program.get("type", "") != DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT:
+		return {}
+	for target in program.get("region_targets", []):
+		if not target is Dictionary or target.get("region_id") != row.get("region_id"):
+			continue
+		var target_value: int = int(target.get("target_value", 0))
+		var current: Variant = row.get("infrastructure_index")
+		var remaining: int = maxi(0, target_value - int(current)) if current is int else 0
+		var scale_data: Dictionary = InvestmentConfig.get_scale(scale)
+		var possible := mini(int(scale_data.get("infrastructure_gain", 0)), remaining) \
+			if quote.get("available", false) else 0
+		return {"target_value": target_value, "current_value": current,
+			"remaining_points": remaining, "possible_contribution": possible}
+	return {}
+
+
+static func _read_field(value: Variant, key: String, fallback: Variant = null) -> Variant:
+	if value == null:
+		return fallback
+	var found: Variant = value.get(key, fallback) if value is Dictionary else value.get(key)
+	return fallback if found == null else found
+
+
+static func _availability_reason(reason: String) -> String:
+	match reason:
+		"investment_in_progress":
+			return "Ograniczenie: aktywne zlecenie w regionie."
+		"infrastructure_maximum", "effect_exceeds_maximum":
+			return "Ograniczenie: limit infrastruktury dla wybranej skali."
+		"insufficient_funds":
+			return "Ograniczenie: brak środków na projekt w wybranej skali."
+		"not_controlled":
+			return "Ograniczenie: brak kontroli nad regionem."
+		"inactive_region", "unknown_region":
+			return "Ograniczenie: region nie jest dostępny."
+		"date_out_of_range":
+			return "Ograniczenie: nie można wyznaczyć terminu projektu."
+		"invalid_maintenance_data":
+			return "Ograniczenie: brak poprawnych danych o utrzymaniu infrastruktury."
+		"uninitialized":
+			return "Ograniczenie: kampania nie jest gotowa do wyceny."
+	return "Ograniczenie: komenda inwestycji jest niedostępna (%s)." % reason
+
+
+static func _money_number(value: Variant) -> String:
+	return Money.exact(int(value)).trim_suffix(" zł")
+
+
+static func _people_number(value: Variant) -> String:
+	return Formatter.format_population(int(value))
 
 
 static func _production_deltas(report: Dictionary, active_ids: Array[String]) -> Dictionary:
