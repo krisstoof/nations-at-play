@@ -29,6 +29,9 @@ var _cancel_form: Button
 var _progress := Label.new()
 var _progress_bar := ProgressBar.new()
 var _cancel_order := Button.new()
+var _active_investments: HFlowContainer
+var _active_card: PanelContainer
+var _active_title: Label
 
 
 func _ready() -> void:
@@ -41,12 +44,15 @@ func _ready() -> void:
 	_open.text = "Zleć inwestycję"
 	_open.pressed.connect(func(): _form_open = true; refresh())
 	add_child(_open)
-	add_child(_progress)
-	add_child(_progress_bar)
 	_cancel_order.name = "CancelInvestmentButton"
 	_cancel_order.text = "Anuluj inwestycję"
 	_cancel_order.pressed.connect(_request_cancellation)
-	add_child(_cancel_order)
+	if _compact_mode:
+		_build_active_investment_tiles()
+	else:
+		add_child(_progress)
+		add_child(_progress_bar)
+		add_child(_cancel_order)
 	_form = HBoxContainer.new() if _compact_mode else VBoxContainer.new()
 	_form.name = "InvestmentForm"
 	_form.add_theme_constant_override("separation", 6)
@@ -115,6 +121,72 @@ func _ready() -> void:
 	_cancel_form.pressed.connect(func(): _form_open = false; refresh())
 	_form.add_child(_cancel_form)
 	refresh()
+
+
+func _build_active_investment_tiles() -> void:
+	_active_investments = HFlowContainer.new()
+	_active_investments.name = "ActiveInvestmentCards"
+	_active_investments.add_theme_constant_override("h_separation", 8)
+	_active_investments.add_theme_constant_override("v_separation", 8)
+	_active_investments.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_active_investments.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	add_child(_active_investments)
+
+	_active_card = PanelContainer.new()
+	_active_card.name = "ActiveInvestmentCard"
+	_active_card.custom_minimum_size = Vector2(520, 0)
+	_active_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_active_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var card_style := StyleBoxFlat.new()
+	card_style.bg_color = Color("#172638")
+	card_style.border_color = Color("#526477")
+	card_style.set_border_width_all(1)
+	card_style.set_corner_radius_all(7)
+	card_style.content_margin_left = 10
+	card_style.content_margin_right = 10
+	card_style.content_margin_top = 4
+	card_style.content_margin_bottom = 4
+	_active_card.add_theme_stylebox_override("panel", card_style)
+	_active_investments.add_child(_active_card)
+
+	var card_content := VBoxContainer.new()
+	card_content.name = "CardContent"
+	card_content.add_theme_constant_override("separation", 3)
+	_active_card.add_child(card_content)
+	var card_header := HBoxContainer.new()
+	card_header.name = "CardHeader"
+	card_header.add_theme_constant_override("separation", 8)
+	card_content.add_child(card_header)
+	var icon := TextureRect.new()
+	icon.name = "InvestmentIcon"
+	icon.texture = INVESTMENT_ICON
+	icon.custom_minimum_size = Vector2(24, 24)
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.tooltip_text = "Inwestycja infrastrukturalna"
+	card_header.add_child(icon)
+	_active_title = Label.new()
+	_active_title.name = "InvestmentTitle"
+	_active_title.theme_type_variation = &"Heading"
+	_active_title.add_theme_font_size_override("font_size", 15)
+	_active_title.add_theme_color_override("font_color", Color("#e8bd61"))
+	_active_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_active_title.clip_text = true
+	card_header.add_child(_active_title)
+	_cancel_order.text = "Anuluj"
+	_cancel_order.tooltip_text = "Anuluj aktywną inwestycję"
+	_cancel_order.custom_minimum_size = Vector2(86, 34)
+	_cancel_order.add_theme_font_size_override("font_size", 12)
+	card_header.add_child(_cancel_order)
+	_progress.name = "ActiveInvestmentDetails"
+	_progress.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_progress.add_theme_font_size_override("font_size", 12)
+	card_content.add_child(_progress)
+	_progress_bar.name = "ActiveInvestmentProgress"
+	_progress_bar.custom_minimum_size.y = 12
+	_progress_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_progress_bar.show_percentage = true
+	card_content.add_child(_progress_bar)
 
 
 func set_compact_mode(compact: bool) -> void:
@@ -243,6 +315,8 @@ func refresh() -> void:
 	visible = value != null
 	if value == null:
 		_cancel_order.hide()
+		if _active_investments != null:
+			_active_investments.hide()
 		_quote_title.hide()
 		_quote.hide()
 		return
@@ -257,15 +331,18 @@ func refresh() -> void:
 	_progress.visible = not order.is_empty()
 	_progress_bar.visible = not order.is_empty()
 	_cancel_order.visible = not order.is_empty()
+	if _active_investments != null:
+		_active_investments.visible = not order.is_empty()
 	_quote_title.visible = _compact_mode and order.is_empty() and _form_open
 	_quote.visible = order.is_empty() and _form_open
 	if not order.is_empty():
 		if _compact_mode:
-			_progress.text = "%s · %s zł\nPostęp: %d/%d dni · pozostało %d\nKoniec: %s · infrastruktura %d → %d" % [
-				{"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[order.investment_scale],
-				Formatter.format_population(int(order.cost_pln)), order.completed_days, order.duration_days,
-				order.duration_days - order.completed_days, Formatter.format_date(order.end_date),
-				value, value + order.infrastructure_gain]
+			var scale_name: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[order.investment_scale]
+			_active_title.text = "Infrastruktura · %s · %s zł" % [
+				scale_name, Formatter.format_population(int(order.cost_pln))]
+			_progress.text = "Postęp: %d/%d dni · pozostało %d\nZakończenie: %s · infrastruktura %d → %d" % [
+				order.completed_days, order.duration_days, order.duration_days - order.completed_days,
+				Formatter.format_date(order.end_date), value, value + order.infrastructure_gain]
 		else:
 			_progress.text = "Inwestycja infrastrukturalna\nSkala: %s\nKoszt poniesiony: %s zł\nPostęp: %d/%d dni\nPozostało: %d dni\nPlanowane zakończenie: %s\nEfekt po ukończeniu: %d → %d" % [
 				{"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[order.investment_scale],

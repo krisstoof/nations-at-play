@@ -1769,8 +1769,23 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 		"panel shows the latest completed report and next active build together (history=%s; deadline=%s; due=%s)" % [
 		history.text, deadline.text, ViewModel.format_date(order.end_date)])
 	territory.select_investment_tab()
+	await _settle()
 	_check(active_build_panel._progress.visible and active_build_panel._progress.text.contains("0/30 dni"),
 		"opening the actions tab refreshes a build started while information was selected")
+	var development_tab: ScrollContainer = main.region_management_panel.get_node(
+		"Padding/Content/ManagementTabs/Development")
+	var active_card_rect: Rect2 = active_build_panel._active_card.get_global_rect()
+	var cancel_rect: Rect2 = active_build_panel._cancel_order.get_global_rect()
+	_check(active_build_panel._active_investments is HFlowContainer
+		and active_build_panel._active_investments.get_child_count() == 1
+		and active_card_rect.size.x < development_tab.get_global_rect().size.x
+		and active_card_rect.encloses(cancel_rect)
+		and development_tab.get_global_rect().encloses(active_card_rect)
+		and development_tab.scroll_vertical == 0,
+		"active infrastructure uses a compact investment tile with visible cancellation and no scrolling "
+		+ "(cards=%d card=%s cancel=%s page=%s scroll=%d)" % [
+		active_build_panel._active_investments.get_child_count(), active_card_rect, cancel_rect,
+		development_tab.get_global_rect(), development_tab.scroll_vertical])
 	territory.select_information_tab()
 	var refresh_count_before_steps: int = main.region_info_controller._state_refresh_count
 	engine.step()
@@ -1929,6 +1944,48 @@ func _capture_region_action_bar_150(viewport: SubViewport, main, management_pane
 	await _settle()
 
 
+func _capture_active_investment_cards(viewport: SubViewport, main, region_id: String) -> void:
+	var engine = main.simulation_engine
+	var state_before: Dictionary = engine.export_save_state()
+	var result: Dictionary = engine.execute_command({
+		"type": "start_infrastructure_investment", "region_id": region_id, "scale": "SMALL"})
+	_check(result.success, "start and capture an active infrastructure investment tile")
+	if not result.success:
+		return
+	await _settle()
+	var management_panel = main.region_management_panel
+	var investment = main.region_info_controller._development_panel
+	_check(management_panel.visible and investment._active_investments.visible
+		and investment._cancel_order.is_visible_in_tree(),
+		"active investment opens its tile and exposes cancellation")
+	var previous_size: Vector2i = viewport.size
+	var previous_ui_scale: float = main._user_ui_scale
+	main._user_ui_scale = 1.0
+	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		main._on_main_resized()
+		await _settle()
+		await _await_layout_observation_frame()
+		var path := "res://artifacts/pr-150-bottom-action-bar/active-%dx%d.png" % [resolution.x, resolution.y]
+		var texture: Texture2D = viewport.get_texture()
+		if texture == null:
+			_check(false, "render target is unavailable for active investment tile at %s" % resolution)
+			continue
+		_check(texture.get_image().save_png(path) == OK,
+			"save active investment tile at %s" % resolution)
+		var card_rect: Rect2 = investment._active_card.get_global_rect()
+		var cancel_rect: Rect2 = investment._cancel_order.get_global_rect()
+		_check(card_rect.encloses(cancel_rect),
+			"active investment cancellation remains inside its card at %s" % resolution)
+	viewport.size = previous_size
+	main._user_ui_scale = previous_ui_scale
+	main._on_main_resized()
+	var restore_result: Error = engine.restore_save_state(state_before)
+	_check(restore_result == OK, "restore campaign after capturing active investment tiles")
+	management_panel.refresh_target()
+	await _settle()
+
+
 func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String) -> void:
 	var selection = main.selection_controller.get_selection_state()
 	var territory: RegionInfoPanel = main.region_info_panel
@@ -1979,6 +2036,7 @@ func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String
 		and investment._quote.text == original_quote,
 		"expanded development tab refreshes after another managed region is selected")
 	await _capture_region_action_bar_150(viewport, main, management_panel)
+	await _capture_active_investment_cards(viewport, main, region_id)
 	selection.clear()
 	await _settle()
 	_check(not management_panel.visible, "clearing the selection hides the empty action bar")
