@@ -136,10 +136,11 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 		_clear_selection_details()
 		_set_open(false)
 		return
-	_set_open(_refresh_region_state(current_region_id, refresh_infrastructure))
+	_set_open(_refresh_region_state(current_region_id, refresh_infrastructure, true))
 
 
-func _refresh_region_state(current_region_id: String, refresh_infrastructure := true) -> bool:
+func _refresh_region_state(current_region_id: String, refresh_infrastructure := true,
+		open_management_panel := false) -> bool:
 	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, current_region_id, _reader)
 	if not view_model.is_available:
 		if _management_panel != null and not _preserve_management_panel_target:
@@ -159,6 +160,8 @@ func _refresh_region_state(current_region_id: String, refresh_infrastructure := 
 					_management_panel.set_region(current_region_id, region.name, view_model.can_manage_investment)
 				elif _management_panel.get_region_id() == current_region_id:
 					_management_panel.refresh_target()
+				if open_management_panel and view_model.can_manage_investment:
+					_management_panel.open_for_region(current_region_id, region.name)
 		else:
 			_development_panel.set_region(current_region_id, region.name, refresh_infrastructure)
 	var country_id: String = view_model.country_id
@@ -184,9 +187,13 @@ func _clear_selection_details() -> void:
 
 
 func _on_region_reclicked(region_id: String) -> void:
-	if not _configured or is_open() or region_id != _selection_controller.get_selected_region_id():
+	if not _configured or region_id != _selection_controller.get_selected_region_id():
 		return
-	if _refresh_region_state(region_id, true):
+	if is_open():
+		if _management_panel != null and not _management_panel.visible:
+			_refresh_region_state(region_id, true, true)
+		return
+	if _refresh_region_state(region_id, true, true):
 		_set_open(true)
 
 

@@ -3,6 +3,7 @@ extends VBoxContainer
 signal cancellation_requested(order_id: String)
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
+const INVESTMENT_ICON = preload("res://assets/ui/investment.svg")
 const SCALE_IDS := ["SMALL", "MEDIUM", "LARGE"]
 const SCALE_NAMES := ["Mała", "Średnia", "Duża"]
 
@@ -22,7 +23,9 @@ var _form: Container
 var _scale_group := ButtonGroup.new()
 var _scale_buttons: Array[Button] = []
 var _quote := Label.new()
+var _quote_title := Label.new()
 var _confirm := Button.new()
+var _cancel_form: Button
 var _progress := Label.new()
 var _progress_bar := ProgressBar.new()
 var _cancel_order := Button.new()
@@ -53,6 +56,9 @@ func _ready() -> void:
 	var scale_row := HBoxContainer.new()
 	scale_row.name = "ScaleButtons"
 	scale_row.add_theme_constant_override("separation", 6)
+	if _compact_mode:
+		scale_row.custom_minimum_size.x = 390
+		scale_row.size_flags_stretch_ratio = 1.35
 	for index in SCALE_NAMES.size():
 		var scale_button := Button.new()
 		scale_button.name = ["SmallScaleButton", "MediumScaleButton", "LargeScaleButton"][index]
@@ -61,7 +67,11 @@ func _ready() -> void:
 		scale_button.button_group = _scale_group
 		scale_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if _compact_mode:
-			scale_button.add_theme_font_size_override("font_size", 12)
+			scale_button.custom_minimum_size = Vector2(120, 84)
+			scale_button.icon = INVESTMENT_ICON
+			scale_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			scale_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			scale_button.add_theme_font_size_override("font_size", 14)
 		scale_button.pressed.connect(_on_scale_button_pressed.bind(index))
 		_scale_buttons.append(scale_button)
 		scale_row.add_child(scale_button)
@@ -73,20 +83,37 @@ func _ready() -> void:
 	if _compact_mode:
 		_quote.custom_minimum_size.x = 0
 		_quote.add_theme_font_size_override("font_size", 12)
-	_form.add_child(_quote)
-	_confirm.text = "Zatwierdź"
+	var quote_column := VBoxContainer.new()
+	quote_column.name = "QuoteColumn"
+	quote_column.add_theme_constant_override("separation", 3)
+	quote_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quote_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	quote_column.size_flags_stretch_ratio = 2.4
+	_quote_title.name = "QuoteTitle"
+	_quote_title.theme_type_variation = &"Heading"
+	_quote_title.add_theme_font_size_override("font_size", 16 if _compact_mode else 14)
+	_quote_title.add_theme_color_override("font_color", Color("#e8bd61"))
+	_quote_title.visible = _compact_mode
 	if _compact_mode:
-		_confirm.custom_minimum_size.x = 68
+		quote_column.add_child(_quote_title)
+		quote_column.add_child(_quote)
+		_form.add_child(quote_column)
+	else:
+		_form.add_child(_quote)
+	_confirm.text = "Rozpocznij inwestycję" if _compact_mode else "Zatwierdź"
+	if _compact_mode:
+		_confirm.custom_minimum_size.x = 148
 		_confirm.add_theme_font_size_override("font_size", 12)
 	_confirm.pressed.connect(_submit)
 	_form.add_child(_confirm)
-	var cancel := Button.new()
-	cancel.text = "Anuluj"
+	_cancel_form = Button.new()
+	_cancel_form.name = "CancelInvestmentFormButton"
+	_cancel_form.text = "Anuluj"
 	if _compact_mode:
-		cancel.custom_minimum_size.x = 50
-		cancel.add_theme_font_size_override("font_size", 12)
-	cancel.pressed.connect(func(): _form_open = false; refresh())
-	_form.add_child(cancel)
+		_cancel_form.custom_minimum_size.x = 72
+		_cancel_form.add_theme_font_size_override("font_size", 12)
+	_cancel_form.pressed.connect(func(): _form_open = false; refresh())
+	_form.add_child(_cancel_form)
 	refresh()
 
 
@@ -163,6 +190,21 @@ func close_form() -> bool:
 	return true
 
 
+static func format_money_delta(value: Variant) -> String:
+	if not value is int:
+		return "Brak danych"
+	var formatted := Formatter.format_population(value)
+	if value > 0:
+		formatted = "+" + formatted
+	return formatted + " zł"
+
+
+static func format_daily_delta(value: Variant) -> String:
+	if not value is int:
+		return "Brak danych"
+	return format_money_delta(value) + "/d"
+
+
 func _command() -> Dictionary:
 	return {"type": "start_infrastructure_investment", "region_id": _region_id,
 		"scale": SCALE_IDS[_selected_scale]}
@@ -201,6 +243,8 @@ func refresh() -> void:
 	visible = value != null
 	if value == null:
 		_cancel_order.hide()
+		_quote_title.hide()
+		_quote.hide()
 		return
 	_index.text = "%d / 100" % value
 	_level.value = value
@@ -213,6 +257,8 @@ func refresh() -> void:
 	_progress.visible = not order.is_empty()
 	_progress_bar.visible = not order.is_empty()
 	_cancel_order.visible = not order.is_empty()
+	_quote_title.visible = _compact_mode and order.is_empty() and _form_open
+	_quote.visible = order.is_empty() and _form_open
 	if not order.is_empty():
 		if _compact_mode:
 			_progress.text = "%s · %s zł\nPostęp: %d/%d dni · pozostało %d\nKoniec: %s · infrastruktura %d → %d" % [
@@ -231,49 +277,48 @@ func refresh() -> void:
 		var quote: Dictionary = _engine.quote_infrastructure_investment(_command())
 		_confirm.disabled = not quote.available
 		if quote.has("cost_pln"):
+			var scale_name: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[SCALE_IDS[_selected_scale]]
+			var net_funds_delta := format_daily_delta(quote.get("daily_available_funds_delta_pln"))
+			var investment_pool_delta := format_daily_delta(quote.get("investment_delta_pln"))
 			if _compact_mode:
-				_quote.text = "Skala: %s · Koszt: %s zł\nCzas: %d dni · Zakończenie: %s · %d → %d" % [
-					{"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[SCALE_IDS[_selected_scale]],
-					Formatter.format_population(quote.cost_pln), quote.duration_days,
-					Formatter.format_date(quote.end_date), quote.current_index, quote.predicted_index]
-				var compact_daily_delta: int = int(quote.get("daily_available_funds_delta_pln", 0))
-				var compact_formatted_delta := Formatter.format_population(compact_daily_delta)
-				if compact_daily_delta > 0:
-					compact_formatted_delta = "+" + compact_formatted_delta
-				_quote.tooltip_text = "Budżet: %s zł · saldo po zleceniu: %s zł\nDodatkowe utrzymanie publiczne: %s zł/d\nZmiana netto środków: %s zł/d" % [
+				_quote_title.text = "%s inwestycja · Koszt: %s zł" % [
+					scale_name, Formatter.format_population(quote.cost_pln)]
+				var production_delta := format_daily_delta(quote.get("production_delta_pln"))
+				var tax_delta := format_daily_delta(quote.get("tax_delta_pln"))
+				_quote.text = "Czas: %d dni · Zakończenie: %s · Infrastruktura: %d → %d\nProdukcja: %s · podatki: %s\nZmiana netto środków: %s\nZmiana wpływu do puli inwestycyjnej: %s" % [
+					quote.duration_days, Formatter.format_date(quote.end_date),
+					quote.current_index, quote.predicted_index, production_delta,
+					tax_delta, net_funds_delta, investment_pool_delta]
+				_quote.tooltip_text = "Budżet: %s zł · saldo po zleceniu: %s zł\nDodatkowe utrzymanie publiczne: %s\nZmiana netto środków: %s\nZmiana wpływu do puli inwestycyjnej: %s" % [
 					Formatter.format_population(quote.budget_pln),
 					Formatter.format_population(quote.balance_after_pln),
-					Formatter.format_population(int(quote.get("daily_maintenance_delta_pln", 0))),
-					compact_formatted_delta]
-				if quote.has("production_delta_pln"):
-					_quote.text += "\nProdukcja +%s zł/d · podatki +%s zł/d" % [
-						Formatter.format_population(quote.production_delta_pln),
-						Formatter.format_population(quote.tax_delta_pln)]
+					format_daily_delta(quote.get("daily_maintenance_delta_pln")),
+					net_funds_delta, investment_pool_delta]
+				if quote.get("economy_forecast_available", quote.has("production_delta_pln")):
 					_quote.tooltip_text += "\nPrognoza przy stałej populacji i pozostałych warunkach gospodarczych."
 				else:
-					_quote.text += "\nZmiana netto środków: brak danych przy nieznanej populacji."
+					_quote.tooltip_text += "\nPrognoza niedostępna przy nieznanej populacji lub niekompletnych danych gospodarczych."
 			else:
+				_quote_title.text = ""
 				_quote.text = "%s\nKoszt: %s zł\nCzas: %d dni\nZakończenie: %s\nInfrastruktura: %d → %d\nBudżet: %s zł\nSaldo: %s zł" % [
 					_region_name, Formatter.format_population(quote.cost_pln), quote.duration_days,
 					Formatter.format_date(quote.end_date), quote.current_index, quote.predicted_index,
 					Formatter.format_population(quote.budget_pln), Formatter.format_population(quote.balance_after_pln)]
 				if quote.has("production_delta_pln"):
-					_quote.text += "\nPrognoza dzienna (przy stałej populacji):\nProdukcja +%s zł · Podatki +%s zł\nNa inwestycje +%s zł" % [
-						Formatter.format_population(quote.production_delta_pln),
-						Formatter.format_population(quote.tax_delta_pln),
-						Formatter.format_population(quote.investment_delta_pln)]
-					_quote.text += "\nDodatkowe utrzymanie publiczne: %s zł/dzień" % \
-						Formatter.format_population(int(quote.get("daily_maintenance_delta_pln", 0)))
-					var daily_funds_delta: int = int(quote.daily_available_funds_delta_pln)
-					var formatted_delta := Formatter.format_population(daily_funds_delta)
-					if daily_funds_delta > 0:
-						formatted_delta = "+" + formatted_delta
-					_quote.text += "\nZmiana netto środków: %s zł/dzień" % formatted_delta
+					_quote.text += "\nPrognoza dzienna (przy stałej populacji):\nProdukcja: %s · podatki: %s\nNa inwestycje: %s\nDodatkowe utrzymanie publiczne: %s\nZmiana netto środków: %s" % [
+						format_money_delta(quote.get("production_delta_pln")),
+						format_money_delta(quote.get("tax_delta_pln")),
+						format_money_delta(quote.get("investment_delta_pln")),
+						format_money_delta(quote.get("daily_maintenance_delta_pln")),
+						format_money_delta(quote.get("daily_available_funds_delta_pln"))]
 					_quote.tooltip_text = "Prognoza zakłada niezmienioną populację i pozostałe warunki gospodarcze."
 				else:
-					_quote.text += "\nDodatkowe utrzymanie publiczne: %s zł/dzień\nZmiana netto środków: brak danych przy nieznanej populacji." % \
-					Formatter.format_population(int(quote.get("daily_maintenance_delta_pln", 0)))
+					_quote.text += "\nDodatkowe utrzymanie publiczne: %s\nZmiana netto środków: %s\nZmiana wpływu do puli inwestycyjnej: %s" % [
+						format_money_delta(quote.get("daily_maintenance_delta_pln")),
+						format_money_delta(quote.get("daily_available_funds_delta_pln")),
+						format_money_delta(quote.get("investment_delta_pln"))]
 		else:
+			_quote_title.text = "Wycena niedostępna" if _compact_mode else ""
 			_quote.text = _region_name
 		if not quote.available:
 			_quote.text += "\nInwestycja niedostępna: " + _reason(quote.reason)

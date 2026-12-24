@@ -103,6 +103,10 @@ func _run() -> void:
 		return
 	selection.select(region_id)
 	await _settle()
+	_check(main.region_management_panel.visible
+		and main.region_management_panel.get_region_id() == region_id
+		and main.region_info_controller._development_panel._form.visible,
+		"selecting a managed region opens its development panel and investment choices")
 	var ui_layers: Array[CanvasItem] = [territory, main.region_management_panel, selector, top,
 		scale_overlay, main.status, main._event_journal_panel,
 		main._monthly_country_report_panel, main._active_investment_panel,
@@ -114,6 +118,9 @@ func _run() -> void:
 		"map legend renders above the selected-region outline")
 	_check(territory.is_visible_in_tree() and outline.visible and selection.get_selected_region_id() == region_id,
 		"region panel opens with the selected outline still visible on the exposed map")
+	_check(main.region_management_panel.visible
+		and main.region_management_panel.get_region_id() == region_id,
+		"managed-region selection opens the contextual bottom panel automatically")
 	_check(top.is_visible_in_tree() and scale_overlay.is_visible_in_tree(),
 		"top bar and zoom ruler are visible over the selected map")
 	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().is_empty(),
@@ -343,9 +350,19 @@ func _run() -> void:
 		and investment._form.visible,
 		"region management panel registers its implemented development tab and quote")
 	_check(investment._form.visible and not investment._confirm.disabled, "investment quote available")
+	var selected_quote: Dictionary = main.simulation_engine.quote_infrastructure_investment(investment._command())
+	_check(investment._quote.text.contains("Zmiana netto środków: "
+			+ InfrastructurePanel.format_daily_delta(selected_quote.get("daily_available_funds_delta_pln")))
+		and investment._quote.text.contains("Zmiana wpływu do puli inwestycyjnej: "
+			+ InfrastructurePanel.format_daily_delta(selected_quote.get("investment_delta_pln"))),
+		"investment quote visibly distinguishes net funds change and investment-pool impact")
 	_check(investment._quote.tooltip_text.contains("Dodatkowe utrzymanie publiczne:")
 		and investment._quote.tooltip_text.contains("Zmiana netto środków:"),
 		"investment quote keeps public upkeep and projected net funds available in its details")
+	_check(InfrastructurePanel.format_daily_delta(null) == "Brak danych"
+		and InfrastructurePanel.format_daily_delta(0) == "0 zł/d"
+		and InfrastructurePanel.format_daily_delta(12_000) == "+12 000 zł/d",
+		"missing investment forecast values stay distinct from a measured zero")
 	if real:
 		var previous_action_quote: String = investment._quote.text
 		selection.select(other_id)
@@ -750,8 +767,10 @@ func _test_management_panel_position_stability(viewport: SubViewport, main, regi
 	var initial_viewport_size := viewport.size
 	var initial_ui_scale: float = main._user_ui_scale
 	var region = main.simulation_engine._catalog.get_region(region_id)
+	management_panel.close_panel()
+	await _settle()
 	_check(region != null and not management_panel.visible,
-		"investment action window is closed before its first campaign opening")
+		"investment action panel can be closed before its layout checks")
 	if region == null:
 		return
 
@@ -878,7 +897,14 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 		and investment._scale_buttons[1].text == "Średnia"
 		and investment._scale_buttons[2].text == "Duża",
 		"investment scale picker has three labeled buttons")
-	_check(investment._quote.text.contains("Koszt:") and investment._quote.text.contains("Zakończenie:"),
+	var investment_tiles_are_prominent := true
+	for scale_button: Button in investment._scale_buttons:
+		investment_tiles_are_prominent = investment_tiles_are_prominent \
+			and scale_button.custom_minimum_size.x >= 120.0 \
+			and scale_button.custom_minimum_size.y >= 84.0 and scale_button.icon != null
+	_check(investment_tiles_are_prominent,
+		"investment scales use large icon tiles")
+	_check(investment._quote_title.text.contains("Koszt:") and investment._quote.text.contains("Zakończenie:"),
 		"opened form shows the selected region quote, cost and deadline")
 	_check(investment._reason("insufficient_funds").contains("środków")
 		and investment._reason("investment_in_progress").contains("trwa już")
@@ -932,7 +958,7 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	medium_button.pressed.connect(func(): actual_clicks.append("medium"))
 	_push_click(viewport, medium_button.get_global_rect().get_center())
 	await _settle()
-	_check(investment._quote.text.contains("Koszt:") and not investment._confirm.disabled,
+	_check(investment._quote_title.text.contains("Koszt:") and not investment._confirm.disabled,
 		"second physical mouse click chooses a scale and refreshes the quote")
 	investment._confirm.pressed.connect(func(): actual_clicks.append("confirm"))
 	_push_click(viewport, investment._confirm.get_global_rect().get_center())
@@ -1077,6 +1103,8 @@ func _test_parallel_investment_refresh(main, selection, first: String, second: S
 
 func _verify_legend_scroll(viewport: SubViewport, main: Control) -> void:
 	var previous_size := viewport.size
+	main.region_management_panel.close_panel()
+	await _settle()
 	viewport.size = Vector2i(1280, 400)
 	main.map_mode_controller.set_mode(Modes.Mode.POPULATION)
 	main.map_mode_selector.set_collapsed(false)
@@ -1630,6 +1658,15 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	var paused_zoom: float = main.camera.camera_state.zoom
 	main._input(escape)
 	await _settle()
+	_check(not main.region_info_controller._development_panel.is_form_open()
+		and main.region_management_panel.visible and main.region_info_controller.is_open(),
+		"Escape closes the investment form while retaining the selected-region context")
+	main._input(escape)
+	await _settle()
+	_check(not main.region_management_panel.visible and main.region_info_controller.is_open(),
+		"Escape closes the bottom management panel before region details")
+	main._input(escape)
+	await _settle()
 	_check(selection.get_selected_region_id() == region_id and outline_is_visible(main),
 		"Escape keeps the selected-region outline visible after closing the panel")
 	_check(not main.region_info_controller.is_open() and clock.is_paused()
@@ -1652,6 +1689,10 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	var running_zoom: float = main.camera.camera_state.zoom
 	main._input(escape)
 	await _settle()
+	main._input(escape)
+	await _settle()
+	main._input(escape)
+	await _settle()
 	_check(not main.region_info_controller.is_open() and not clock.is_paused()
 		and main.simulation_engine.get_current_date() == running_date and top._pause.text.contains("Wstrzymaj")
 		and top._speed_label.text.begins_with("Tempo"),
@@ -1668,6 +1709,10 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	var focus_loss_date: String = main.simulation_engine.get_current_date()
 	_check(clock.is_paused() and top._pause.text.contains("Wzn")
 		and top._speed_label.text.begins_with("Pauza"), "focus loss pauses the clock and shows the resume state")
+	main._input(escape)
+	await _settle()
+	main._input(escape)
+	await _settle()
 	main._input(escape)
 	await _settle()
 	_check(not main.region_info_controller.is_open() and clock.is_paused()
@@ -1889,14 +1934,14 @@ func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String
 	var territory: RegionInfoPanel = main.region_info_panel
 	selection.select(region_id)
 	await _settle()
-	territory.select_investment_tab()
-	await _settle()
 	var management_panel = main.region_management_panel
 	var investment = main.region_info_controller._development_panel
-	_check(management_panel.visible and investment._form.visible and not investment._confirm.disabled,
-		"selected region opens an available bottom action quote")
+	_check(management_panel.visible and investment._form.visible and not investment._confirm.disabled
+		and management_panel.get_region_id() == region_id,
+		"selecting a managed region automatically opens its available bottom action quote")
 	var original_quote: String = investment._quote.text
 	var other_id := "PL-ADM1-04"
+	management_panel.close_panel()
 	selection.select(other_id)
 	await _settle()
 	var other_region = main.simulation_engine._catalog.get_region(other_id)
@@ -1912,14 +1957,17 @@ func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String
 	await _settle()
 	_check(management_panel.visible and management_panel.get_region_id() == region_id
 		and investment._form.visible and investment._quote.text == original_quote,
-		"returning to the previous selection refreshes its quote")
+		"changing back to a managed region automatically reopens its current quote")
 	management_panel.set_collapsed(true)
 	await _settle()
 	selection.select(other_id)
 	await _settle()
-	_check(management_panel.is_collapsed() and management_panel.get_region_id() == other_id
+	_check(not management_panel.is_collapsed() and management_panel._management_tabs.visible
+		and management_panel.get_region_id() == other_id and investment._form.visible
 		and management_panel._region_label.text.contains(other_region.name),
-		"collapsed region management panel still follows the selected region")
+		"selecting another managed region opens the current investment choices")
+	management_panel.set_collapsed(true)
+	await _settle()
 	territory.select_investment_tab()
 	await _settle()
 	_check(not management_panel.is_collapsed() and management_panel._management_tabs.visible
@@ -1929,7 +1977,7 @@ func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String
 	await _settle()
 	_check(management_panel.get_region_id() == region_id and investment._form.visible
 		and investment._quote.text == original_quote,
-		"expanded development tab refreshes after another region is selected")
+		"expanded development tab refreshes after another managed region is selected")
 	await _capture_region_action_bar_150(viewport, main, management_panel)
 	selection.clear()
 	await _settle()

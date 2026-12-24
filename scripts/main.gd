@@ -848,8 +848,8 @@ func _layout_management_panel() -> void:
 	var top_edge: float = _main_local_rect($TopBar).end.y + margin
 	var bottom_edge := size.y
 	var max_height := maxf(0.0, bottom_edge - top_edge)
-	var target_height := 92.0 if region_management_panel.is_collapsed() else 192.0
-	var minimum_height := 80.0 if region_management_panel.is_collapsed() else 172.0
+	var target_height := 92.0 if region_management_panel.is_collapsed() else 224.0
+	var minimum_height := 80.0 if region_management_panel.is_collapsed() else 204.0
 	var height := minf(target_height, max_height / factor)
 	var minimum_size := Vector2(minf(360.0, width), minf(minimum_height, height))
 	if region_management_panel.custom_minimum_size != minimum_size:
@@ -889,12 +889,10 @@ func _update_region_info_panel_bottom_inset() -> void:
 	var top: float = _main_local_rect($TopBar).end.y
 	var bottom := 0.0
 	if region_management_panel != null and region_management_panel.visible:
-		var panel_height := 92.0 if region_management_panel.is_collapsed() else 192.0
+		var panel_height := 92.0 if region_management_panel.is_collapsed() else 224.0
 		bottom = ceilf(panel_height * _ui_scale_factor())
 	var available_height := maxf(0.0, size.y - top - bottom) / _ui_scale_factor()
 	region_info_panel.offset_bottom = top + available_height - size.y
-
-
 func _position_scale_overlay() -> void:
 	if not is_instance_valid(map_mode_selector) or not has_node("MapScaleOverlay"):
 		return
