@@ -777,27 +777,52 @@ func _test_management_panel_position_stability(viewport: SubViewport, main, regi
 			await _await_layout_observation_frame()
 			_check(first_display_rect.is_equal_approx(management_panel.get_global_rect()),
 				"action window does not jump after display at %s, UI scale %.1f" % [resolution, ui_scale])
-			_check(viewport.get_visible_rect().encloses(first_display_rect),
-				"first action window position is on screen at %s, UI scale %.1f" % [resolution, ui_scale])
-			for obstacle: Control in [main.get_node("TopBar"), main.map_mode_selector,
-				main.region_info_panel, main.get_node("MapScaleOverlay")]:
+			var viewport_rect := viewport.get_visible_rect()
+			_check(first_display_rect.position.x >= viewport_rect.position.x - 0.1
+				and first_display_rect.position.y >= viewport_rect.position.y - 0.1
+				and viewport_rect.end.x - first_display_rect.end.x >= -0.1
+				and viewport_rect.end.y - first_display_rect.end.y >= -0.1,
+				"first action window position is on screen at %s, UI scale %.1f (panel=%s viewport=%s)" % [
+					resolution, ui_scale, first_display_rect, viewport_rect])
+			for obstacle: Control in [main.get_node("TopBar"), main.get_node("MapScaleOverlay")]:
 				if obstacle.is_visible_in_tree():
 					_check(not first_display_rect.intersects(obstacle.get_global_rect()),
-						"first action window position avoids %s at %s, UI scale %.1f" % [
-							obstacle.name, resolution, ui_scale])
+						"full-width region panel avoids %s at %s, UI scale %.1f (panel=%s obstacle=%s)" % [
+							obstacle.name, resolution, ui_scale, first_display_rect, obstacle.get_global_rect()])
+			_check(is_equal_approx(first_display_rect.position.x, 0.0)
+				and float(resolution.x) - first_display_rect.end.x < 1.5,
+				"region panel fills viewport width at %s, UI scale %.1f" % [resolution, ui_scale])
+			var side_panel_rect: Rect2 = main.region_info_panel.get_global_rect()
+			_check(main.region_info_panel.visible
+				and side_panel_rect.end.y <= first_display_rect.position.y + 0.1,
+				"side region panel lifts above the full-width panel at %s, UI scale %.1f" % [
+					resolution, ui_scale])
+			for mode in [Modes.Mode.ADMINISTRATIVE, Modes.Mode.POPULATION, Modes.Mode.POPULATION_CHANGE]:
+				var mode_button: Button = main.map_mode_selector.get_mode_button(mode)
+				_check(not first_display_rect.intersects(mode_button.get_global_rect()),
+					"full-width panel leaves map mode %s accessible at %s, UI scale %.1f" % [
+						mode_button.tooltip_text, resolution, ui_scale])
 			var scale_rect: Rect2 = main.get_node("MapScaleOverlay").get_global_rect()
 			_check(scale_rect.end.y <= first_display_rect.position.y - 15.0
-				and is_equal_approx(first_display_rect.end.y, float(resolution.y)),
+				and float(resolution.y) - first_display_rect.end.y >= 0.0
+				and float(resolution.y) - first_display_rect.end.y < 1.0,
 				"region panel stays at the screen bottom below the map scale at %s, UI scale %.1f" % [
 					resolution, ui_scale])
 			var tabs: TabContainer = management_panel.get_node("Padding/Content/ManagementTabs")
 			management_panel.set_collapsed(true)
 			await _await_layout_observation_frame()
 			var collapsed_rect: Rect2 = management_panel.get_global_rect()
+			var collapsed_side_rect: Rect2 = main.region_info_panel.get_global_rect()
 			_check(management_panel.is_collapsed() and not tabs.visible
-				and collapsed_rect.size.y < first_display_rect.size.y,
+				and collapsed_rect.size.y < first_display_rect.size.y
+				and is_equal_approx(collapsed_rect.position.x, 0.0)
+				and float(resolution.x) - collapsed_rect.end.x < 1.5,
 				"region management panel collapses its tabs at %s, UI scale %.1f" % [resolution, ui_scale])
-			_check(is_equal_approx(collapsed_rect.end.y, float(resolution.y)),
+			_check(collapsed_side_rect.end.y <= collapsed_rect.position.y + 0.1,
+				"side region panel follows the collapsed panel height at %s, UI scale %.1f" % [
+					resolution, ui_scale])
+			_check(float(resolution.y) - collapsed_rect.end.y >= 0.0
+				and float(resolution.y) - collapsed_rect.end.y < 1.0,
 				"collapsed region panel remains attached to the screen bottom at %s, UI scale %.1f" % [
 					resolution, ui_scale])
 			management_panel.set_collapsed(false)
@@ -877,7 +902,7 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 		var action_scroll: ScrollContainer = management_panel.get_node("Padding/Content/ManagementTabs/Development")
 		_check(action_scroll.get_global_rect().encloses(investment._confirm.get_global_rect()),
 			"investment confirmation is visible without scrolling at %s" % resolution)
-		for obstacle in [main.get_node("TopBar"), main.map_mode_selector, territory,
+		for obstacle in [main.get_node("TopBar"), main.map_mode_selector,
 			main.status, main.get_node("MapScaleOverlay"), main._event_journal_panel,
 			main._monthly_country_report_panel]:
 			if obstacle.visible:
@@ -914,7 +939,9 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	await _settle()
 	_check(actual_clicks == ["manage", "medium", "confirm"]
 		and engine.get_active_investment(region_id).get("investment_scale", "") == "MEDIUM",
-		"three actual mouse clicks confirm a medium investment for the selected region")
+		"three actual mouse clicks confirm a medium investment for the selected region "
+		+ "(clicks=%s order=%s confirm=%s)" % [actual_clicks,
+			engine.get_active_investment(region_id), investment._confirm.get_global_rect()])
 	_check(selection.get_selected_region_id() == region_id,
 		"quick action confirmation retains the selected region")
 	_check(engine.restore_save_state(state_before) == OK, "quick action fixture restores the original campaign state")
@@ -1849,8 +1876,8 @@ func _capture_region_action_bar_150(viewport: SubViewport, main, management_pane
 		var map_rect := Rect2(Vector2(map_left, map_top),
 			Vector2(maxf(0.0, map_right - map_left), maxf(0.0, resolution.y - map_top)))
 		var overlap := rect.intersection(map_rect)
-		print("ACTION_BAR_LAYOUT variant=bar resolution=%s rect=%s map_overlap_px2=%.0f" % [
-			resolution, rect, overlap.size.x * overlap.size.y])
+		print("ACTION_BAR_LAYOUT variant=bar resolution=%s rect=%s panel_area_px2=%.0f map_overlap_px2=%.0f" % [
+			resolution, rect, rect.size.x * rect.size.y, overlap.size.x * overlap.size.y])
 	viewport.size = previous_size
 	main._user_ui_scale = previous_ui_scale
 	main._on_main_resized()

@@ -100,7 +100,7 @@ func _ready() -> void:
 	$TopBar._finance_panel.visibility_changed.connect(_on_finance_panel_visibility_changed)
 	$MapScaleOverlay.resized.connect(_layout_hud)
 	region_management_panel.visibility_changed.connect(_on_management_panel_visibility_changed)
-	region_management_panel.collapse_changed.connect(_queue_management_panel_layout)
+	region_management_panel.collapse_changed.connect(_on_management_panel_collapse_changed)
 	region_info_panel.resized.connect(_queue_management_panel_layout)
 	map_mode_selector.resized.connect(_on_map_area_resized)
 	map_mode_selector.resized.connect(_queue_management_panel_layout)
@@ -810,7 +810,7 @@ func _layout_hud() -> void:
 	camera.offset_top = top
 	camera.offset_bottom = -bottom
 	region_info_panel.offset_top = top
-	region_info_panel.offset_bottom = top + (size.y - top - bottom) / _ui_scale_factor() - size.y
+	_update_region_info_panel_bottom_inset()
 	map_mode_selector.position.y = top + CAMERA_LAYOUT_MARGIN
 	map_mode_selector.set_available_height(maxf(0.0,
 		(size.y - top - bottom - CAMERA_LAYOUT_MARGIN * 2.0) / _ui_scale_factor()))
@@ -843,13 +843,8 @@ func _layout_management_panel() -> void:
 			or map_mode_selector == null or not is_inside_tree():
 		return
 	var margin := 16.0
-	var left_edge := _main_local_rect(map_mode_selector).end.x + margin
-	var right_edge := size.x - margin
-	if region_info_controller != null and region_info_controller.is_open():
-		right_edge = minf(right_edge, _main_local_rect(region_info_panel).position.x - margin)
-	var available_width := maxf(0.0, right_edge - left_edge)
 	var factor := _ui_scale_factor()
-	var width := minf(920.0, available_width / factor)
+	var width := maxf(0.0, floorf(size.x / factor))
 	var top_edge: float = _main_local_rect($TopBar).end.y + margin
 	var bottom_edge := size.y
 	var max_height := maxf(0.0, bottom_edge - top_edge)
@@ -861,26 +856,43 @@ func _layout_management_panel() -> void:
 		region_management_panel.custom_minimum_size = minimum_size
 	region_management_panel.size = Vector2(width, height)
 	var actual_size := _main_local_rect(region_management_panel).size
-	var x := left_edge + maxf(0.0, (available_width - actual_size.x) * 0.5)
 	if actual_size.y > max_height:
 		height = max_height / factor
 		minimum_size.y = minf(minimum_height, height)
 		region_management_panel.custom_minimum_size = minimum_size
 		region_management_panel.size = Vector2(width, height)
 		actual_size = _main_local_rect(region_management_panel).size
-		x = left_edge + maxf(0.0, (available_width - actual_size.x) * 0.5)
-	var y := maxf(top_edge, bottom_edge - actual_size.y)
-	region_management_panel.position = Vector2(x, y)
+	var y := floorf(bottom_edge - actual_size.y)
+	region_management_panel.position = Vector2(0.0, y)
+	_update_region_info_panel_bottom_inset()
 	_position_scale_overlay()
 	_queue_investment_notice_layout()
 	_refresh_labels_after_layout()
 
 
 func _on_management_panel_visibility_changed() -> void:
+	_update_region_info_panel_bottom_inset()
 	_position_scale_overlay()
 	_queue_management_panel_layout()
 	_queue_investment_notice_layout()
 	_refresh_labels_after_layout()
+
+
+func _on_management_panel_collapse_changed() -> void:
+	_update_region_info_panel_bottom_inset()
+	_queue_management_panel_layout()
+
+
+func _update_region_info_panel_bottom_inset() -> void:
+	if region_info_panel == null:
+		return
+	var top: float = _main_local_rect($TopBar).end.y
+	var bottom := 0.0
+	if region_management_panel != null and region_management_panel.visible:
+		var panel_height := 92.0 if region_management_panel.is_collapsed() else 192.0
+		bottom = ceilf(panel_height * _ui_scale_factor())
+	var available_height := maxf(0.0, size.y - top - bottom) / _ui_scale_factor()
+	region_info_panel.offset_bottom = top + available_height - size.y
 
 
 func _position_scale_overlay() -> void:
@@ -899,6 +911,7 @@ func _position_scale_overlay() -> void:
 func _on_panel_open_changed(is_open: bool) -> void:
 	_apply_panel_layout(is_open, false,
 		_suppress_selection_reveal or _preserve_camera_for_region_comparison)
+	_update_region_info_panel_bottom_inset()
 	if not is_open:
 		_preserve_camera_for_region_comparison = false
 	_queue_management_panel_layout()
