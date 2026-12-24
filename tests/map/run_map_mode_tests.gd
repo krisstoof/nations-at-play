@@ -584,10 +584,10 @@ func main_scene_integration_test() -> void:
 		right_press.pressed = false
 		input_viewport.push_input(right_press, true)
 		await process_frame
-		var unscaled_exclusion: Rect2 = main.get_map_exclusion_rects()[0]
+		var unscaled_exclusion: Rect2 = main.get_camera_exclusion_rects()[0]
 		main.scale = Vector2(1.2, 1.2)
 		await process_frame
-		var scaled_exclusion: Rect2 = main.get_map_exclusion_rects()[0]
+		var scaled_exclusion: Rect2 = main.get_camera_exclusion_rects()[0]
 		check(scaled_exclusion.position.distance_to(unscaled_exclusion.position) < 0.02
 			and scaled_exclusion.size.distance_to(unscaled_exclusion.size) < 0.02,
 			"actual selector get_global_rect converts correctly through a scaled parent and offset MapArea")
@@ -602,12 +602,12 @@ func main_scene_integration_test() -> void:
 		main.selection_controller.get_selection_state().select(Fixture.ID)
 		await await_process_frames(3)
 		check(main.region_info_controller.is_open(), "programmatic selection opens the real scene information panel")
-		var local_exclusion: Rect2 = main.get_map_exclusion_rects()[0]
+		var local_exclusion: Rect2 = main.get_camera_exclusion_rects()[0]
 		var target := Vector2(local_exclusion.position.x - 5.0, local_exclusion.position.y + local_exclusion.size.y * 0.5)
 		_place_map_point(main.camera, point, target, 16.0)
-		main.camera.keep_map_point_in_safe_view(point, 40.0, main.get_map_exclusion_rects())
+		main.camera.keep_map_point_in_safe_view(point, 40.0, main.get_camera_exclusion_rects())
 		var clicked_screen: Vector2 = main.camera.map_to_screen(point)
-		var blocked_rect: Rect2 = main.get_map_exclusion_rects()[0].grow(40.0)
+		var blocked_rect: Rect2 = main.get_camera_exclusion_rects()[0].grow(40.0)
 		check(not blocked_rect.has_point(clicked_screen),
 			"safe selected point clears the actual selector rectangle and its safety margin")
 		check(is_equal_approx(camera_state.zoom, 16.0), "panel and left UI reveal preserve 16x zoom")
@@ -619,20 +619,20 @@ func main_scene_integration_test() -> void:
 
 		# Exercise all requested zoom levels against the live UI exclusion.
 		for level in [1.0, 4.0, 8.0, 16.0]:
-			var exclusion: Rect2 = main.get_map_exclusion_rects()[0]
+			var exclusion: Rect2 = main.get_camera_exclusion_rects()[0]
 			var level_point := Vector2(4.0, 2.0) if level == 1.0 else point
 			var intended: Vector2 = Vector2(exclusion.end.x - 1.0, main.camera.size.y * 0.5) \
 				if level > 1.0 else main.camera.map_to_screen(level_point)
 			_place_map_point(main.camera, level_point, intended, level)
 			var position_before_reveal: Vector2 = camera_state.position
-			main.camera.keep_map_point_in_safe_view(level_point, 40.0, main.get_map_exclusion_rects())
+			main.camera.keep_map_point_in_safe_view(level_point, 40.0, main.get_camera_exclusion_rects())
 			var final_screen: Vector2 = main.camera.map_to_screen(level_point)
 			check(is_equal_approx(camera_state.zoom, level), "safe-view API preserves zoom %.0fx" % level)
 			if level == 1.0:
 				check(camera_state.position.is_equal_approx(position_before_reveal),
 					"safe selected point at fit scale does not move the camera")
 			else:
-				check(not main.get_map_exclusion_rects()[0].grow(40.0).has_point(final_screen),
+				check(not main.get_camera_exclusion_rects()[0].grow(40.0).has_point(final_screen),
 					"selected point clears UI bounds at %.0fx when camera limits permit" % level)
 
 		# Toggling the legend back on while the panel remains open re-runs the
@@ -643,7 +643,7 @@ func main_scene_integration_test() -> void:
 		main.map_mode_controller.set_mode(ModeController.Mode.POPULATION)
 		await await_process_frames(6)
 		check(selector.get_global_rect().size.y > hidden_legend_height + 250.0
-			and not main.get_map_exclusion_rects()[0].grow(40.0).has_point(main.camera.map_to_screen(point)),
+			and not main.get_camera_exclusion_rects()[0].grow(40.0).has_point(main.camera.map_to_screen(point)),
 			"opening legend over an active selection expands UI and reveals the point after layout")
 		var population_global_rect: Rect2 = selector.get_global_rect()
 		main.map_mode_controller.set_mode(ModeController.Mode.ADMINISTRATIVE)

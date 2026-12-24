@@ -873,7 +873,7 @@ func _test_actual_display_rendering(flow, main) -> void:
 			# Some fits put the center inside the fixture's hole. Keep the viewport
 			# and zoom under test and use an interior point of a visible region.
 			if expected_region_id.is_empty():
-				var exclusions: Array[Rect2] = main.get_map_exclusion_rects()
+				var exclusions: Array[Rect2] = main.get_camera_exclusion_rects()
 				for region_id: String in main.renderer.get_region_ids():
 					var anchor: Vector2 = main.renderer.get_region(region_id).get_interior_anchor()
 					var point: Vector2 = main.camera.map_to_screen(anchor)

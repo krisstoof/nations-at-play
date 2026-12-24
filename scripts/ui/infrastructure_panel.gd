@@ -3,7 +3,6 @@ extends VBoxContainer
 signal cancellation_requested(order_id: String)
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
-const INVESTMENT_ICON = preload("res://assets/ui/investment.svg")
 const SCALE_IDS := ["SMALL", "MEDIUM", "LARGE"]
 const SCALE_NAMES := ["Mała", "Średnia", "Duża"]
 
@@ -23,7 +22,6 @@ var _form: Container
 var _scale_group := ButtonGroup.new()
 var _scale_buttons: Array[Button] = []
 var _quote := Label.new()
-var _quote_title := Label.new()
 var _confirm := Button.new()
 var _cancel_form: Button
 var _progress := Label.new()
@@ -74,10 +72,11 @@ func _ready() -> void:
 		scale_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if _compact_mode:
 			scale_button.custom_minimum_size = Vector2(120, 84)
-			scale_button.icon = INVESTMENT_ICON
-			scale_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			scale_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-			scale_button.add_theme_font_size_override("font_size", 14)
+			scale_button.text = "+\n%s" % SCALE_NAMES[index]
+			scale_button.tooltip_text = SCALE_NAMES[index]
+			scale_button.add_theme_font_size_override("font_size", 18)
+			scale_button.add_theme_color_override("font_color", Color("#e8bd61"))
+			scale_button.add_theme_color_override("font_hover_color", Color("#f4d98e"))
 		scale_button.pressed.connect(_on_scale_button_pressed.bind(index))
 		_scale_buttons.append(scale_button)
 		scale_row.add_child(scale_button)
@@ -95,13 +94,13 @@ func _ready() -> void:
 	quote_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quote_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	quote_column.size_flags_stretch_ratio = 2.4
-	_quote_title.name = "QuoteTitle"
-	_quote_title.theme_type_variation = &"Heading"
-	_quote_title.add_theme_font_size_override("font_size", 16 if _compact_mode else 14)
-	_quote_title.add_theme_color_override("font_color", Color("#e8bd61"))
-	_quote_title.visible = _compact_mode
 	if _compact_mode:
-		quote_column.add_child(_quote_title)
+		remove_child(_heading)
+		_heading.name = "QuoteTitle"
+		_heading.theme_type_variation = &"Heading"
+		_heading.add_theme_font_size_override("font_size", 16)
+		_heading.add_theme_color_override("font_color", Color("#e8bd61"))
+		quote_column.add_child(_heading)
 		quote_column.add_child(_quote)
 		_form.add_child(quote_column)
 	else:
@@ -157,15 +156,8 @@ func _build_active_investment_tiles() -> void:
 	card_header.name = "CardHeader"
 	card_header.add_theme_constant_override("separation", 8)
 	card_content.add_child(card_header)
-	var icon := TextureRect.new()
-	icon.name = "InvestmentIcon"
-	icon.texture = INVESTMENT_ICON
-	icon.custom_minimum_size = Vector2(24, 24)
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	icon.tooltip_text = "Inwestycja infrastrukturalna"
-	card_header.add_child(icon)
-	_active_title = Label.new()
+	remove_child(_index)
+	_active_title = _index
 	_active_title.name = "InvestmentTitle"
 	_active_title.theme_type_variation = &"Heading"
 	_active_title.add_theme_font_size_override("font_size", 15)
@@ -317,14 +309,19 @@ func refresh() -> void:
 		_cancel_order.hide()
 		if _active_investments != null:
 			_active_investments.hide()
-		_quote_title.hide()
+		_heading.hide()
 		_quote.hide()
 		return
 	_index.text = "%d / 100" % value
 	_level.value = value
 	var order: Dictionary = reader.get_active_investment(_region_id)
-	_heading.visible = not _compact_mode and not _form_open
+	if _compact_mode:
+		_heading.visible = order.is_empty() and _form_open
+	else:
+		_heading.visible = not _form_open
 	_index.visible = not _compact_mode and not _form_open
+	if _active_title != null:
+		_active_title.visible = _compact_mode and not order.is_empty()
 	_level.visible = not _compact_mode and not _form_open
 	_open.visible = order.is_empty() and not _form_open
 	_form.visible = order.is_empty() and _form_open
@@ -333,12 +330,11 @@ func refresh() -> void:
 	_cancel_order.visible = not order.is_empty()
 	if _active_investments != null:
 		_active_investments.visible = not order.is_empty()
-	_quote_title.visible = _compact_mode and order.is_empty() and _form_open
 	_quote.visible = order.is_empty() and _form_open
 	if not order.is_empty():
 		if _compact_mode:
 			var scale_name: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[order.investment_scale]
-			_active_title.text = "Infrastruktura · %s · %s zł" % [
+			_active_title.text = "+ Infrastruktura · %s · %s zł" % [
 				scale_name, Formatter.format_population(int(order.cost_pln))]
 			_progress.text = "Postęp: %d/%d dni · pozostało %d\nZakończenie: %s · infrastruktura %d → %d" % [
 				order.completed_days, order.duration_days, order.duration_days - order.completed_days,
@@ -358,7 +354,7 @@ func refresh() -> void:
 			var net_funds_delta := format_daily_delta(quote.get("daily_available_funds_delta_pln"))
 			var investment_pool_delta := format_daily_delta(quote.get("investment_delta_pln"))
 			if _compact_mode:
-				_quote_title.text = "%s inwestycja · Koszt: %s zł" % [
+				_heading.text = "%s inwestycja · Koszt: %s zł" % [
 					scale_name, Formatter.format_population(quote.cost_pln)]
 				var production_delta := format_daily_delta(quote.get("production_delta_pln"))
 				var tax_delta := format_daily_delta(quote.get("tax_delta_pln"))
@@ -376,7 +372,6 @@ func refresh() -> void:
 				else:
 					_quote.tooltip_text += "\nPrognoza niedostępna przy nieznanej populacji lub niekompletnych danych gospodarczych."
 			else:
-				_quote_title.text = ""
 				_quote.text = "%s\nKoszt: %s zł\nCzas: %d dni\nZakończenie: %s\nInfrastruktura: %d → %d\nBudżet: %s zł\nSaldo: %s zł" % [
 					_region_name, Formatter.format_population(quote.cost_pln), quote.duration_days,
 					Formatter.format_date(quote.end_date), quote.current_index, quote.predicted_index,
@@ -395,7 +390,7 @@ func refresh() -> void:
 						format_money_delta(quote.get("daily_available_funds_delta_pln")),
 						format_money_delta(quote.get("investment_delta_pln"))]
 		else:
-			_quote_title.text = "Wycena niedostępna" if _compact_mode else ""
+			_heading.text = "Wycena niedostępna" if _compact_mode else "INFRASTRUKTURA"
 			_quote.text = _region_name
 		if not quote.available:
 			_quote.text += "\nInwestycja niedostępna: " + _reason(quote.reason)

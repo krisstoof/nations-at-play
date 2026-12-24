@@ -623,7 +623,7 @@ func _schedule_layout_reveal() -> void:
 			and selection_controller.has_selected_map_point():
 		selected_id = selection_controller.get_selected_region_id()
 		selected_point = selection_controller.get_selected_map_point()
-		should_reveal = _is_map_point_visible(selected_point, get_map_exclusion_rects())
+		should_reveal = _is_map_point_visible(selected_point, get_camera_exclusion_rects())
 	_mode_reveal_generation += 1
 	if should_reveal:
 		call_deferred("_reveal_selected_after_mode_layout", selected_id, selected_point,
@@ -631,8 +631,8 @@ func _schedule_layout_reveal() -> void:
 
 
 ## Returns current overlay-control bounds in MapArea-local logical pixels.
-## These can be passed directly to the camera's safe-view API.
-func get_map_exclusion_rects() -> Array[Rect2]:
+## These include the bottom panel for labels and map-change overlays.
+func get_map_exclusion_rects(include_management_panel := true) -> Array[Rect2]:
 	var result: Array[Rect2] = []
 	if camera == null:
 		return result
@@ -652,7 +652,8 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 		var scale_rect := to_map_area * scale_overlay.get_global_transform() * Rect2(Vector2.ZERO, scale_overlay.size)
 		if scale_rect.has_area():
 			result.append(scale_rect)
-	if is_instance_valid(region_management_panel) and region_management_panel.is_visible_in_tree():
+	if include_management_panel and is_instance_valid(region_management_panel) \
+			and region_management_panel.is_visible_in_tree():
 		var action_rect := to_map_area * region_management_panel.get_global_transform() * Rect2(Vector2.ZERO, region_management_panel.size)
 		if action_rect.has_area():
 			result.append(action_rect)
@@ -675,6 +676,11 @@ func get_map_exclusion_rects() -> Array[Rect2]:
 	return result
 
 
+## Camera-safe exclusions leave the fixed bottom HUD over the map without panning to compensate for it.
+func get_camera_exclusion_rects() -> Array[Rect2]:
+	return get_map_exclusion_rects(false)
+
+
 func get_camera_fit_rect() -> Rect2:
 	var right_edge := camera.size.x
 	if region_info_controller != null and region_info_controller.is_open() \
@@ -685,7 +691,7 @@ func get_camera_fit_rect() -> Rect2:
 		if panel_rect.has_area():
 			right_edge = minf(right_edge, panel_rect.position.x)
 	var fit_rect := Rect2(Vector2.ZERO, Vector2(right_edge, camera.size.y))
-	var exclusions := get_map_exclusion_rects()
+	var exclusions := get_camera_exclusion_rects()
 	if not exclusions.is_empty():
 		var left_edge := exclusions[0].end.x
 		if right_edge - left_edge > CAMERA_LAYOUT_MARGIN * 2.0:
@@ -727,9 +733,9 @@ func _reveal_selected_after_mode_layout(selected_id: String, map_point: Vector2,
 			or not selection_controller.get_selected_map_point().is_equal_approx(map_point):
 		return
 	var screen_point := camera.map_to_screen(map_point)
-	for rect in get_map_exclusion_rects():
+	for rect in get_camera_exclusion_rects():
 		if rect.has_point(screen_point):
-			camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN, get_map_exclusion_rects())
+			camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN, get_camera_exclusion_rects())
 			return
 
 
@@ -1319,8 +1325,8 @@ func _center_report_region(region_id: String, generation: int) -> void:
 		camera.restore_view(target - center * state.base_scale * zoom, zoom)
 	else:
 		camera.pan_by(target - camera.map_to_screen(center))
-	if not _is_map_point_visible(anchor, get_map_exclusion_rects()):
-		camera.keep_map_point_in_safe_view(anchor, REGION_SAFE_MARGIN, get_map_exclusion_rects())
+	if not _is_map_point_visible(anchor, get_camera_exclusion_rects()):
+		camera.keep_map_point_in_safe_view(anchor, REGION_SAFE_MARGIN, get_camera_exclusion_rects())
 
 
 func _on_camera_user_interaction() -> void:
@@ -1353,9 +1359,9 @@ func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 	if camera.size.x <= 0.0 or camera.size.y <= 0.0:
 		return
 	if use_click_point and selection_controller.has_selected_map_point():
-		camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN, get_map_exclusion_rects())
+		camera.keep_map_point_in_safe_view(map_point, REGION_SAFE_MARGIN, get_camera_exclusion_rects())
 	else:
-		camera.keep_map_rect_visible(bounds, REGION_SAFE_MARGIN, get_map_exclusion_rects())
+		camera.keep_map_rect_visible(bounds, REGION_SAFE_MARGIN, get_camera_exclusion_rects())
 	_refresh_labels_after_layout()
 
 

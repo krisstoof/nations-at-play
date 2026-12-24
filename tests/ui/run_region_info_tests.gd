@@ -580,7 +580,7 @@ func main_scene_visibility_tests() -> void:
 	await process_frame
 	await process_frame
 	# Position the clicked point in the compact selector's former empty vertical area.
-	camera.camera_state.position = Vector2(200.0, main.get_map_exclusion_rects()[0].end.y + 24.0) \
+	camera.camera_state.position = Vector2(200.0, main.get_camera_exclusion_rects()[0].end.y + 24.0) \
 		- mode_point * camera.get_effective_scale()
 	camera.camera_state._clamp_position()
 	camera._apply_transform()
@@ -593,7 +593,7 @@ func main_scene_visibility_tests() -> void:
 	await process_frame
 	await process_frame
 	check(camera.camera_state.position != position_after_safe_mode_change
-		and camera.map_to_screen(mode_point).x >= main.get_map_exclusion_rects()[0].end.x,
+		and camera.map_to_screen(mode_point).x >= main.get_camera_exclusion_rects()[0].end.x,
 		"new legend minimally reveals a point that was visible before the mode change")
 	camera.user_interaction_started.emit()
 	camera.pan_by(Vector2(-650.0, 0.0))
@@ -658,7 +658,7 @@ func main_scene_visibility_tests() -> void:
 		camera.camera_state.position = Vector2(180.0, 300.0) - mode_point * camera.get_effective_scale()
 		camera.camera_state._clamp_position()
 		camera._apply_transform()
-		check(main._is_map_point_visible(mode_point, main.get_map_exclusion_rects()),
+		check(main._is_map_point_visible(mode_point, main.get_camera_exclusion_rects()),
 			"clicked point is visible before expansion at %sx" % level)
 		var expand_point: Vector2 = main.map_mode_selector._collapse.get_global_rect().get_center()
 		_push_mouse_motion(root, expand_point)
@@ -666,7 +666,7 @@ func main_scene_visibility_tests() -> void:
 		_push_button(root, MOUSE_BUTTON_LEFT, false, expand_point)
 		for frame in 5:
 			await process_frame
-		check(main._is_map_point_visible(mode_point, main.get_map_exclusion_rects()),
+		check(main._is_map_point_visible(mode_point, main.get_camera_exclusion_rects()),
 			"expansion reveals clicked point at %sx" % level)
 		check(is_equal_approx(camera.camera_state.zoom, level),
 			"expansion preserves zoom at %sx" % level)

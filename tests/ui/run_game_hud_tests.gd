@@ -893,18 +893,20 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 		"one quick action opens the investment form without opening a second panel")
 	_check(actual_clicks == ["manage"], "first physical mouse click activated the quick manage button")
 	_check(investment._scale_buttons.size() == 3
-		and investment._scale_buttons[0].text == "Mała"
-		and investment._scale_buttons[1].text == "Średnia"
-		and investment._scale_buttons[2].text == "Duża",
+		and investment._scale_buttons[0].text.ends_with("Mała")
+		and investment._scale_buttons[1].text.ends_with("Średnia")
+		and investment._scale_buttons[2].text.ends_with("Duża"),
 		"investment scale picker has three labeled buttons")
 	var investment_tiles_are_prominent := true
 	for scale_button: Button in investment._scale_buttons:
 		investment_tiles_are_prominent = investment_tiles_are_prominent \
 			and scale_button.custom_minimum_size.x >= 120.0 \
-			and scale_button.custom_minimum_size.y >= 84.0 and scale_button.icon != null
+			and scale_button.custom_minimum_size.y >= 84.0 \
+			and scale_button.text.begins_with("+\n") \
+			and scale_button.tooltip_text == scale_button.text.get_slice("\n", 1)
 	_check(investment_tiles_are_prominent,
 		"investment scales use large icon tiles")
-	_check(investment._quote_title.text.contains("Koszt:") and investment._quote.text.contains("Zakończenie:"),
+	_check(investment._heading.text.contains("Koszt:") and investment._quote.text.contains("Zakończenie:"),
 		"opened form shows the selected region quote, cost and deadline")
 	_check(investment._reason("insufficient_funds").contains("środków")
 		and investment._reason("investment_in_progress").contains("trwa już")
@@ -958,7 +960,7 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	medium_button.pressed.connect(func(): actual_clicks.append("medium"))
 	_push_click(viewport, medium_button.get_global_rect().get_center())
 	await _settle()
-	_check(investment._quote_title.text.contains("Koszt:") and not investment._confirm.disabled,
+	_check(investment._heading.text.contains("Koszt:") and not investment._confirm.disabled,
 		"second physical mouse click chooses a scale and refreshes the quote")
 	investment._confirm.pressed.connect(func(): actual_clicks.append("confirm"))
 	_push_click(viewport, investment._confirm.get_global_rect().get_center())
