@@ -829,7 +829,7 @@ func _test_actual_display_rendering(flow, main) -> void:
 					var hud_occlusions: Array[Rect2] = []
 					for hud_control in [main.get_node("TopBar"), main.map_mode_selector,
 							main.get_node("MapScaleOverlay"), main.region_info_panel,
-							main.status, main.region_action_window, main._event_journal_panel,
+							main.status, main.region_management_panel, main._event_journal_panel,
 							main._monthly_country_report_panel, main._active_investment_panel]:
 						if is_instance_valid(hud_control) and hud_control.is_visible_in_tree():
 							hud_occlusions.append(main._main_local_rect(hud_control))
@@ -961,7 +961,7 @@ func _test_hud_scale_layout(main) -> void:
 	var original_preferences: Dictionary = main._user_preferences.duplicate(true)
 	var original_camera_state = main.camera.get_camera_state()
 	var original_offsets := Vector4(main.offset_left, main.offset_top, main.offset_right, main.offset_bottom)
-	main.region_action_window.show()
+	main.region_management_panel.show()
 	main._event_journal_panel.show()
 	main._monthly_country_report_panel.show()
 	main._active_investment_panel.show()
@@ -969,10 +969,10 @@ func _test_hud_scale_layout(main) -> void:
 		Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
 	var hud_controls: Array[Control] = [main.get_node("TopBar"), main.atlas_overlay,
 		main.map_mode_selector, main.get_node("MapScaleOverlay"), main.region_info_panel,
-		main.region_action_window, main._event_journal_panel,
+		main.region_management_panel, main._event_journal_panel,
 		main._monthly_country_report_panel, main._active_investment_panel]
 	var control_names := ["TopBar", "AtlasOverlay", "MapModeSelector", "MapScaleOverlay",
-		"RegionInfoPanel", "RegionActionWindow", "EventJournalPanel",
+		"RegionInfoPanel", "RegionManagementPanel", "EventJournalPanel",
 		"MonthlyCountryReportPanel", "ActiveInvestmentPanel"]
 	for resolution in resolutions:
 		main.offset_left = 0.0
@@ -988,7 +988,7 @@ func _test_hud_scale_layout(main) -> void:
 			main.map_mode_selector._fit_to_visible_content()
 			main._position_scale_overlay()
 			main._apply_panel_layout(false, false)
-			main._layout_action_window()
+			main._layout_management_panel()
 			var viewport_rect := Rect2(Vector2.ZERO, Vector2(resolution))
 			for index in hud_controls.size():
 				var rect: Rect2 = main._main_local_rect(hud_controls[index])
@@ -1008,7 +1008,7 @@ func _test_hud_scale_layout(main) -> void:
 	main._event_journal_panel.hide()
 	main._monthly_country_report_panel.hide()
 	main._active_investment_panel.hide()
-	main.region_action_window.hide()
+	main.region_management_panel.hide()
 	main.offset_left = original_offsets.x
 	main.offset_top = original_offsets.y
 	main.offset_right = original_offsets.z

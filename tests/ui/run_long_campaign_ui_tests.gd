@@ -278,7 +278,7 @@ func _scroll_to_event(runner, engine) -> bool:
 func _capture_profile(main) -> Dictionary:
 	return {"topbar_finances": main.get_node("TopBar")._finance_refresh_count,
 		"region_refreshes": main.region_info_controller._state_refresh_count,
-		"infrastructure_refreshes": main.region_info_controller._infrastructure_panel._refresh_count,
+		"infrastructure_refreshes": main.region_info_controller._development_panel._refresh_count,
 		"overlay_layouts": main.map_change_overlay._layout_refresh_count,
 		"report_batches": main._report_batch_count,
 		"report_list_rebuilds": main._event_journal_panel._list_rebuild_count,

@@ -41,37 +41,37 @@ func _run() -> void:
 	await process_frame
 	_push_click(viewport, investment_panel.get_row_button(first_order_id).get_global_rect().get_center())
 	await process_frame
-	if main.region_action_window.get_region_id() != ids[0]:
+	if main.region_management_panel.get_region_id() != ids[0]:
 		fail("central row opens the first region's action window"); return
 	main.region_info_controller.queue_refresh_selected_state()
 	await process_frame
-	if main.region_action_window.get_region_id() != ids[0]:
+	if main.region_management_panel.get_region_id() != ids[0]:
 		fail("selected-region refresh preserves the action window target"); return
 	investment_panel.open_panel()
 	await process_frame
 	_push_click(viewport, investment_panel.get_row_button(second_order_id).get_global_rect().get_center())
 	await process_frame
-	if main.region_action_window.get_region_id() != ids[1]:
+	if main.region_management_panel.get_region_id() != ids[1]:
 		fail("central navigation targets a different region"); return
 	var manage_a_button: Button = main.region_info_panel.get_node("Padding/Content/ManageInvestmentButton")
 	if manage_a_button.disabled:
 		fail("region A manage button remains enabled after navigating to region B"); return
 	_push_click(viewport, manage_a_button.get_global_rect().get_center())
 	await process_frame
-	var managed_infrastructure_panel = main.region_action_window.get_infrastructure_panel()
-	if main.region_action_window.get_region_id() != ids[0] or not main.region_action_window.visible \
-			or managed_infrastructure_panel._region_id != ids[0] or not managed_infrastructure_panel._progress.visible:
+	var managed_development_panel = main.region_management_panel.get_development_panel()
+	if main.region_management_panel.get_region_id() != ids[0] or not main.region_management_panel.visible \
+			or managed_development_panel._region_id != ids[0] or not managed_development_panel._progress.visible:
 		fail("transition A to B to Manage A retargets the action window and shows A's active investment "
 			+ "(selected=%s target=%s visible=%s infrastructure_region=%s progress=%s button_rect=%s action_rect=%s)" % [
-			selection.get_selected_region_id(), main.region_action_window.get_region_id(),
-			str(main.region_action_window.visible), managed_infrastructure_panel._region_id,
-			str(managed_infrastructure_panel._progress.visible),
-			str(manage_a_button.get_global_rect()), str(main.region_action_window.get_global_rect())]); return
+			selection.get_selected_region_id(), main.region_management_panel.get_region_id(),
+			str(main.region_management_panel.visible), managed_development_panel._region_id,
+			str(managed_development_panel._progress.visible),
+			str(manage_a_button.get_global_rect()), str(main.region_management_panel.get_global_rect())]); return
 	investment_panel.open_panel()
 	await process_frame
 	_push_click(viewport, investment_panel.get_row_button(first_order_id).get_global_rect().get_center())
 	await process_frame
-	if main.region_action_window.get_region_id() != ids[0]:
+	if main.region_management_panel.get_region_id() != ids[0]:
 		fail("navigation returns the action window to the first region"); return
 	if selection.get_selected_region_id() != ids[0]:
 		fail("navigation between rows preserves map selection"); return
@@ -119,7 +119,7 @@ func _run() -> void:
 	if not restored.success:
 		fail("restore"); return
 	main._restore_view_state(restored.view)
-	if main.region_action_window.get_region_id() != ids[0]:
+	if main.region_management_panel.get_region_id() != ids[0]:
 		fail("campaign load preserves the open action target"); return
 	investment_panel.open_panel()
 	await process_frame

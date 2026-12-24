@@ -235,7 +235,7 @@ func _run() -> void:
 	order_row = panel.get_row_button(order_id)
 	_push_click(viewport, order_row.get_global_rect().get_center())
 	await _settle()
-	_check(main.region_action_window.visible and main.region_action_window.get_region_id() == region_id,
+	_check(main.region_management_panel.visible and main.region_management_panel.get_region_id() == region_id,
 		"row opens the action window for its region")
 	_check(main.selection_controller.get_selected_region_id() == selection_id
 		and main.camera.camera_state.position.is_equal_approx(camera_position)
@@ -249,7 +249,7 @@ func _run() -> void:
 			break
 	main.region_info_controller.queue_refresh_selected_state()
 	await _settle()
-	_check(main.region_action_window.get_region_id() == region_id,
+	_check(main.region_management_panel.get_region_id() == region_id,
 		"refreshing the selected region does not retarget an action window opened from the central list")
 
 	var refresh_count: int = panel.get_refresh_count()
@@ -294,7 +294,7 @@ func _run() -> void:
 	var restored_empty: Dictionary = main._save_service.restore("slot_01", engine, clock, main._save_compatibility)
 	_check(restored_empty.success, "empty campaign reloads")
 	main._restore_view_state(restored_empty.view)
-	_check(main.region_action_window.visible and main.region_action_window.get_region_id() == region_id,
+	_check(main.region_management_panel.visible and main.region_management_panel.get_region_id() == region_id,
 		"loading a campaign with another selection preserves the open action target")
 	_check(panel.get_active_count() == 0 and top._active_investments_button.text == "Inwestycje (0)",
 		"campaign replacement updates the count while leaving closed rows untouched")
@@ -306,7 +306,7 @@ func _run() -> void:
 	var restored_active: Dictionary = main._save_service.restore("slot_02", engine, clock, main._save_compatibility)
 	_check(restored_active.success, "active campaign reloads")
 	main._restore_view_state(restored_active.view)
-	_check(main.region_action_window.get_region_id() == region_id
+	_check(main.region_management_panel.get_region_id() == region_id
 		and main.selection_controller.get_selected_region_id() == other_region_id,
 		"campaign restore preserves the action target independently from the restored selection")
 	panel.open_panel()
@@ -330,13 +330,13 @@ func _run() -> void:
 			await _settle()
 			_push_click(viewport, panel.get_row_button(second_order_id).get_global_rect().get_center())
 			await _settle()
-			_check(main.region_action_window.get_region_id() == second_region_id,
+			_check(main.region_management_panel.get_region_id() == second_region_id,
 				"clicking a row in another region retargets the action window to that investment")
 			panel.open_panel()
 			await _settle()
 			_push_click(viewport, panel.get_row_button(order_id).get_global_rect().get_center())
 			await _settle()
-			_check(main.region_action_window.get_region_id() == region_id,
+			_check(main.region_management_panel.get_region_id() == region_id,
 				"central panel navigation switches back to the first region without stale target data")
 
 	clock.set_paused(false)
@@ -375,8 +375,8 @@ func _run() -> void:
 	var budget_after_start: int = engine.get_investment_budget(country_id)
 	var cancellation_dialog = main._investment_cancellation_confirmation
 	var region_definition = engine._catalog.get_region(region_id)
-	main.region_action_window.set_region(region_id, region_definition.name, true)
-	main.region_action_window.get_infrastructure_panel()._cancel_order.pressed.emit()
+	main.region_management_panel.set_region(region_id, region_definition.name, true)
+	main.region_management_panel.get_development_panel()._cancel_order.pressed.emit()
 	await _settle()
 	_check(cancellation_dialog.visible and cancellation_dialog.get_pending_order_id() == cancellation_order_id,
 		"region action panel opens the same cancellation confirmation")

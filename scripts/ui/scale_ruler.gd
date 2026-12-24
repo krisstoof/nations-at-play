@@ -5,7 +5,7 @@ var _meters_per_pixel := 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(220, 30)
+	custom_minimum_size = Vector2(132, 28)
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 
@@ -17,20 +17,24 @@ func set_view_scale(scale: float, meters_per_map_unit: float) -> void:
 	queue_redraw()
 
 
+func get_distance_description() -> String:
+	if _meters_per_pixel <= 0.0:
+		return "Skala mapy niedostępna"
+	return _format_distance(_nice_distance(100.0 * _meters_per_pixel))
+
+
 func _draw() -> void:
 	if _meters_per_pixel <= 0.0:
 		return
 	var target := 100.0 * _meters_per_pixel
 	var distance := _nice_distance(target)
-	var caption := _format_distance(distance)
 	var color := get_theme_color("font_color", "Secondary")
-	var start := Vector2(78, 15)
-	var end := start + Vector2(distance / _meters_per_pixel, 0)
+	var line_length := distance / _meters_per_pixel
+	var start := Vector2(maxf(6.0, (size.x - line_length) * 0.5), size.y * 0.5)
+	var end := start + Vector2(line_length, 0.0)
 	draw_line(start, end, color, 2.0)
 	for point in [start, (start + end) / 2.0, end]:
 		draw_line(point - Vector2(0, 4), point + Vector2(0, 4), color, 2.0)
-	draw_string(get_theme_default_font(), Vector2(0, 20), caption.replace(".", ","),
-		HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
 
 
 func _nice_distance(meters: float) -> float:

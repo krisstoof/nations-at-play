@@ -1,8 +1,8 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://scripts/ui/region_action_window.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/ui/region_management_panel.gd" id="1"]
 
-[node name="RegionActionWindow" type="PanelContainer"]
+[node name="RegionManagementPanel" type="PanelContainer"]
 visible = false
 layout_mode = 1
 anchors_preset = 0

@@ -19,24 +19,24 @@ var _selection_controller: SelectionController
 var _panel: RegionInfoPanelScript
 var _configured := false
 var _reader
-var _infrastructure_panel
-var _action_window
+var _development_panel
+var _management_panel
 var _state_refresh_count := 0
 var _pending_state_refresh_id := ""
 var _state_refresh_queued := false
-var _preserve_action_window_target := false
+var _preserve_management_panel_target := false
 
 
-func configure_investments(engine, action_window = null) -> void:
-	_action_window = action_window
-	if _action_window != null:
-		_infrastructure_panel = _action_window.get_infrastructure_panel()
-		_action_window.configure(engine)
+func configure_development(engine, management_panel = null) -> void:
+	_management_panel = management_panel
+	if _management_panel != null:
+		_development_panel = _management_panel.get_development_panel()
+		_management_panel.configure(engine)
 		_panel.manage_investment_requested.connect(_on_manage_investment_requested)
 	else:
-		_infrastructure_panel = InfrastructurePanel.new()
-		_panel.get_node("Padding/Content/Sections/SectionList").add_child(_infrastructure_panel)
-		_infrastructure_panel.configure(engine)
+		_development_panel = InfrastructurePanel.new()
+		_panel.get_node("Padding/Content/Sections/SectionList").add_child(_development_panel)
+		_development_panel.configure(engine)
 	engine.investment_started.connect(_on_investment_progressed)
 	engine.investment_progressed.connect(_on_investment_progressed)
 	engine.investment_completed.connect(_on_investment_progressed)
@@ -84,47 +84,47 @@ func get_panel() -> RegionInfoPanelScript:
 func close_panel() -> bool:
 	if not is_open():
 		return false
-	if _action_window != null and _action_window.visible:
-		_action_window.close_window()
-	elif _infrastructure_panel != null:
-		_infrastructure_panel.close_form()
+	if _management_panel != null and _management_panel.visible:
+		_management_panel.close_panel()
+	elif _development_panel != null:
+		_development_panel.close_form()
 	_set_open(false)
 	return true
 
 
 func close_infrastructure_form() -> bool:
-	return _infrastructure_panel.close_form() if _infrastructure_panel != null else false
+	return _development_panel.close_form() if _development_panel != null else false
 
 
-func close_action_window() -> bool:
-	if _action_window == null or not _action_window.visible:
+func close_management_panel() -> bool:
+	if _management_panel == null or not _management_panel.visible:
 		return false
-	_action_window.close_window()
+	_management_panel.close_panel()
 	return true
 
 
-func is_action_window_open() -> bool:
-	return _action_window != null and _action_window.visible
+func is_management_panel_open() -> bool:
+	return _management_panel != null and _management_panel.visible
 
 
-func set_action_window_target_preserved(preserved: bool) -> void:
-	_preserve_action_window_target = preserved
+func set_management_panel_target_preserved(preserved: bool) -> void:
+	_preserve_management_panel_target = preserved
 
 
-func refresh_action_window_after_campaign_restore() -> void:
-	if _action_window == null or not _action_window.visible:
+func refresh_management_panel_after_campaign_restore() -> void:
+	if _management_panel == null or not _management_panel.visible:
 		return
-	var target_region_id: String = _action_window.get_region_id()
+	var target_region_id: String = _management_panel.get_region_id()
 	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, target_region_id, _reader)
 	if not view_model.is_available or not view_model.can_manage_investment:
-		_action_window.close_window()
-		_action_window.set_region("", "", false)
+		_management_panel.close_panel()
+		_management_panel.set_region("", "", false)
 		return
-	_action_window.refresh_target()
+	_management_panel.refresh_target()
 
 
-func get_action_window():
-	return _action_window
+func get_management_panel():
+	return _management_panel
 
 
 func _on_selection_changed(_previous_region_id: String, current_region_id: String,
@@ -142,25 +142,25 @@ func _on_selection_changed(_previous_region_id: String, current_region_id: Strin
 func _refresh_region_state(current_region_id: String, refresh_infrastructure := true) -> bool:
 	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, current_region_id, _reader)
 	if not view_model.is_available:
-		if _action_window != null and not _preserve_action_window_target:
-			_action_window.set_region("", "", false)
+		if _management_panel != null and not _preserve_management_panel_target:
+			_management_panel.set_region("", "", false)
 		_panel.set_view_model(null)
 		return false
 	var region = _catalog.get_region(current_region_id)
 	if region == null:
-		if _action_window != null and not _preserve_action_window_target:
-			_action_window.set_region("", "", false)
-		elif _infrastructure_panel != null:
-			_infrastructure_panel.set_region("", "")
-	elif _infrastructure_panel != null:
-		if _action_window != null:
-			if not _preserve_action_window_target:
+		if _management_panel != null and not _preserve_management_panel_target:
+			_management_panel.set_region("", "", false)
+		elif _development_panel != null:
+			_development_panel.set_region("", "")
+	elif _development_panel != null:
+		if _management_panel != null:
+			if not _preserve_management_panel_target:
 				if refresh_infrastructure:
-					_action_window.set_region(current_region_id, region.name, view_model.can_manage_investment)
-				elif _action_window.get_region_id() == current_region_id:
-					_action_window.refresh_target()
+					_management_panel.set_region(current_region_id, region.name, view_model.can_manage_investment)
+				elif _management_panel.get_region_id() == current_region_id:
+					_management_panel.refresh_target()
 		else:
-			_infrastructure_panel.set_region(current_region_id, region.name, refresh_infrastructure)
+			_development_panel.set_region(current_region_id, region.name, refresh_infrastructure)
 	var country_id: String = view_model.country_id
 	var country_summary := PopulationMode.country_summary(_catalog, country_id, _reader)
 	var area := 0.0
@@ -176,10 +176,10 @@ func _refresh_region_state(current_region_id: String, refresh_infrastructure := 
 
 
 func _clear_selection_details() -> void:
-	if _infrastructure_panel != null and _action_window == null:
-		_infrastructure_panel.set_region("", "")
-	if _action_window != null and not _preserve_action_window_target:
-		_action_window.set_region("", "", false)
+	if _development_panel != null and _management_panel == null:
+		_development_panel.set_region("", "")
+	if _management_panel != null and not _preserve_management_panel_target:
+		_management_panel.set_region("", "", false)
 	_panel.set_view_model(null)
 
 
@@ -257,7 +257,7 @@ func _on_close_requested() -> void:
 
 
 func _on_manage_investment_requested(region_id: String) -> void:
-	if _action_window == null or _selection_controller == null \
+	if _management_panel == null or _selection_controller == null \
 			or _selection_controller.get_selected_region_id() != region_id:
 		return
 	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(_catalog, region_id, _reader)
@@ -266,8 +266,8 @@ func _on_manage_investment_requested(region_id: String) -> void:
 	var region = _catalog.get_region(region_id)
 	if region == null:
 		return
-	_action_window.set_region(region_id, region.name, view_model.can_manage_investment)
-	_action_window.open_for_region(region_id, region.name)
+	_management_panel.set_region(region_id, region.name, view_model.can_manage_investment)
+	_management_panel.open_for_region(region_id, region.name)
 
 
 func _set_open(value: bool) -> void:

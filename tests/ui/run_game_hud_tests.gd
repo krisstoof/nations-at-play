@@ -103,7 +103,7 @@ func _run() -> void:
 		return
 	selection.select(region_id)
 	await _settle()
-	var ui_layers: Array[CanvasItem] = [territory, main.region_action_window, selector, top,
+	var ui_layers: Array[CanvasItem] = [territory, main.region_management_panel, selector, top,
 		scale_overlay, main.status, main._event_journal_panel,
 		main._monthly_country_report_panel, main._active_investment_panel,
 		main._region_comparison_panel]
@@ -118,10 +118,11 @@ func _run() -> void:
 		"top bar and zoom ruler are visible over the selected map")
 	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().is_empty(),
 		"event journal remains available in a campaign with no completed projects")
-	_check(scale_overlay._ruler._meters_per_pixel > 0.0 and not scale_overlay._zoom.text.is_empty(),
-		"map ruler uses the current projection scale and shows the logical zoom")
-	_check(scale_overlay._credits.tooltip_text.contains("TERYT"),
-		"map source attribution remains available on the scale overlay")
+	_check(scale_overlay._ruler._meters_per_pixel > 0.0 and not scale_overlay._zoom.visible
+		and not scale_overlay._credits.visible and is_equal_approx(scale_overlay.modulate.a, 0.5),
+		"map ruler stays text-free and half-transparent while tracking the current projection")
+	_check(scale_overlay._ruler.tooltip_text.contains("TERYT"),
+		"map source attribution remains available in the ruler tooltip")
 	if "--capture" in OS.get_cmdline_user_args():
 		await _capture_outline_layering(viewport, main, region_id)
 	if "--capture-outline-only" in OS.get_cmdline_user_args():
@@ -330,15 +331,17 @@ func _run() -> void:
 			await _verify_window_resize()
 	selection.select(region_id)
 	await _settle()
-	await _test_action_window_position_stability(viewport, main, region_id)
+	await _test_management_panel_position_stability(viewport, main, region_id)
 	await _verify_three_click_investment(viewport, main, territory, region_id)
-	var investment = main.region_info_controller._infrastructure_panel
+	var investment = main.region_info_controller._development_panel
 	investment._scale_buttons[0].pressed.emit()
 	territory.select_investment_tab()
 	_check(investment.visible and investment._index.text == "25 / 100", "investment window shows infrastructure")
-	_check(main.region_action_window.visible and investment.get_parent().name == "ActionDetails"
+	_check(main.region_management_panel.visible and investment.get_parent().name == "DevelopmentContent"
+		and main.region_management_panel._management_tabs.get_tab_count() == 1
+		and main.region_management_panel._management_tabs.get_tab_title(0) == "Rozwój"
 		and investment._form.visible,
-		"quick investment control opens an independent window and its quote")
+		"region management panel registers its implemented development tab and quote")
 	_check(investment._form.visible and not investment._confirm.disabled, "investment quote available")
 	_check(investment._quote.tooltip_text.contains("Dodatkowe utrzymanie publiczne:")
 		and investment._quote.tooltip_text.contains("Zmiana netto środków:"),
@@ -347,24 +350,24 @@ func _run() -> void:
 		var previous_action_quote: String = investment._quote.text
 		selection.select(other_id)
 		var other_region = main.simulation_engine._catalog.get_region(other_id)
-		_check(investment._form.visible and main.region_action_window.get_region_id() == other_id
-			and other_region != null and main.region_action_window._region_label.text.contains(other_region.name)
+		_check(investment._form.visible and main.region_management_panel.get_region_id() == other_id
+			and other_region != null and main.region_management_panel._region_label.text.contains(other_region.name)
 			and investment._quote.text != previous_action_quote,
 			"selection change retargets the open action quote to the new region")
 		_check(main.simulation_engine.get_reader().get_active_investment(region_id).is_empty() and main.simulation_engine.get_reader().get_active_investment(other_id).is_empty(), "selection change starts no investment")
 		selection.select(region_id)
-		_check(investment._form.visible and main.region_action_window.get_region_id() == region_id,
+		_check(investment._form.visible and main.region_management_panel.get_region_id() == region_id,
 			"changing back refreshes the quote for the original region")
 	investment._form.get_child(3).pressed.emit()
 	_check(investment._open.visible and main.simulation_engine.get_reader().get_active_investment(region_id).is_empty(), "cancelling investment does not mutate world")
 	investment._open.pressed.emit()
 	territory.close_requested.emit()
-	_check(not main.region_action_window.visible and not investment._form_open
+	_check(not main.region_management_panel.visible and not investment._form_open
 		and selection.get_selected_region_id() == region_id,
 		"closing the region panel and action form keeps the selected region")
 	selection.select(region_id)
 	territory.select_investment_tab()
-	_check(main.region_action_window.visible and investment._form.visible,
+	_check(main.region_management_panel.visible and investment._form.visible,
 		"the quick action opens a fresh quote after the previous selection was closed")
 	var budget_country := "PL" if real else "T"
 	var expected_balance: int = main.simulation_engine.get_reader().get_investment_budget(budget_country) - 50_000_000
@@ -428,7 +431,7 @@ func _run() -> void:
 	_check(investment._index.text == "27 / 100" and investment._open.visible,
 		"investment completion updates panel (index=%s; action=%s; progress=%s; visible-tree=%s; window=%s)" % [
 		investment._index.text, str(investment._open.visible), str(investment._progress.visible),
-		str(investment.is_visible_in_tree()), str(main.region_action_window.visible)])
+		str(investment.is_visible_in_tree()), str(main.region_management_panel.visible)])
 	investment._open.pressed.emit()
 	main._input(escape)
 	_check(not investment._form.visible and main.region_info_controller.is_open(),
@@ -633,11 +636,11 @@ func _run() -> void:
 	var report_link: Button = _region_detail(territory, "InvestmentReportButton")
 	_check(report_link.visible, "selected region exposes its latest completed report link")
 	territory.select_investment_tab()
-	_check(main.region_action_window.visible, "region action window can open beside its information panel")
+	_check(main.region_management_panel.visible, "region action window can open beside its information panel")
 	report_link.pressed.emit()
 	_check(main._event_journal_panel.visible
 		and main._event_journal_panel._selected_report_id == str(first_report.report_id)
-		and not main.region_action_window.visible,
+		and not main.region_management_panel.visible,
 		"region link opens the matching report and closes the action window to avoid overlap")
 	main._event_journal_panel.close_panel()
 	await _capture_event_journal(viewport, "04-map-region-from-report-1600x900.png")
@@ -682,7 +685,7 @@ func _run() -> void:
 		var notice_rect: Rect2 = main._investment_notice_scroll.get_global_rect()
 		_check(viewport.get_visible_rect().encloses(notice_rect), "notifications fit viewport %s" % resolution)
 		for obstacle in [top, selector, territory, main.status, scale_overlay,
-			main.region_action_window, main._event_journal_panel, main._monthly_country_report_panel]:
+			main.region_management_panel, main._event_journal_panel, main._monthly_country_report_panel]:
 			if obstacle.visible and main._investment_notice_scroll.visible:
 				_check(not notice_rect.intersects(obstacle.get_global_rect()),
 					"notifications avoid overlay %s at %s (notice=%s overlay=%s)" % [
@@ -741,13 +744,13 @@ func _diag(stage: String, main) -> void:
 		main.map_change_overlay._effects.size(), main._event_journal_panel._table.get_child_count()])
 
 
-func _test_action_window_position_stability(viewport: SubViewport, main, region_id: String) -> void:
-	var action_window: RegionActionWindow = main.region_action_window
+func _test_management_panel_position_stability(viewport: SubViewport, main, region_id: String) -> void:
+	var management_panel = main.region_management_panel
 	var selection = main.selection_controller.get_selection_state()
 	var initial_viewport_size := viewport.size
 	var initial_ui_scale: float = main._user_ui_scale
 	var region = main.simulation_engine._catalog.get_region(region_id)
-	_check(region != null and not action_window.visible,
+	_check(region != null and not management_panel.visible,
 		"investment action window is closed before its first campaign opening")
 	if region == null:
 		return
@@ -763,16 +766,16 @@ func _test_action_window_position_stability(viewport: SubViewport, main, region_
 				and _effective_canvas_z(main.region_info_panel) > _effective_canvas_z(main.renderer.get_selection_overlay()),
 				"selected-region outline stays below the region panel at %s with UI scale %.1f" % [
 					resolution, ui_scale])
-			action_window.set_region(region_id, region.name, true)
-			_check(action_window.open_for_region(region_id, region.name),
+			management_panel.set_region(region_id, region.name, true)
+			_check(management_panel.open_for_region(region_id, region.name),
 				"action window opens at %s with UI scale %.1f" % [resolution, ui_scale])
-			_check(_effective_canvas_z(action_window) > _effective_canvas_z(main.renderer.get_selection_overlay()),
+			_check(_effective_canvas_z(management_panel) > _effective_canvas_z(main.renderer.get_selection_overlay()),
 				"action window renders above the selected outline at %s with UI scale %.1f" % [
 					resolution, ui_scale])
 			await _await_layout_observation_frame()
-			var first_display_rect: Rect2 = action_window.get_global_rect()
+			var first_display_rect: Rect2 = management_panel.get_global_rect()
 			await _await_layout_observation_frame()
-			_check(first_display_rect.is_equal_approx(action_window.get_global_rect()),
+			_check(first_display_rect.is_equal_approx(management_panel.get_global_rect()),
 				"action window does not jump after display at %s, UI scale %.1f" % [resolution, ui_scale])
 			_check(viewport.get_visible_rect().encloses(first_display_rect),
 				"first action window position is on screen at %s, UI scale %.1f" % [resolution, ui_scale])
@@ -783,27 +786,44 @@ func _test_action_window_position_stability(viewport: SubViewport, main, region_
 						"first action window position avoids %s at %s, UI scale %.1f" % [
 							obstacle.name, resolution, ui_scale])
 			var scale_rect: Rect2 = main.get_node("MapScaleOverlay").get_global_rect()
-			_check(first_display_rect.end.y <= scale_rect.position.y - 15.0,
-				"action bar leaves a 16 px gap above the map scale at %s, UI scale %.1f" % [resolution, ui_scale])
+			_check(scale_rect.end.y <= first_display_rect.position.y - 15.0
+				and is_equal_approx(first_display_rect.end.y, float(resolution.y)),
+				"region panel stays at the screen bottom below the map scale at %s, UI scale %.1f" % [
+					resolution, ui_scale])
+			var tabs: TabContainer = management_panel.get_node("Padding/Content/ManagementTabs")
+			management_panel.set_collapsed(true)
+			await _await_layout_observation_frame()
+			var collapsed_rect: Rect2 = management_panel.get_global_rect()
+			_check(management_panel.is_collapsed() and not tabs.visible
+				and collapsed_rect.size.y < first_display_rect.size.y,
+				"region management panel collapses its tabs at %s, UI scale %.1f" % [resolution, ui_scale])
+			_check(is_equal_approx(collapsed_rect.end.y, float(resolution.y)),
+				"collapsed region panel remains attached to the screen bottom at %s, UI scale %.1f" % [
+					resolution, ui_scale])
+			management_panel.set_collapsed(false)
+			await _await_layout_observation_frame()
+			_check(first_display_rect.is_equal_approx(management_panel.get_global_rect()),
+				"expanding the region panel restores its anchored layout at %s, UI scale %.1f" % [
+					resolution, ui_scale])
 
 			for reopen_index in 10:
-				action_window.close_window()
+				management_panel.close_panel()
 				selection.select(region_id)
 				await _settle()
-				action_window.set_region(region_id, region.name, true)
-				_check(action_window.open_for_region(region_id, region.name),
+				management_panel.set_region(region_id, region.name, true)
+				_check(management_panel.open_for_region(region_id, region.name),
 					"action window reopens cycle %d at %s, UI scale %.1f" % [
 						reopen_index + 1, resolution, ui_scale])
 				await _await_layout_observation_frame()
-				var reopen_rect: Rect2 = action_window.get_global_rect()
+				var reopen_rect: Rect2 = management_panel.get_global_rect()
 				_check(first_display_rect.is_equal_approx(reopen_rect),
 					"action window position matches first opening after cycle %d at %s, UI scale %.1f" % [
 						reopen_index + 1, resolution, ui_scale])
 				await _await_layout_observation_frame()
-				_check(reopen_rect.is_equal_approx(action_window.get_global_rect()),
+				_check(reopen_rect.is_equal_approx(management_panel.get_global_rect()),
 					"action window position stays stable after reopen %d at %s, UI scale %.1f" % [
 						reopen_index + 1, resolution, ui_scale])
-		action_window.close_window()
+		management_panel.close_panel()
 		selection.select(region_id)
 		await _settle()
 
@@ -823,9 +843,9 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	territory._manage_button.pressed.connect(func(): actual_clicks.append("manage"))
 	_push_click(viewport, territory._manage_button.get_global_rect().get_center())
 	await _settle()
-	var action_window = main.region_action_window
-	var investment = main.region_info_controller._infrastructure_panel
-	_check(action_window.visible and investment._form.visible,
+	var management_panel = main.region_management_panel
+	var investment = main.region_info_controller._development_panel
+	_check(management_panel.visible and investment._form.visible,
 		"one quick action opens the investment form without opening a second panel")
 	_check(actual_clicks == ["manage"], "first physical mouse click activated the quick manage button")
 	_check(investment._scale_buttons.size() == 3
@@ -844,17 +864,17 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 		and is_equal_approx(main.camera.camera_state.zoom, camera_zoom),
 		"opening the bottom action bar preserves camera position and zoom")
 	if "--capture-150" in OS.get_cmdline_user_args():
-		await _capture_region_action_bar_150(viewport, main, action_window)
+		await _capture_region_action_bar_150(viewport, main, management_panel)
 	if "--capture" in OS.get_cmdline_user_args() or "--capture-118" in OS.get_cmdline_user_args():
 		await _capture_investment_quote(viewport, main)
 	var previous_size: Vector2i = viewport.size
 	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		viewport.size = resolution
 		await _settle()
-		var action_rect: Rect2 = action_window.get_global_rect()
+		var action_rect: Rect2 = management_panel.get_global_rect()
 		_check(viewport.get_visible_rect().encloses(action_rect),
 			"action window fits the viewport at %s" % resolution)
-		var action_scroll: ScrollContainer = action_window.get_node("Padding/Content/ActionDetailsScroll")
+		var action_scroll: ScrollContainer = management_panel.get_node("Padding/Content/ManagementTabs/Development")
 		_check(action_scroll.get_global_rect().encloses(investment._confirm.get_global_rect()),
 			"investment confirmation is visible without scrolling at %s" % resolution)
 		for obstacle in [main.get_node("TopBar"), main.map_mode_selector, territory,
@@ -867,7 +887,7 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	for collapsed in [true, false]:
 		main.map_mode_selector.set_collapsed(collapsed)
 		await _settle()
-		var resized_action_rect: Rect2 = action_window.get_global_rect()
+		var resized_action_rect: Rect2 = management_panel.get_global_rect()
 		_check(viewport.get_visible_rect().encloses(resized_action_rect)
 			and not resized_action_rect.intersects(main.map_mode_selector.get_global_rect()),
 			"action window follows selector resize (collapsed=%s)" % collapsed)
@@ -880,7 +900,7 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	var zoom_before_map_zoom: float = main.camera.camera_state.zoom
 	main.camera.zoom_at(main.camera.size * 0.5, 1.5)
 	main.camera._process(1.0)
-	_check(action_window.visible and selection.get_selected_region_id() == region_id
+	_check(management_panel.visible and selection.get_selected_region_id() == region_id
 		and clock.is_paused() and not is_equal_approx(main.camera.camera_state.zoom, zoom_before_map_zoom),
 		"action form remains open through map zoom while the clock stays paused")
 	var medium_button: Button = investment._scale_buttons[1]
@@ -905,20 +925,20 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 		var other_region := active_regions[1] if active_regions[0] == region_id else active_regions[0]
 		main.selection_controller.get_selection_state().select(other_region)
 		await _settle()
-		_check(action_window.get_region_id() == other_region and investment._form_open
+		_check(management_panel.get_region_id() == other_region and investment._form_open
 			and investment._form.visible,
 			"changing the selected region retargets the open bar and refreshes its quote")
 		main.selection_controller.get_selection_state().select(region_id)
 		await _settle()
-		_check(action_window.get_region_id() == region_id and investment._form_open
+		_check(management_panel.get_region_id() == region_id and investment._form_open
 			and investment._form.visible,
 			"returning to the previous region refreshes the same action bar target")
-	var close_button: Button = action_window.get_node("Padding/Content/Header/CloseButton")
+	var close_button: Button = management_panel.get_node("Padding/Content/Header/CloseButton")
 	var camera_after_restore: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var zoom_after_restore: float = main.camera.camera_state.zoom
 	_push_click(viewport, close_button.get_global_rect().get_center())
 	await _settle()
-	_check(not action_window.visible and selection.get_selected_region_id() == region_id
+	_check(not management_panel.visible and selection.get_selected_region_id() == region_id
 		and main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_after_restore)
 		and is_equal_approx(main.camera.camera_state.zoom, zoom_after_restore),
 		"window close leaves selection and camera unchanged")
@@ -926,10 +946,11 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 
 func _test_investment_quote_layout(viewport: SubViewport, main, territory, selection, region_id: String) -> void:
 	var fixture = ClockTests.new()
-	var scroll: ScrollContainer = main.region_action_window.get_node("Padding/Content/ActionDetailsScroll")
-	var existing = main.region_info_controller._infrastructure_panel
-	var action_window_was_visible: bool = main.region_action_window.visible
-	main.region_action_window.show()
+	var scroll: ScrollContainer = main.region_management_panel.get_node(
+		"Padding/Content/ManagementTabs/Development")
+	var existing = main.region_info_controller._development_panel
+	var management_panel_was_visible: bool = main.region_management_panel.visible
+	main.region_management_panel.show()
 	await _settle()
 	selection.select(region_id)
 	await _settle()
@@ -942,7 +963,7 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 		panel.set_compact_mode(true)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.get_node("ActionDetails").add_child(panel)
+		scroll.get_node("DevelopmentContent").add_child(panel)
 		panel.configure(engine)
 		panel.set_region("R00", "Region testowy")
 		panel._open.pressed.emit()
@@ -978,7 +999,7 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 	config.start_date = "9999-12-01"
 	_check(engine.initialize(synthetic.make_catalog(2), config) == OK, "near-limit form fixture")
 	var spy := InvestmentPanelSpy.new()
-	scroll.get_node("ActionDetails").add_child(spy)
+	scroll.get_node("DevelopmentContent").add_child(spy)
 	spy.configure(engine)
 	spy.set_region("R0000", "Region")
 	spy._open.pressed.emit()
@@ -995,8 +1016,8 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 	_check(engine.quote_calls == quotes_before and spy.refresh_calls == refresh_before, "closed form and unrelated progress do not refresh")
 	spy.queue_free()
 	synthetic.free()
-	if not action_window_was_visible:
-		main.region_action_window.close_window()
+	if not management_panel_was_visible:
+		main.region_management_panel.close_panel()
 
 
 func _test_parallel_investment_refresh(main, selection, first: String, second: String) -> void:
@@ -1102,8 +1123,8 @@ func _test_notice_action_collisions(viewport: SubViewport, main, territory, regi
 	await _settle()
 	_push_click(viewport, territory._manage_button.get_global_rect().get_center())
 	await _settle()
-	var action_window: Control = main.region_action_window
-	_check(action_window.visible, "quick action opens before notification collision check (selected=%s disabled=%s)" % [
+	var management_panel: Control = main.region_management_panel
+	_check(management_panel.visible, "quick action opens before notification collision check (selected=%s disabled=%s)" % [
 		main.selection_controller.get_selected_region_id(), str(territory._manage_button.disabled)])
 	for child in main._investment_notice.get_children():
 		child.free()
@@ -1121,7 +1142,7 @@ func _test_notice_action_collisions(viewport: SubViewport, main, territory, regi
 		main._queue_investment_notice_layout()
 		await _settle()
 		var notice_rect: Rect2 = main._investment_notice_scroll.get_global_rect()
-		var action_rect: Rect2 = action_window.get_global_rect()
+		var action_rect: Rect2 = management_panel.get_global_rect()
 		_check(main._investment_notice_scroll.visible and viewport.get_visible_rect().encloses(notice_rect),
 			"notifications remain accessible and inside viewport at %s (visible=%s rect=%s action=%s)" % [
 			resolution, str(main._investment_notice_scroll.visible), str(notice_rect), str(action_rect)])
@@ -1136,7 +1157,7 @@ func _test_notice_action_collisions(viewport: SubViewport, main, territory, regi
 			_check(main.map_label_layer._active_exclusions == main.map_label_layer._get_current_exclusions(),
 				"cached label positions use the current notification exclusion at %s" % resolution)
 			_check_label_exclusions(main)
-	main.region_action_window.close_window()
+	main.region_management_panel.close_panel()
 	for child in main._investment_notice.get_children():
 		child.free()
 	main._queue_investment_notice_layout()
@@ -1631,8 +1652,8 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	selection.select(order_region)
 	await _settle()
 	territory.select_investment_tab()
-	var active_build_panel = main.region_info_controller._infrastructure_panel
-	_check(main.region_action_window.visible and active_build_panel._form.visible,
+	var active_build_panel = main.region_info_controller._development_panel
+	_check(main.region_management_panel.visible and active_build_panel._form.visible,
 		"quick manage button opens the action form without scrolling")
 	territory.select_information_tab()
 	_check(active_build_panel.is_visible_in_tree() and active_build_panel._form.visible,
@@ -1640,12 +1661,12 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	var action_camera_center: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var action_camera_zoom: float = main.camera.camera_state.zoom
 	main._input(escape)
-	_check(main.region_action_window.visible and not active_build_panel._form_open
+	_check(main.region_management_panel.visible and not active_build_panel._form_open
 		and main.region_info_controller.is_open(),
 		"Escape cancels the unconfirmed form and retains both region selection and action window")
 	main._input(escape)
 	await _settle()
-	_check(not main.region_action_window.visible and main.region_info_controller.is_open()
+	_check(not main.region_management_panel.visible and main.region_info_controller.is_open()
 		and selection.get_selected_region_id() == order_region,
 		"Escape closes the action window without clearing the region selection")
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(action_camera_center)
@@ -1720,7 +1741,7 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_before_hidden_refresh)
 		and is_equal_approx(main.camera.camera_state.zoom, zoom_before_hidden_refresh),
 		"reopening the panel for the same selection preserves the map camera")
-	main.region_info_controller.close_action_window()
+	main.region_info_controller.close_management_panel()
 	if "--capture" in OS.get_cmdline_user_args() or "--capture-118" in OS.get_cmdline_user_args():
 		await _capture_region_panel(viewport, main, territory, order_region)
 	runner._toggle_event_scroll()
@@ -1760,7 +1781,7 @@ func _capture_region_panel(viewport: SubViewport, main, territory, region_id: St
 	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		viewport.size = resolution
 		main.selection_controller.get_selection_state().select(region_id)
-		main.region_action_window.close_window()
+		main.region_management_panel.close_panel()
 		territory.select_information_tab()
 		await _settle()
 		var info_scroll: ScrollContainer = territory.get_node("Padding/Content/Sections")
@@ -1779,11 +1800,11 @@ func _capture_region_panel(viewport: SubViewport, main, territory, region_id: St
 		_check(viewport.get_texture().get_image().save_png(action_path) == OK, "independent action window screenshot at %s" % resolution)
 		_check(viewport.get_visible_rect().encloses(territory.get_global_rect()),
 			"region panel remains inside viewport at %s" % resolution)
-		_check(viewport.get_visible_rect().encloses(main.region_action_window.get_global_rect()),
+		_check(viewport.get_visible_rect().encloses(main.region_management_panel.get_global_rect()),
 			"action window remains inside viewport at %s" % resolution)
-		_check(not main.region_action_window.get_global_rect().intersects(territory.get_global_rect()),
+		_check(not main.region_management_panel.get_global_rect().intersects(territory.get_global_rect()),
 			"action window does not overlap the region panel at %s" % resolution)
-	main.region_action_window.close_window()
+	main.region_management_panel.close_panel()
 
 
 func _capture_investment_quote(viewport: SubViewport, main) -> void:
@@ -1802,7 +1823,7 @@ func _capture_investment_quote(viewport: SubViewport, main) -> void:
 	await _settle()
 
 
-func _capture_region_action_bar_150(viewport: SubViewport, main, action_window: Control) -> void:
+func _capture_region_action_bar_150(viewport: SubViewport, main, management_panel: Control) -> void:
 	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-150-bottom-action-bar")
 	_check(DirAccess.make_dir_recursive_absolute(output_dir) == OK,
 		"create #150 action bar evidence directory")
@@ -1821,7 +1842,7 @@ func _capture_region_action_bar_150(viewport: SubViewport, main, action_window: 
 			continue
 		_check(texture.get_image().save_png(path) == OK,
 			"save bottom action bar screenshot at %s" % resolution)
-		var rect: Rect2 = action_window.get_global_rect()
+		var rect: Rect2 = management_panel.get_global_rect()
 		var map_left: float = main.map_mode_selector.get_global_rect().end.x
 		var map_right: float = main.region_info_panel.get_global_rect().position.x
 		var map_top: float = main.get_node("TopBar").get_global_rect().end.y
@@ -1843,18 +1864,18 @@ func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String
 	await _settle()
 	territory.select_investment_tab()
 	await _settle()
-	var action_window = main.region_action_window
-	var investment = main.region_info_controller._infrastructure_panel
-	_check(action_window.visible and investment._form.visible and not investment._confirm.disabled,
+	var management_panel = main.region_management_panel
+	var investment = main.region_info_controller._development_panel
+	_check(management_panel.visible and investment._form.visible and not investment._confirm.disabled,
 		"selected region opens an available bottom action quote")
 	var original_quote: String = investment._quote.text
 	var other_id := "PL-ADM1-04"
 	selection.select(other_id)
 	await _settle()
 	var other_region = main.simulation_engine._catalog.get_region(other_id)
-	_check(action_window.visible and action_window.get_region_id() == other_id
+	_check(management_panel.visible and management_panel.get_region_id() == other_id
 		and investment._form.visible and other_region != null
-		and action_window._region_label.text.contains(other_region.name)
+		and management_panel._region_label.text.contains(other_region.name)
 		and investment._quote.text != original_quote,
 		"selection change retargets the visible quote without carrying the previous region")
 	_check(main.simulation_engine.get_reader().get_active_investment(region_id).is_empty()
@@ -1862,13 +1883,33 @@ func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String
 		"retargeting a quote does not create an investment")
 	selection.select(region_id)
 	await _settle()
-	_check(action_window.visible and action_window.get_region_id() == region_id
+	_check(management_panel.visible and management_panel.get_region_id() == region_id
 		and investment._form.visible and investment._quote.text == original_quote,
 		"returning to the previous selection refreshes its quote")
-	await _capture_region_action_bar_150(viewport, main, action_window)
+	management_panel.set_collapsed(true)
+	await _settle()
+	selection.select(other_id)
+	await _settle()
+	_check(management_panel.is_collapsed() and management_panel.get_region_id() == other_id
+		and management_panel._region_label.text.contains(other_region.name),
+		"collapsed region management panel still follows the selected region")
+	territory.select_investment_tab()
+	await _settle()
+	_check(not management_panel.is_collapsed() and management_panel._management_tabs.visible
+		and management_panel.get_region_id() == other_id and investment._form.visible,
+		"quick manage action expands the panel for the current region")
+	selection.select(region_id)
+	await _settle()
+	_check(management_panel.get_region_id() == region_id and investment._form.visible
+		and investment._quote.text == original_quote,
+		"expanded development tab refreshes after another region is selected")
+	await _capture_region_action_bar_150(viewport, main, management_panel)
 	selection.clear()
 	await _settle()
-	_check(not action_window.visible, "clearing the selection hides the empty action bar")
+	_check(not management_panel.visible, "clearing the selection hides the empty action bar")
+	var restored_scale_rect: Rect2 = main.get_node("MapScaleOverlay").get_global_rect()
+	_check(is_equal_approx(float(viewport.size.y) - restored_scale_rect.end.y, 24.0),
+		"hiding the region panel restores the map ruler to the bottom map margin")
 
 
 func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: String) -> void:

@@ -156,7 +156,7 @@ func open_form() -> bool:
 
 
 func close_form() -> bool:
-	if not is_form_open():
+	if not _form_open:
 		return false
 	_form_open = false
 	refresh()

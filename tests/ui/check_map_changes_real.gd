@@ -53,10 +53,10 @@ func _run() -> void:
 	selection.select(ids[0])
 	await _settle()
 	main.region_info_panel.select_investment_tab()
-	var region_scroll: ScrollContainer = main.region_action_window.get_node("Padding/Content/ActionDetailsScroll")
-	region_scroll.ensure_control_visible(main.region_info_controller._infrastructure_panel)
+	var region_scroll: ScrollContainer = main.region_management_panel.get_node("Padding/Content/ManagementTabs/Development")
+	region_scroll.ensure_control_visible(main.region_info_controller._development_panel)
 	await _capture("02-before-completion")
-	main.region_action_window.close_window()
+	main.region_management_panel.close_panel()
 	selection.select(ids[2])
 	await _settle()
 	var camera_before: Vector2 = main.camera.camera_state.position
