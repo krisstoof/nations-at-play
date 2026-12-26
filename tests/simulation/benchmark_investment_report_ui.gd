@@ -1,5 +1,6 @@
 extends SceneTree
 
+const BudgetFixture = preload("res://tests/fixtures/benchmark_budget_fixture.gd")
 const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
@@ -96,7 +97,6 @@ func _measure_history_size(history_count: int) -> void:
 			panel.free()
 			return
 		runner.set_process(false)
-		_set_stress_budget(engine)
 		await process_frame
 		var completed_before := 0
 		while completed_before < history_count:
@@ -120,7 +120,7 @@ func _measure_history_size(history_count: int) -> void:
 		var history_step_result: Dictionary = engine.step()
 		history_step_samples.append(float(Time.get_ticks_usec() - history_step_started))
 		if not history_step_result.success:
-			_fail("history-only step failed for benchmark %d" % history_count)
+			_fail("history-only step failed for benchmark %d: %s" % [history_count, str(history_step_result)])
 		var target_step: int = engine.get_step_index() + 180
 		for index in REGION_COUNT:
 			var result: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
@@ -202,15 +202,9 @@ func _new_engine():
 			"start_date": "2025-01-01", "admin_level": 1, "infrastructure_index": 25,
 			"expected_region_count": REGION_COUNT}) != OK:
 		return null
+	if not BudgetFixture.ensure_initial_budget(engine, LARGE_COST * 6 * REGION_COUNT):
+		return null
 	return engine
-
-
-func _set_stress_budget(engine) -> void:
-	var required := LARGE_COST * 6 * REGION_COUNT
-	var extra: int = maxi(0, required - engine.get_investment_budget("PL"))
-	engine._budget += extra
-	engine._month_finances.opening_balance_pln += extra
-	engine._month_finances.closing_balance_pln += extra
 
 
 func _summary(values: Array[float]) -> Dictionary:

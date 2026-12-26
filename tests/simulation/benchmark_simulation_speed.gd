@@ -3,6 +3,7 @@ extends SceneTree
 const Clock = preload("res://scripts/simulation/simulation_clock.gd")
 const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
 const Fixture = preload("res://tests/fixtures/m2_loop_fixture.gd")
+const BudgetFixture = preload("res://tests/fixtures/benchmark_budget_fixture.gd")
 const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
@@ -201,7 +202,8 @@ func _measure_full_event_scroll() -> void:
 					var clock_result: Dictionary = clock.advance_event_days(duration - clock_days)
 					var clock_call_elapsed := Time.get_ticks_usec() - clock_call_started
 					if not clock_result.success or clock_result.steps < 1:
-						_fail("clock-only event benchmark stalled")
+						_fail("clock-only event benchmark stalled at %s: %s" % [
+							clock_engine.get_current_date(), str(clock_result)])
 						return
 					clock_days += clock_result.steps
 					clock_usec += int(clock_result.get("elapsed_usec", clock_call_elapsed))
@@ -257,11 +259,9 @@ func _event_engine(project_count: int, scale: String):
 		return null
 	var cost: int = {"SMALL": 50_000_000, "MEDIUM": 200_000_000, "LARGE": 500_000_000}[scale]
 	var required_budget := cost * project_count
-	if engine.get_investment_budget("PL") < required_budget:
-		var extra: int = required_budget - engine.get_investment_budget("PL")
-		engine._budget += extra
-		engine._month_finances.opening_balance_pln += extra
-		engine._month_finances.closing_balance_pln += extra
+	if not BudgetFixture.ensure_initial_budget(engine, required_budget):
+		_fail("synthetic event project budget setup")
+		return null
 	for index in project_count:
 		var result: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
 			"region_id": "R%04d" % index, "scale": scale})
