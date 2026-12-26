@@ -192,34 +192,37 @@ func _run_order_ladder(scale: String, order_count: int) -> Dictionary:
 	stats.expected_order_count = order_count
 	stats.scale = scale
 	_start_order(engine, _warmia_id, scale, stats)
+	var processed_completion_events := 0
 	for day in DAYS_TO_180:
 		_step_and_collect(engine, stats)
-		var reports: Array[Dictionary] = engine.get_investment_completion_reports()
-		while stats.completion_dates.size() < reports.size():
-			var report: Dictionary = reports[stats.completion_dates.size()]
-			stats.completion_dates.append(report.get("completion_date", ""))
-			stats.completion_order_ids.append(report.get("order_id", ""))
+		while processed_completion_events < stats.completion_events.size():
+			var completion_event: Dictionary = stats.completion_events[processed_completion_events]
+			stats.completion_dates.append(completion_event.get("completion_date", ""))
+			stats.completion_order_ids.append(completion_event.get("order_id", ""))
 			if stats.orders_started < order_count:
 				_start_order(engine, _warmia_id, scale, stats)
-		stats.last_elapsed_day = day + 1
+			processed_completion_events += 1
 	var reader = engine.get_reader()
 	stats.final_date = engine.get_current_date()
 	stats.final_balance_pln = reader.get_investment_budget(COUNTRY_ID)
 	stats.final_infrastructure_index = reader.get_infrastructure_index(_warmia_id)
-	stats.completed_count = engine.get_investment_completion_reports().size()
-	stats.first_effect_day = int(InfrastructureDays.get(scale, 0)) + 1
+	stats.completed_count = stats.orders_completed
+	var accounting := _audit_order_accounting(engine, stats, scale)
 	var expected_balance: int = INITIAL_BUDGET_PLN + stats.investment_income_pln \
 		- stats.maintenance_paid_pln - stats.construction_cost_pln
 	_check(stats.final_balance_pln == expected_balance,
 		"%s day-180 budget reconciles to income, maintenance, and construction costs" % scale)
 	_check(stats.orders_started == order_count and stats.completed_count == order_count,
 		"%s completes all planned orders by day 180" % scale)
-	_check(stats.first_effect_day == (31 if scale == "SMALL" else 91 if scale == "MEDIUM" else 181),
-		"%s first production and upkeep benefit starts on expected next day" % scale)
-	return {"metrics": stats, "report": _report_run_stats(stats)}
-
-
-const InfrastructureDays := {"SMALL": 30, "MEDIUM": 90, "LARGE": 180}
+	var expected_effect_days := {"SMALL": 31, "MEDIUM": 91, "LARGE": 181}
+	var expected_effect_dates := {"SMALL": "2025-01-31", "MEDIUM": "2025-04-01", "LARGE": "2025-06-30"}
+	_check(stats.first_effect_day == expected_effect_days.get(scale, -1),
+		"%s measured first daily production increase on the expected simulation day" % scale)
+	_check(stats.first_effect_date == expected_effect_dates.get(scale, ""),
+		"%s measured first daily production increase on the expected campaign date" % scale)
+	var report := _report_run_stats(stats)
+	report.merge(accounting, true)
+	return {"metrics": stats, "report": report}
 
 
 func _test_order_ladders(ladders: Dictionary) -> void:
@@ -237,6 +240,14 @@ func _test_order_ladders(ladders: Dictionary) -> void:
 	_check(medium.maintenance_paid_pln - large.maintenance_paid_pln == 450_000,
 		"two medium completions add 450,000 PLN maintenance versus one large through day 180")
 	for route in ladders:
+		var report: Dictionary = ladders[route].report
+		_check(report.get("completed_investment_count", -1) == report.get("report_count", -2),
+			"%s independently counted completed investments match report count" % route)
+		_check(report.get("started_order_ids_unique", false)
+			and report.get("completed_order_ids_unique", false)
+			and report.get("report_order_ids_unique", false)
+			and report.get("report_ids_match_completed_ids", false),
+			"%s started, completed, and reported investment IDs are unique and match" % route)
 		print("ISSUE112_ROUTE %s %s" % [route, JSON.stringify(ladders[route].report)])
 
 
@@ -314,8 +325,12 @@ func _run_portfolio(strategy: String) -> Dictionary:
 		"strategy %s 24-month balance reconciles" % strategy)
 	_check(final.population_people == stats.initial_population_people,
 		"strategy %s preserves total country population" % strategy)
-	_check(final.report_count == stats.orders_completed,
-		"strategy %s has exactly one durable report per completed order" % strategy)
+	_check(final.completed_investment_count == stats.orders_completed
+		and final.report_count == stats.orders_completed,
+		"strategy %s independently counts one completion and one durable report per finished order" % strategy)
+	_check(final.started_order_ids_unique and final.completed_order_ids_unique
+		and final.report_order_ids_unique and final.report_ids_match_completed_ids,
+		"strategy %s preserves unique order IDs across starts, completions, and reports" % strategy)
 	_check(final.max_active_orders_per_region <= 1,
 		"strategy %s obeys the one-active-order-per-region limit" % strategy)
 	_check(final.signal_keys_are_unique,
@@ -379,24 +394,18 @@ func _schedule_orders(engine, strategy: String, stats: Dictionary) -> void:
 			stats.orders_started += 1
 			stats.construction_cost_pln += SMALL_COST_PLN
 			stats.order_start_days.append(stats.last_elapsed_day)
+			_record_started_order_id(engine, id, stats, "strategy %s" % strategy)
 
 
 func _portfolio_snapshot(engine, stats: Dictionary) -> Dictionary:
 	var reader = engine.get_reader()
+	var accounting := _audit_order_accounting(engine, stats, stats.strategy)
 	var total_population := 0
 	var total_capacity := 0
 	var min_population := 9223372036854775807
 	var max_population := 0
 	var min_index := 101
 	var max_index := -1
-	var active_orders := 0
-	var report_ids := {}
-	var reports: Array[Dictionary] = engine.get_investment_completion_reports()
-	for report in reports:
-		var id: String = report.get("order_id", "")
-		if report_ids.has(id):
-			stats.duplicate_reports += 1
-		report_ids[id] = true
 	for id in _region_ids:
 		var state = reader.get_region_state(id)
 		var population: int = state.population.total_population if state.population != null else 0
@@ -407,9 +416,6 @@ func _portfolio_snapshot(engine, stats: Dictionary) -> Dictionary:
 		max_population = maxi(max_population, population)
 		min_index = mini(min_index, state.infrastructure_index)
 		max_index = maxi(max_index, state.infrastructure_index)
-		var order: Dictionary = engine.get_active_investment(id)
-		if not order.is_empty():
-			active_orders += 1
 	var signal_keys := {}
 	var signals: Array[Dictionary] = engine.get_regional_problem_signals()
 	for signal_row in signals:
@@ -430,13 +436,24 @@ func _portfolio_snapshot(engine, stats: Dictionary) -> Dictionary:
 		"infrastructure_range": max_index - min_index,
 		"daily_production_at_end_pln": engine.get_country_economy(COUNTRY_ID).get("daily_production_pln", 0),
 		"daily_investment_pool_at_end_pln": engine.get_country_economy(COUNTRY_ID).get("daily_investment_contribution_pln", 0),
-		"active_orders": active_orders,
+		"active_orders": accounting.active_investment_count,
 		"max_active_orders_per_region": stats.max_active_orders_per_region,
 		"peak_concurrent_orders": stats.peak_concurrent_orders,
-		"report_count": reports.size(),
+		"started_investment_count": accounting.started_investment_count,
+		"completed_investment_count": accounting.completed_investment_count,
+		"report_count": accounting.report_count,
+		"started_order_ids_unique": accounting.started_order_ids_unique,
+		"completed_order_ids_unique": accounting.completed_order_ids_unique,
+		"report_order_ids_unique": accounting.report_order_ids_unique,
+		"report_ids_match_completed_ids": accounting.report_ids_match_completed_ids,
+		"started_orders_accounted_for": accounting.started_orders_accounted_for,
+		"duplicate_reports": accounting.duplicate_report_ids,
 		"signal_count_at_end": signals.size(),
 		"signal_keys_are_unique": stats.duplicate_signals == 0,
-		"duplicate_reports": stats.duplicate_reports}
+		"first_effect_day": stats.first_effect_day,
+		"first_effect_date": stats.first_effect_date,
+		"first_effect_daily_production_delta_pln": stats.first_effect_daily_production_delta_pln,
+		"first_effect_daily_pool_delta_pln": stats.first_effect_daily_pool_delta_pln}
 
 
 func _record_regional_migration(summary: Dictionary, stats: Dictionary) -> void:
@@ -460,10 +477,119 @@ func _start_order(engine, region_id: String, scale: String, stats: Dictionary) -
 		stats.orders_started += 1
 		stats.construction_cost_pln += int(quote.get("cost_pln", 0))
 		stats.order_start_days.append(stats.last_elapsed_day)
+		_record_started_order_id(engine, region_id, stats, "%s ladder" % scale)
+
+
+func _record_started_order_id(engine, region_id: String, stats: Dictionary,
+		context: String) -> void:
+	var order: Dictionary = engine.get_active_investment(region_id)
+	var order_id: Variant = order.get("order_id", "")
+	_check(order_id is String and not order_id.is_empty(),
+		"%s starts an investment with a stable order ID in %s" % [context, region_id])
+	if not order_id is String or order_id.is_empty():
+		return
+	if stats.started_order_ids.has(order_id):
+		stats.duplicate_started_order_ids += 1
+		_check(false, "%s does not reuse started investment ID %s" % [context, order_id])
+		return
+	stats.started_order_ids[order_id] = region_id
+
+
+func _active_order_locations(engine) -> Dictionary:
+	var result := {}
+	for region_id in _region_ids:
+		var order: Dictionary = engine.get_active_investment(region_id)
+		var order_id: String = str(order.get("order_id", ""))
+		if not order_id.is_empty() and not result.has(order_id):
+			result[order_id] = region_id
+	return result
+
+
+func _same_id_set(left: Dictionary, right: Dictionary) -> bool:
+	if left.size() != right.size():
+		return false
+	for order_id in left:
+		if not right.has(order_id):
+			return false
+	return true
+
+
+func _audit_order_accounting(engine, stats: Dictionary, context: String) -> Dictionary:
+	var active_ids := _active_order_locations(engine)
+	var active_orders: Array = engine.get_active_investments(COUNTRY_ID)
+	var reports: Array[Dictionary] = engine.get_investment_completion_reports()
+	var report_ids := {}
+	var duplicate_report_ids := 0
+	var missing_report_ids := 0
+	for report in reports:
+		var report_id: Variant = report.get("order_id", "")
+		if not report_id is String or report_id.is_empty():
+			missing_report_ids += 1
+		elif report_ids.has(report_id):
+			duplicate_report_ids += 1
+		else:
+			report_ids[report_id] = true
+	var started_ids: Dictionary = stats.started_order_ids
+	var completed_ids: Dictionary = stats.completed_order_ids
+	var accounted_ids := {}
+	var unknown_accounted_ids := 0
+	var overlapping_accounted_ids := 0
+	for order_id in completed_ids:
+		if not started_ids.has(order_id):
+			unknown_accounted_ids += 1
+		accounted_ids[order_id] = true
+	for order_id in active_ids:
+		if not started_ids.has(order_id):
+			unknown_accounted_ids += 1
+		if accounted_ids.has(order_id):
+			overlapping_accounted_ids += 1
+		accounted_ids[order_id] = true
+	var started_unique: bool = stats.duplicate_started_order_ids == 0 \
+		and started_ids.size() == stats.orders_started
+	var completed_unique: bool = stats.duplicate_completed_order_ids == 0 \
+		and completed_ids.size() == stats.orders_completed
+	var report_unique := duplicate_report_ids == 0 and missing_report_ids == 0 \
+		and report_ids.size() == reports.size()
+	var report_ids_match_completed := _same_id_set(report_ids, completed_ids)
+	var started_orders_accounted := _same_id_set(accounted_ids, started_ids) \
+		and unknown_accounted_ids == 0 and overlapping_accounted_ids == 0
+	var independent_counts_reconcile: bool = stats.orders_started == started_ids.size() \
+		and stats.orders_completed == completed_ids.size() \
+		and stats.orders_started == stats.orders_completed + active_orders.size() \
+		and active_orders.size() == active_ids.size() \
+		and reports.size() == stats.orders_completed
+	_check(started_unique,
+		"%s has one unique ID per independently counted started investment" % context)
+	_check(completed_unique,
+		"%s has one unique ID per independently observed completion" % context)
+	_check(report_unique,
+		"%s has non-empty unique IDs for every completion report" % context)
+	_check(report_ids_match_completed,
+		"%s report IDs match the independently observed completed investment IDs" % context)
+	_check(started_orders_accounted,
+		"%s started IDs are partitioned into completed and currently active investments" % context)
+	_check(independent_counts_reconcile,
+		"%s completed investment count reconciles independently against starts, active orders, and reports" % context)
+	stats.duplicate_reports = duplicate_report_ids
+	return {"started_investment_count": stats.orders_started,
+		"completed_investment_count": stats.orders_completed,
+		"active_investment_count": active_orders.size(),
+		"report_count": reports.size(),
+		"started_order_ids_unique": started_unique,
+		"completed_order_ids_unique": completed_unique,
+		"report_order_ids_unique": report_unique,
+		"report_ids_match_completed_ids": report_ids_match_completed,
+		"started_orders_accounted_for": started_orders_accounted,
+		"duplicate_report_ids": duplicate_report_ids,
+		"missing_report_ids": missing_report_ids}
 
 
 func _step_and_collect(engine, stats: Dictionary) -> void:
 	var date_before: String = engine.get_current_date()
+	var active_before := _active_order_locations(engine)
+	var infrastructure_before := {}
+	for region_id in _region_ids:
+		infrastructure_before[region_id] = engine.get_reader().get_region_state(region_id).infrastructure_index
 	var economy: Dictionary = engine.get_country_economy(COUNTRY_ID)
 	var daily_income: int = int(economy.get("daily_investment_contribution_pln", 0))
 	var daily_production: int = int(economy.get("daily_production_pln", 0))
@@ -477,16 +603,94 @@ func _step_and_collect(engine, stats: Dictionary) -> void:
 	stats.maintenance_unpaid_pln += daily_maintenance - maintenance_paid
 	var result: Dictionary = engine.step()
 	_check(result.get("success", false), "daily step succeeds on %s" % date_before)
-	var reports_after: Array[Dictionary] = engine.get_investment_completion_reports()
-	stats.orders_completed += reports_after.size() - stats.orders_completed
+	var active_after := _active_order_locations(engine)
+	for order_id in active_before:
+		if active_after.has(order_id):
+			continue
+		var completed_region_id: String = active_before[order_id]
+		var infrastructure_after: int = engine.get_reader().get_region_state(
+			completed_region_id).infrastructure_index
+		var has_completed_infrastructure_effect: bool = infrastructure_after \
+			> int(infrastructure_before[completed_region_id])
+		_check(has_completed_infrastructure_effect,
+			"disappearing active order %s has a completed infrastructure effect" % order_id)
+		if not has_completed_infrastructure_effect:
+			continue
+		if not stats.started_order_ids.has(order_id):
+			_check(false, "completed active investment %s was previously recorded as started" % order_id)
+		if stats.completed_order_ids.has(order_id):
+			stats.duplicate_completed_order_ids += 1
+			_check(false, "active investment %s only disappears once" % order_id)
+			continue
+		stats.completed_order_ids[order_id] = completed_region_id
+		stats.orders_completed += 1
+		stats.completion_events.append({"order_id": order_id,
+			"region_id": completed_region_id,
+			"completion_date": engine.get_current_date()})
 	var expected_balance: int = budget_before + daily_income - maintenance_paid
 	_check(engine.get_investment_budget(COUNTRY_ID) == expected_balance,
 		"daily balance reconciles on %s" % date_before)
 	_check(engine.get_investment_budget(COUNTRY_ID) >= 0,
 		"daily investment pool never becomes negative")
 	stats.last_elapsed_day += 1
+	if stats.first_effect_day == 0:
+		var infrastructure_changed := false
+		for region_id in _region_ids:
+			if engine.get_reader().get_region_state(region_id).infrastructure_index \
+					!= infrastructure_before[region_id]:
+				infrastructure_changed = true
+				break
+		if infrastructure_changed:
+			_observe_first_actual_effect(engine, stats, infrastructure_before)
 	if date_before.substr(0, 7) != engine.get_current_date().substr(0, 7):
 		_record_month_close(engine, stats)
+
+
+func _observe_first_actual_effect(engine, stats: Dictionary,
+		infrastructure_before: Dictionary) -> void:
+	var counterfactual := _country_economy_at_infrastructure(engine, infrastructure_before)
+	var actual: Dictionary = engine.get_country_economy(COUNTRY_ID)
+	_check(counterfactual.get("success", false) and actual.get("success", false)
+		and actual.get("complete", false),
+		"first infrastructure transition has complete actual and fixed-population counterfactual economy")
+	if not counterfactual.get("success", false) or not actual.get("success", false):
+		return
+	var production_delta: int = int(actual.get("daily_production_pln", 0)) \
+		- int(counterfactual.get("daily_production_pln", 0))
+	var pool_delta: int = int(actual.get("daily_investment_contribution_pln", 0)) \
+		- int(counterfactual.get("daily_investment_contribution_pln", 0))
+	_check(production_delta > 0 and pool_delta > 0,
+		"observed investment completion increases actual daily production and pool contribution")
+	if production_delta <= 0 or pool_delta <= 0:
+		return
+	stats.first_effect_day = stats.last_elapsed_day + 1
+	stats.first_effect_date = engine.get_current_date()
+	stats.first_effect_daily_production_delta_pln = production_delta
+	stats.first_effect_daily_pool_delta_pln = pool_delta
+	stats.first_effect_regions = []
+	for region_id in _region_ids:
+		if engine.get_reader().get_region_state(region_id).infrastructure_index \
+				> int(infrastructure_before[region_id]):
+			stats.first_effect_regions.append(region_id)
+
+
+func _country_economy_at_infrastructure(engine,
+		infrastructure_by_region: Dictionary) -> Dictionary:
+	var production_total := 0
+	var investment_pool_total := 0
+	var reader = engine.get_reader()
+	for region_id in _region_ids:
+		var state = reader.get_region_state(region_id)
+		if state == null or state.population == null or not infrastructure_by_region.has(region_id):
+			return {"success": false, "error": "incomplete_counterfactual_inputs"}
+		var result: Dictionary = Economy.calculate(state.population.total_population,
+			int(infrastructure_by_region[region_id]), EconomyConfig.defaults())
+		if not result.get("success", false):
+			return {"success": false, "error": "counterfactual_calculation_failed"}
+		production_total += int(result.get("daily_production_pln", 0))
+		investment_pool_total += int(result.get("daily_investment_contribution_pln", 0))
+	return {"success": true, "daily_production_pln": production_total,
+		"daily_investment_contribution_pln": investment_pool_total}
 
 
 func _record_month_close(engine, stats: Dictionary) -> void:
@@ -523,6 +727,12 @@ func _daily_maintenance_due(engine) -> int:
 func _new_run_stats() -> Dictionary:
 	return {"strategy": "", "scale": "", "expected_order_count": 0,
 		"orders_started": 0, "orders_completed": 0,
+		"started_order_ids": {}, "completed_order_ids": {},
+		"duplicate_started_order_ids": 0, "duplicate_completed_order_ids": 0,
+		"completion_events": [],
+		"first_effect_day": 0, "first_effect_date": "",
+		"first_effect_daily_production_delta_pln": 0,
+		"first_effect_daily_pool_delta_pln": 0, "first_effect_regions": [],
 		"construction_cost_pln": 0, "investment_income_pln": 0,
 		"production_pln": 0, "maintenance_due_pln": 0,
 		"maintenance_paid_pln": 0, "maintenance_unpaid_pln": 0,
@@ -541,6 +751,10 @@ func _report_run_stats(stats: Dictionary) -> Dictionary:
 		"orders_completed": stats.completion_dates.size(),
 		"completion_dates": stats.completion_dates,
 		"first_effect_day": stats.first_effect_day,
+		"first_effect_date": stats.first_effect_date,
+		"first_effect_daily_production_delta_pln": stats.first_effect_daily_production_delta_pln,
+		"first_effect_daily_pool_delta_pln": stats.first_effect_daily_pool_delta_pln,
+		"first_effect_regions": stats.first_effect_regions,
 		"ending_infrastructure": stats.final_infrastructure_index,
 		"construction_cost_pln": stats.construction_cost_pln,
 		"investment_pool_income_pln": stats.investment_income_pln,

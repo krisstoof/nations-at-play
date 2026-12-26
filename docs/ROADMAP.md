@@ -70,11 +70,13 @@ Uwaga właściciela: ranking w obecnym stanie gry nie zwiększa grywalności ani
 - [x] [#108](https://github.com/krisstoof/nations-at-play/issues/108) · P1 · Koszty utrzymania i bilans środków
 - [x] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
 - [x] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych
-- [x] [#162](https://github.com/krisstoof/nations-at-play/issues/162) · P1 · Doradca inwestycyjny i strategiczne wyróżnianie regionów
+- [ ] [#162](https://github.com/krisstoof/nations-at-play/issues/162) · P1 · Doradca z PR [#171](https://github.com/krisstoof/nations-at-play/pull/171) scalony; ręczne porównanie dwóch priorytetów i wyjaśnienie kompromisu pozostają niezweryfikowane
 - [x] [#111](https://github.com/krisstoof/nations-at-play/issues/111) · P1 · Roczny raport państwa
-- [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski
+- [x] [#150](https://github.com/krisstoof/nations-at-play/issues/150) · P2 · Dolny panel zarządzania regionem, PR [#173](https://github.com/krisstoof/nations-at-play/pull/173)
+- [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski; automatyczne dowody w raporcie, ręczne kryterium sesji 30 min niezaliczone
+- [ ] [#180](https://github.com/krisstoof/nations-at-play/issues/180) · P1 · Napraw pionowe przewijanie tabeli regionów
 
-Automatyczny pomiar i regresje #112 są zaliczone. Ankieta właściciela: sesja 15–29 min, grywalność 3/10, brak chęci rozpoczęcia kolejnej kampanii. Próg 30 minut nie został osiągnięty; szczegółowy raport i brakujące obserwacje są w [raporcie odbioru Polski](testing/PLAYABILITY_POLAND_112.md). #112 jest formalnie zamknięte na GitHubie, ale nie oznacza to zaliczenia grywalności.
+Plan #52 z 26.12.2026 pozostawia #112 i #162 do odbioru mimo formalnego zamknięcia obu zgłoszeń na GitHubie. Ankieta #112: sesja 15–29 min, grywalność 3/10, brak chęci rozpoczęcia kolejnej kampanii; próg 30 minut nie został osiągnięty. Doradca z #171 działa, lecz ankieta nie potwierdza porównania dwóch priorytetów ani wyjaśnienia kompromisu. Szczegółowe dowody automatyczne i jawne luki ręczne są w [raporcie odbioru Polski](testing/PLAYABILITY_POLAND_112.md) oraz [baseline.json](../artifacts/pr-112-playability/baseline.json); test doradcy: [run_region_comparison_tests.gd](../tests/ui/run_region_comparison_tests.gd). Dla #174 zachowujemy bazowe wartości A w baseline bez zmian domyślnych parametrów.
 
 ## M3 — Europa i kampania wielopaństwowa · v0.2.0
 
