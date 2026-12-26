@@ -13,6 +13,24 @@ static func has_monthly_report(summary: Variant) -> bool:
 	return summary is Dictionary and summary.has_all(REPORT_KEYS)
 
 
+static func migrate_legacy_project_types(summary: Dictionary) -> Dictionary:
+	var result := summary.duplicate(true)
+	if not result.has("monthly_completed_projects"):
+		return result
+	var projects: Variant = result.get("monthly_completed_projects", [])
+	if projects is Array:
+		var normalized_projects: Array[Dictionary] = []
+		for project in projects:
+			if not project is Dictionary:
+				return result
+			var normalized: InvestmentReport = InvestmentReport.from_dictionary(project)
+			if normalized == null:
+				return result
+			normalized_projects.append(normalized.to_dictionary())
+		result["monthly_completed_projects"] = normalized_projects
+	return result
+
+
 ## Converts period-scoped daily output counters into the persistent, read-only
 ## regional snapshot and a stable comparison against the preceding close.
 static func build_production(active_region_ids: Array[String], period_days: int,

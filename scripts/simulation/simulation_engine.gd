@@ -51,6 +51,7 @@ var _catalog
 var _country_id := ""
 var _budget: int = 0
 var _orders := {}
+var _investment_scale_catalog := {}
 var _investment_completion_reports: Array[InvestmentReport] = []
 var _investment_cancellation_reports: Array[InvestmentCancellationReport] = []
 var _next_order_id := 1
@@ -76,11 +77,16 @@ var _diagnostic_step_total_usec := 0
 var _diagnostic_step_max_usec := 0
 
 
-func initialize(catalog, config: Dictionary) -> Error:
+func initialize(catalog, config: Dictionary,
+		investment_scale_overrides: Dictionary = {}) -> Error:
 	if _world != null:
 		return ERR_ALREADY_IN_USE
 	if not InvestmentConfig.is_valid():
 		return ERR_INVALID_DATA
+	var investment_scale_catalog: Dictionary = InvestmentConfig.resolve_scale_overrides(
+		investment_scale_overrides)
+	if investment_scale_catalog.is_empty():
+		return ERR_INVALID_PARAMETER
 	var economy_values: Variant = config.get("economy", EconomyConfig.defaults())
 	if not economy_values is Dictionary or not EconomyConfig.is_valid(economy_values):
 		return ERR_INVALID_PARAMETER
@@ -129,6 +135,7 @@ func initialize(catalog, config: Dictionary) -> Error:
 			return ERR_INVALID_PARAMETER
 	_world = initialized_world
 	_catalog = catalog
+	_investment_scale_catalog = investment_scale_catalog
 	_country_id = config.country_id
 	_budget = InvestmentConfig.INITIAL_BUDGET_PLN
 	_scenario_id = config.scenario_id
@@ -479,11 +486,13 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		var order_start_date: Variant = order.get("start_date")
 		var order_end_date: Variant = order.get("end_date")
 		var infrastructure_gain: Variant = order.get("infrastructure_gain")
+		var investment_type_id: Variant = order.get("investment_type_id",
+			InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
 		if not order_status is String or not completed_days is int or not duration_days is int \
 				or not order_country_id is String or not cost_pln is int \
 				or not start_step_index is int or not scale_name is String \
 				or not order_start_date is String or not order_end_date is String \
-				or not infrastructure_gain is int:
+				or not infrastructure_gain is int or not investment_type_id is String:
 			return ERR_INVALID_DATA
 		if order_status != "IN_PROGRESS" \
 				or order.completed_days < 0 or order.duration_days < 1 \
@@ -495,11 +504,12 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 				or start_step_index > step or not DomainDate.is_valid(order_start_date) \
 				or not DomainDate.is_valid(order_end_date):
 			return ERR_INVALID_DATA
-		var scale_config := InvestmentConfig.get_scale(scale_name)
-		if scale_config.is_empty() or duration_days != scale_config.duration_days \
-				or infrastructure_gain != scale_config.infrastructure_gain \
-				or cost_pln != scale_config.cost_pln \
+		if not InvestmentConfig.is_valid_order_contract(investment_type_id, scale_name,
+				cost_pln, duration_days, infrastructure_gain) \
 				or step - start_step_index != completed_days:
+			return ERR_INVALID_DATA
+		var candidate_region: RegionState = candidate_regions[id]
+		if infrastructure_gain > 100 - candidate_region.infrastructure_index:
 			return ERR_INVALID_DATA
 		var expected_end: String = order_start_date
 		for _day in duration_days:
@@ -513,7 +523,9 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		if order_number < 1:
 			return ERR_INVALID_DATA
 		largest_order_number = maxi(largest_order_number, order_number)
-		candidate_orders[id] = order.duplicate(true)
+		var normalized_order: Dictionary = order.duplicate(true)
+		normalized_order["investment_type_id"] = investment_type_id
+		candidate_orders[id] = normalized_order
 	if seen_orders.size() != order_rows.size():
 		return ERR_INVALID_DATA
 	if _date_ordinal(current_date) - _date_ordinal(start_date) != step:
@@ -612,7 +624,8 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		if not AnnualCountryReport.is_valid_state(saved_annual_state, ids, _country_id,
 				current_date, saved_program_sequence):
 			return ERR_INVALID_DATA
-		candidate_annual_report_state = saved_annual_state.duplicate(true)
+		candidate_annual_report_state = AnnualCountryReport.migrate_legacy_project_types(
+			saved_annual_state)
 	else:
 		var legacy_regions := _build_annual_region_snapshot(candidate_regions, snapshot.economy_config)
 		candidate_annual_report_state = AnnualCountryReport.create_legacy_state(
@@ -678,7 +691,8 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_start_date = start_date
 	_current_date = current_date
 	_days_in_period = period_days
-	_last_month_summary = last_summary.duplicate(true)
+	_last_month_summary = MonthlyCountryReport.migrate_legacy_project_types(
+		validated_last_summary)
 	_budget = budget
 	_orders = candidate_orders
 	_investment_completion_reports = candidate_reports
@@ -825,16 +839,21 @@ func _validate_monthly_report_state(value: Variant, has_state: bool,
 	var month_start := "%s-%s-01" % [parts[0], parts[1]]
 	var tracking_start: String = campaign_start_date if campaign_start_date > month_start else month_start
 	var project_ids := {}
+	var normalized_completed_projects: Array[Dictionary] = []
 	for project in value.completed_projects:
 		if not InvestmentReport.is_valid(project) or project_ids.has(project.get("order_id", "")) \
 				or project.country_id != _country_id or not active_region_ids.has(project.region_id) \
 				or project.completion_date < tracking_start or project.completion_date > current_date:
 			return {"success": false}
 		project_ids[project.order_id] = true
+		var normalized_project := InvestmentReport.from_dictionary(project)
+		if normalized_project == null:
+			return {"success": false}
+		normalized_completed_projects.append(normalized_project.to_dictionary())
 	return {"success": true, "state": {"elapsed_days": value.elapsed_days,
 		"data_complete": value.data_complete,
 		"regional_production": regional_production.duplicate(true),
-		"completed_projects": value.completed_projects.duplicate(true)}}
+		"completed_projects": normalized_completed_projects}}
 
 
 func _date_ordinal(value: String) -> int:
@@ -1566,10 +1585,19 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 	if _world == null:
 		quote.reason = "uninitialized"
 		return quote
-	if command.size() != 3 or not command.get("type") is String \
+	var has_type_id: bool = command.has("investment_type_id")
+	if command.size() != (4 if has_type_id else 3) or not command.get("type") is String \
 			or not command.get("region_id") is String or not command.get("scale") is String:
 		return quote
 	if command.type != "start_infrastructure_investment":
+		return quote
+	var investment_type_id: Variant = command.get("investment_type_id",
+		InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
+	if not investment_type_id is String:
+		return quote
+	var project_type := InvestmentConfig.get_project_type(investment_type_id)
+	if project_type.is_empty():
+		quote.reason = "unknown_project_type"
 		return quote
 	var id: String = command.region_id
 	var definition = _catalog.get_region(id)
@@ -1583,21 +1611,38 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 	if state.territorial_control.controller_country_id != _country_id:
 		quote.reason = "not_controlled"
 		return quote
-	var scale := InvestmentConfig.get_scale(command.scale)
+	var scale := InvestmentConfig.get_scale_from_catalog(_investment_scale_catalog, command.scale)
 	if scale.is_empty():
 		quote.reason = "unknown_scale"
 		return quote
+	var effect := InvestmentConfig.get_effect(investment_type_id, command.scale)
 	var end_date := _current_date
 	for day in scale.duration_days:
 		end_date = Calendar.next_day(end_date)
 		if end_date.is_empty():
 			quote.reason = "date_out_of_range"
 			return quote
+	quote.merge({"investment_type_id": investment_type_id,
+		"investment_scale": command.scale})
 	quote.merge(scale)
 	quote.merge({"budget_pln": _budget, "balance_after_pln": _budget - scale.cost_pln,
-		"end_date": end_date, "current_index": state.infrastructure_index,
-		"predicted_index": state.infrastructure_index + scale.infrastructure_gain})
-	var predicted_index: int = state.infrastructure_index + scale.infrastructure_gain
+		"end_date": end_date})
+	var current_index: int = state.infrastructure_index
+	var predicted_index := current_index
+	if effect.get("infrastructure_gain") is int:
+		predicted_index += effect.infrastructure_gain
+	quote.merge({"current_index": current_index, "predicted_index": predicted_index})
+	if effect.is_empty():
+		quote.reason = "project_type_unavailable"
+		return quote
+	quote.merge(effect)
+	if state.infrastructure_index >= 100:
+		quote.reason = "infrastructure_maximum"
+		return quote
+	if not effect.get("infrastructure_gain") is int or effect.infrastructure_gain <= 0 \
+			or effect.infrastructure_gain > 100 - state.infrastructure_index:
+		quote.reason = "effect_exceeds_maximum"
+		return quote
 	var maintenance_delta := {"success": true, "amount_pln": 0}
 	if predicted_index <= 100:
 		maintenance_delta = MaintenanceConfig.daily_delta(state.infrastructure_index,
@@ -1608,7 +1653,7 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 	quote["daily_maintenance_delta_pln"] = maintenance_delta.amount_pln
 	var population = state.population.total_population if state.population != null else null
 	var before_economy := Economy.calculate(population, state.infrastructure_index, _economy_config)
-	var after_economy := Economy.calculate(population, state.infrastructure_index + scale.infrastructure_gain,
+	var after_economy := Economy.calculate(population, predicted_index,
 		_economy_config)
 	if before_economy.success and after_economy.success and before_economy.complete and after_economy.complete:
 		var investment_delta: int = after_economy.daily_investment_contribution_pln \
@@ -1666,15 +1711,19 @@ func quote_investment_cancellation(command: Dictionary) -> Dictionary:
 			"start_step_index", "end_date", "status"]):
 		quote.reason = "invalid_order_state"
 		return quote
+	var investment_type_id: Variant = order.get("investment_type_id",
+		InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
 	if order.region_id != region_id or order.country_id != _country_id \
 			or state.territorial_control.controller_country_id != _country_id:
 		quote.reason = "not_controlled"
 		return quote
 	var scale := InvestmentConfig.get_scale(str(order.investment_scale))
-	if scale.is_empty() or order.status != "IN_PROGRESS" \
-			or not order.cost_pln is int or order.cost_pln != scale.cost_pln \
-			or not order.duration_days is int or order.duration_days != scale.duration_days \
-			or not order.infrastructure_gain is int or order.infrastructure_gain != scale.infrastructure_gain \
+	if scale.is_empty() or not investment_type_id is String or order.status != "IN_PROGRESS" \
+			or not order.cost_pln is int or not order.duration_days is int \
+			or not order.infrastructure_gain is int \
+			or not InvestmentConfig.is_valid_order_contract(investment_type_id,
+				str(order.investment_scale), order.cost_pln, order.duration_days,
+				order.infrastructure_gain) \
 			or not order.completed_days is int or order.completed_days < 0 \
 			or order.completed_days >= order.duration_days \
 			or not order.start_step_index is int or order.start_step_index < 0 \
@@ -1705,6 +1754,7 @@ func quote_investment_cancellation(command: Dictionary) -> Dictionary:
 		return quote
 	quote.merge({"available": true, "reason": "", "order_id": order_id,
 		"region_id": region_id, "region_name": get_region_name(region_id),
+		"investment_type_id": investment_type_id,
 		"investment_scale": order.investment_scale, "start_date": order.start_date,
 		"current_date": _current_date, "cost_pln": order.cost_pln,
 		"duration_days": order.duration_days, "completed_days": order.completed_days,
@@ -1718,52 +1768,8 @@ func quote_investment_cancellation(command: Dictionary) -> Dictionary:
 ## only rounding point in the refund formula.
 static func calculate_cancellation_refund(cost_pln: int, remaining_days: int,
 		duration_days: int) -> int:
-	if cost_pln < 0 or duration_days < 1 or duration_days > 3_652_059 \
-			or remaining_days < 0 or remaining_days > duration_days:
-		return -1
-	if remaining_days == 0 or InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS == 0:
-		return 0
-	var rate_divisor: int = _greatest_common_divisor(
-		InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS, InvestmentConfig.BASIS_POINTS)
-	var numerator: int = remaining_days * (InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS / rate_divisor)
-	var denominator: int = duration_days * (InvestmentConfig.BASIS_POINTS / rate_divisor)
-	var fraction_divisor: int = _greatest_common_divisor(numerator, denominator)
-	numerator /= fraction_divisor
-	denominator /= fraction_divisor
-	var whole: int = cost_pln / denominator
-	var remainder: int = cost_pln % denominator
-	var base_refund: int = whole * numerator
-	var remaining_refund: int = _multiply_divide_nonnegative(remainder, numerator, denominator)
-	return base_refund + remaining_refund
-
-
-static func _greatest_common_divisor(left: int, right: int) -> int:
-	var a := absi(left)
-	var b := absi(right)
-	while b != 0:
-		var remainder := a % b
-		a = b
-		b = remainder
-	return maxi(1, a)
-
-
-static func _multiply_divide_nonnegative(left: int, right: int, denominator: int) -> int:
-	var quotient := 0
-	var remainder := 0
-	for bit in range(62, -1, -1):
-		quotient *= 2
-		if remainder >= denominator - remainder:
-			remainder -= denominator - remainder
-			quotient += 1
-		else:
-			remainder += remainder
-		if right & (1 << bit):
-			if remainder >= denominator - left:
-				remainder -= denominator - left
-				quotient += 1
-			else:
-				remainder += left
-	return quotient
+	return InvestmentConfig.calculate_cancellation_refund(cost_pln, remaining_days,
+		duration_days)
 
 
 func quote_development_program(command: Dictionary) -> Dictionary:
@@ -1917,7 +1923,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 		var id: String = command.region_id
 		var state = _world.get_region_state(id)
 		var order_id := "investment-%08d" % _next_order_id
-		var order := InvestmentOrder.create(order_id, id, _country_id, command.scale, quote, _current_date, _step_index)
+		var order := InvestmentOrder.create(order_id, id, _country_id,
+			quote.investment_type_id, command.scale, quote, _current_date, _step_index)
 		var next_expenses := _checked_add(_month_finances.investment_expenses_pln, quote.cost_pln)
 		var next_net := _checked_add(_month_finances.net_change_pln, -quote.cost_pln)
 		if not next_expenses.success or not next_net.success:
@@ -2099,7 +2106,11 @@ func execute_command(command: Dictionary) -> Dictionary:
 		order.completed_days += 1
 		if order.completed_days == order.duration_days:
 			var state: RegionState = candidate_states[id]
-			if state == null or not state.active_order_ids.has(order.order_id):
+			if state == null or not state.active_order_ids.has(order.order_id) \
+					or state.infrastructure_index < 0 or state.infrastructure_index > 100 \
+					or not order.get("infrastructure_gain") is int \
+					or order.infrastructure_gain <= 0 \
+					or order.infrastructure_gain > 100 - state.infrastructure_index:
 				result.error = ERR_INVALID_DATA
 				return result
 			var order_ids: Array[String] = state.active_order_ids

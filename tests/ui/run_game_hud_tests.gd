@@ -5,6 +5,7 @@ const Fixture = preload("res://tests/map/map_fixture.gd")
 const Modes = preload("res://scripts/map/modes/map_mode_controller.gd")
 const Money = preload("res://scripts/ui/finance_format.gd")
 const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
+const RegionState = preload("res://scripts/domain/world/region_state.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const ClockTests = preload("res://tests/simulation/run_clock_tests.gd")
@@ -1063,6 +1064,31 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 	await process_frame
 	_check(spy._confirm.disabled and spy._quote.text.contains("poza zakresem scenariusza"),
 		"date refresh updates availability")
+	var boundary_fixture = ClockTests.new()
+	for infrastructure_index in [98, 99, 100]:
+		var boundary_engine = boundary_fixture.make_engine()
+		var boundary_state = boundary_engine._world.get_region_state("R00")
+		_check(boundary_engine._world.replace_region_state(RegionState.new("R00",
+			boundary_state.territorial_control, infrastructure_index, boundary_state.population,
+			boundary_state.active_order_ids)) == OK,
+			"infrastructure %d quote fixture" % infrastructure_index)
+		var boundary_panel := InvestmentPanelSpy.new()
+		scroll.get_node("DevelopmentContent").add_child(boundary_panel)
+		boundary_panel.configure(boundary_engine)
+		boundary_panel.set_region("R00", "Region graniczny")
+		boundary_panel._open.pressed.emit()
+		boundary_panel._scale_buttons[1].pressed.emit()
+		var predicted_index: int = infrastructure_index + 5
+		var expected_reason := "region osiągnął limit infrastruktury" if infrastructure_index == 100 \
+			else "wybrana skala przekroczyłaby limit infrastruktury"
+		_check(boundary_panel._quote.text.contains("Infrastruktura: %d → %d" % [
+			infrastructure_index, predicted_index])
+			and boundary_panel._quote.text.contains(expected_reason)
+			and boundary_panel._confirm.disabled,
+			"medium quote at infrastructure %d renders its indices and disables an invalid order" % infrastructure_index)
+		boundary_panel.queue_free()
+		await _settle()
+	boundary_fixture.free()
 	spy._form.get_child(3).pressed.emit()
 	var quotes_before: int = engine.quote_calls
 	var refresh_before: int = spy.refresh_calls

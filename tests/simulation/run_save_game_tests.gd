@@ -320,6 +320,9 @@ func _test_legacy_migration_save_compatibility() -> void:
 	var source := make_engine()
 	var source_clock := Clock.new()
 	check(source_clock.configure(source) == OK, "legacy migration source clock configures")
+	check(source.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "MEDIUM"}).success,
+		"legacy migration fixture starts a medium project")
 	for _day in 12:
 		source.step()
 	var compatibility := Service.build_compatibility(source, source._catalog,
@@ -336,9 +339,10 @@ func _test_legacy_migration_save_compatibility() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
 		return
 	var legacy_document: Dictionary = created.document.duplicate(true)
-	legacy_document.compatibility = compatibility[Validator.LEGACY_COMPATIBILITY_KEY][0].duplicate(true)
+	legacy_document.compatibility = compatibility[Validator.LEGACY_COMPATIBILITY_KEY][1].duplicate(true)
 	legacy_document.payload.simulation.migration_config = MigrationConfig.legacy_defaults()
 	legacy_document.payload.simulation.erase("infrastructure_maintenance_config")
+	legacy_document.payload.simulation.orders[0].erase("investment_type_id")
 	for period in [legacy_document.payload.simulation.month_finances,
 		legacy_document.payload.simulation.last_month_finances]:
 		period.erase("finance_ledger_version")
@@ -355,6 +359,11 @@ func _test_legacy_migration_save_compatibility() -> void:
 	var restored: Dictionary = service.restore("slot_01", resumed, resumed_clock, compatibility)
 	check(restored.success and resumed.export_save_state().migration_config == MigrationConfig.defaults(),
 		"legacy migration save restores and normalizes to the v2 default config")
+	check(resumed.get_current_date() == "2025-01-13"
+		and resumed.get_investment_budget("PL") == 4_800_000_000
+		and resumed.get_active_investment("R00").investment_type_id == "TRANSPORT"
+		and resumed.get_active_investment("R00").completed_days == 12,
+		"old compatibility fingerprint migrates an in-progress untyped order without another charge")
 	check(resumed.export_save_state().infrastructure_maintenance_config == MaintenanceConfig.defaults(),
 		"legacy save without maintenance parameters adopts the versioned default balance")
 	var incompatible_legacy := legacy_document.duplicate(true)
@@ -381,7 +390,7 @@ func _test_legacy_upkeep_save_compatibility() -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(service.repository.directory))
 		return
 	var legacy_document: Dictionary = created.document.duplicate(true)
-	legacy_document.compatibility = compatibility[Validator.LEGACY_COMPATIBILITY_KEY][1].duplicate(true)
+	legacy_document.compatibility = compatibility[Validator.LEGACY_COMPATIBILITY_KEY][2].duplicate(true)
 	legacy_document.payload.simulation.erase("infrastructure_maintenance_config")
 	for period in [legacy_document.payload.simulation.month_finances,
 		legacy_document.payload.simulation.last_month_finances]:
@@ -985,8 +994,12 @@ func _test_domain_backup_recovery() -> void:
 	check(recovered.success and recovered.get("recovered_from_backup", false)
 		and engine.get_step_index() == known_good_main_meta.step_index,
 		"explicit backup recovery restores the selected historical campaign")
-	check(service.save("slot_01", engine, clock, "After recovery", compatibility).success,
-		"save after domain recovery succeeds")
+	var after_recovery_save: Dictionary = service.save("slot_01", engine, clock,
+		"After recovery", compatibility)
+	check(after_recovery_save.success,
+		"save after domain recovery succeeds: %s (simulation=%s, clock=%s)" % [
+			after_recovery_save, engine.validate_save_state(engine.export_save_state()),
+			Clock.is_valid_save_state(clock.export_save_state())])
 	var after_save_meta: Dictionary = service.repository.slot_metadata("slot_01").backup_metadata
 	check(after_save_meta.step_index == known_good_main_meta.step_index,
 		"structurally valid but domain-invalid main never replaces valid backup")

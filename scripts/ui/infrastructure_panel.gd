@@ -3,6 +3,7 @@ extends VBoxContainer
 signal cancellation_requested(order_id: String)
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const SCALE_IDS := ["SMALL", "MEDIUM", "LARGE"]
 const SCALE_NAMES := ["Mała", "Średnia", "Duża"]
 
@@ -271,6 +272,7 @@ static func format_daily_delta(value: Variant) -> String:
 
 func _command() -> Dictionary:
 	return {"type": "start_infrastructure_investment", "region_id": _region_id,
+		"investment_type_id": InvestmentConfig.DEFAULT_PROJECT_TYPE_ID,
 		"scale": SCALE_IDS[_selected_scale]}
 
 

@@ -10,7 +10,8 @@ const MaintenanceConfig = preload("res://scripts/simulation/infrastructure_maint
 const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const FORMAT_VERSION := 1
-const SIMULATION_RULES_VERSION := "m2-2026-12-17"
+const SIMULATION_RULES_VERSION := "m3-2026-12-26"
+const LEGACY_SIMULATION_RULES_VERSION := "m2-2026-12-17"
 const AUTOSAVE_LIMIT := Repository.AUTOSAVE_LIMIT
 
 var repository := Repository.new()
@@ -303,7 +304,7 @@ static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = 
 	signature["rules_fingerprint"] = Codec._sha256(Codec._canonical_json({
 		"economy": EconomyConfig.defaults(), "migration": MigrationConfig.defaults(),
 		"infrastructure_maintenance": MaintenanceConfig.defaults(),
-		"investments": InvestmentConfig.SCALES}))
+		"investment_catalog": InvestmentConfig.catalog_signature()}))
 	var population_baseline: Array[Dictionary] = []
 	for id in ids:
 		var source = catalog.get_population_snapshot(id)
@@ -315,19 +316,31 @@ static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = 
 			"reference_date": source.reference_date if source != null else ""})
 	signature["population_baseline_sha256"] = Codec._sha256(Codec._canonical_json(population_baseline))
 	signature["fingerprint"] = Codec._sha256(Codec._canonical_json(signature))
+	var current_legacy_signature := signature.duplicate(true)
+	current_legacy_signature["simulation_rules_version"] = LEGACY_SIMULATION_RULES_VERSION
+	current_legacy_signature["rules_fingerprint"] = Codec._sha256(Codec._canonical_json({
+		"economy": EconomyConfig.defaults(), "migration": MigrationConfig.defaults(),
+		"infrastructure_maintenance": MaintenanceConfig.defaults(),
+		"investments": InvestmentConfig.LEGACY_SCALES}))
+	current_legacy_signature.erase("fingerprint")
+	current_legacy_signature["fingerprint"] = Codec._sha256(
+		Codec._canonical_json(current_legacy_signature))
 	var legacy_signature := signature.duplicate(true)
+	legacy_signature["simulation_rules_version"] = LEGACY_SIMULATION_RULES_VERSION
 	legacy_signature["rules_fingerprint"] = Codec._sha256(Codec._canonical_json({
 		"economy": EconomyConfig.defaults(), "migration": MigrationConfig.legacy_defaults(),
-		"investments": InvestmentConfig.SCALES}))
+		"investments": InvestmentConfig.LEGACY_SCALES}))
 	legacy_signature.erase("fingerprint")
 	legacy_signature["fingerprint"] = Codec._sha256(Codec._canonical_json(legacy_signature))
 	var previous_signature := signature.duplicate(true)
+	previous_signature["simulation_rules_version"] = LEGACY_SIMULATION_RULES_VERSION
 	previous_signature["rules_fingerprint"] = Codec._sha256(Codec._canonical_json({
 		"economy": EconomyConfig.defaults(), "migration": MigrationConfig.defaults(),
-		"investments": InvestmentConfig.SCALES}))
+		"investments": InvestmentConfig.LEGACY_SCALES}))
 	previous_signature.erase("fingerprint")
 	previous_signature["fingerprint"] = Codec._sha256(Codec._canonical_json(previous_signature))
-	signature[Validator.LEGACY_COMPATIBILITY_KEY] = [legacy_signature, previous_signature]
+	signature[Validator.LEGACY_COMPATIBILITY_KEY] = [current_legacy_signature,
+		legacy_signature, previous_signature]
 	return signature
 
 

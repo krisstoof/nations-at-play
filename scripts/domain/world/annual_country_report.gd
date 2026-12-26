@@ -2,6 +2,7 @@ extends RefCounted
 
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 
 const SCHEMA_VERSION := 1
 const MAX_INT: int = 9223372036854775807
@@ -132,9 +133,19 @@ static func append_month(accumulator: Dictionary, month: Dictionary,
 	result["regional_net_migration"] = accumulated_migration
 	var projects: Array = result.completed_projects
 	var seen_projects := {}
-	for saved_project in projects:
+	for index in projects.size():
+		var saved_project: Variant = projects[index]
 		if saved_project is Dictionary:
 			seen_projects[str(saved_project.get("order_id", ""))] = true
+			var saved_type_id: Variant = saved_project.get("investment_type_id",
+				InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
+			var saved_scale_id: Variant = saved_project.get("investment_scale", "")
+			if not saved_type_id is String or not InvestmentConfig.is_project_type_available(saved_type_id) \
+					or not saved_scale_id is String or InvestmentConfig.get_scale(saved_scale_id).is_empty():
+				return {"success": false, "error": "invalid_completed_project"}
+			var normalized_project: Dictionary = saved_project.duplicate(true)
+			normalized_project["investment_type_id"] = saved_type_id
+			projects[index] = normalized_project
 	for project in month.monthly_completed_projects:
 		if not project is Dictionary or not project.has_all(["order_id", "region_id",
 				"completion_date", "investment_scale", "cost_pln"]) \
@@ -143,9 +154,15 @@ static func append_month(accumulator: Dictionary, month: Dictionary,
 				or not project.cost_pln is int or project.cost_pln < 0 \
 				or seen_projects.has(project.order_id):
 			return {"success": false, "error": "invalid_completed_project"}
+		var project_type_id: Variant = project.get("investment_type_id",
+			InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
+		if not project_type_id is String or not InvestmentConfig.is_project_type_available(project_type_id) \
+				or InvestmentConfig.get_scale(project.investment_scale).is_empty():
+			return {"success": false, "error": "invalid_completed_project"}
 		seen_projects[project.order_id] = true
 		projects.append({"order_id": project.order_id, "region_id": project.region_id,
 			"completion_date": project.completion_date,
+			"investment_type_id": project_type_id,
 			"investment_scale": project.investment_scale, "cost_pln": project.cost_pln})
 	result["completed_projects"] = projects
 	result["end_regions"] = closing_regions.duplicate(true)
@@ -350,8 +367,14 @@ static func is_valid_report(report: Variant, active_region_ids: Array[String], c
 				or not project.region_id is String or not active_region_ids.has(project.region_id) \
 				or not project.completion_date is String or not DomainDate.is_valid(project.completion_date) \
 				or project.completion_date < report.period_start_date \
-				or project.completion_date > report.end_date or not project.cost_pln is int \
+				or project.completion_date > report.end_date or not project.investment_scale is String \
+				or InvestmentConfig.get_scale(project.investment_scale).is_empty() \
+				or not project.cost_pln is int \
 				or project.cost_pln < 0 or seen_projects.has(project.order_id):
+			return false
+		var project_type_id: Variant = project.get("investment_type_id",
+			InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
+		if not project_type_id is String or not InvestmentConfig.is_project_type_available(project_type_id):
 			return false
 		seen_projects[project.order_id] = true
 	if not DevelopmentProgram.is_valid(report.development_program, active_region_ids,
@@ -362,6 +385,21 @@ static func is_valid_report(report: Variant, active_region_ids: Array[String], c
 
 static func has_annual_report(report: Variant) -> bool:
 	return report is Dictionary and not report.is_empty() and report.get("schema_version") == SCHEMA_VERSION
+
+
+static func migrate_legacy_project_types(state: Dictionary) -> Dictionary:
+	var result := state.duplicate(true)
+	for section_key in ["accumulator", "last_report"]:
+		var section: Variant = result.get(section_key)
+		if not section is Dictionary:
+			continue
+		var projects: Variant = section.get("completed_projects", [])
+		if not projects is Array:
+			continue
+		for project in projects:
+			if project is Dictionary and not project.has("investment_type_id"):
+				project["investment_type_id"] = InvestmentConfig.DEFAULT_PROJECT_TYPE_ID
+	return result
 
 
 static func _new_accumulator(year: int, start_date: String, opening_balance: Variant,
@@ -493,8 +531,13 @@ static func _valid_monthly_accumulator(value: Variant) -> bool:
 				or project.completion_date < value.period_start_date \
 				or project.completion_date > value.last_month_end_date \
 				or not project.get("investment_scale") is String \
+				or InvestmentConfig.get_scale(project.investment_scale).is_empty() \
 				or not project.get("cost_pln") is int or project.cost_pln < 0 \
 				or seen_projects.has(project.order_id):
+			return false
+		var project_type_id: Variant = project.get("investment_type_id",
+			InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
+		if not project_type_id is String or not InvestmentConfig.is_project_type_available(project_type_id):
 			return false
 		seen_projects[project.order_id] = true
 	return true

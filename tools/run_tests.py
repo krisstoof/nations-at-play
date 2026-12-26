@@ -190,12 +190,14 @@ def windows_import_diagnostics(output: str) -> tuple[str, list[str]]:
     """Separate the Windows editor startup CA diagnostic from real import errors.
 
     The caller has already configured the isolated editor with the bundled CA
-    file. Only contiguous, recognizable diagnostics are considered together.
-    A RichTextLabel error elsewhere (or without the nested-error marker and
-    its source location) is still a failure.
+    file. Only a traced root-store error, its adjacent duplicate image errors,
+    and the matching nested image-error pair at the end of Godot 4.8 startup
+    output are removed. A matching RichTextLabel error elsewhere remains a
+    failure.
     """
     lines = output.splitlines(keepends=True)
     tolerated: set[int] = set()
+    paired_startup_image_errors = False
     index = 0
     while index < len(lines):
         start = index
@@ -212,12 +214,41 @@ def windows_import_diagnostics(output: str) -> tuple[str, list[str]]:
         block = [line.strip() for line in lines[start:index]]
         if WINDOWS_ROOT_CA_ERROR not in block:
             continue
-        for offset, line in enumerate(block):
-            if line == WINDOWS_ROOT_CA_ERROR:
-                tolerated.add(start + offset)
-            elif (line == RICH_TEXT_IMAGE_ERROR and offset > 0 and block[offset - 1] == NESTED_ERROR_MARKER
-                  and offset + 1 < len(block) and RICH_TEXT_IMAGE_TRACE.fullmatch(block[offset + 1])):
-                tolerated.add(start + offset)
+        root_ca_offset = block.index(WINDOWS_ROOT_CA_ERROR)
+        root_trace_offset = root_ca_offset + 1
+        if root_trace_offset >= len(block) \
+                or not ROOT_CA_TRACE.fullmatch(block[root_trace_offset]):
+            continue
+        tolerated.add(start + root_ca_offset)
+
+        nested_offset = root_trace_offset + 1
+        if nested_offset + 2 < len(block) \
+                and block[nested_offset] == NESTED_ERROR_MARKER \
+                and block[nested_offset + 1] == RICH_TEXT_IMAGE_ERROR \
+                and RICH_TEXT_IMAGE_TRACE.fullmatch(block[nested_offset + 2]):
+            tolerated.add(start + nested_offset + 1)
+
+        pair_offset = root_trace_offset + 1
+        if pair_offset + 3 < len(block) \
+                and block[pair_offset] == RICH_TEXT_IMAGE_ERROR \
+                and RICH_TEXT_IMAGE_TRACE.fullmatch(block[pair_offset + 1]) \
+                and block[pair_offset + 2] == RICH_TEXT_IMAGE_ERROR \
+                and RICH_TEXT_IMAGE_TRACE.fullmatch(block[pair_offset + 3]):
+            tolerated.update({start + pair_offset, start + pair_offset + 2})
+            paired_startup_image_errors = True
+
+    if paired_startup_image_errors and len(lines) >= 6:
+        trailing_chain = [line.strip() for line in lines[-6:]]
+        expected_chain = [
+            NESTED_ERROR_MARKER,
+            RICH_TEXT_IMAGE_ERROR,
+            "at: add_image (scene/gui/rich_text_label.cpp:4565)",
+            NESTED_ERROR_MARKER,
+            RICH_TEXT_IMAGE_ERROR,
+            "at: add_image (scene/gui/rich_text_label.cpp:4565)",
+        ]
+        if trailing_chain == expected_chain:
+            tolerated.update({len(lines) - 5, len(lines) - 2})
     return ("".join(line for i, line in enumerate(lines) if i not in tolerated),
             [lines[i].strip() for i in sorted(tolerated)])
 
