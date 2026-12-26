@@ -1,5 +1,6 @@
 extends SceneTree
 
+const BudgetFixture = preload("res://tests/fixtures/benchmark_budget_fixture.gd")
 const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
@@ -16,6 +17,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	_test_benchmark_opening_budget()
 	_test_partial_year_and_monthly_reconciliation()
 	_test_january_first_project_and_program_dates()
 	_test_unknown_population_is_not_zero()
@@ -105,6 +107,43 @@ func _advance_until_year_closed(engine: SimulationEngine, year: int,
 		if result.year_closed and int(result.current_date.substr(0, 4)) == year + 1:
 			return true
 	return false
+
+
+func _test_benchmark_opening_budget() -> void:
+	var engine := _make_engine("2025-01-31")
+	_check(engine != null, "benchmark budget fixture initializes")
+	if engine == null:
+		return
+	var initial_budget: int = engine.get_investment_budget("T")
+	_check(BudgetFixture.ensure_initial_budget(engine, initial_budget - 1)
+		and engine.get_investment_budget("T") == initial_budget,
+		"benchmark funding never lowers the opening budget")
+	var funded_budget := 8_000_000_000
+	_check(BudgetFixture.ensure_initial_budget(engine, funded_budget),
+		"fresh benchmark fixture accepts increased opening budget")
+	_check(engine.get_investment_budget("T") == funded_budget
+		and engine._month_finances.opening_balance_pln == funded_budget
+		and engine._month_finances.closing_balance_pln == funded_budget
+		and engine._annual_report_state.accumulator.opening_balance_pln == funded_budget
+		and engine._annual_report_state.accumulator.closing_balance_pln == funded_budget,
+		"benchmark budget and both opening ledgers agree")
+	var started := engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "A", "scale": "LARGE"})
+	_check(started.success, "funded benchmark starts investment")
+	var after_investment: int = engine.get_investment_budget("T")
+	_check(not BudgetFixture.ensure_initial_budget(engine, funded_budget * 2)
+		and engine.get_investment_budget("T") == after_investment,
+		"benchmark funding cannot overwrite an active investment")
+	var result: Dictionary = engine.step()
+	_check(result.success and result.month_closed,
+		"funded benchmark closes first month: %s" % str(result.get("reason", "")))
+	if result.success and result.month_closed:
+		_check(result.month_summary.opening_balance_pln == funded_budget
+			and engine._annual_report_state.accumulator.opening_balance_pln == funded_budget
+			and engine._annual_report_state.accumulator.closing_balance_pln == result.month_summary.closing_balance_pln,
+			"first closed month reconciles with annual benchmark balance")
+		_check(not BudgetFixture.ensure_initial_budget(engine, funded_budget * 2),
+			"benchmark funding cannot overwrite a closed month")
 
 
 func _test_partial_year_and_monthly_reconciliation() -> void:
