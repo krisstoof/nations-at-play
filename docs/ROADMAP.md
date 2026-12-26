@@ -53,8 +53,8 @@ Kolejność z [planu wydań #52](https://github.com/krisstoof/nations-at-play/is
 - [x] [#118](https://github.com/krisstoof/nations-at-play/issues/118) · P0 · Zwijane informacje oraz osobne okno akcji regionu
 - [x] [#119](https://github.com/krisstoof/nations-at-play/issues/119) · P1 · Centralna lista aktywnych inwestycji
 - [x] [#120](https://github.com/krisstoof/nations-at-play/issues/120) · P1 · Nazwy państw i poziomy widoku mapy przy oddaleniu
-- [ ] [#85](https://github.com/krisstoof/nations-at-play/issues/85) · P1 · Ekran startowy i menu pauzy
-- [ ] [#86](https://github.com/krisstoof/nations-at-play/issues/86) · P1 · Rozbudowana lista zapisów i rotacja autozapisów
+- [x] [#85](https://github.com/krisstoof/nations-at-play/issues/85) · P1 · Ekran startowy i menu pauzy
+- [x] [#86](https://github.com/krisstoof/nations-at-play/issues/86) · P1 · Rozbudowana lista zapisów i rotacja autozapisów
 - [x] [#87](https://github.com/krisstoof/nations-at-play/issues/87) · P1 · Ustawienia grafiki, mapy, sterowania i automatycznych pauz
 
 ## M2.3 — Grywalność Polski · v0.1.3
@@ -68,11 +68,15 @@ Uwaga właściciela: ranking w obecnym stanie gry nie zwiększa grywalności ani
 - [x] [#165](https://github.com/krisstoof/nations-at-play/issues/165) · P1 · Spontaniczna migracja i naturalne fluktuacje ludności
 - [x] [#121](https://github.com/krisstoof/nations-at-play/issues/121) · P1 · Anulowanie aktywnej inwestycji i częściowy zwrot
 - [x] [#108](https://github.com/krisstoof/nations-at-play/issues/108) · P1 · Koszty utrzymania i bilans środków
-- [ ] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
-- [ ] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych
-- [x] [#162](https://github.com/krisstoof/nations-at-play/issues/162) · P1 · Doradca inwestycyjny i strategiczne wyróżnianie regionów
+- [x] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
+- [x] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych
+- [ ] [#162](https://github.com/krisstoof/nations-at-play/issues/162) · P1 · Doradca z PR [#171](https://github.com/krisstoof/nations-at-play/pull/171) scalony; ręczne porównanie dwóch priorytetów i wyjaśnienie kompromisu pozostają niezweryfikowane
 - [x] [#111](https://github.com/krisstoof/nations-at-play/issues/111) · P1 · Roczny raport państwa
-- [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski
+- [x] [#150](https://github.com/krisstoof/nations-at-play/issues/150) · P2 · Dolny panel zarządzania regionem, PR [#173](https://github.com/krisstoof/nations-at-play/pull/173)
+- [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski; automatyczne dowody w raporcie, ręczne kryterium sesji 30 min niezaliczone
+- [ ] [#180](https://github.com/krisstoof/nations-at-play/issues/180) · P1 · Napraw pionowe przewijanie tabeli regionów
+
+Plan #52 z 26.12.2026 pozostawia #112 i #162 do odbioru mimo formalnego zamknięcia obu zgłoszeń na GitHubie. Ankieta #112: sesja 15–29 min, grywalność 3/10, brak chęci rozpoczęcia kolejnej kampanii; próg 30 minut nie został osiągnięty. Doradca z #171 działa, lecz ankieta nie potwierdza porównania dwóch priorytetów ani wyjaśnienia kompromisu. Szczegółowe dowody automatyczne i jawne luki ręczne są w [raporcie odbioru Polski](testing/PLAYABILITY_POLAND_112.md) oraz [baseline.json](../artifacts/pr-112-playability/baseline.json); test doradcy: [run_region_comparison_tests.gd](../tests/ui/run_region_comparison_tests.gd). Dla #174 zachowujemy bazowe wartości A w baseline bez zmian domyślnych parametrów.
 
 ## M3 — Europa i kampania wielopaństwowa · v0.2.0
 

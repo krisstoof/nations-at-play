@@ -181,3 +181,13 @@ Zrzuty widoku gracza: [`menu z fokusem pola`](../../artifacts/pr-83-save-overwri
 Wszystkie runner-y `run_*_tests.gd` są częścią podstawowego zestawu; istniejących zestawów nie zastępuje nowy scenariusz E2E. Czasochłonne benchmarki i testy rzeczywistych danych nie wchodzą do domyślnego przebiegu.
 
 Dla dowodów stanu zegara uruchom `tests/ui/run_game_hud_tests.gd -- --clock-capture`. Test porównuje pauzę i bieg przy tej samej prędkości 3 dni/s oraz zapisuje oba stany przy 1600×900 i 1920×1080 w `artifacts/pr-149-clock-state/`.
+
+## Macierz kryteriów issue #112
+
+| Kryterium | Pokrywające testy | Ograniczenie |
+| --- | --- | --- |
+| Referencja ekonomiczna Polski, 5 × SMALL / 2 × MEDIUM / 1 × LARGE, zmierzony pierwszy dzień efektu oraz niezależny licznik ukończeń z unikalnymi ID | `tests/simulation/run_playability_acceptance_112_tests.gd` | Kontrolowane, stałe populacje oraz horyzont finansowy 180 dni; dzień 181 dla LARGE jest mierzony bez doliczania go do salda. Liczby i audyt w [raporcie](PLAYABILITY_POLAND_112.md). |
+| Cel sześciu miesięcy bez decyzji oraz trzy strategie A/B/C przez 24 miesiące | `tests/simulation/run_playability_acceptance_112_tests.gd`; `tests/simulation/run_development_program_tests.gd` | Automatyczny wynik opisuje stan symulacji; nie ocenia przyjemności z gry. |
+| Zapis, wznowienie i raporty przy 32/48 projektach; aktywny program i raport roczny | `tests/simulation/benchmark_save_stall.gd`; `tests/simulation/run_save_game_tests.gd`; `tests/ui/run_save_game_integration_tests.gd`; `tests/simulation/run_development_program_tests.gd`; `tests/simulation/run_annual_country_report_tests.gd` | Benchmark trwa trzy przebiegi i należy do kosztownej walidacji. Testy automatyczne nie potwierdzają odnajdywalności raportu przez gracza. |
+| Zaangażowanie po co najmniej 30 minutach | Ankieta właściciela odnotowała 15–29 min; wynik i pozostałe obserwacje są w [raporcie](PLAYABILITY_POLAND_112.md) | Próg czasu nie został osiągnięty; ankieta nie zastępuje pomiarów UI i zapisu w połowie budowy. |
+| Ręczne porównanie dwóch priorytetów #162 przy tej samej skali i wyjaśnienie kompromisu | [PR #171](https://github.com/krisstoof/nations-at-play/pull/171), `tests/ui/run_region_comparison_tests.gd` i [ankieta #112](PLAYABILITY_POLAND_112.md) | Niezweryfikowane: testy potwierdzają implementację; ankieta nie potwierdza porównania dwóch priorytetów ani wyjaśnienia kompromisu. |
