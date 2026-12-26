@@ -107,7 +107,7 @@ static func is_valid(value: Variant) -> bool:
 	if value.report_id != value.order_id or not DomainDate.is_valid(value.start_date) \
 			or not DomainDate.is_valid(value.completion_date) or value.completion_date < value.start_date:
 		return false
-	if not value.cost_pln is int or value.cost_pln < 0 \
+	if not value.cost_pln is int or not InvestmentConfig.is_valid_contract_cost(value.cost_pln) \
 			or not value.infrastructure_before is int or not value.infrastructure_after is int \
 			or value.infrastructure_before < 0 or value.infrastructure_after > 100 \
 			or value.infrastructure_after <= value.infrastructure_before:

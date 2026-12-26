@@ -81,18 +81,17 @@ static func is_valid(value: Variant) -> bool:
 			"completed_days", "remaining_days"]:
 		if not value.get(key) is int:
 			return false
-	if value.cost_pln <= 0 or value.refund_pln < 0 or value.refund_pln > value.cost_pln \
+	if not InvestmentConfig.is_valid_contract_cost_duration(value.cost_pln, value.duration_days) \
+			or value.refund_pln < 0 or value.refund_pln > value.cost_pln \
 			or value.net_cost_pln != value.cost_pln - value.refund_pln \
-			or value.duration_days < 1 or value.duration_days > InvestmentConfig.MAX_CONTRACT_DURATION_DAYS \
 			or value.completed_days < 0 or value.completed_days >= value.duration_days \
 			or value.remaining_days != value.duration_days - value.completed_days:
 		return false
 	var scale := InvestmentConfig.get_scale(value.investment_scale)
 	if scale.is_empty():
 		return false
-	var expected_refund: int = (value.cost_pln * value.remaining_days
-		* InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS) \
-		/ (value.duration_days * InvestmentConfig.BASIS_POINTS)
+	var expected_refund: int = InvestmentConfig.calculate_cancellation_refund(
+		value.cost_pln, value.remaining_days, value.duration_days)
 	if value.refund_pln != expected_refund:
 		return false
 	var expected_date: String = value.start_date

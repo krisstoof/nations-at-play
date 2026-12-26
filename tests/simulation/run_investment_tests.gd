@@ -11,6 +11,8 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const TerritorialControl = preload("res://scripts/domain/politics/territorial_control.gd")
 const EconomyConfig = preload("res://scripts/simulation/economy_config.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+const InvestmentCancellationReport = preload("res://scripts/domain/world/investment_cancellation_report.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 var failures := 0
@@ -24,6 +26,24 @@ func check(condition: bool, message: String) -> void:
 
 func _initialize() -> void:
 	var fixture = ClockTests.new()
+	check(InvestmentConfig.is_valid(), "investment catalog validates")
+	check(InvestmentConfig.is_valid_order_contract("TRANSPORT", "SMALL",
+		InvestmentConfig.MAX_CONTRACT_COST_PLN, InvestmentConfig.MAX_CONTRACT_DURATION_DAYS, 2)
+		and not InvestmentConfig.is_valid_order_contract("TRANSPORT", "SMALL",
+			InvestmentConfig.MAX_CONTRACT_COST_PLN + 1, 30, 2)
+		and not InvestmentConfig.is_valid_order_contract("TRANSPORT", "SMALL", 50_000_000, 367, 2),
+		"saved contracts share the catalog cost and duration limits while allowing experimental values")
+	check(InvestmentConfig.resolve_scale_overrides({"SMALL": {
+		"cost_pln": InvestmentConfig.MAX_CONTRACT_COST_PLN, "duration_days": 366}}).size() == 3
+		and InvestmentConfig.resolve_scale_overrides({"SMALL": {
+			"cost_pln": InvestmentConfig.MAX_CONTRACT_COST_PLN + 1}}).is_empty()
+		and InvestmentConfig.resolve_scale_overrides({"SMALL": {"duration_days": 367}}).is_empty(),
+		"experimental catalog parameters enforce the same maximum cost and duration")
+	check(InvestmentConfig.calculate_cancellation_refund(
+		InvestmentConfig.MAX_CONTRACT_COST_PLN, 366, 366) == 4_000_000_000
+		and InvestmentConfig.calculate_cancellation_refund(
+			InvestmentConfig.MAX_CONTRACT_COST_PLN + 1, 366, 366) == -1,
+		"cancellation arithmetic accepts the contract ceiling and rejects out-of-range costs")
 	var engine = fixture.make_engine()
 	var reader = engine.get_reader()
 	check(reader.get_investment_budget("PL") == 5_000_000_000, "initial budget")
@@ -235,8 +255,11 @@ func _initialize() -> void:
 		and permission_engine.get_investment_cancellation_reports().is_empty(),
 		"unauthorized cancellation is rejected without changing the order")
 	check(permission_state.active_order_ids.has(permission_order.order_id), "permission check preserves reservation")
-	check(SimulationEngine.calculate_cancellation_refund(9_223_372_036_854_775_807, 45, 90)
-		== 3_689_348_814_741_910_322, "refund arithmetic remains int64 safe for maximum cost")
+	check(SimulationEngine.calculate_cancellation_refund(
+		InvestmentConfig.MAX_CONTRACT_COST_PLN, 45, 90) == 2_000_000_000
+		and SimulationEngine.calculate_cancellation_refund(
+			9_223_372_036_854_775_807, 45, 90) == -1,
+		"refund arithmetic handles the maximum contract cost and rejects overflow-sized inputs")
 	var copy: Dictionary = reader.get_active_investment("R00")
 	copy.completed_days = 100
 	check(reader.get_active_investment("R00").completed_days == 0, "reader copy")
@@ -318,6 +341,34 @@ func _initialize() -> void:
 	var mid_build_restore = fixture.make_engine()
 	check(mid_build_restore.restore_save_state(mid_build_save) == OK
 		and mid_build_restore.get_active_investment("R00").completed_days == 12, "mid-build save restores exact progress")
+	var invalid_restore_target = fixture.make_engine()
+	check(invalid_restore_target.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R01", "scale": "SMALL"}).success,
+		"invalid saved contract fixture has existing campaign state")
+	var preserved_invalid_target_budget: int = invalid_restore_target.get_investment_budget("PL")
+	var preserved_invalid_target_order: Dictionary = invalid_restore_target.get_active_investment("R01")
+	for changed_gain in [10, 100]:
+		var invalid_gain_save: Dictionary = mid_build_save.duplicate(true)
+		invalid_gain_save.orders[0].infrastructure_gain = changed_gain
+		check(invalid_restore_target.restore_save_state(invalid_gain_save) != OK
+			and invalid_restore_target.get_investment_budget("PL") == preserved_invalid_target_budget
+			and invalid_restore_target.get_active_investment("R01") == preserved_invalid_target_order
+			and invalid_restore_target.get_active_investment("R00").is_empty(),
+			"SMALL save with modified +%d effect is rejected atomically" % changed_gain)
+	var over_maximum_save: Dictionary = mid_build_save.duplicate(true)
+	for saved_region in over_maximum_save.regions:
+		if saved_region.region_id == "R00":
+			saved_region.infrastructure_index = 99
+	check(invalid_restore_target.restore_save_state(over_maximum_save) != OK
+		and invalid_restore_target.get_investment_budget("PL") == preserved_invalid_target_budget
+		and invalid_restore_target.get_active_investment("R01") == preserved_invalid_target_order,
+		"saved active project that would exceed infrastructure 100 is rejected atomically")
+	var over_cost_save: Dictionary = mid_build_save.duplicate(true)
+	over_cost_save.orders[0].cost_pln = InvestmentConfig.MAX_CONTRACT_COST_PLN + 1
+	check(invalid_restore_target.restore_save_state(over_cost_save) != OK
+		and invalid_restore_target.get_investment_budget("PL") == preserved_invalid_target_budget
+		and invalid_restore_target.get_active_investment("R01") == preserved_invalid_target_order,
+		"saved contract above the shared cost ceiling is rejected atomically")
 	var mid_build_budget: int = mid_build_restore.get_investment_budget("PL")
 	for i in 18:
 		mid_build_restore.step()
@@ -380,6 +431,40 @@ func _initialize() -> void:
 		"order_id": variant_contract_restore.get_active_investment("R00").order_id})
 	check(variant_cancel_quote.available and variant_cancel_quote.refund_pln == 48_505_263,
 		"changed test parameters keep the original proportional refund calculation")
+	var max_cost_engine = fixture.make_engine("2025-01-01", {"SMALL": {
+		"cost_pln": InvestmentConfig.MAX_CONTRACT_COST_PLN, "duration_days": 366}})
+	var max_cost_quote: Dictionary = max_cost_engine.quote_infrastructure_investment({
+		"type": "start_infrastructure_investment", "region_id": "R00", "scale": "SMALL"})
+	check(max_cost_quote.available and max_cost_quote.cost_pln == InvestmentConfig.MAX_CONTRACT_COST_PLN
+		and max_cost_engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": "R00", "scale": "SMALL"}).success
+		and max_cost_engine.get_investment_budget("PL") == 0,
+		"quote and order creation accept the inclusive experimental cost ceiling")
+	var max_cost_save: Dictionary = max_cost_engine.export_save_state()
+	var max_cost_restore = fixture.make_engine()
+	check(max_cost_restore.restore_save_state(max_cost_save) == OK
+		and max_cost_restore.get_active_investment("R00").cost_pln == InvestmentConfig.MAX_CONTRACT_COST_PLN
+		and max_cost_restore.get_active_investment("R00").duration_days == 366,
+		"saved contract preserves maximum experimental cost and duration")
+	var max_cost_order_id: String = max_cost_restore.get_active_investment("R00").order_id
+	var max_cost_cancel_quote: Dictionary = max_cost_restore.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment", "order_id": max_cost_order_id})
+	check(max_cost_cancel_quote.available and max_cost_cancel_quote.refund_pln == 4_000_000_000
+		and max_cost_restore.execute_command({"type": "cancel_infrastructure_investment",
+			"order_id": max_cost_order_id}).success,
+		"maximum-cost experimental contract can be cancelled with a bounded refund")
+	var max_cost_cancel_report: Dictionary = max_cost_restore.get_investment_cancellation_reports()[0]
+	check(InvestmentCancellationReport.is_valid(max_cost_cancel_report)
+		and max_cost_cancel_report.cost_pln == InvestmentConfig.MAX_CONTRACT_COST_PLN
+		and max_cost_cancel_report.refund_pln == 4_000_000_000,
+		"cancellation report accepts the same inclusive cost ceiling")
+	var over_cost_report: Dictionary = max_cost_restore.export_save_state()
+	over_cost_report.investment_cancellation_reports[0].cost_pln = \
+		InvestmentConfig.MAX_CONTRACT_COST_PLN + 1
+	over_cost_report.investment_cancellation_reports[0].refund_pln = 4_000_000_000
+	over_cost_report.investment_cancellation_reports[0].net_cost_pln = 1_000_000_001
+	check(max_cost_restore.validate_save_state(over_cost_report) != OK,
+		"saved cancellation report above the cost ceiling is rejected")
 	check(events == ["R00", "R01"], "deterministic completion event ordering")
 	check(reader.get_region_state("R00").territorial_control == original_control and reader.get_region_state("R00").population == original_population, "completion preserves control and population")
 	check(reader.get_active_investment("R00").is_empty() and reader.get_region_state("R00").active_order_ids.is_empty(), "active IDs cleared")
@@ -527,6 +612,12 @@ func _initialize() -> void:
 	var old = maximum._world.get_region_state("R00")
 	maximum._world.replace_region_state(RegionState.new("R00", old.territorial_control, 98, old.population))
 	check(maximum.execute_command(command).success, "exactly 100 accepted")
+	var maximum_save: Dictionary = maximum.export_save_state()
+	var maximum_restore = fixture.make_engine()
+	check(maximum_restore.restore_save_state(maximum_save) == OK
+		and maximum_restore.get_active_investment("R00").infrastructure_gain == 2,
+		"saved project that reaches exactly infrastructure 100 restores")
+	maximum = maximum_restore
 	for i in 30:
 		maximum.step()
 	check(maximum.get_reader().get_infrastructure_index("R00") == 100, "infrastructure reaches 100")

@@ -190,12 +190,14 @@ def windows_import_diagnostics(output: str) -> tuple[str, list[str]]:
     """Separate the Windows editor startup CA diagnostic from real import errors.
 
     The caller has already configured the isolated editor with the bundled CA
-    file. Only contiguous, recognizable diagnostics are considered together.
-    A RichTextLabel error elsewhere (or without the nested-error marker and
-    its source location) is still a failure.
+    file. Only the exact Godot 4.8 RichTextLabel logging chain for the Windows
+    store-access error is removed; unrelated or incomplete diagnostics remain
+    failures.
     """
     lines = output.splitlines(keepends=True)
     tolerated: set[int] = set()
+    root_ca_warning_seen = False
+    paired_startup_image_errors = 0
     index = 0
     while index < len(lines):
         start = index
@@ -212,12 +214,40 @@ def windows_import_diagnostics(output: str) -> tuple[str, list[str]]:
         block = [line.strip() for line in lines[start:index]]
         if WINDOWS_ROOT_CA_ERROR not in block:
             continue
+        root_ca_warning_seen = True
+        root_ca_offset = block.index(WINDOWS_ROOT_CA_ERROR)
+        unmarked_image_errors: list[int] = []
         for offset, line in enumerate(block):
             if line == WINDOWS_ROOT_CA_ERROR:
                 tolerated.add(start + offset)
             elif (line == RICH_TEXT_IMAGE_ERROR and offset > 0 and block[offset - 1] == NESTED_ERROR_MARKER
                   and offset + 1 < len(block) and RICH_TEXT_IMAGE_TRACE.fullmatch(block[offset + 1])):
                 tolerated.add(start + offset)
+            elif (line == RICH_TEXT_IMAGE_ERROR and offset > root_ca_offset
+                  and offset + 1 < len(block)
+                  and RICH_TEXT_IMAGE_TRACE.fullmatch(block[offset + 1])):
+                unmarked_image_errors.append(offset)
+        # Godot 4.8 can emit this exact pair while RichTextLabel formats the
+        # Windows store-access error. A lone unmarked image error is still a
+        # real failure; only the paired startup noise is tied to this block.
+        if len(unmarked_image_errors) == 2:
+            tolerated.update(start + offset for offset in unmarked_image_errors)
+            paired_startup_image_errors += len(unmarked_image_errors)
+
+    if root_ca_warning_seen and paired_startup_image_errors == 2:
+        remaining_errors = [
+            index for index, line in enumerate(lines)
+            if index not in tolerated and line.strip().startswith("ERROR:")
+        ]
+        if len(remaining_errors) == 2 and all(
+                lines[index].strip() == RICH_TEXT_IMAGE_ERROR
+                and index > 0 and lines[index - 1].strip() == NESTED_ERROR_MARKER
+                and index + 1 < len(lines)
+                and RICH_TEXT_IMAGE_TRACE.fullmatch(lines[index + 1].strip())
+                for index in remaining_errors):
+            # The editor may print the paired logging errors again after the
+            # initial import progress, so they are separated from the CA line.
+            tolerated.update(remaining_errors)
     return ("".join(line for i, line in enumerate(lines) if i not in tolerated),
             [lines[i].strip() for i in sorted(tolerated)])
 

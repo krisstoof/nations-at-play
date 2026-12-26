@@ -2,6 +2,7 @@ extends RefCounted
 
 # Scenario balance, not real economic statistics. Amounts are integer PLN.
 const INITIAL_BUDGET_PLN: int = 5_000_000_000
+const MAX_CONTRACT_COST_PLN: int = INITIAL_BUDGET_PLN
 const CANCELLATION_UNUSED_COST_REFUND_BPS: int = 8_000
 const BASIS_POINTS: int = 10_000
 const DEFAULT_PROJECT_TYPE_ID := "TRANSPORT"
@@ -97,7 +98,7 @@ static func is_valid_scale_catalog(scales: Variant) -> bool:
 		var scale: Variant = scales[scale_id]
 		if not scale is Dictionary or scale.size() != 2 \
 				or not scale.has_all(["cost_pln", "duration_days"]) \
-				or not scale.cost_pln is int or scale.cost_pln <= 0 \
+				or not scale.cost_pln is int or not is_valid_contract_cost(scale.cost_pln) \
 				or not scale.duration_days is int or scale.duration_days < 1 \
 				or scale.duration_days > MAX_CONTRACT_DURATION_DAYS:
 			return false
@@ -133,12 +134,74 @@ static func get_effect(type_id: String, scale_id: String) -> Dictionary:
 static func is_valid_order_contract(type_id: String, scale_id: String,
 		cost_pln: int, duration_days: int, infrastructure_gain: int) -> bool:
 	if not is_project_type_available(type_id) or get_scale(scale_id).is_empty() \
-			or cost_pln <= 0 or cost_pln > INITIAL_BUDGET_PLN or duration_days < 1 \
-			or duration_days > MAX_CONTRACT_DURATION_DAYS:
+			or not is_valid_contract_cost_duration(cost_pln, duration_days):
 		return false
-	if type_id == "TRANSPORT":
-		return infrastructure_gain > 0 and infrastructure_gain <= 100
-	return false
+	var expected_effect := get_effect(type_id, scale_id)
+	return not expected_effect.is_empty() \
+		and expected_effect.get("infrastructure_gain") is int \
+		and infrastructure_gain == expected_effect.infrastructure_gain
+
+
+static func is_valid_contract_cost(cost_pln: int) -> bool:
+	return cost_pln > 0 and cost_pln <= MAX_CONTRACT_COST_PLN
+
+
+static func is_valid_contract_cost_duration(cost_pln: int, duration_days: int) -> bool:
+	return is_valid_contract_cost(cost_pln) and duration_days >= 1 \
+		and duration_days <= MAX_CONTRACT_DURATION_DAYS
+
+
+## Computes floor(cost × remaining / duration × refund rate) without an
+## overflowing product or an intermediate rounding. The final division is the
+## only rounding point in the refund formula.
+static func calculate_cancellation_refund(cost_pln: int, remaining_days: int,
+		duration_days: int) -> int:
+	if not is_valid_contract_cost_duration(cost_pln, duration_days) \
+			or remaining_days < 0 or remaining_days > duration_days:
+		return -1
+	if remaining_days == 0 or CANCELLATION_UNUSED_COST_REFUND_BPS == 0:
+		return 0
+	var rate_divisor: int = _greatest_common_divisor(
+		CANCELLATION_UNUSED_COST_REFUND_BPS, BASIS_POINTS)
+	var numerator: int = remaining_days * (CANCELLATION_UNUSED_COST_REFUND_BPS / rate_divisor)
+	var denominator: int = duration_days * (BASIS_POINTS / rate_divisor)
+	var fraction_divisor: int = _greatest_common_divisor(numerator, denominator)
+	numerator /= fraction_divisor
+	denominator /= fraction_divisor
+	var whole: int = cost_pln / denominator
+	var remainder: int = cost_pln % denominator
+	var base_refund: int = whole * numerator
+	var remaining_refund: int = _multiply_divide_nonnegative(remainder, numerator, denominator)
+	return base_refund + remaining_refund
+
+
+static func _greatest_common_divisor(left: int, right: int) -> int:
+	var a := absi(left)
+	var b := absi(right)
+	while b != 0:
+		var remainder := a % b
+		a = b
+		b = remainder
+	return maxi(1, a)
+
+
+static func _multiply_divide_nonnegative(left: int, right: int, denominator: int) -> int:
+	var quotient := 0
+	var remainder := 0
+	for bit in range(62, -1, -1):
+		quotient *= 2
+		if remainder >= denominator - remainder:
+			remainder -= denominator - remainder
+			quotient += 1
+		else:
+			remainder += remainder
+		if right & (1 << bit):
+			if remainder >= denominator - left:
+				remainder -= denominator - left
+				quotient += 1
+			else:
+				remainder += left
+	return quotient
 
 
 static func catalog_signature() -> Dictionary:

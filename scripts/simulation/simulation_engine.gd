@@ -508,6 +508,9 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 				cost_pln, duration_days, infrastructure_gain) \
 				or step - start_step_index != completed_days:
 			return ERR_INVALID_DATA
+		var candidate_region: RegionState = candidate_regions[id]
+		if infrastructure_gain > 100 - candidate_region.infrastructure_index:
+			return ERR_INVALID_DATA
 		var expected_end: String = order_start_date
 		for _day in duration_days:
 			expected_end = Calendar.next_day(expected_end)
@@ -1628,6 +1631,13 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 		quote.reason = "project_type_unavailable"
 		return quote
 	quote.merge(effect)
+	if state.infrastructure_index >= 100:
+		quote.reason = "infrastructure_maximum"
+		return quote
+	if not effect.get("infrastructure_gain") is int or effect.infrastructure_gain <= 0 \
+			or effect.infrastructure_gain > 100 - state.infrastructure_index:
+		quote.reason = "effect_exceeds_maximum"
+		return quote
 	var predicted_index: int = state.infrastructure_index + effect.infrastructure_gain
 	quote.merge({"current_index": state.infrastructure_index, "predicted_index": predicted_index})
 	var maintenance_delta := {"success": true, "amount_pln": 0}
@@ -1755,52 +1765,8 @@ func quote_investment_cancellation(command: Dictionary) -> Dictionary:
 ## only rounding point in the refund formula.
 static func calculate_cancellation_refund(cost_pln: int, remaining_days: int,
 		duration_days: int) -> int:
-	if cost_pln < 0 or duration_days < 1 or duration_days > 3_652_059 \
-			or remaining_days < 0 or remaining_days > duration_days:
-		return -1
-	if remaining_days == 0 or InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS == 0:
-		return 0
-	var rate_divisor: int = _greatest_common_divisor(
-		InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS, InvestmentConfig.BASIS_POINTS)
-	var numerator: int = remaining_days * (InvestmentConfig.CANCELLATION_UNUSED_COST_REFUND_BPS / rate_divisor)
-	var denominator: int = duration_days * (InvestmentConfig.BASIS_POINTS / rate_divisor)
-	var fraction_divisor: int = _greatest_common_divisor(numerator, denominator)
-	numerator /= fraction_divisor
-	denominator /= fraction_divisor
-	var whole: int = cost_pln / denominator
-	var remainder: int = cost_pln % denominator
-	var base_refund: int = whole * numerator
-	var remaining_refund: int = _multiply_divide_nonnegative(remainder, numerator, denominator)
-	return base_refund + remaining_refund
-
-
-static func _greatest_common_divisor(left: int, right: int) -> int:
-	var a := absi(left)
-	var b := absi(right)
-	while b != 0:
-		var remainder := a % b
-		a = b
-		b = remainder
-	return maxi(1, a)
-
-
-static func _multiply_divide_nonnegative(left: int, right: int, denominator: int) -> int:
-	var quotient := 0
-	var remainder := 0
-	for bit in range(62, -1, -1):
-		quotient *= 2
-		if remainder >= denominator - remainder:
-			remainder -= denominator - remainder
-			quotient += 1
-		else:
-			remainder += remainder
-		if right & (1 << bit):
-			if remainder >= denominator - left:
-				remainder -= denominator - left
-				quotient += 1
-			else:
-				remainder += left
-	return quotient
+	return InvestmentConfig.calculate_cancellation_refund(cost_pln, remaining_days,
+		duration_days)
 
 
 func quote_development_program(command: Dictionary) -> Dictionary:
@@ -2137,7 +2103,11 @@ func execute_command(command: Dictionary) -> Dictionary:
 		order.completed_days += 1
 		if order.completed_days == order.duration_days:
 			var state: RegionState = candidate_states[id]
-			if state == null or not state.active_order_ids.has(order.order_id):
+			if state == null or not state.active_order_ids.has(order.order_id) \
+					or state.infrastructure_index < 0 or state.infrastructure_index > 100 \
+					or not order.get("infrastructure_gain") is int \
+					or order.infrastructure_gain <= 0 \
+					or order.infrastructure_gain > 100 - state.infrastructure_index:
 				result.error = ERR_INVALID_DATA
 				return result
 			var order_ids: Array[String] = state.active_order_ids

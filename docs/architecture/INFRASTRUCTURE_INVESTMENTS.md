@@ -6,7 +6,7 @@ Katalog rozdziela typ projektu od skali. `TRANSPORT`, `ECONOMIC_SITE` i `HOUSING
 
 Silnik wykonuje wycenę bez zmiany stanu, a przy zatwierdzeniu ponownie stosuje te same reguły. Odrzuca nieprawidłową komendę, nieaktywny region lub region innego poziomu niż ADM1, brak kontroli, brak środków, istniejącą inwestycję, przekroczenie 100 i datę poza zakresem. Koszt jest pobierany raz ze wspólnej puli państwa. Początek inwestycji nie zmienia daty; ID są deterministyczne, a aktywne ID przechowywane są także w stanie regionu. Czytnik zwraca kopie danych zleceń.
 
-Zlecenie utrwala typ, skalę, koszt, czas trwania i efekt ustalone przy zakupie. Dalsza realizacja, ukończenie i anulowanie używają tej migawki kontraktu, więc zmiana eksperymentalnych parametrów dla nowych ofert nie zmienia istniejącej umowy.
+Zlecenie utrwala typ, skalę, koszt, czas trwania i efekt ustalone przy zakupie. Dalsza realizacja, ukończenie i anulowanie używają tej migawki kontraktu, więc zmiana eksperymentalnych parametrów dla nowych ofert nie zmienia istniejącej umowy. Koszt kontraktu mieści się w zakresie 1–5 mld PLN, a czas realizacji w zakresie 1–366 dni także dla ofert eksperymentalnych; zapis kontraktu musi zachować efekt z katalogu dla danego typu i skali. Te same limity kosztu obowiązują zapis, wycenę i raport anulowania.
 
 Każdy udany dzienny krok silnika zwiększa postęp, niezależnie od prędkości zegara. Zlecenia są przetwarzane w kolejności ID regionu; po ostatnim dniu usuwane są z aktywnych, zwiększają indeks raz i generują zdarzenie. Efekty dnia wyprzedzają podsumowania okresów. Pauza i ręczny krok korzystają z istniejącego zegara. UI obserwuje postęp bez przebudowy mapy ludności.
 
