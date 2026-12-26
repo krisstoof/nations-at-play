@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 env:
   VERSION: v0.1.3
-  SOURCE: 0888451c6cde22c7dd6db300e5f863f7b5c24df2
+  SOURCE: 2145a4203a7d563b149743ea07e9217c3cb58b3d
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: 0888451c6cde22c7dd6db300e5f863f7b5c24df2
+          ref: 2145a4203a7d563b149743ea07e9217c3cb58b3d
       - name: Verify source
         run: test "$(git rev-parse HEAD)" = "$SOURCE"
       - uses: actions/setup-python@v6
@@ -209,7 +209,7 @@ jobs:
           - Przed aktualizacją zachowaj kopie zapisów; najlepiej rozpocznij nową kampanię. Testy automatyczne nie zastępują ręcznego odbioru na różnych konfiguracjach sprzętu.
           - Wydanie prototypowe, nie ukończona gra.
 
-          Godot 4.8 stable · 0888451c6cde22c7dd6db300e5f863f7b5c24df2
+          Godot 4.8 stable · 2145a4203a7d563b149743ea07e9217c3cb58b3d
           Granice PRG 2025 i Natural Earth 5.1.1; ludność GUS na 31.12.2024. [Źródła i opracowanie](https://github.com/krisstoof/nations-at-play/blob/v0.1.3/ATTRIBUTIONS.md) · [Plan wydań](https://github.com/krisstoof/nations-at-play/issues/52) · [Raport odbioru](https://github.com/krisstoof/nations-at-play/blob/v0.1.3/docs/testing/PLAYABILITY_POLAND_112.md)
           END
           printf '\n[Kompilacja i testy](https://github.com/%s/actions/runs/%s)\n' "$GH_REPO" "$GITHUB_RUN_ID" >> notes.md
