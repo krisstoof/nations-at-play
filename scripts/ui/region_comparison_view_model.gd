@@ -247,6 +247,7 @@ static func _investment_quotes(reader, catalog, ids: Array[String], country_id: 
 		var quote: Variant = reader.quote_infrastructure_investment({
 			"type": "start_infrastructure_investment",
 			"region_id": region_id,
+			"investment_type_id": InvestmentConfig.DEFAULT_PROJECT_TYPE_ID,
 			"scale": scale,
 		})
 		if quote is Dictionary:
@@ -503,8 +504,9 @@ static func _program_target_for_row(program: Dictionary, row: Dictionary,
 		var target_value: int = int(target.get("target_value", 0))
 		var current: Variant = row.get("infrastructure_index")
 		var remaining: int = maxi(0, target_value - int(current)) if current is int else 0
-		var scale_data: Dictionary = InvestmentConfig.get_scale(scale)
-		var possible := mini(int(scale_data.get("infrastructure_gain", 0)), remaining) \
+		var effect: Dictionary = InvestmentConfig.get_effect(
+			InvestmentConfig.DEFAULT_PROJECT_TYPE_ID, scale)
+		var possible := mini(int(effect.get("infrastructure_gain", 0)), remaining) \
 			if quote.get("available", false) else 0
 		return {"target_value": target_value, "current_value": current,
 			"remaining_points": remaining, "possible_contribution": possible}

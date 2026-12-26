@@ -279,11 +279,25 @@ func _test_midyear_save_reload_and_legacy_save() -> void:
 	var resumed := _make_engine()
 	if continuous == null or resumed == null:
 		return
+	var project_started: Dictionary = continuous.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "A", "scale": "SMALL"})
+	_check(project_started.get("success", false),
+		"annual compatibility fixture starts a transport project")
 	for _day in 181:
 		_check(continuous.step().get("success", false), "continuous campaign advances before the save")
 	var save_state: Dictionary = continuous.export_save_state()
+	var saved_projects: Array = save_state.get("annual_report_state", {}).get("accumulator", {}) \
+		.get("completed_projects", [])
+	_check(saved_projects.size() == 1,
+		"annual save fixture contains the completed project's catalog reference")
+	for project in saved_projects:
+		project.erase("investment_type_id")
 	_check(resumed.restore_save_state(save_state) == OK,
-		"midyear save restores the annual accumulator and previous snapshots")
+		"midyear save restores and migrates an untyped annual project reference")
+	var restored_projects: Array = resumed.export_save_state().annual_report_state.accumulator.completed_projects
+	_check(restored_projects.size() == 1
+		and restored_projects[0].get("investment_type_id") == "TRANSPORT",
+		"legacy annual accumulator project references normalize to TRANSPORT")
 	var continuous_reports: Array[Dictionary] = []
 	var resumed_reports: Array[Dictionary] = []
 	_check(_advance_until_year_closed(continuous, 2025, continuous_reports)

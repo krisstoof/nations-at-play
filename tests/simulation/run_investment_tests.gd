@@ -11,7 +11,6 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const TerritorialControl = preload("res://scripts/domain/politics/territorial_control.gd")
 const EconomyConfig = preload("res://scripts/simulation/economy_config.gd")
-const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 var failures := 0
@@ -34,6 +33,37 @@ func _initialize() -> void:
 		var quote: Dictionary = engine.quote_infrastructure_investment(command)
 		check(quote.available and [quote.cost_pln, quote.duration_days, quote.infrastructure_gain] == prices[scale], "quote " + scale)
 		check(reader.get_investment_budget("PL") == 5_000_000_000 and reader.get_active_investment("R00").is_empty(), "quote is read only")
+	var shared_scale_quotes := {"SMALL": [50_000_000, 30], "MEDIUM": [200_000_000, 90], "LARGE": [500_000_000, 180]}
+	for project_type_id in ["TRANSPORT", "ECONOMIC_SITE", "HOUSING"]:
+		for scale_id in shared_scale_quotes:
+			var typed_quote: Dictionary = engine.quote_infrastructure_investment({
+				"type": "start_infrastructure_investment", "region_id": "R00",
+				"investment_type_id": project_type_id, "scale": scale_id})
+			var expected_price: Array = shared_scale_quotes[scale_id]
+			var expected_available: bool = project_type_id == "TRANSPORT"
+			check(typed_quote.get("investment_type_id", "") == project_type_id
+				and [typed_quote.get("cost_pln"), typed_quote.get("duration_days")] == expected_price
+				and typed_quote.get("available", false) == expected_available,
+				"all investment types use the shared %s quote; availability is explicit (%s)" % [scale_id, project_type_id])
+			if not expected_available:
+				check(typed_quote.get("reason", "") == "project_type_unavailable",
+					"unfinished project types explain why their quote cannot be ordered")
+	var balance_before_unavailable_order: int = reader.get_investment_budget("PL")
+	for project_type_id in ["ECONOMIC_SITE", "HOUSING"]:
+		var unavailable_order: Dictionary = engine.execute_command({
+			"type": "start_infrastructure_investment", "region_id": "R00",
+			"investment_type_id": project_type_id, "scale": "SMALL"})
+		check(not unavailable_order.get("success", false)
+			and reader.get_investment_budget("PL") == balance_before_unavailable_order
+			and reader.get_active_investment("R00").is_empty(),
+			"an unimplemented project effect cannot reserve a region or spend money (%s)" % project_type_id)
+	var unknown_type_quote: Dictionary = engine.quote_infrastructure_investment({
+		"type": "start_infrastructure_investment", "region_id": "R00",
+		"investment_type_id": "UNKNOWN", "scale": "SMALL"})
+	check(not unknown_type_quote.get("available", false)
+		and unknown_type_quote.get("reason", "") == "unknown_project_type"
+		and reader.get_investment_budget("PL") == balance_before_unavailable_order,
+		"unknown project types are rejected without changing funds")
 	var bad := {"type": "start_infrastructure_investment", "region_id": "R00", "scale": "SMALL", "cost_pln": 1}
 	check(not engine.execute_command(bad).success and reader.get_investment_budget("PL") == 5_000_000_000, "extra field rejected atomically")
 	var command := {"type": "start_infrastructure_investment", "region_id": "R00", "scale": "SMALL"}
@@ -107,6 +137,14 @@ func _initialize() -> void:
 		and cancelled_restore.get_investment_budget("PL") == 4_880_000_000
 		and cancelled_restore.get_investment_cancellation_reports() == cancellation_reports,
 		"cancelled investment and its single refund survive save and load")
+	var old_cancellation_save: Dictionary = cancelled_save.duplicate(true)
+	for old_report in old_cancellation_save.investment_cancellation_reports:
+		old_report.erase("investment_type_id")
+	var old_cancellation_restore = fixture.make_engine()
+	check(old_cancellation_restore.restore_save_state(old_cancellation_save) == OK
+		and old_cancellation_restore.get_investment_cancellation_reports()[0].investment_type_id == "TRANSPORT"
+		and old_cancellation_restore.get_investment_budget("PL") == 4_880_000_000,
+		"cancellation reports without a project type preserve their refund and migrate to TRANSPORT")
 	var balance_after_restore: int = cancelled_restore.get_investment_budget("PL")
 	check(not cancelled_restore.execute_command(cancellation_command).success
 		and cancelled_restore.get_investment_budget("PL") == balance_after_restore
@@ -258,6 +296,13 @@ func _initialize() -> void:
 	var report_save: Dictionary = engine.export_save_state()
 	var report_restore = fixture.make_engine()
 	check(report_restore.restore_save_state(report_save) == OK and report_restore.get_investment_completion_reports() == reports, "completed reports survive save and load")
+	var old_completion_save: Dictionary = report_save.duplicate(true)
+	for old_report in old_completion_save.investment_completion_reports:
+		old_report.erase("investment_type_id")
+	var old_completion_restore = fixture.make_engine()
+	check(old_completion_restore.restore_save_state(old_completion_save) == OK
+		and old_completion_restore.get_investment_completion_reports()[0].investment_type_id == "TRANSPORT",
+		"completion reports without a project type migrate explicitly to TRANSPORT")
 	var legacy_save: Dictionary = report_save.duplicate(true)
 	legacy_save.erase("investment_completion_reports")
 	var legacy_restore = fixture.make_engine()
@@ -280,6 +325,61 @@ func _initialize() -> void:
 		and mid_build_restore.get_investment_budget("PL") == mid_build_budget
 		and mid_build_restore.get_reader().get_infrastructure_index("R00") == 27,
 		"mid-build restore completes once without charging again")
+	var legacy_mid_build = fixture.make_engine()
+	check(legacy_mid_build.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R00", "scale": "MEDIUM"}).success,
+		"legacy midpoint fixture starts a medium transport order")
+	for _day in 45:
+		legacy_mid_build.step()
+	var legacy_mid_state: Dictionary = legacy_mid_build.export_save_state()
+	legacy_mid_state.orders[0].erase("investment_type_id")
+	var legacy_mid_restore = fixture.make_engine()
+	check(legacy_mid_restore.restore_save_state(legacy_mid_state) == OK
+		and legacy_mid_restore.get_current_date() == "2025-02-15"
+		and legacy_mid_restore.get_investment_budget("PL") == 4_800_000_000
+		and legacy_mid_restore.get_active_investment("R00").investment_type_id == "TRANSPORT"
+		and legacy_mid_restore.get_active_investment("R00").completed_days == 45,
+		"mid-period legacy orders restore their paid cost, date and progress as TRANSPORT")
+	var legacy_mid_order_id: String = legacy_mid_restore.get_active_investment("R00").order_id
+	var legacy_mid_cancel_quote: Dictionary = legacy_mid_restore.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment", "order_id": legacy_mid_order_id})
+	check(legacy_mid_cancel_quote.available and legacy_mid_cancel_quote.refund_pln == 80_000_000,
+		"legacy midpoint order keeps the original cancellation refund")
+	check(legacy_mid_restore.execute_command({"type": "cancel_infrastructure_investment",
+		"order_id": legacy_mid_order_id}).success
+		and legacy_mid_restore.get_investment_cancellation_reports()[0].investment_type_id == "TRANSPORT"
+		and legacy_mid_restore.get_investment_budget("PL") == 4_880_000_000,
+		"legacy midpoint cancellation emits one typed report and applies one refund")
+	var invalid_type_save: Dictionary = legacy_mid_state.duplicate(true)
+	invalid_type_save.orders[0]["investment_type_id"] = "UNKNOWN"
+	var invalid_type_restore = fixture.make_engine()
+	var invalid_type_budget: int = invalid_type_restore.get_investment_budget("PL")
+	check(invalid_type_restore.restore_save_state(invalid_type_save) != OK
+		and invalid_type_restore.get_investment_budget("PL") == invalid_type_budget
+		and invalid_type_restore.get_active_investment("R00").is_empty(),
+		"unknown saved project types are rejected atomically")
+	var variant_contract_engine = fixture.make_engine("2025-01-01", {
+		"MEDIUM": {"cost_pln": 120_000_000, "duration_days": 95}})
+	var variant_command := {"type": "start_infrastructure_investment", "region_id": "R00",
+		"investment_type_id": "TRANSPORT", "scale": "MEDIUM"}
+	check(variant_contract_engine.execute_command(variant_command).success
+		and variant_contract_engine.get_investment_budget("PL") == 4_880_000_000,
+		"test balance parameters create a frozen medium contract")
+	for _day in 47:
+		variant_contract_engine.step()
+	var variant_contract_save: Dictionary = variant_contract_engine.export_save_state()
+	var variant_contract_restore = fixture.make_engine()
+	check(variant_contract_restore.restore_save_state(variant_contract_save) == OK
+		and variant_contract_restore.get_active_investment("R00").cost_pln == 120_000_000
+		and variant_contract_restore.get_active_investment("R00").duration_days == 95
+		and variant_contract_restore.get_active_investment("R00").completed_days == 47
+		and variant_contract_restore.get_investment_budget("PL") == 4_880_000_000,
+		"a changed test catalog cannot reprice or reset an active contract")
+	var variant_cancel_quote: Dictionary = variant_contract_restore.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment",
+		"order_id": variant_contract_restore.get_active_investment("R00").order_id})
+	check(variant_cancel_quote.available and variant_cancel_quote.refund_pln == 48_505_263,
+		"changed test parameters keep the original proportional refund calculation")
 	check(events == ["R00", "R01"], "deterministic completion event ordering")
 	check(reader.get_region_state("R00").territorial_control == original_control and reader.get_region_state("R00").population == original_population, "completion preserves control and population")
 	check(reader.get_active_investment("R00").is_empty() and reader.get_region_state("R00").active_order_ids.is_empty(), "active IDs cleared")
@@ -495,8 +595,15 @@ func _initialize() -> void:
 	engine = null
 	report_restore = null
 	legacy_restore = null
+	old_completion_restore = null
+	old_cancellation_restore = null
 	mid_build = null
 	mid_build_restore = null
+	legacy_mid_build = null
+	legacy_mid_restore = null
+	invalid_type_restore = null
+	variant_contract_engine = null
+	variant_contract_restore = null
 	reference = null
 	reference_catalog = null
 	changed_population_engine = null

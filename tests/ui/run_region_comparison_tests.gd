@@ -1117,6 +1117,7 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 			production_delta = 100
 		for scale in ["SMALL", "MEDIUM", "LARGE"]:
 			var scale_data: Dictionary = InvestmentConfig.get_scale(scale)
+			var scale_effect: Dictionary = InvestmentConfig.get_effect("TRANSPORT", scale)
 			var scale_multiplier := 1 if scale == "SMALL" else (3 if scale == "MEDIUM" else 5)
 			var scaled_production_delta := production_delta * scale_multiplier
 			reader.quotes_by_scale[scale] = reader.quotes_by_scale.get(scale, {})
@@ -1124,8 +1125,8 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 				"available": true, "reason": "", "cost_pln": scale_data.cost_pln,
 				"duration_days": scale_data.duration_days, "end_date": "2025-03-30",
 				"current_index": infrastructure,
-				"predicted_index": infrastructure + scale_data.infrastructure_gain,
-				"infrastructure_gain": scale_data.infrastructure_gain,
+				"predicted_index": infrastructure + scale_effect.infrastructure_gain,
+				"infrastructure_gain": scale_effect.infrastructure_gain,
 				"production_delta_pln": scaled_production_delta,
 				"tax_delta_pln": int(scaled_production_delta / 10),
 				"investment_delta_pln": int(scaled_production_delta / 100),

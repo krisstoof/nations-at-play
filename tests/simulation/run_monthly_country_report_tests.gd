@@ -272,6 +272,33 @@ func _test_december_save_and_reload() -> void:
 	_check(baseline == save_source.export_save_state()
 		and baseline == reloaded.export_save_state(),
 		"reload across the year matches uninterrupted maximum-speed play")
+	var legacy_state: Dictionary = save_source.export_save_state()
+	for order in legacy_state.get("orders", []):
+		order.erase("investment_type_id")
+	var legacy_last_summary: Dictionary = legacy_state.get("last_month_summary", {})
+	for project in legacy_last_summary.get("monthly_completed_projects", []):
+		project.erase("investment_type_id")
+	var legacy_reloaded := _make_engine("2025-12-01")
+	var legacy_restore_error: Error = ERR_INVALID_DATA
+	var legacy_current_date := ""
+	var legacy_budget := -1
+	var legacy_order: Dictionary = {}
+	var legacy_closed_projects: Array = []
+	if legacy_reloaded != null:
+		legacy_restore_error = legacy_reloaded.restore_save_state(legacy_state)
+		if legacy_restore_error == OK:
+			legacy_current_date = legacy_reloaded.get_current_date()
+			legacy_budget = legacy_reloaded.get_investment_budget("T")
+			legacy_order = legacy_reloaded.get_active_investment("A")
+			legacy_closed_projects = legacy_reloaded.get_reader().get_last_month_summary() \
+				.get("monthly_completed_projects", [])
+	_check(legacy_restore_error == OK and legacy_current_date == save_source.get_current_date()
+		and legacy_budget == save_source.get_investment_budget("T")
+		and legacy_order.get("investment_type_id") == "TRANSPORT"
+		and legacy_closed_projects.size() == 1
+		and legacy_closed_projects[0].get("investment_type_id") == "TRANSPORT",
+		"legacy save migrates closed monthly project history and active order without another charge (error=%s, date=%s, budget=%s, order=%s, projects=%s)" % [
+			legacy_restore_error, legacy_current_date, legacy_budget, legacy_order, legacy_closed_projects])
 	var summary: Dictionary = reloaded.get_reader().get_last_month_summary()
 	_check(summary.get("period_start_date") == "2025-12-01"
 		and summary.get("end_date") == "2025-12-31"

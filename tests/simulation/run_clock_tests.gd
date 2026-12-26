@@ -17,7 +17,7 @@ func check(condition: bool, message: String) -> void:
 		printerr("FAIL: ", message)
 
 
-func make_engine(start := "2025-01-01"):
+func make_engine(start := "2025-01-01", investment_scale_overrides: Dictionary = {}):
 	var catalog := Catalog.new()
 	catalog.add_country(Country.new("PL", "Polska", "PL"))
 	for i in 16:
@@ -25,7 +25,8 @@ func make_engine(start := "2025-01-01"):
 		catalog.add_region(Region.new(id, id, "PL", "PL", 1, id, Geometry.new("fixture", id, "EPSG:2180", "2025-01-01")))
 	var engine := SimulationEngine.new()
 	check(engine.initialize(catalog, {"scenario_id": "test", "country_id": "PL", "start_date": start,
-		"admin_level": 1, "infrastructure_index": 25, "expected_region_count": 16}) == OK, "initialize")
+		"admin_level": 1, "infrastructure_index": 25, "expected_region_count": 16},
+		investment_scale_overrides) == OK, "initialize")
 	return engine
 
 
