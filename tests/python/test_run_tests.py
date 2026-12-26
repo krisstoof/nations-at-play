@@ -95,36 +95,56 @@ class TestRunnerDiagnostics(unittest.TestCase):
         'ERROR: Condition "p_image.is_null()" is true.\n'
         '   at: RichTextLabel::add_image (scene\\gui\\rich_text_label.cpp:4565)'
     )
+    WINDOWS_STARTUP_NESTED_IMAGE_ERROR = (
+        'While attempting to print an error, another error was printed:\n'
+        'ERROR: Condition "p_image.is_null()" is true.\n'
+        '   at: add_image (scene/gui/rich_text_label.cpp:4565)'
+    )
     UNMARKED_IMAGE_ERROR = (
         'ERROR: Condition "p_image.is_null()" is true.\n'
         '   at: add_image (scene/gui/rich_text_label.cpp:4565)'
     )
 
     def test_windows_import_root_ca_warning_and_nested_console_error(self) -> None:
-        for diagnostic in (self.CA_ERROR, self.CA_ERROR + "\n" + self.NESTED_IMAGE_ERROR,
-                           self.NESTED_IMAGE_ERROR + "\n" + self.CA_ERROR):
+        for diagnostic in (self.CA_ERROR, self.CA_ERROR + "\n" + self.NESTED_IMAGE_ERROR):
             with self.subTest(diagnostic=diagnostic):
                 output, success = self._run_text(diagnostic + "\nImport complete", windows_import=True)
                 self.assertTrue(success)
                 self.assertIn("WARN synthetic process:", output)
                 self.assertIn("PASS synthetic process (exit 0)", output)
 
+    def test_windows_import_unrelated_nested_error_before_ca_is_failure(self) -> None:
+        _, success = self._run_text(self.NESTED_IMAGE_ERROR + "\n" + self.CA_ERROR,
+                                    windows_import=True)
+        self.assertFalse(success)
+
     def test_windows_import_root_ca_warning_with_godot_48_duplicate_image_errors(self) -> None:
         diagnostic = (self.CA_ERROR + "\n" + self.UNMARKED_IMAGE_ERROR + "\n"
-                      + self.UNMARKED_IMAGE_ERROR + "\n" + self.NESTED_IMAGE_ERROR)
+                      + self.UNMARKED_IMAGE_ERROR)
         output, success = self._run_text(diagnostic + "\nImport complete", windows_import=True)
         self.assertTrue(success)
         self.assertIn("WARN synthetic process:", output)
         self.assertIn("PASS synthetic process (exit 0)", output)
 
-    def test_windows_import_ca_render_errors_after_progress_are_still_startup_noise(self) -> None:
+    def test_windows_import_exact_delayed_godot_48_ca_render_chain_is_tolerated(self) -> None:
         diagnostic = (self.CA_ERROR + "\n" + self.UNMARKED_IMAGE_ERROR + "\n"
                       + self.UNMARKED_IMAGE_ERROR + "\nImport progress complete\n"
-                      + self.NESTED_IMAGE_ERROR + "\n" + self.NESTED_IMAGE_ERROR)
-        output, success = self._run_text(diagnostic + "\nImport complete", windows_import=True)
+                      + self.WINDOWS_STARTUP_NESTED_IMAGE_ERROR + "\n"
+                      + self.WINDOWS_STARTUP_NESTED_IMAGE_ERROR)
+        output, success = self._run_text(diagnostic, windows_import=True)
         self.assertTrue(success)
         self.assertIn("WARN synthetic process:", output)
         self.assertIn("PASS synthetic process (exit 0)", output)
+
+    def test_windows_import_nested_rich_text_errors_after_progress_are_not_hidden(self) -> None:
+        diagnostic = (self.CA_ERROR + "\n" + self.UNMARKED_IMAGE_ERROR + "\n"
+                      + self.UNMARKED_IMAGE_ERROR + "\nImport progress complete\n"
+                      + self.WINDOWS_STARTUP_NESTED_IMAGE_ERROR + "\n"
+                      + self.WINDOWS_STARTUP_NESTED_IMAGE_ERROR
+                      + "\nImport complete")
+        output, success = self._run_text(diagnostic, windows_import=True)
+        self.assertFalse(success)
+        self.assertIn("FAIL synthetic process (exit 0)", output)
 
     def test_root_ca_error_outside_windows_import_is_failure(self) -> None:
         _, success = self._run_text(self.CA_ERROR)

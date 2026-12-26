@@ -1627,6 +1627,11 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 	quote.merge(scale)
 	quote.merge({"budget_pln": _budget, "balance_after_pln": _budget - scale.cost_pln,
 		"end_date": end_date})
+	var current_index: int = state.infrastructure_index
+	var predicted_index := current_index
+	if effect.get("infrastructure_gain") is int:
+		predicted_index += effect.infrastructure_gain
+	quote.merge({"current_index": current_index, "predicted_index": predicted_index})
 	if effect.is_empty():
 		quote.reason = "project_type_unavailable"
 		return quote
@@ -1638,8 +1643,6 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 			or effect.infrastructure_gain > 100 - state.infrastructure_index:
 		quote.reason = "effect_exceeds_maximum"
 		return quote
-	var predicted_index: int = state.infrastructure_index + effect.infrastructure_gain
-	quote.merge({"current_index": state.infrastructure_index, "predicted_index": predicted_index})
 	var maintenance_delta := {"success": true, "amount_pln": 0}
 	if predicted_index <= 100:
 		maintenance_delta = MaintenanceConfig.daily_delta(state.infrastructure_index,
