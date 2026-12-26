@@ -46,6 +46,7 @@ var _program_context_signature := ""
 var _last_budget_affordable := false
 var _budget_state_initialized := false
 var _content := VBoxContainer.new()
+var _comparison_scroll: ScrollContainer
 var _table := VBoxContainer.new()
 var _empty_message := Label.new()
 var _period_label := Label.new()
@@ -131,10 +132,38 @@ func _ready() -> void:
 	_empty_message.hide()
 	_content.add_child(_empty_message)
 	scroll.add_child(_content)
+	_comparison_scroll = scroll
 	column.add_child(scroll)
 	margin.add_child(column)
 	add_child(margin)
 	hide()
+
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or not event is InputEventMouseButton:
+		return
+	var wheel := event as InputEventMouseButton
+	if wheel.button_index != MOUSE_BUTTON_WHEEL_UP \
+			and wheel.button_index != MOUSE_BUTTON_WHEEL_DOWN:
+		return
+	if not wheel.pressed:
+		return
+	var hovered_control := get_viewport().gui_get_hovered_control()
+	if hovered_control == null \
+			or (hovered_control != self and not is_ancestor_of(hovered_control)) \
+			or not get_global_rect().has_point(wheel.position):
+		return
+	if _comparison_scroll != null \
+			and _comparison_scroll.get_global_rect().has_point(wheel.position):
+		var scroll_bar: ScrollBar = _comparison_scroll.get_h_scroll_bar() \
+			if wheel.shift_pressed else _comparison_scroll.get_v_scroll_bar()
+		var minimum := scroll_bar.min_value
+		var maximum := maxf(minimum, scroll_bar.max_value - scroll_bar.page)
+		if maximum > minimum:
+			var direction := -1.0 if wheel.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+			var step := maxf(24.0, scroll_bar.page * 0.1) * maxf(wheel.factor, 0.1)
+			scroll_bar.value = clampf(scroll_bar.value + direction * step, minimum, maximum)
+	get_viewport().set_input_as_handled()
 
 
 func configure(reader, catalog, country_id: String) -> void:

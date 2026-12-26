@@ -87,6 +87,10 @@ W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `g
 
 `tests/ui/run_central_investment_panel_tests.gd` sprawdza czytelny pusty stan, 1 i 16 pozycji, sortowanie po terminie i regionie ze stabilnym ID, tekst skali/kosztu/progresu, rzeczywiste kliknięcie myszy w wiersz oraz układ na 1600×900 i 1920×1080. Integracja z panelem głównym sprawdza dostęp z TopBar, aktualizowanie istniejącego wiersza po ID z zachowaniem fokusu, odświeżanie samego licznika przy zamkniętej liście, otwarcie właściwego okna akcji bez zmiany kamery lub zaznaczenia, ochronę celu podczas odświeżenia regionu i odczytu kampanii, pauzę, 7 dni/s, skok, ukończenie oraz wymianę pustej i aktywnej kampanii po odczycie. Zapis testowy pozostaje w osobnym katalogu pod `.godot`.
 
+## Przewijanie porównania województw (#180)
+
+`tests/ui/run_region_comparison_tests.gd` wysyła fizyczne `InputEventMouseButton` do widoku z 16 regionami. Sprawdza kółko w górę i w dół na górnym oraz dolnym krańcu, obie osie przepełnienia, gest Shift+kółko, brak ruchu mapy i selekcji, zachowanie pozycji po odświeżeniu oraz zamknięty panel bez odczytów. Wariant `--real` używa lokalnej mapy Polski. Macierz wyników i zrzuty są w [raporcie #180](REGION_COMPARISON_SCROLL_180.md).
+
 Widoki listy z 16 pozycjami zapisuje jawny przebieg z rendererem:
 
 ```powershell

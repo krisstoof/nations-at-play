@@ -55,6 +55,24 @@ func _push_embedder_click(viewport: Viewport, point: Vector2) -> void:
 		viewport.push_input(event, false)
 
 
+func _push_embedder_wheel(viewport: Viewport, point: Vector2,
+		button_index: MouseButton) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	viewport.push_input(motion, false)
+	await _settle(2)
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = button_index
+		event.pressed = pressed
+		event.factor = 1.0
+		event.position = point
+		event.global_position = point
+		viewport.push_input(event, false)
+		await _settle(2)
+
+
 func _find_readable_map_label(main, viewport_rect: Rect2, top_bar_rect: Rect2) -> String:
 	for label_id in main.map_label_layer.get_visible_label_ids():
 		var label: Label = main.map_label_layer._labels[label_id]
@@ -414,6 +432,7 @@ func _run() -> void:
 		"repeated pause cycles do not add simulation days")
 
 	var service = main._save_service
+	var scroll_save_ids: Array[String] = []
 	var first_document: Dictionary = service.create_document(main.simulation_engine,
 		main.simulation_runner.clock, "Starsza kampania", main._save_compatibility,
 		main._capture_view_state())
@@ -485,16 +504,68 @@ func _run() -> void:
 			== str(second_document.document.metadata.game_date)
 			and main.simulation_engine.get_current_date() != str(first_document.document.metadata.game_date),
 			"the actual Continue button restores the newest compatible same-second save")
-		flow._open_pause_menu()
-		await flow.open_load_page()
-		await _settle()
+		var extra_saves_written := true
+		for index in 3:
+			var extra_save: Dictionary = service.save_named("", main.simulation_engine,
+				main.simulation_runner.clock, "Lista przewijania %02d" % index,
+				main._save_compatibility, main._capture_view_state())
+			extra_saves_written = extra_saves_written and bool(extra_save.get("success", false))
+			if extra_save.get("success", false):
+				scroll_save_ids.append(str(extra_save.get("save_id", "")))
+		_check(extra_saves_written,
+			"isolated catalog has enough valid rows to scroll beneath the open region table")
+		var region_panel = main._region_comparison_panel
+		var region_button: Button = main.get_node("TopBar")._region_comparison_button
+		_push_embedder_click(root, region_button.get_global_rect().get_center())
+		await _settle(3)
+		_check(region_panel.visible,
+			"open the region comparison before navigating through the game menu")
+		_push_embedder_click(root, menu_button.get_global_rect().get_center())
+		await _settle(3)
+		_check(flow._current_page == "pause" and region_panel.visible,
+			"TopBar Menu opens over the still-open region comparison")
+		var load_button := flow._page_center.find_child("LoadButton", true, false) as Button
+		var load_button_found := load_button != null
+		if load_button != null:
+			_push_embedder_click(root, load_button.get_global_rect().get_center())
+		await _settle(6)
 		_check(_page_text(flow).contains("Starsza kampania")
 			and _page_text(flow).contains("Nowsza kampania")
-			and _page_text(flow).contains("Niezgodna kampania"),
+			and _page_text(flow).contains("Niezgodna kampania")
+			and _page_text(flow).contains("Lista przewijania"),
 			"Load lists metadata for valid and incompatible saves without loading them")
+		var load_scroll_nodes: Array[Node] = flow._page_center.find_children(
+			"*", "ScrollContainer", true, false)
+		var load_scroll: ScrollContainer
+		if not load_scroll_nodes.is_empty():
+			load_scroll = load_scroll_nodes[0] as ScrollContainer
+		_check(load_button_found and flow._current_page == "load"
+			and load_scroll != null,
+			"the game menu opens a scrollable save list while regions remain open")
+		var region_scroll := region_panel.find_child("ComparisonScroll", true, false) as ScrollContainer
+		if load_scroll != null and region_scroll != null:
+			await _settle(3)
+			var load_scroll_max := load_scroll.get_v_scroll_bar().max_value \
+				- load_scroll.get_v_scroll_bar().page
+			_check(load_scroll_max > 0.0,
+				"the save catalog has a vertical range while the region comparison is open")
+			var overlap := load_scroll.get_global_rect().intersection(region_panel.get_global_rect())
+			_check(overlap.size.x > 0.0 and overlap.size.y > 0.0,
+				"the save-list scroll target overlaps the underlying region comparison")
+			if load_scroll_max > 0.0 and overlap.size.x > 0.0 and overlap.size.y > 0.0:
+				load_scroll.scroll_vertical = 0
+				var region_scroll_before := region_scroll.scroll_vertical
+				await _push_embedder_wheel(root, overlap.get_center(), MOUSE_BUTTON_WHEEL_DOWN)
+				_check(load_scroll.scroll_vertical > 0.0,
+					"wheel over the save list scrolls it when the region table is still open")
+				_check(region_scroll.scroll_vertical == region_scroll_before,
+					"save-list wheel input does not scroll the underlying region table")
 		await _capture_screen("save-catalog-1600.png", Vector2i(1600, 900))
 		await _capture_screen("save-catalog-1920.png", Vector2i(1920, 1080))
 		flow._input(escape_key)
+		region_panel.close_panel()
+		for save_id in scroll_save_ids:
+			service.repository.delete_save(save_id)
 		var latest_record: Dictionary = main.get_save_records().filter(
 			func(record: Dictionary) -> bool:
 				return record.get("save_name", "") == "Nowsza kampania")[0]

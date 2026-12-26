@@ -520,6 +520,7 @@ func _test_panel_and_main_integration() -> void:
 	await _settle()
 	_check(panel.visible and panel.get_row_buttons().size() == 16,
 		"opening the HUD action shows all 16 comparison rows")
+	await _test_comparison_scroll_input(viewport, main, panel)
 	if not real:
 		var advisor_camera_position: Vector2 = main.camera.camera_state.position
 		var advisor_scale_before: float = main.camera.get_effective_scale()
@@ -634,10 +635,10 @@ func _test_panel_and_main_integration() -> void:
 			"comparison table keeps all columns readable at %dx%d" % [size.x, size.y])
 		if "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
-			var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-107-region-comparison")
+			var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-180-comparison-scroll")
 			DirAccess.make_dir_recursive_absolute(output_dir)
 			var image := viewport.get_texture().get_image()
-			var output_path := output_dir.path_join("region-comparison-%dx%d.png" % [size.x, size.y])
+			var output_path := output_dir.path_join("layout-%dx%d.png" % [size.x, size.y])
 			_check(image != null and not image.is_empty() and image.save_png(output_path) == OK,
 				"comparison screenshot saved for %dx%d" % [size.x, size.y])
 
@@ -656,6 +657,12 @@ func _test_panel_and_main_integration() -> void:
 		_check(panel.get_sort_key() == "population_people" and panel.is_sort_ascending(),
 			"active table sorts low to high before it is hidden")
 		panel.close_panel()
+		var hidden_reader_reads: int = display_data.reader.read_count
+		var closed_scroll := panel.find_child("ComparisonScroll", true, false) as ScrollContainer
+		await _push_comparison_wheel(viewport, closed_scroll.get_global_rect().get_center(),
+			MOUSE_BUTTON_WHEEL_DOWN)
+		_check(not panel.visible and display_data.reader.read_count == hidden_reader_reads,
+			"wheel input with the comparison panel closed does not refresh its reader")
 		var hidden_date_before := str(_find_row(panel.get_rows(), "TEST-03")
 			.get("investment_quote", {}).get("end_date", ""))
 		var hidden_date_label_before := str(panel._advisor_labels_by_region["TEST-03"].text)
@@ -807,6 +814,149 @@ func _test_panel_and_main_integration() -> void:
 	if not real:
 		fixture.cleanup()
 	quit(0 if _failures == 0 else 1)
+
+
+func _test_comparison_scroll_input(viewport: SubViewport, main, panel) -> void:
+	var scroll := panel.find_child("ComparisonScroll", true, false) as ScrollContainer
+	_check(is_instance_valid(scroll), "comparison table exposes its scroll container")
+	if not is_instance_valid(scroll):
+		return
+	var original_rows: Array[Dictionary] = panel.get_rows()
+	for size in SIZES:
+		for ui_scale in [0.8, 1.0, 1.2]:
+			viewport.size = size
+			main.size = Vector2(size)
+			main._user_ui_scale = ui_scale
+			main._on_main_resized()
+			await _settle()
+			var vertical_bar := scroll.get_v_scroll_bar()
+			var horizontal_bar := scroll.get_h_scroll_bar()
+			var vertical_max := maxi(0, int(vertical_bar.max_value - vertical_bar.page))
+			var horizontal_max := maxi(0, int(horizontal_bar.max_value - horizontal_bar.page))
+			print("COMPARISON_SCROLL %dx%d scale=%.1f rows=%d vertical_range=%d horizontal_range=%d" % [
+				size.x, size.y, ui_scale, original_rows.size(), vertical_max, horizontal_max])
+			_check(vertical_max > 0 and horizontal_max > 0,
+				"16-row comparison has both scroll axes at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
+			_check(vertical_bar.visible and horizontal_bar.visible,
+				"vertical and horizontal bars are visible at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
+			if vertical_max <= 0 or horizontal_max <= 0:
+				continue
+			scroll.scroll_vertical = 0
+			scroll.scroll_horizontal = 0
+			await _settle()
+			var point := scroll.get_global_rect().position + Vector2(80.0, 100.0)
+			if is_equal_approx(ui_scale, 1.0):
+				await _capture_comparison_scroll_image(viewport, size, "top")
+			var camera_position: Vector2 = main.camera.camera_state.position
+			var camera_zoom: float = main.camera.camera_state.target_zoom
+			var selected_region_before: String = main.selection_controller.get_selected_region_id()
+			await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_UP)
+			_check(scroll.scroll_vertical == 0 and scroll.scroll_horizontal == 0,
+				"wheel up stays at the top without moving horizontally at %dx%d scale %.1f" % [
+				size.x, size.y, ui_scale])
+			await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN)
+			_check(scroll.scroll_vertical > 0 and scroll.scroll_horizontal == 0,
+				"wheel down over table moves vertically at %dx%d scale %.1f (v=%d h=%d)" % [
+				size.x, size.y, ui_scale, scroll.scroll_vertical, scroll.scroll_horizontal])
+			var before_wheel_up := scroll.scroll_vertical
+			await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_UP)
+			_check(scroll.scroll_vertical < before_wheel_up,
+				"wheel up over table moves toward the top at %dx%d scale %.1f (before=%d after=%d)" % [
+				size.x, size.y, ui_scale, before_wheel_up, scroll.scroll_vertical])
+			scroll.scroll_vertical = vertical_max
+			await _settle()
+			if is_equal_approx(ui_scale, 1.0):
+				await _capture_comparison_scroll_image(viewport, size, "bottom")
+			await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN)
+			_check(scroll.scroll_vertical == vertical_max,
+				"wheel down stays at the bottom of the table at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
+			_check(main.camera.camera_state.position.is_equal_approx(camera_position)
+				and is_equal_approx(main.camera.camera_state.target_zoom, camera_zoom)
+				and main.selection_controller.get_selected_region_id() == selected_region_before,
+				"table wheel does not change map view or selection at %dx%d scale %.1f" % [
+				size.x, size.y, ui_scale])
+			if size == SIZES[0] and is_equal_approx(ui_scale, 1.0):
+				var panel_header_point: Vector2 = panel.get_global_rect().position + Vector2(70.0, 24.0)
+				await _push_comparison_wheel(viewport, panel_header_point, MOUSE_BUTTON_WHEEL_DOWN)
+				_check(main.camera.camera_state.position.is_equal_approx(camera_position)
+					and is_equal_approx(main.camera.camera_state.target_zoom, camera_zoom),
+					"wheel elsewhere on the open panel does not move the map")
+				var before_horizontal := scroll.scroll_horizontal
+				var before_vertical := scroll.scroll_vertical
+				await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN, true)
+				_check(scroll.scroll_horizontal > before_horizontal
+					and scroll.scroll_vertical == before_vertical,
+					"Shift plus wheel moves only horizontally when both axes overflow")
+				scroll.scroll_horizontal = 0
+				var middle := int(vertical_max / 2)
+				scroll.scroll_vertical = middle
+				await _settle()
+				var before_refresh := scroll.scroll_vertical
+				panel._sort_by(panel.get_sort_key())
+				await _settle()
+				_check(scroll.scroll_vertical == before_refresh,
+					"table refresh preserves its vertical scroll position when the range is unchanged")
+				panel._sort_by(panel.get_sort_key())
+				await _settle()
+	var one_row: Array[Dictionary] = [original_rows[0]]
+	panel._rows = one_row
+	panel._rebuild_rows()
+	await _settle()
+	var no_vertical_max := scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page
+	var horizontal_max := scroll.get_h_scroll_bar().max_value - scroll.get_h_scroll_bar().page
+	_check(no_vertical_max <= 0.0 and horizontal_max > 0.0,
+		"one-row table can overflow horizontally without vertical overflow")
+	if no_vertical_max <= 0.0 and horizontal_max > 0.0:
+		scroll.scroll_horizontal = 0
+		var point := scroll.get_global_rect().position + Vector2(80.0, 100.0)
+		await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN)
+		_check(scroll.scroll_horizontal == 0 and scroll.scroll_vertical == 0,
+			"wheel down does not turn horizontal when the table has no vertical overflow")
+		await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN, true)
+		_check(scroll.scroll_horizontal > 0 and scroll.scroll_vertical == 0,
+			"Shift plus wheel provides deliberate horizontal access without changing vertical position")
+	panel._rows = original_rows
+	panel._rebuild_rows()
+	scroll.scroll_horizontal = 0
+	scroll.scroll_vertical = 0
+	main._user_ui_scale = 1.0
+	main._on_main_resized()
+	viewport.size = SIZES[0]
+	main.size = Vector2(SIZES[0])
+	await _settle()
+
+
+func _push_comparison_wheel(viewport: SubViewport, point: Vector2,
+		button_index: MouseButton, shift_pressed: bool = false) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	viewport.push_input(motion, true)
+	await _settle()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = button_index
+	wheel.pressed = true
+	wheel.factor = 1.0
+	wheel.shift_pressed = shift_pressed
+	wheel.position = point
+	wheel.global_position = point
+	viewport.push_input(wheel, true)
+	await _settle()
+	wheel.pressed = false
+	viewport.push_input(wheel, true)
+	await _settle()
+
+
+func _capture_comparison_scroll_image(viewport: SubViewport, size: Vector2i, position_name: String) -> void:
+	if "--capture" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-180-comparison-scroll")
+	DirAccess.make_dir_recursive_absolute(output_dir)
+	var image := viewport.get_texture().get_image()
+	var output_path := output_dir.path_join("table-%dx%d-%s.png" % [size.x, size.y, position_name])
+	_check(image != null and not image.is_empty() and image.save_png(output_path) == OK,
+		"comparison table %s screenshot saved for %dx%d" % [position_name, size.x, size.y])
 
 
 func _test_camera_navigation_and_resize(main, panel, viewport: SubViewport, region_id: String) -> void:
