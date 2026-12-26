@@ -53,8 +53,8 @@ Kolejność z [planu wydań #52](https://github.com/krisstoof/nations-at-play/is
 - [x] [#118](https://github.com/krisstoof/nations-at-play/issues/118) · P0 · Zwijane informacje oraz osobne okno akcji regionu
 - [x] [#119](https://github.com/krisstoof/nations-at-play/issues/119) · P1 · Centralna lista aktywnych inwestycji
 - [x] [#120](https://github.com/krisstoof/nations-at-play/issues/120) · P1 · Nazwy państw i poziomy widoku mapy przy oddaleniu
-- [ ] [#85](https://github.com/krisstoof/nations-at-play/issues/85) · P1 · Ekran startowy i menu pauzy
-- [ ] [#86](https://github.com/krisstoof/nations-at-play/issues/86) · P1 · Rozbudowana lista zapisów i rotacja autozapisów
+- [x] [#85](https://github.com/krisstoof/nations-at-play/issues/85) · P1 · Ekran startowy i menu pauzy
+- [x] [#86](https://github.com/krisstoof/nations-at-play/issues/86) · P1 · Rozbudowana lista zapisów i rotacja autozapisów
 - [x] [#87](https://github.com/krisstoof/nations-at-play/issues/87) · P1 · Ustawienia grafiki, mapy, sterowania i automatycznych pauz
 
 ## M2.3 — Grywalność Polski · v0.1.3
@@ -68,11 +68,13 @@ Uwaga właściciela: ranking w obecnym stanie gry nie zwiększa grywalności ani
 - [x] [#165](https://github.com/krisstoof/nations-at-play/issues/165) · P1 · Spontaniczna migracja i naturalne fluktuacje ludności
 - [x] [#121](https://github.com/krisstoof/nations-at-play/issues/121) · P1 · Anulowanie aktywnej inwestycji i częściowy zwrot
 - [x] [#108](https://github.com/krisstoof/nations-at-play/issues/108) · P1 · Koszty utrzymania i bilans środków
-- [ ] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
-- [ ] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych
+- [x] [#109](https://github.com/krisstoof/nations-at-play/issues/109) · P1 · Opcjonalne programy rozwoju
+- [x] [#110](https://github.com/krisstoof/nations-at-play/issues/110) · P1 · Sygnały problemów regionalnych
 - [x] [#162](https://github.com/krisstoof/nations-at-play/issues/162) · P1 · Doradca inwestycyjny i strategiczne wyróżnianie regionów
 - [x] [#111](https://github.com/krisstoof/nations-at-play/issues/111) · P1 · Roczny raport państwa
 - [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski
+
+Automatyczny pomiar i regresje #112 są zaliczone. Ankieta właściciela: sesja 15–29 min, grywalność 3/10, brak chęci rozpoczęcia kolejnej kampanii. Próg 30 minut nie został osiągnięty; szczegółowy raport i brakujące obserwacje są w [raporcie odbioru Polski](testing/PLAYABILITY_POLAND_112.md). #112 jest formalnie zamknięte na GitHubie, ale nie oznacza to zaliczenia grywalności.
 
 ## M3 — Europa i kampania wielopaństwowa · v0.2.0
 
