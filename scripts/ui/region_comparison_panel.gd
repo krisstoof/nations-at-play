@@ -146,7 +146,12 @@ func _input(event: InputEvent) -> void:
 	if wheel.button_index != MOUSE_BUTTON_WHEEL_UP \
 			and wheel.button_index != MOUSE_BUTTON_WHEEL_DOWN:
 		return
-	if not wheel.pressed or not get_global_rect().has_point(wheel.position):
+	if not wheel.pressed:
+		return
+	var hovered_control := get_viewport().gui_get_hovered_control()
+	if hovered_control == null \
+			or (hovered_control != self and not is_ancestor_of(hovered_control)) \
+			or not get_global_rect().has_point(wheel.position):
 		return
 	if _comparison_scroll != null \
 			and _comparison_scroll.get_global_rect().has_point(wheel.position):

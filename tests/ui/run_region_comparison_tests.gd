@@ -858,9 +858,11 @@ func _test_comparison_scroll_input(viewport: SubViewport, main, panel) -> void:
 			_check(scroll.scroll_vertical > 0 and scroll.scroll_horizontal == 0,
 				"wheel down over table moves vertically at %dx%d scale %.1f (v=%d h=%d)" % [
 				size.x, size.y, ui_scale, scroll.scroll_vertical, scroll.scroll_horizontal])
+			var before_wheel_up := scroll.scroll_vertical
 			await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_UP)
-			_check(scroll.scroll_vertical < vertical_max,
-				"wheel up over table moves toward the top at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
+			_check(scroll.scroll_vertical < before_wheel_up,
+				"wheel up over table moves toward the top at %dx%d scale %.1f (before=%d after=%d)" % [
+				size.x, size.y, ui_scale, before_wheel_up, scroll.scroll_vertical])
 			scroll.scroll_vertical = vertical_max
 			await _settle()
 			if is_equal_approx(ui_scale, 1.0):
@@ -926,6 +928,11 @@ func _test_comparison_scroll_input(viewport: SubViewport, main, panel) -> void:
 
 func _push_comparison_wheel(viewport: SubViewport, point: Vector2,
 		button_index: MouseButton, shift_pressed: bool = false) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	viewport.push_input(motion, true)
+	await _settle()
 	var wheel := InputEventMouseButton.new()
 	wheel.button_index = button_index
 	wheel.pressed = true
