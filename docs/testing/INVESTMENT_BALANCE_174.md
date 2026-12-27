@@ -62,7 +62,7 @@ W kolejnych zleceniach na tym samym regionie dopuszczono najwyżej jeden aktywny
 | B · 2 × MEDIUM | 240 mln | 96 | 190 | 1 / 1 · 506,269 mln · 0,275 mln · 5,266 mld | 1 / 1 · 607,582 mln · 0,425 mln · 5,367 mld | 2 / 0 · 708,957 mln · 0,675 mln · 5,468 mld |
 | B · 1 × LARGE | 220 mln | 211 | 210 | 0 / 1 · 506,101 mln · 0 · 5,286 mld | 0 / 1 · 607,322 mln · 0 · 5,387 mld | 1 / 0 · 708,542 mln · 0 · 5,489 mld |
 
-Wariant B obniża wydatek MEDIUM o 160 mln PLN i przesuwa ukończenie o 5 dni. Koszt LARGE spada o 280 mln PLN, a ukończenie przesuwa się o 30 dni. Dla LARGE B cel infrastruktury zostaje zaliczony w dniu 210, choć pierwszy wpływ produkcyjny zaczyna się w dniu 211. W horyzoncie 210 dni ten wariant nie uzyskuje jeszcze wpływu ani nie ponosi utrzymania nowej infrastruktury.
+Pojedyncze MEDIUM w B kosztuje o 80 mln PLN mniej niż w A (120 wobec 200 mln) i trwa o 5 dni dłużej (95 wobec 90 dni). Dwie kolejne inwestycje MEDIUM kosztują łącznie o 160 mln PLN mniej (240 wobec 400 mln) i wydłużają sekwencję o 10 dni (190 wobec 180 dni). Koszt LARGE spada o 280 mln PLN, a ukończenie przesuwa się o 30 dni. Dla LARGE B cel infrastruktury zostaje zaliczony w dniu 210, choć pierwszy wpływ produkcyjny zaczyna się w dniu 211. W horyzoncie 210 dni ten wariant nie uzyskuje jeszcze wpływu ani nie ponosi utrzymania nowej infrastruktury.
 
 Dzień osiągnięcia celu oznacza dzień ukończenia infrastruktury. Wpływ produkcyjny i koszt utrzymania pojawiają się w kolejnym kroku symulacji. Dlatego cel +10 dla A · LARGE przypada w dniu 180, a jego pierwszy efekt jest widoczny w dniu 181.
 
