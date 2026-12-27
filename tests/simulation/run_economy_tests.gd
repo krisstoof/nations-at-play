@@ -79,8 +79,9 @@ func _initialize() -> void:
 	check(not MaintenanceConfig.is_valid(invalid_upkeep), "missing maintenance balance field rejected")
 	var zero_fixture := fixture(0)
 	var zero_view := ViewModel.new(zero_fixture.catalog, "R", zero_fixture.engine.get_reader())
-	check(zero_view.has_population and zero_view.economy_text.contains("Pracujący: 0"),
-		"known zero population is presented as zero")
+	check(zero_view.has_population and zero_view.economy_text.contains("Pracujący: 0")
+		and zero_view.economy_text.contains("Udział pracujących: Brak danych"),
+		"known zero population is presented as zero with an unavailable employment share")
 	var missing_fixture := fixture(null)
 	var missing_view := ViewModel.new(missing_fixture.catalog, "R", missing_fixture.engine.get_reader())
 	check(not missing_view.has_population and missing_view.economy_text.ends_with("Brak danych"),

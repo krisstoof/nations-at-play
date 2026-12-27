@@ -89,9 +89,15 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 		var economy: Dictionary = reader.get_region_economy(region.id)
 		if economy.get("success", false) and economy.get("complete", false):
 			economy_status = "Wartości modelowe"
-			economy_text = "GOSPODARKA · WARTOŚCI MODELOWE\nPracujący: %s\nUdział pracujących: %s%%\nProduktywność: %s%%\nProdukcja dzienna: %s zł\nPodatki dzienne: %s zł\nNa inwestycje: %s zł" % [
-				format_population(economy.employed_people),
-				format_decimal(float(economy.employment_rate_bps) / 100.0, 2),
+			var employed_people: Variant = economy.get("employed_people")
+			var available_workforce: Variant = economy.get("available_workforce_people")
+			var employed_text := format_population(employed_people) \
+				if employed_people is int and employed_people >= 0 else NO_DATA
+			var employment_share_text := format_employment_share(
+				employed_people, current_population, available_workforce)
+			economy_text = "GOSPODARKA · WARTOŚCI MODELOWE\nPracujący: %s\nUdział pracujących: %s\nProduktywność: %s%%\nProdukcja dzienna: %s zł\nPodatki dzienne: %s zł\nNa inwestycje: %s zł" % [
+				employed_text,
+				employment_share_text,
 				format_decimal(float(economy.productivity_multiplier_bps) / 100.0, 1),
 				format_population(economy.daily_production_pln),
 				format_population(economy.daily_tax_revenue_pln),
@@ -298,6 +304,20 @@ func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summa
 static func format_decimal(value: float, decimals: int) -> String:
 	var parts := ("%.*f" % [decimals, value]).split(".")
 	return format_population(int(parts[0])) + "," + parts[1]
+
+
+static func format_employment_share(employed_people: Variant, population_people: Variant,
+		available_workforce_people: Variant = null) -> String:
+	if not employed_people is int or employed_people < 0 \
+			or not population_people is int or population_people <= 0 \
+			or employed_people > population_people:
+		return NO_DATA
+	if available_workforce_people != null and (not available_workforce_people is int \
+			or available_workforce_people < 0 or available_workforce_people > population_people \
+			or employed_people > available_workforce_people):
+		return NO_DATA
+	return "%s%%" % format_decimal(
+		100.0 * float(employed_people) / float(population_people), 2)
 
 
 static func format_population(value: int) -> String:
