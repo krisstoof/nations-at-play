@@ -3,6 +3,9 @@ extends RefCounted
 ## Defaults are game balance, not official Polish economic statistics.
 const BASIS_POINTS: int = 10000
 const MAX_INT: int = 9223372036854775807
+const MAX_EMPLOYMENT_RATE_BPS: int = BASIS_POINTS
+const MAX_EMPLOYMENT_BONUS_BPS: int = 1000
+const MAX_EFFECTIVE_EMPLOYMENT_RATE_BPS: int = MAX_EMPLOYMENT_RATE_BPS + MAX_EMPLOYMENT_BONUS_BPS
 
 
 static func defaults() -> Dictionary:
@@ -18,7 +21,7 @@ static func is_valid(values: Dictionary) -> bool:
 	for key in expected:
 		if not values.has(key) or not values[key] is int:
 			return false
-	if values.employment_rate_bps < 0 or values.employment_rate_bps > BASIS_POINTS \
+	if values.employment_rate_bps < 0 or values.employment_rate_bps > MAX_EMPLOYMENT_RATE_BPS \
 			or values.daily_output_per_worker_pln < 0 \
 			or values.effective_tax_rate_bps < 0 or values.effective_tax_rate_bps > BASIS_POINTS \
 			or values.investment_allocation_bps < 0 or values.investment_allocation_bps > BASIS_POINTS \

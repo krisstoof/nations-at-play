@@ -4,6 +4,14 @@ signal cancellation_requested(order_id: String)
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
+const TYPE_IDS := ["TRANSPORT", "ECONOMIC_SITE", "HOUSING"]
+const TYPE_NAMES := ["Transport", "Teren", "Mieszkania"]
+const TYPE_TILE_NAMES := ["Transport", "Teren inwest.", "Mieszkania"]
+const TYPE_TOOLTIPS := [
+	"Transport: +2 / +5 / +10 pkt infrastruktury",
+	"Teren inwestycyjny: +25 / +50 / +100 pb bonusu zatrudnienia",
+	"Mieszkania: +500 / +2 000 / +5 000 miejsc dla mieszkańców",
+]
 const SCALE_IDS := ["SMALL", "MEDIUM", "LARGE"]
 const SCALE_NAMES := ["Mała", "Średnia", "Duża"]
 
@@ -14,12 +22,15 @@ var _form_open := false
 var _compact_mode := false
 var _refresh_queued := false
 var _refresh_count := 0
+var _selected_type := 0
 var _selected_scale := 0
 var _heading := Label.new()
 var _index := Label.new()
 var _level := ProgressBar.new()
 var _open := Button.new()
 var _form: Container
+var _type_group := ButtonGroup.new()
+var _type_buttons: Array[Button] = []
 var _scale_group := ButtonGroup.new()
 var _scale_buttons: Array[Button] = []
 var _quote := Label.new()
@@ -57,12 +68,13 @@ func _ready() -> void:
 	_form.add_theme_constant_override("separation", 6)
 	_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_form)
+	_type_group.allow_unpress = false
 	_scale_group.allow_unpress = false
 	var scale_row := HBoxContainer.new()
 	scale_row.name = "ScaleButtons"
 	scale_row.add_theme_constant_override("separation", 6)
 	if _compact_mode:
-		scale_row.custom_minimum_size.x = 390
+		scale_row.custom_minimum_size.x = 360
 		scale_row.size_flags_stretch_ratio = 1.35
 	for index in SCALE_NAMES.size():
 		var scale_button := Button.new()
@@ -81,8 +93,26 @@ func _ready() -> void:
 		scale_button.pressed.connect(_on_scale_button_pressed.bind(index))
 		_scale_buttons.append(scale_button)
 		scale_row.add_child(scale_button)
-	_form.add_child(scale_row)
 	_scale_buttons[_selected_scale].button_pressed = true
+	var type_row := HBoxContainer.new()
+	type_row.name = "ProjectTypeTiles"
+	type_row.add_theme_constant_override("separation", 4)
+	type_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for index in TYPE_NAMES.size():
+		var type_button := Button.new()
+		type_button.name = ["TransportInvestmentTile", "EconomicSiteInvestmentTile",
+			"HousingInvestmentTile"][index]
+		type_button.text = TYPE_TILE_NAMES[index]
+		type_button.tooltip_text = TYPE_TOOLTIPS[index]
+		type_button.toggle_mode = true
+		type_button.button_group = _type_group
+		type_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		type_button.custom_minimum_size = Vector2(114, 38) if _compact_mode else Vector2(140, 42)
+		type_button.add_theme_font_size_override("font_size", 11 if _compact_mode else 12)
+		type_button.pressed.connect(_on_project_type_pressed.bind(index))
+		_type_buttons.append(type_button)
+		type_row.add_child(type_button)
+	_type_buttons[_selected_type].button_pressed = true
 	_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_quote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_quote.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -102,16 +132,17 @@ func _ready() -> void:
 		_heading.add_theme_font_size_override("font_size", 16)
 		_heading.add_theme_color_override("font_color", Color("#e8bd61"))
 		quote_column.add_child(_heading)
+		quote_column.add_child(type_row)
 		quote_column.add_child(_quote)
-		_form.add_child(quote_column)
 	else:
+		_form.add_child(scale_row)
+		_form.add_child(type_row)
 		_form.add_child(_quote)
 	_confirm.text = "Rozpocznij inwestycję" if _compact_mode else "Zatwierdź"
 	if _compact_mode:
 		_confirm.custom_minimum_size.x = 148
 		_confirm.add_theme_font_size_override("font_size", 12)
 	_confirm.pressed.connect(_submit)
-	_form.add_child(_confirm)
 	_cancel_form = Button.new()
 	_cancel_form.name = "CancelInvestmentFormButton"
 	_cancel_form.text = "Anuluj"
@@ -119,7 +150,20 @@ func _ready() -> void:
 		_cancel_form.custom_minimum_size.x = 72
 		_cancel_form.add_theme_font_size_override("font_size", 12)
 	_cancel_form.pressed.connect(func(): _form_open = false; refresh())
-	_form.add_child(_cancel_form)
+	if _compact_mode:
+		var action_column := VBoxContainer.new()
+		action_column.name = "InvestmentActions"
+		action_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		action_column.alignment = BoxContainer.ALIGNMENT_CENTER
+		action_column.add_theme_constant_override("separation", 0)
+		action_column.add_child(_confirm)
+		action_column.add_child(_cancel_form)
+		_form.add_child(scale_row)
+		_form.add_child(quote_column)
+		_form.add_child(action_column)
+	else:
+		_form.add_child(_confirm)
+		_form.add_child(_cancel_form)
 	refresh()
 
 
@@ -272,8 +316,17 @@ static func format_daily_delta(value: Variant) -> String:
 
 func _command() -> Dictionary:
 	return {"type": "start_infrastructure_investment", "region_id": _region_id,
-		"investment_type_id": InvestmentConfig.DEFAULT_PROJECT_TYPE_ID,
+		"investment_type_id": TYPE_IDS[_selected_type],
 		"scale": SCALE_IDS[_selected_scale]}
+
+
+func _on_project_type_pressed(index: int) -> void:
+	if index < 0 or index >= TYPE_IDS.size():
+		return
+	_selected_type = index
+	for type_index in _type_buttons.size():
+		_type_buttons[type_index].button_pressed = type_index == index
+	refresh()
 
 
 func _on_scale_button_pressed(index: int) -> void:
@@ -334,18 +387,22 @@ func refresh() -> void:
 		_active_investments.visible = not order.is_empty()
 	_quote.visible = order.is_empty() and _form_open
 	if not order.is_empty():
+		var active_type_id: String = str(order.get("investment_type_id", "TRANSPORT"))
+		var active_type_name: String = TYPE_NAMES[TYPE_IDS.find(active_type_id)] \
+			if TYPE_IDS.has(active_type_id) else "Inwestycja"
 		if _compact_mode:
 			var scale_name: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[order.investment_scale]
-			_active_title.text = "+ Infrastruktura · %s · %s zł" % [
-				scale_name, Formatter.format_population(int(order.cost_pln))]
-			_progress.text = "Postęp: %d/%d dni · pozostało %d\nZakończenie: %s · infrastruktura %d → %d" % [
+			_active_title.text = "+ %s · %s · %s zł" % [
+				active_type_name, scale_name, Formatter.format_population(int(order.cost_pln))]
+			_progress.text = "Postęp: %d/%d dni · pozostało %d\nZakończenie: %s · %s" % [
 				order.completed_days, order.duration_days, order.duration_days - order.completed_days,
-				Formatter.format_date(order.end_date), value, value + order.infrastructure_gain]
+				Formatter.format_date(order.end_date), _order_effect_text(order, value)]
 		else:
-			_progress.text = "Inwestycja infrastrukturalna\nSkala: %s\nKoszt poniesiony: %s zł\nPostęp: %d/%d dni\nPozostało: %d dni\nPlanowane zakończenie: %s\nEfekt po ukończeniu: %d → %d" % [
+			_progress.text = "%s\nSkala: %s\nKoszt poniesiony: %s zł\nPostęp: %d/%d dni\nPozostało: %d dni\nPlanowane zakończenie: %s\nEfekt po ukończeniu: %s" % [
+				active_type_name,
 				{"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[order.investment_scale],
 				Formatter.format_population(int(order.cost_pln)), order.completed_days, order.duration_days, order.duration_days - order.completed_days,
-				Formatter.format_date(order.end_date), value, value + order.infrastructure_gain]
+				Formatter.format_date(order.end_date), _order_effect_text(order, value)]
 		_progress_bar.max_value = order.duration_days
 		_progress_bar.value = order.completed_days
 	elif _form_open:
@@ -353,16 +410,17 @@ func refresh() -> void:
 		_confirm.disabled = not quote.available
 		if quote.has("cost_pln"):
 			var scale_name: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[SCALE_IDS[_selected_scale]]
+			var type_name: String = TYPE_NAMES[_selected_type]
+			var effect_text: String = _quote_effect_text(quote)
 			var net_funds_delta := format_daily_delta(quote.get("daily_available_funds_delta_pln"))
 			var investment_pool_delta := format_daily_delta(quote.get("investment_delta_pln"))
 			if _compact_mode:
-				_heading.text = "%s inwestycja · Koszt: %s zł" % [
-					scale_name, Formatter.format_population(quote.cost_pln)]
+				_heading.text = "%s · %s inwestycja · Koszt: %s zł" % [
+					type_name, scale_name, Formatter.format_population(quote.cost_pln)]
 				var production_delta := format_daily_delta(quote.get("production_delta_pln"))
 				var tax_delta := format_daily_delta(quote.get("tax_delta_pln"))
-				_quote.text = "Czas: %d dni · Zakończenie: %s · Infrastruktura: %d → %d\nProdukcja: %s · podatki: %s\nZmiana netto środków: %s\nZmiana wpływu do puli inwestycyjnej: %s" % [
-					quote.duration_days, Formatter.format_date(quote.end_date),
-					quote.current_index, quote.predicted_index, production_delta,
+				_quote.text = "Efekt: %s\nCzas: %d dni · Zakończenie: %s\nProdukcja: %s · podatki: %s\nZmiana netto środków: %s\nZmiana wpływu do puli inwestycyjnej: %s" % [
+					effect_text, quote.duration_days, Formatter.format_date(quote.end_date), production_delta,
 					tax_delta, net_funds_delta, investment_pool_delta]
 				_quote.tooltip_text = "Budżet: %s zł · saldo po zleceniu: %s zł\nDodatkowe utrzymanie publiczne: %s\nZmiana netto środków: %s\nZmiana wpływu do puli inwestycyjnej: %s" % [
 					Formatter.format_population(quote.budget_pln),
@@ -374,9 +432,9 @@ func refresh() -> void:
 				else:
 					_quote.tooltip_text += "\nPrognoza niedostępna przy nieznanej populacji lub niekompletnych danych gospodarczych."
 			else:
-				_quote.text = "%s\nKoszt: %s zł\nCzas: %d dni\nZakończenie: %s\nInfrastruktura: %d → %d\nBudżet: %s zł\nSaldo: %s zł" % [
-					_region_name, Formatter.format_population(quote.cost_pln), quote.duration_days,
-					Formatter.format_date(quote.end_date), quote.current_index, quote.predicted_index,
+				_quote.text = "%s\nProjekt: %s · %s\nKoszt: %s zł\nCzas: %d dni\nZakończenie: %s\nEfekt: %s\nBudżet: %s zł\nSaldo: %s zł" % [
+					_region_name, type_name, scale_name, Formatter.format_population(quote.cost_pln),
+					quote.duration_days, Formatter.format_date(quote.end_date), effect_text,
 					Formatter.format_population(quote.budget_pln), Formatter.format_population(quote.balance_after_pln)]
 				if quote.has("production_delta_pln"):
 					_quote.text += "\nPrognoza dzienna (przy stałej populacji):\nProdukcja: %s · podatki: %s\nNa inwestycje: %s\nDodatkowe utrzymanie publiczne: %s\nZmiana netto środków: %s" % [
@@ -403,5 +461,39 @@ func _reason(code: String) -> String:
 		"investment_in_progress": "w regionie trwa już inwestycja",
 		"infrastructure_maximum": "region osiągnął limit infrastruktury",
 		"effect_exceeds_maximum": "wybrana skala przekroczyłaby limit infrastruktury",
+		"employment_bonus_maximum": "region osiągnął limit bonusu zatrudnienia",
+		"housing_capacity_unknown": "brak danych o pojemności mieszkaniowej",
+		"housing_capacity_overflow": "przekroczony zakres pojemności mieszkaniowej",
 		"not_controlled": "państwo nie kontroluje regionu",
 		"date_out_of_range": "termin zakończenia poza zakresem scenariusza"}.get(code, "nieprawidłowe dane")
+
+
+func _quote_effect_text(quote: Dictionary) -> String:
+	match TYPE_IDS[_selected_type]:
+		"TRANSPORT":
+			return "Infrastruktura %d → %d/100" % [quote.current_index, quote.predicted_index]
+		"ECONOMIC_SITE":
+			return "Bonus zatrudnienia %d → %d pb" % [
+				quote.get("current_employment_bonus_bps", 0),
+				quote.get("predicted_employment_bonus_bps", 0)]
+		"HOUSING":
+			if quote.get("current_housing_capacity_people") is int \
+					and quote.get("predicted_housing_capacity_people") is int:
+				return "Pojemność mieszkaniowa %s → %s osób" % [
+					Formatter.format_population(quote.current_housing_capacity_people),
+					Formatter.format_population(quote.predicted_housing_capacity_people)]
+			return "Pojemność mieszkaniowa: brak danych"
+	return "Brak efektu"
+
+
+func _order_effect_text(order: Dictionary, current_index: int) -> String:
+	match str(order.get("investment_type_id", "TRANSPORT")):
+		"TRANSPORT":
+			return "infrastruktura %d → %d" % [current_index,
+				current_index + int(order.get("infrastructure_gain", 0))]
+		"ECONOMIC_SITE":
+			return "bonus zatrudnienia +%d pb" % int(order.get("employment_bonus_bps", 0))
+		"HOUSING":
+			return "pojemność +%s osób" % Formatter.format_population(
+				int(order.get("housing_capacity_people", 0)))
+	return "brak efektu"

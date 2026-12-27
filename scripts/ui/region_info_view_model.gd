@@ -5,6 +5,7 @@ const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const RegionDefinition = preload("res://scripts/domain/geography/region_definition.gd")
 const CountryDefinition = preload("res://scripts/domain/geography/country_definition.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
+const EffectPresentation = preload("res://scripts/ui/investment_effect_presentation.gd")
 
 const NO_DATA := "Brak danych"
 const GROUP_SEPARATOR := " " # Narrow no-break space keeps grouped counts together.
@@ -88,8 +89,15 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 		var economy: Dictionary = reader.get_region_economy(region.id)
 		if economy.get("success", false) and economy.get("complete", false):
 			economy_status = "Wartości modelowe"
-			economy_text = "GOSPODARKA · WARTOŚCI MODELOWE\nPracujący: %s\nUdział pracujących: 45,0%%\nProduktywność: %s%%\nProdukcja dzienna: %s zł\nPodatki dzienne: %s zł\nNa inwestycje: %s zł" % [
-				format_population(economy.employed_people),
+			var employed_people: Variant = economy.get("employed_people")
+			var available_workforce: Variant = economy.get("available_workforce_people")
+			var employed_text := format_population(employed_people) \
+				if employed_people is int and employed_people >= 0 else NO_DATA
+			var employment_share_text := format_employment_share(
+				employed_people, current_population, available_workforce)
+			economy_text = "GOSPODARKA · WARTOŚCI MODELOWE\nPracujący: %s\nUdział pracujących: %s\nProduktywność: %s%%\nProdukcja dzienna: %s zł\nPodatki dzienne: %s zł\nNa inwestycje: %s zł" % [
+				employed_text,
+				employment_share_text,
 				format_decimal(float(economy.productivity_multiplier_bps) / 100.0, 1),
 				format_population(economy.daily_production_pln),
 				format_population(economy.daily_tax_revenue_pln),
@@ -214,31 +222,54 @@ func _set_investment_details(reader, selected_region_id: String) -> void:
 		return
 	var end_date := format_date(str(order.get("end_date", "")))
 	var days_remaining := maxi(0, int(order.get("duration_days", 0)) - int(order.get("completed_days", 0)))
-	var scale: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}.get(
-		str(order.get("investment_scale", "")), "Inwestycja")
+	var scale := EffectPresentation.scale_name(str(order.get("investment_scale", "")))
+	var project_type := EffectPresentation.project_type_name(str(order.get("investment_type_id", "TRANSPORT")))
 	var deadline_text := "do %s" % end_date if not end_date.is_empty() else "bez daty zakończenia"
-	investment_summary_text = "Aktywna inwestycja: %s · %s · pozostało %d dni" % [scale, deadline_text, days_remaining]
+	investment_summary_text = "Aktywna inwestycja: %s · %s · %s · pozostało %d dni" % [
+		project_type, scale, deadline_text, days_remaining]
 
 
 func _investment_report_text(report: Dictionary) -> String:
 	var completion_date := format_date(str(report.get("completion_date", "")))
+	var type_id: String = str(report.get("investment_type_id", "TRANSPORT"))
 	var infrastructure_before := int(report.get("infrastructure_before", 0))
 	var infrastructure_after := int(report.get("infrastructure_after", 0))
 	var infrastructure_delta := infrastructure_after - infrastructure_before
 	var infrastructure_change := ("+" if infrastructure_delta > 0 else "") + format_population(infrastructure_delta)
-	var lines: Array[String] = [
-		"Ukończono: %s" % completion_date,
-		"Infrastruktura: %d → %d (%s pkt indeksu)" % [infrastructure_before, infrastructure_after, infrastructure_change],
-		"Koszt budowy: %s zł" % format_population(int(report.get("cost_pln", 0))),
-		"Utrzymanie publiczne: %s → %s zł/dzień" % [
+	var type_name: String = {"TRANSPORT": "Transport", "ECONOMIC_SITE": "Teren inwestycyjny",
+		"HOUSING": "Mieszkania"}.get(type_id, "Inwestycja")
+	var lines: Array[String] = ["Ukończono: %s" % completion_date, "Projekt: %s" % type_name,
+		"Koszt budowy: %s zł" % format_population(int(report.get("cost_pln", 0)))]
+	if type_id == "TRANSPORT":
+		lines.append("Infrastruktura: %d → %d (%s pkt indeksu)" % [
+			infrastructure_before, infrastructure_after, infrastructure_change])
+		lines.append("Utrzymanie publiczne: %s → %s zł/dzień" % [
 			format_population(int(report.get("maintenance_cost_before_pln", 0))),
-			format_population(int(report.get("maintenance_cost_after_pln", 0)))]
-	]
+			format_population(int(report.get("maintenance_cost_after_pln", 0)))])
+	elif type_id == "ECONOMIC_SITE":
+		var bonus_before: int = int(report.get("employment_bonus_before_bps", 0))
+		var bonus_after: int = int(report.get("employment_bonus_after_bps", bonus_before))
+		lines.append("Bonus zatrudnienia: %d → %d pb" % [bonus_before, bonus_after])
+	elif type_id == "HOUSING":
+		var housing_before: Variant = report.get("housing_capacity_before_people")
+		var housing_after: Variant = report.get("housing_capacity_after_people")
+		if housing_before is int and housing_after is int:
+			lines.append("Pojemność mieszkaniowa: %s → %s miejsc dla mieszkańców" % [
+				format_population(housing_before), format_population(housing_after)])
+		else:
+			lines.append("Pojemność mieszkaniowa: Brak danych")
+	if report.get("attractiveness_before") is int and report.get("attractiveness_after") is int:
+		lines.append("Atrakcyjność: %d → %d/100" % [
+			int(report.attractiveness_before), int(report.attractiveness_after)])
 	var economy_before: Variant = report.get("economy_before", {})
 	var economy_after: Variant = report.get("economy_after", {})
 	var economy_keys := ["daily_production_pln", "daily_tax_revenue_pln", "daily_investment_contribution_pln"]
 	if economy_before is Dictionary and economy_after is Dictionary \
 			and economy_before.has_all(economy_keys) and economy_after.has_all(economy_keys):
+		if economy_before.get("employed_people") is int and economy_after.get("employed_people") is int:
+			lines.append("Pracujący modelowo: %s → %s osób" % [
+				format_population(economy_before.employed_people),
+				format_population(economy_after.employed_people)])
 		lines.append("Produkcja: %s zł/dzień" % _signed_delta(economy_after.daily_production_pln - economy_before.daily_production_pln))
 		lines.append("Podatki: %s zł/dzień" % _signed_delta(economy_after.daily_tax_revenue_pln - economy_before.daily_tax_revenue_pln))
 		lines.append("Na inwestycje: %s zł/dzień" % _signed_delta(economy_after.daily_investment_contribution_pln - economy_before.daily_investment_contribution_pln))
@@ -273,6 +304,20 @@ func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summa
 static func format_decimal(value: float, decimals: int) -> String:
 	var parts := ("%.*f" % [decimals, value]).split(".")
 	return format_population(int(parts[0])) + "," + parts[1]
+
+
+static func format_employment_share(employed_people: Variant, population_people: Variant,
+		available_workforce_people: Variant = null) -> String:
+	if not employed_people is int or employed_people < 0 \
+			or not population_people is int or population_people <= 0 \
+			or employed_people > population_people:
+		return NO_DATA
+	if available_workforce_people != null and (not available_workforce_people is int \
+			or available_workforce_people < 0 or available_workforce_people > population_people \
+			or employed_people > available_workforce_people):
+		return NO_DATA
+	return "%s%%" % format_decimal(
+		100.0 * float(employed_people) / float(population_people), 2)
 
 
 static func format_population(value: int) -> String:

@@ -270,10 +270,14 @@ func _test_january_first_project_and_program_dates() -> void:
 		"program_type": DevelopmentProgram.TYPE_REGIONAL_DEVELOPMENT})
 	var project_started := engine.execute_command({"type": "start_infrastructure_investment",
 		"region_id": "A", "scale": "LARGE"})
+	var economic_project_started := engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "B", "investment_type_id": "ECONOMIC_SITE", "scale": "LARGE"})
 	_check(program_started.success and project_started.success
-		and engine._orders.get("A", {}).get("end_date") == "2026-01-01",
-		"regional program and investment fixture are set so the project completes on January 1")
-	if not program_started.success or not project_started.success:
+		and economic_project_started.success
+		and engine._orders.get("A", {}).get("end_date") == "2026-01-01"
+		and engine._orders.get("B", {}).get("end_date") == "2026-01-01",
+		"regional program, transport, and employment projects are set to complete on January 1")
+	if not program_started.success or not project_started.success or not economic_project_started.success:
 		return
 	var last_step: Dictionary = {}
 	for _day in 180:
@@ -292,14 +296,20 @@ func _test_january_first_project_and_program_dates() -> void:
 		if row is Dictionary and row.get("region_id") == "A":
 			annual_region_row = row
 	var end_region: Dictionary = annual_report.get("end_snapshot", {}).get("regions", {}).get("A", {})
+	var end_economic_region: Dictionary = annual_report.get("end_snapshot", {}).get("regions", {}).get("B", {})
 	var next_year_start: Dictionary = engine.export_save_state() \
 		.get("annual_report_state", {}).get("accumulator", {}).get("start_regions", {}).get("A", {})
+	var next_year_economic_start: Dictionary = engine.export_save_state() \
+		.get("annual_report_state", {}).get("accumulator", {}).get("start_regions", {}).get("B", {})
 	_check(project_report.get("completion_date") == "2026-01-01",
 		"investment completion report dates the infrastructure change to January 1")
 	_check(annual_report.get("end_date") == "2025-12-31"
 		and end_region.get("infrastructure_index") == 90
 		and annual_region_row.get("infrastructure_end_index") == 90,
 		"the December 31 regional snapshot excludes infrastructure completed on January 1")
+	_check(end_economic_region.get("employment_bonus_bps") == 0
+		and next_year_economic_start.get("employment_bonus_bps") == 100,
+		"the December 31 annual snapshot excludes the January 1 employment bonus while next year starts with it")
 	_check(next_year_start.get("infrastructure_index") == 100,
 		"the January 1 annual accumulator starts with infrastructure after the project completion")
 	_check(annual_report.get("completed_projects", []).is_empty(),

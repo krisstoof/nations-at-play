@@ -13,7 +13,7 @@ Robocze progi są jawne w `RegionalProblemSignalMonitor.defaults()`:
 | Luka infrastruktury | Infrastruktura co najmniej 10 pkt poniżej średniej regionów ze znaną infrastrukturą | Region |
 | Niepokryte utrzymanie | Niezaspokojony koszt utrzymania infrastruktury powyżej 0 PLN | Kraj |
 
-Atrakcyjność odpowiada istniejącemu modelowi migracji: to regionalny indeks infrastruktury. Pojemność mieszkaniowa to pojemność scenariusza pomniejszona o bieżącą ludność. Sygnały pokazują zmierzone warunki; sygnał mieszkaniowy nie stwierdza, że brak pojemności spowodował odpływ. Koszt utrzymania jest raportowany dla kraju i nie wskazuje regionu. Brakujące lub niekompletne wejście nie tworzy sygnału.
+Atrakcyjność odpowiada istniejącemu modelowi migracji: `floor(infrastruktura / 2) + floor(bonus zatrudnienia / 20)`, w granicach 0–100. Pojemność mieszkaniowa obejmuje pojemność scenariusza i ukończone projekty mieszkaniowe pomniejszone o bieżącą ludność. Sygnały pokazują zmierzone warunki; sygnał mieszkaniowy nie stwierdza, że brak pojemności spowodował odpływ. Koszt utrzymania jest raportowany dla kraju i nie wskazuje regionu. Brakujące lub niekompletne wejście nie tworzy sygnału.
 
 ## Cykl życia i odbiorcy
 
@@ -25,7 +25,7 @@ Istniejący dziennik pokazuje aktywne sygnały, zakres, datę wystąpienia, bie�
 
 ## Ograniczenia obecnego etapu gry
 
-Pojemność mieszkaniowa pochodzi z parametrów scenariusza i w tym etapie nie ma bezpośredniej akcji gracza zwiększającej ją przez budowę lub rozwój mieszkań. Dostępne inwestycje zmieniają infrastrukturę, nie pojemność mieszkaniową. Sygnał braku wolnych miejsc opisuje więc ograniczenie modelu i nie sugeruje niedostępnego działania. Pozostałe sygnały również nie uruchamiają automatycznie wydatków ani decyzji za gracza.
+Pojemność mieszkaniowa pochodzi z parametrów scenariusza i może wzrosnąć po ukończeniu projektu mieszkaniowego. Sygnał braku wolnych miejsc nadal opisuje bieżące ograniczenie migracji, nie dowodzi przyczyny odpływu i nie uruchamia automatycznie wydatków ani decyzji za gracza. Nieznana pojemność pozostaje nieznana i blokuje wycenę projektu mieszkaniowego.
 
 Zapis przechowuje zweryfikowane progi robocze i aktywne sygnały potrzebne do deduplikacji następnego miesiąca. Nie utrwala pełnej historii sygnałów. Ostatnie podsumowanie miesiąca zawiera jedynie zestaw zmian z tego zamknięcia dla dalszych odbiorców. W dostępnych ustawieniach #87 nie ma preferencji powiadomień o sygnałach, dlatego korzystają one z istniejącego dziennika i nie dodają ustawienia ani wymuszonej pauzy.
 

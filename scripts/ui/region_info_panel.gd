@@ -151,7 +151,7 @@ func set_view_model(view_model: ViewModel) -> void:
 		migration_color = Color("e08d8d")
 	_demography_label.add_theme_color_override("font_color", migration_color)
 	_migration_label.add_theme_color_override("font_color", migration_color)
-	_demography_label.tooltip_text = "Atrakcyjność wynika z indeksu infrastruktury. Pojemność mieszkaniowa to limit przyjęć mieszkańców, a wolne miejsca określają możliwy napływ. Wartości są parametrami modelu gry."
+	_demography_label.tooltip_text = "Atrakcyjność wynika z infrastruktury i bonusu zatrudnienia. Pojemność mieszkaniowa to limit przyjęć mieszkańców, a wolne miejsca określają możliwy napływ. Wartości są parametrami modelu gry."
 	_migration_label.tooltip_text = "Napływ to mieszkańcy przybywający z innych regionów; odpływ to mieszkańcy wyjeżdżający; saldo to napływ minus odpływ. Są to zagregowane, modelowe przepływy."
 	_economy_label.tooltip_text = "Wartości modelowe: pracujący wynikają z populacji i parametru zatrudnienia; produkcja zależy od pracujących i infrastruktury; podatki od produkcji; część podatków zasila budżet inwestycyjny."
 

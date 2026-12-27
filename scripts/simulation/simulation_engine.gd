@@ -310,6 +310,7 @@ func export_save_state() -> Dictionary:
 		regions.append({"region_id": id, "owner_country_id": control.owner_country_id,
 			"controller_country_id": control.controller_country_id,
 			"infrastructure_index": state.infrastructure_index, "population": population,
+			"employment_bonus_bps": state.employment_bonus_bps,
 			"active_order_ids": state.active_order_ids,
 			"housing_capacity_people": _demography_states[id].housing_capacity_people})
 	var orders: Array[Dictionary] = []
@@ -414,11 +415,15 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		var owner: Variant = row.get("owner_country_id")
 		var controller: Variant = row.get("controller_country_id")
 		var infrastructure: Variant = row.get("infrastructure_index")
+		var employment_bonus: Variant = row.get("employment_bonus_bps", 0)
 		var active_ids: Variant = row.get("active_order_ids")
 		var housing: Variant = row.get("housing_capacity_people")
 		var raw_population: Variant = row.get("population")
 		if not owner is String or not controller is String or not infrastructure is int \
-				or infrastructure < 0 or infrastructure > 100 or not active_ids is Array \
+				or infrastructure < 0 or infrastructure > 100 \
+				or not employment_bonus is int or employment_bonus < 0 \
+				or employment_bonus > InvestmentConfig.MAX_EMPLOYMENT_BONUS_BPS \
+				or not active_ids is Array \
 				or (housing != null and (not housing is int or housing < 0)):
 			return ERR_INVALID_DATA
 		var population: Variant = null
@@ -451,7 +456,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			string_order_ids.append(order_id)
 		var replacement := RegionState.new(id,
 			TerritorialControl.new(owner, controller),
-			infrastructure, population, string_order_ids)
+			infrastructure, population, string_order_ids, employment_bonus)
 		if not replacement.is_valid() or _catalog.get_country(owner) == null \
 				or _catalog.get_country(controller) == null:
 			return ERR_INVALID_DATA
@@ -486,13 +491,16 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		var order_start_date: Variant = order.get("start_date")
 		var order_end_date: Variant = order.get("end_date")
 		var infrastructure_gain: Variant = order.get("infrastructure_gain")
+		var employment_bonus_bps: Variant = order.get("employment_bonus_bps", 0)
+		var housing_capacity_effect: Variant = order.get("housing_capacity_people", 0)
 		var investment_type_id: Variant = order.get("investment_type_id",
 			InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
 		if not order_status is String or not completed_days is int or not duration_days is int \
 				or not order_country_id is String or not cost_pln is int \
 				or not start_step_index is int or not scale_name is String \
 				or not order_start_date is String or not order_end_date is String \
-				or not infrastructure_gain is int or not investment_type_id is String:
+				or not infrastructure_gain is int or not employment_bonus_bps is int \
+				or not housing_capacity_effect is int or not investment_type_id is String:
 			return ERR_INVALID_DATA
 		if order_status != "IN_PROGRESS" \
 				or order.completed_days < 0 or order.duration_days < 1 \
@@ -505,12 +513,19 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 				or not DomainDate.is_valid(order_end_date):
 			return ERR_INVALID_DATA
 		if not InvestmentConfig.is_valid_order_contract(investment_type_id, scale_name,
-				cost_pln, duration_days, infrastructure_gain) \
+				cost_pln, duration_days, infrastructure_gain, employment_bonus_bps,
+				housing_capacity_effect) \
 				or step - start_step_index != completed_days:
 			return ERR_INVALID_DATA
 		var candidate_region: RegionState = candidate_regions[id]
-		if infrastructure_gain > 100 - candidate_region.infrastructure_index:
+		if infrastructure_gain > 100 - candidate_region.infrastructure_index \
+				or employment_bonus_bps > InvestmentConfig.MAX_EMPLOYMENT_BONUS_BPS \
+				- candidate_region.employment_bonus_bps:
 			return ERR_INVALID_DATA
+		if housing_capacity_effect > 0:
+			var saved_capacity: Variant = candidate_demography[id].housing_capacity_people
+			if not saved_capacity is int or saved_capacity > 9223372036854775807 - housing_capacity_effect:
+				return ERR_INVALID_DATA
 		var expected_end: String = order_start_date
 		for _day in duration_days:
 			expected_end = Calendar.next_day(expected_end)
@@ -525,6 +540,8 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		largest_order_number = maxi(largest_order_number, order_number)
 		var normalized_order: Dictionary = order.duplicate(true)
 		normalized_order["investment_type_id"] = investment_type_id
+		normalized_order["employment_bonus_bps"] = employment_bonus_bps
+		normalized_order["housing_capacity_people"] = housing_capacity_effect
 		candidate_orders[id] = normalized_order
 	if seen_orders.size() != order_rows.size():
 		return ERR_INVALID_DATA
@@ -1237,7 +1254,8 @@ func _current_region_states() -> Dictionary:
 
 
 func _build_annual_region_snapshot(region_states: Dictionary,
-		economy_config: Dictionary = {}, infrastructure_overrides: Dictionary = {}) -> Dictionary:
+		economy_config: Dictionary = {}, infrastructure_overrides: Dictionary = {},
+		employment_bonus_overrides: Dictionary = {}) -> Dictionary:
 	var result := {}
 	var config := _economy_config if economy_config.is_empty() else economy_config
 	var ids: Array[String] = get_active_region_ids()
@@ -1248,8 +1266,13 @@ func _build_annual_region_snapshot(region_states: Dictionary,
 			continue
 		var population: Variant = state.population.total_population if state.population != null else null
 		var infrastructure: int = int(infrastructure_overrides.get(region_id, state.infrastructure_index))
+		var employment_bonus_bps: int = int(employment_bonus_overrides.get(
+			region_id, state.employment_bonus_bps))
 		var production_per_capita: Variant = null
-		var economy := Economy.calculate(population, infrastructure, config)
+		var available_workforce: Variant = state.population.available_workforce \
+			if state.population != null and state.population.workforce_known else null
+		var economy := Economy.calculate(population, infrastructure, config,
+			employment_bonus_bps, available_workforce)
 		if economy.get("success", false) and economy.get("complete", false) \
 				and population is int and population > 0 \
 				and economy.get("daily_production_pln") is int:
@@ -1263,6 +1286,7 @@ func _build_annual_region_snapshot(region_states: Dictionary,
 					production_per_capita = base_milli + fractional_milli
 		result[region_id] = {"population_people": population,
 			"infrastructure_index": infrastructure,
+			"employment_bonus_bps": employment_bonus_bps,
 			"model_production_per_capita_milli_pln_per_day": production_per_capita}
 	return result
 
@@ -1293,8 +1317,11 @@ func get_region_economy(region_id: String) -> Dictionary:
 	var state = _world.get_region_state(region_id)
 	if state == null:
 		return {}
+	var available_workforce: Variant = state.population.available_workforce \
+		if state.population != null and state.population.workforce_known else null
 	return Economy.calculate(state.population.total_population if state.population != null else null,
-		state.infrastructure_index, _economy_config)
+		state.infrastructure_index, _economy_config, state.employment_bonus_bps,
+		available_workforce)
 
 
 func get_country_economy(country_id: String,
@@ -1345,7 +1372,9 @@ func _get_country_max_infrastructure_production() -> Dictionary:
 			return result
 		var economy := Economy.calculate(
 			state.population.total_population if state.population != null else null,
-			100, _economy_config)
+			100, _economy_config, state.employment_bonus_bps,
+			state.population.available_workforce if state.population != null \
+				and state.population.workforce_known else null)
 		if not economy.get("success", false):
 			result.success = false
 			result.complete = false
@@ -1372,20 +1401,21 @@ func _checked_add(left: int, right: int) -> Dictionary:
 	return {"success": true, "value": left + right}
 
 
-func _prepare_monthly_migration(candidate_states: Dictionary, elapsed_days: int,
-		calendar_days: int) -> Dictionary:
+func _prepare_monthly_migration(candidate_states: Dictionary,
+		candidate_demography: Dictionary, elapsed_days: int, calendar_days: int) -> Dictionary:
 	var snapshots: Array[Dictionary] = []
 	var ids: Array[String] = _world.get_active_region_ids()
 	for id in ids:
 		var state: RegionState = candidate_states[id]
 		var definition = _catalog.get_region(id)
-		var demography_state: DemographyState = _demography_states[id]
+		var demography_state: DemographyState = candidate_demography[id]
 		var population = state.population
 		snapshots.append({"region_id": id, "country_id": definition.country_id,
 			"population_known": population != null,
 			"population": population.total_population if population != null else null,
 			"housing_capacity_people": demography_state.housing_capacity_people,
 			"infrastructure_index": state.infrastructure_index,
+			"employment_bonus_bps": state.employment_bonus_bps,
 			"workforce_known": population.workforce_known if population != null else false,
 			"workforce_capacity": population.workforce_capacity if population != null else 0,
 			"reserved_workforce": population.reserved_workforce if population != null else 0})
@@ -1458,7 +1488,8 @@ func _prepare_monthly_migration(candidate_states: Dictionary, elapsed_days: int,
 		if not population_state.is_valid():
 			return {"success": false, "error": "invalid_population_state"}
 		var replacement := RegionState.new(id, old_state.territorial_control,
-			old_state.infrastructure_index, population_state, old_state.active_order_ids)
+			old_state.infrastructure_index, population_state, old_state.active_order_ids,
+			old_state.employment_bonus_bps)
 		if not replacement.is_valid():
 			return {"success": false, "error": "invalid_region_state"}
 		replacements[id] = replacement
@@ -1507,12 +1538,14 @@ func get_region_demography(region_id: String) -> Dictionary:
 	var state = _world.get_region_state(region_id)
 	var demography_state: DemographyState = _demography_states[region_id]
 	var population: Variant = state.population.total_population if state.population != null else null
-	var attractiveness := Attractiveness.calculate(state.infrastructure_index)
+	var attractiveness := Attractiveness.calculate(state.infrastructure_index,
+		state.employment_bonus_bps)
 	var capacity: Variant = demography_state.housing_capacity_people
 	var available: Variant = maxi(0, capacity - population) if capacity != null and population != null else null
 	return {"region_id": region_id, "population_people": population,
 		"population_known": population != null, "housing_capacity_people": capacity,
 		"available_housing_people": available,
+		"employment_bonus_bps": state.employment_bonus_bps,
 		"attractiveness_score": attractiveness.attractiveness_score,
 		"last_migration": get_last_region_migration(region_id)}
 
@@ -1527,7 +1560,8 @@ func get_region_attractiveness(region_id: String):
 	var state = _world.get_region_state(region_id)
 	if state == null:
 		return null
-	var result := Attractiveness.calculate(state.infrastructure_index)
+	var result := Attractiveness.calculate(state.infrastructure_index,
+		state.employment_bonus_bps)
 	return result.attractiveness_score if result.success else null
 
 
@@ -1616,6 +1650,9 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 		quote.reason = "unknown_scale"
 		return quote
 	var effect := InvestmentConfig.get_effect(investment_type_id, command.scale)
+	if effect.is_empty():
+		quote.reason = "project_type_unavailable"
+		return quote
 	var end_date := _current_date
 	for day in scale.duration_days:
 		end_date = Calendar.next_day(end_date)
@@ -1627,24 +1664,38 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 	quote.merge(scale)
 	quote.merge({"budget_pln": _budget, "balance_after_pln": _budget - scale.cost_pln,
 		"end_date": end_date})
+	var infrastructure_gain: int = int(effect.get("infrastructure_gain", 0))
+	var employment_bonus_gain: int = int(effect.get("employment_bonus_bps", 0))
+	var housing_capacity_gain: int = int(effect.get("housing_capacity_people", 0))
 	var current_index: int = state.infrastructure_index
-	var predicted_index := current_index
-	if effect.get("infrastructure_gain") is int:
-		predicted_index += effect.infrastructure_gain
-	quote.merge({"current_index": current_index, "predicted_index": predicted_index})
-	if effect.is_empty():
-		quote.reason = "project_type_unavailable"
-		return quote
+	var predicted_index: int = current_index + infrastructure_gain
+	var current_employment_bonus: int = state.employment_bonus_bps
+	var predicted_employment_bonus: int = current_employment_bonus + employment_bonus_gain
+	var demography_state: DemographyState = _demography_states[id]
+	var current_housing_capacity: Variant = demography_state.housing_capacity_people
+	var predicted_housing_capacity: Variant = current_housing_capacity
+	if housing_capacity_gain > 0:
+		if not current_housing_capacity is int:
+			quote.reason = "housing_capacity_unknown"
+			return quote
+		if current_housing_capacity > 9223372036854775807 - housing_capacity_gain:
+			quote.reason = "housing_capacity_overflow"
+			return quote
+		predicted_housing_capacity = current_housing_capacity + housing_capacity_gain
+	quote.merge({"current_index": current_index, "predicted_index": predicted_index,
+		"current_employment_bonus_bps": current_employment_bonus,
+		"predicted_employment_bonus_bps": predicted_employment_bonus,
+		"current_housing_capacity_people": current_housing_capacity,
+		"predicted_housing_capacity_people": predicted_housing_capacity})
 	quote.merge(effect)
-	if state.infrastructure_index >= 100:
-		quote.reason = "infrastructure_maximum"
+	if infrastructure_gain > 100 - current_index:
+		quote.reason = "effect_exceeds_maximum" if current_index < 100 else "infrastructure_maximum"
 		return quote
-	if not effect.get("infrastructure_gain") is int or effect.infrastructure_gain <= 0 \
-			or effect.infrastructure_gain > 100 - state.infrastructure_index:
-		quote.reason = "effect_exceeds_maximum"
+	if employment_bonus_gain > InvestmentConfig.MAX_EMPLOYMENT_BONUS_BPS - current_employment_bonus:
+		quote.reason = "employment_bonus_maximum"
 		return quote
 	var maintenance_delta := {"success": true, "amount_pln": 0}
-	if predicted_index <= 100:
+	if infrastructure_gain > 0:
 		maintenance_delta = MaintenanceConfig.daily_delta(state.infrastructure_index,
 			predicted_index, _maintenance_config)
 	if not maintenance_delta.success:
@@ -1652,10 +1703,15 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 		return quote
 	quote["daily_maintenance_delta_pln"] = maintenance_delta.amount_pln
 	var population = state.population.total_population if state.population != null else null
-	var before_economy := Economy.calculate(population, state.infrastructure_index, _economy_config)
+	var available_workforce: Variant = state.population.available_workforce \
+		if state.population != null and state.population.workforce_known else null
+	var before_economy := Economy.calculate(population, state.infrastructure_index,
+		_economy_config, current_employment_bonus, available_workforce)
 	var after_economy := Economy.calculate(population, predicted_index,
-		_economy_config)
+		_economy_config, predicted_employment_bonus, available_workforce)
 	if before_economy.success and after_economy.success and before_economy.complete and after_economy.complete:
+		quote["economy_forecast_available"] = true
+		quote["employment_delta_people"] = after_economy.employed_people - before_economy.employed_people
 		var investment_delta: int = after_economy.daily_investment_contribution_pln \
 			- before_economy.daily_investment_contribution_pln
 		quote.merge({"production_delta_pln": after_economy.daily_production_pln - before_economy.daily_production_pln,
@@ -1666,8 +1722,6 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 		quote.merge({"economy_forecast_available": false})
 	if _orders.has(id):
 		quote.reason = "investment_in_progress"
-	elif state.infrastructure_index >= 100:
-		quote.reason = "infrastructure_maximum"
 	elif quote.predicted_index > 100:
 		quote.reason = "effect_exceeds_maximum"
 	elif _budget < scale.cost_pln:
@@ -1713,6 +1767,8 @@ func quote_investment_cancellation(command: Dictionary) -> Dictionary:
 		return quote
 	var investment_type_id: Variant = order.get("investment_type_id",
 		InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)
+	var employment_bonus_bps: Variant = order.get("employment_bonus_bps", 0)
+	var housing_capacity_effect: Variant = order.get("housing_capacity_people", 0)
 	if order.region_id != region_id or order.country_id != _country_id \
 			or state.territorial_control.controller_country_id != _country_id:
 		quote.reason = "not_controlled"
@@ -1721,9 +1777,10 @@ func quote_investment_cancellation(command: Dictionary) -> Dictionary:
 	if scale.is_empty() or not investment_type_id is String or order.status != "IN_PROGRESS" \
 			or not order.cost_pln is int or not order.duration_days is int \
 			or not order.infrastructure_gain is int \
+			or not employment_bonus_bps is int or not housing_capacity_effect is int \
 			or not InvestmentConfig.is_valid_order_contract(investment_type_id,
 				str(order.investment_scale), order.cost_pln, order.duration_days,
-				order.infrastructure_gain) \
+				order.infrastructure_gain, employment_bonus_bps, housing_capacity_effect) \
 			or not order.completed_days is int or order.completed_days < 0 \
 			or order.completed_days >= order.duration_days \
 			or not order.start_step_index is int or order.start_step_index < 0 \
@@ -1932,7 +1989,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 			return result
 		var order_ids: Array[String] = state.active_order_ids
 		order_ids.append(order_id)
-		var replacement = RegionState.new(id, state.territorial_control, state.infrastructure_index, state.population, order_ids)
+		var replacement = RegionState.new(id, state.territorial_control,
+			state.infrastructure_index, state.population, order_ids, state.employment_bonus_bps)
 		if _world.replace_region_state(replacement) != OK:
 			result.error = ERR_INVALID_DATA
 			return result
@@ -1980,7 +2038,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 			return result
 		order_ids.erase(order_id)
 		var replacement := RegionState.new(region_id, state.territorial_control,
-			state.infrastructure_index, state.population, order_ids)
+			state.infrastructure_index, state.population, order_ids, state.employment_bonus_bps)
 		if not replacement.is_valid() or _world.replace_region_state(replacement) != OK:
 			result.error = ERR_INVALID_DATA
 			result["reason"] = "invalid_region_state"
@@ -2090,6 +2148,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 	for active_id in active_region_ids:
 		candidate_states[active_id] = _world.get_region_state(active_id)
 	var year_end_infrastructure_by_region := {}
+	var year_end_employment_bonus_by_region := {}
 	if previous.ends_with("-12-31"):
 		for active_id in active_region_ids:
 			var state: RegionState = candidate_states[active_id]
@@ -2098,7 +2157,9 @@ func execute_command(command: Dictionary) -> Dictionary:
 				result["reason"] = "missing_year_end_region_state"
 				return result
 			year_end_infrastructure_by_region[active_id] = state.infrastructure_index
+			year_end_employment_bonus_by_region[active_id] = state.employment_bonus_bps
 	var next_orders := _orders.duplicate(true)
+	var candidate_demography: Dictionary = _demography_states.duplicate()
 	var order_region_ids := _orders.keys()
 	order_region_ids.sort()
 	for id in order_region_ids:
@@ -2106,23 +2167,47 @@ func execute_command(command: Dictionary) -> Dictionary:
 		order.completed_days += 1
 		if order.completed_days == order.duration_days:
 			var state: RegionState = candidate_states[id]
+			var infrastructure_gain: Variant = order.get("infrastructure_gain", 0)
+			var employment_bonus_gain: Variant = order.get("employment_bonus_bps", 0)
+			var housing_capacity_gain: Variant = order.get("housing_capacity_people", 0)
 			if state == null or not state.active_order_ids.has(order.order_id) \
 					or state.infrastructure_index < 0 or state.infrastructure_index > 100 \
-					or not order.get("infrastructure_gain") is int \
-					or order.infrastructure_gain <= 0 \
-					or order.infrastructure_gain > 100 - state.infrastructure_index:
+					or not infrastructure_gain is int or not employment_bonus_gain is int \
+					or not housing_capacity_gain is int \
+					or not InvestmentConfig.is_valid_order_contract(
+						str(order.get("investment_type_id", InvestmentConfig.DEFAULT_PROJECT_TYPE_ID)),
+						str(order.get("investment_scale", "")), int(order.get("cost_pln", 0)),
+						int(order.get("duration_days", 0)), infrastructure_gain,
+						employment_bonus_gain, housing_capacity_gain) \
+					or infrastructure_gain > 100 - state.infrastructure_index \
+					or employment_bonus_gain > InvestmentConfig.MAX_EMPLOYMENT_BONUS_BPS \
+						- state.employment_bonus_bps:
 				result.error = ERR_INVALID_DATA
 				return result
 			var order_ids: Array[String] = state.active_order_ids
 			var population_value: Variant = state.population.total_population if state.population != null else null
+			var available_workforce: Variant = state.population.available_workforce \
+				if state.population != null and state.population.workforce_known else null
+			var current_demography: DemographyState = candidate_demography[id]
+			var housing_before: Variant = current_demography.housing_capacity_people
+			var housing_after: Variant = housing_before
+			if housing_capacity_gain > 0:
+				if not housing_before is int \
+						or housing_before > 9223372036854775807 - housing_capacity_gain:
+					result.error = ERR_INVALID_DATA
+					return result
+				housing_after = housing_before + housing_capacity_gain
 			var economy_before: Dictionary = Economy.calculate(population_value,
-				state.infrastructure_index, _economy_config)
-			var next_infrastructure: int = state.infrastructure_index + order.infrastructure_gain
+				state.infrastructure_index, _economy_config, state.employment_bonus_bps,
+				available_workforce)
+			var next_infrastructure: int = state.infrastructure_index + infrastructure_gain
+			var next_employment_bonus: int = state.employment_bonus_bps + employment_bonus_gain
 			if not economy_before.get("success", false):
 				result.error = ERR_INVALID_DATA
 				return result
 			var economy_after: Dictionary = Economy.calculate(population_value,
-				next_infrastructure, _economy_config)
+				next_infrastructure, _economy_config, next_employment_bonus,
+				available_workforce)
 			if not economy_after.get("success", false):
 				result.error = ERR_INVALID_DATA
 				return result
@@ -2133,15 +2218,30 @@ func execute_command(command: Dictionary) -> Dictionary:
 			if not maintenance_before.success or not maintenance_after.success:
 				result.error = ERR_INVALID_DATA
 				return result
+			var attractiveness_before := Attractiveness.calculate(state.infrastructure_index,
+				state.employment_bonus_bps)
+			var attractiveness_after := Attractiveness.calculate(next_infrastructure,
+				next_employment_bonus)
+			if not attractiveness_before.success or not attractiveness_after.success:
+				result.error = ERR_INVALID_DATA
+				return result
 			order_ids.erase(order.order_id)
 			var replacement = RegionState.new(id, state.territorial_control,
-				next_infrastructure, state.population, order_ids)
+				next_infrastructure, state.population, order_ids, next_employment_bonus)
 			candidate_states[id] = replacement
+			var next_demography := DemographyState.new(id, housing_after)
+			if not next_demography.is_valid():
+				result.error = ERR_INVALID_DATA
+				return result
+			candidate_demography[id] = next_demography
 			order.status = "COMPLETED"
 			completed.append(order.duplicate(true))
 			completed_reports.append(InvestmentReport.create(order, next, population_value,
 				state.infrastructure_index, next_infrastructure, economy_before, economy_after,
-				maintenance_before.amount_pln, maintenance_after.amount_pln))
+				maintenance_before.amount_pln, maintenance_after.amount_pln,
+				state.employment_bonus_bps, next_employment_bonus, housing_before,
+				housing_after, attractiveness_before.attractiveness_score,
+				attractiveness_after.attractiveness_score))
 			next_orders.erase(id)
 		else:
 			progressed.append(order.duplicate(true))
@@ -2178,7 +2278,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 		if not expected_close.success or expected_close.value != candidate_period.closing_balance_pln:
 			result.error = ERR_INVALID_DATA
 			return result
-		var migration := _prepare_monthly_migration(candidate_states, candidate_period.days,
+		var migration := _prepare_monthly_migration(candidate_states, candidate_demography,
+			candidate_period.days,
 			DomainDate.days_in_month(previous.substr(0, 4).to_int(), previous.substr(5, 2).to_int()))
 		if not migration.success:
 			result.error = ERR_INVALID_DATA
@@ -2261,14 +2362,19 @@ func execute_command(command: Dictionary) -> Dictionary:
 			var definition = _catalog.get_region(id)
 			var population_known: bool = state.population != null
 			var available_housing: Variant = null
-			var demography_state: DemographyState = _demography_states[id]
+			var demography_state: DemographyState = candidate_demography[id]
+			var attractiveness := Attractiveness.calculate(state.infrastructure_index,
+				state.employment_bonus_bps)
+			if not attractiveness.success:
+				result.error = ERR_INVALID_DATA
+				return result
 			if population_known and demography_state.housing_capacity_people is int:
 				available_housing = maxi(0,
 					demography_state.housing_capacity_people - state.population.total_population)
 			regional_signal_snapshots.append({"region_id": id,
 				"country_id": str(definition.country_id), "region_name": str(definition.name),
 				"infrastructure_index": state.infrastructure_index,
-				"attractiveness_score": state.infrastructure_index,
+				"attractiveness_score": attractiveness.attractiveness_score,
 				"available_housing_people": available_housing})
 		var country_definition = _catalog.get_country(_country_id)
 		candidate_last_month_summary["country_name"] = str(country_definition.name) \
@@ -2286,10 +2392,12 @@ func execute_command(command: Dictionary) -> Dictionary:
 			candidate_regional_signal_changes.duplicate(true)
 		var closing_infrastructure_overrides: Dictionary = year_end_infrastructure_by_region \
 			if previous.ends_with("-12-31") else {}
+		var closing_employment_bonus_overrides: Dictionary = year_end_employment_bonus_by_region \
+			if previous.ends_with("-12-31") else {}
 		var annual_append := AnnualCountryReport.append_month(candidate_annual_accumulator,
 			candidate_last_month_summary,
 			_build_annual_region_snapshot(candidate_states, _economy_config,
-				closing_infrastructure_overrides))
+				closing_infrastructure_overrides, closing_employment_bonus_overrides))
 		if not annual_append.get("success", false):
 			result.error = ERR_INVALID_DATA
 			result["reason"] = annual_append.get("error", "annual_report_failed")
@@ -2303,6 +2411,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 	if _world.replace_region_states(replacements) != OK:
 		result.error = ERR_INVALID_DATA
 		return result
+	_demography_states = candidate_demography
 	for replacement in replacements:
 		changed_region_ids.append(replacement.region_id)
 	_orders = next_orders

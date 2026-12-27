@@ -295,6 +295,7 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 		var workforce_capacity: Variant = _read_field(population_state, "workforce_capacity", 0) if population_state != null else 0
 		var reserved_workforce: Variant = _read_field(population_state, "reserved_workforce", 0) if population_state != null else 0
 		var infrastructure: Variant = reader.get_infrastructure_index(region_id)
+		var employment_bonus_bps: Variant = _read_field(state, "employment_bonus_bps", 0)
 		var housing: Dictionary = reader.get_region_housing(region_id)
 		var capacity: Variant = housing.get("housing_capacity_people")
 		var population_known: bool = population is int and population >= 0
@@ -303,6 +304,10 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 			return result
 		if not infrastructure is int or infrastructure < 0 or infrastructure > 100:
 			result.reason = "Brak prawidłowego indeksu infrastruktury regionu %s." % region_id
+			return result
+		if not employment_bonus_bps is int or employment_bonus_bps < 0 \
+				or employment_bonus_bps > InvestmentConfig.MAX_EMPLOYMENT_BONUS_BPS:
+			result.reason = "Brak prawidłowego bonusu zatrudnienia regionu %s." % region_id
 			return result
 		if not workforce_known is bool or not workforce_capacity is int \
 				or not reserved_workforce is int or workforce_capacity < reserved_workforce:
@@ -318,6 +323,7 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 			"population": population,
 			"housing_capacity_people": capacity,
 			"infrastructure_index": infrastructure,
+			"employment_bonus_bps": employment_bonus_bps,
 			"workforce_known": workforce_known,
 			"workforce_capacity": workforce_capacity,
 			"reserved_workforce": reserved_workforce,
@@ -340,6 +346,11 @@ static func _migration_potential_by_region(reader, catalog, country_id: String,
 		for snapshot_index in predicted_snapshots.size():
 			if predicted_snapshots[snapshot_index].region_id == region_id:
 				predicted_snapshots[snapshot_index].infrastructure_index = quote.predicted_index
+				predicted_snapshots[snapshot_index].employment_bonus_bps = \
+					quote.get("predicted_employment_bonus_bps", 0)
+				if quote.has("predicted_housing_capacity_people"):
+					predicted_snapshots[snapshot_index].housing_capacity_people = \
+						quote.predicted_housing_capacity_people
 				found = true
 				break
 		if not found:

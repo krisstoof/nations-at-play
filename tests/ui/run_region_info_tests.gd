@@ -5,12 +5,13 @@ class InvestmentReader:
 	var reports: Dictionary = {}
 	var active_orders: Dictionary = {}
 	var infrastructure: Dictionary = {}
+	var economies: Dictionary = {}
 
 	func get_region_population(region_id: String):
 		return 1234567 if region_id == "TEST-01" else null
 
-	func get_region_economy(_region_id: String) -> Dictionary:
-		return {}
+	func get_region_economy(region_id: String) -> Dictionary:
+		return economies.get(region_id, {}).duplicate(true)
 
 	func get_region_demography(_region_id: String) -> Dictionary:
 		return {}
@@ -130,6 +131,26 @@ func view_model_tests() -> void:
 	check(synthetic.has_population and synthetic.population_text == "0", "known zero remains a measured value")
 	check(synthetic.population_is_synthetic and synthetic.population_status == "Dane testowe"
 		and synthetic.population_reference_date_text.is_empty(), "synthetic snapshot is explicitly labeled and permits absent date")
+	var employment_reader := InvestmentReader.new()
+	var capped_economy := {"success": true, "complete": true,
+		"population_people": 1_234_567, "employed_people": 300_000,
+		"available_workforce_people": 300_000, "employment_rate_bps": 5_500,
+		"productivity_multiplier_bps": 10_000, "daily_production_pln": 2_500_000,
+		"daily_tax_revenue_pln": 250_000, "daily_investment_contribution_pln": 25_000}
+	employment_reader.economies[REGION_A] = capped_economy
+	var missing_population_economy: Dictionary = capped_economy.duplicate(true)
+	missing_population_economy.erase("population_people")
+	employment_reader.economies[REGION_B] = missing_population_economy
+	var employment_model := RegionInfoViewModel.new(
+		_make_fixture_info_catalog(), REGION_A, employment_reader)
+	check(employment_model.economy_text.contains("Pracujący: 300" + NO_BREAK_SPACE + "000")
+		and employment_model.economy_text.contains("Udział pracujących: 24,30%")
+		and not employment_model.economy_text.contains("Udział pracujących: 55,00%"),
+		"employment share uses the workforce-capped employed count over regional population")
+	var missing_employment_population := RegionInfoViewModel.new(
+		_make_fixture_info_catalog(), REGION_B, employment_reader)
+	check(missing_employment_population.economy_text.contains("Udział pracujących: Brak danych"),
+		"employment share remains unavailable when population is unknown")
 	check(RegionInfoViewModel.format_population(1234) == "1" + NO_BREAK_SPACE + "234"
 		and RegionInfoViewModel.format_population(123456) == "123" + NO_BREAK_SPACE + "456"
 		and RegionInfoViewModel.format_population(1234567) == "1" + NO_BREAK_SPACE + "234" + NO_BREAK_SPACE + "567"
@@ -137,6 +158,13 @@ func view_model_tests() -> void:
 		"integer formatting groups large values without floating point")
 	check(RegionInfoViewModel.format_date("") == "" and RegionInfoViewModel.format_date("2024-12-31") == "31.12.2024",
 		"optional dates format or remain empty")
+	check(RegionInfoViewModel.format_employment_share(100, 0) == "Brak danych"
+		and RegionInfoViewModel.format_employment_share(0, 100) == "0,00%"
+		and RegionInfoViewModel.format_employment_share(1, 100) == "1,00%"
+		and RegionInfoViewModel.format_employment_share(null, 100) == "Brak danych"
+		and RegionInfoViewModel.format_employment_share(101, 100) == "Brak danych"
+		and RegionInfoViewModel.format_employment_share(51, 100, 50) == "Brak danych",
+		"employment share hides zero population and values beyond the population or known workforce")
 	var child := RegionInfoViewModel.new(catalog, "PL-ADM2-0201")
 	check(child.administrative_type == "Jednostka administracyjna · poziom 2", "non-ADM1 uses a neutral level fallback")
 	var investment_reader := InvestmentReader.new()

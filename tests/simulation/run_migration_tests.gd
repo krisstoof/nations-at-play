@@ -71,7 +71,7 @@ func test_reference_flow() -> void:
 	var reader = engine.get_reader()
 	var changed: Array[String] = []
 	engine.regions_changed.connect(func(ids: Array[String]): changed.assign(ids))
-	check(reader.get_region_attractiveness("R1") == 30
+	check(reader.get_region_attractiveness("R1") == 15
 		and reader.get_region_housing("R1").housing_capacity_people == 510_000,
 		"attractiveness and initial housing capacity are exposed")
 	var initial_panel: RegionInfoViewModel = RegionInfoViewModel.new(engine._catalog, "R0", reader)
@@ -79,26 +79,26 @@ func test_reference_flow() -> void:
 		"panel explains when no month has closed yet")
 	var result := close_month(engine)
 	check(result.success and result.month_closed, "month end step succeeds")
-	check(reader.get_region_population("R0") == 999_500, "reference source loses 500 residents")
-	check(reader.get_region_population("R1") == 500_500, "reference destination gains 500 residents")
+	check(reader.get_region_population("R0") == 999_700, "reference source loses 300 residents")
+	check(reader.get_region_population("R1") == 500_300, "reference destination gains 300 residents")
 	check(reader.aggregate_population("T").subtotal == 1_500_000, "internal migration conserves population")
-	check(result.migration_summary.country.total_internal_migrants == 500, "country summary counts unique migrants")
-	check(result.migration_summary.regions.R0.net_migration == -500
-		and result.migration_summary.regions.R1.net_migration == 500, "regional net migration is reported")
+	check(result.migration_summary.country.total_internal_migrants == 300, "country summary counts unique migrants")
+	check(result.migration_summary.regions.R0.net_migration == -300
+		and result.migration_summary.regions.R1.net_migration == 300, "regional net migration is reported")
 	for id in engine.get_active_region_ids():
 		var row: Dictionary = reader.get_last_region_migration(id)
 		check(row.closing_population - row.opening_population == row.net_migration,
 			"regional opening to closing population delta is the net migration")
 	check(changed == ["R0", "R1"], "migration emits unique sorted changed region IDs")
 	var updated_panel: RegionInfoViewModel = RegionInfoViewModel.new(engine._catalog, "R0", reader)
-	check(updated_panel.migration_text.contains("Odpływ: -500")
-		and updated_panel.migration_text.contains("Saldo: -500")
+	check(updated_panel.migration_text.contains("Odpływ: -300")
+		and updated_panel.migration_text.contains("Saldo: -300")
 		and updated_panel.migration_text.contains("Ekonomiczna")
 		and updated_panel.migration_text.contains("Spontaniczna"),
 		"panel presents signed monthly totals and both modelled migration components")
 	var exposed: Dictionary = reader.get_last_country_migration("T")
 	exposed.total_internal_migrants = -1
-	check(reader.get_last_country_migration("T").total_internal_migrants == 500, "reader returns safe copies")
+	check(reader.get_last_country_migration("T").total_internal_migrants == 300, "reader returns safe copies")
 	check(engine._catalog.get_population_snapshot("R0").total_population == 1_000_000,
 		"migration leaves the source snapshot immutable")
 
@@ -126,12 +126,12 @@ func test_capacity_partial_month_and_zero_population() -> void:
 	check(december.get_reader().get_last_population_period() == {
 		"start_date": "2026-01-01", "end_date": "2026-01-31"},
 		"the next zero-change close advances the comparison period")
-	check(partial.get_reader().get_region_population("R0") == 999_800, "first partial month prorates outflow")
+	check(partial.get_reader().get_region_population("R0") == 999_900, "first partial month prorates outflow")
 	var zero_receiver := make_engine([0, 1_000_000], {"R0": 35, "R1": 30}, "2025-01-01",
 		{"R0": 1_000})
 	close_month(zero_receiver)
-	check(zero_receiver.get_reader().get_region_population("R0") == 500
-		and zero_receiver.get_reader().get_region_population("R1") == 999_500, "known zero population may receive migrants")
+	check(zero_receiver.get_reader().get_region_population("R0") == 200
+		and zero_receiver.get_reader().get_region_population("R1") == 999_800, "known zero population may receive migrants")
 
 
 func test_missing_data_and_workforce() -> void:
@@ -151,18 +151,18 @@ func test_missing_data_and_workforce() -> void:
 	close_month(workforce)
 	var migrated_source: PopulationState = reader.get_region_state("R0").population
 	var migrated_target: PopulationState = reader.get_region_state("R1").population
-	check(migrated_source.reserved_workforce == 100_000 and migrated_source.total_population == 999_500,
+	check(migrated_source.reserved_workforce == 100_000 and migrated_source.total_population == 999_700,
 		"reserved source workforce is preserved")
 	check(migrated_source.workforce_capacity + migrated_target.workforce_capacity == 675_000,
 		"known workforce capacity moves without being created or destroyed")
-	check(migrated_source.workforce_capacity == 449_806 and migrated_target.workforce_capacity == 225_194,
-		"500 migrants transfer 194 workforce capacity with proportional floor rounding")
+	check(migrated_source.workforce_capacity == 449_884 and migrated_target.workforce_capacity == 225_116,
+		"300 migrants transfer 116 workforce capacity with proportional floor rounding")
 	var migration_summary: Dictionary = workforce.get_last_month_summary().migration
-	check(migration_summary.regions.R0.workforce_capacity_delta == -194
-		and migration_summary.regions.R1.workforce_capacity_delta == 194,
+	check(migration_summary.regions.R0.workforce_capacity_delta == -116
+		and migration_summary.regions.R1.workforce_capacity_delta == 116,
 		"regional migration rows report workforce capacity deltas")
 	check(migration_summary.flows == migration_summary.country.flows
-		and migration_summary.flows[0].workforce_capacity == 194,
+		and migration_summary.flows[0].workforce_capacity == 116,
 		"country and top-level flow reports include the same workforce transfer")
 
 
@@ -177,7 +177,7 @@ func test_month_boundary_investment_and_planner_edges() -> void:
 	check(month_result.success and month_result.month_closed, "investment completes atomically on boundary")
 	check(engine.get_reader().get_infrastructure_index("R0") == 27,
 		"completed infrastructure is visible before monthly attractiveness")
-	check(month_result.migration_summary.country.total_internal_migrants == 300,
+	check(month_result.migration_summary.country.total_internal_migrants == 200,
 		"month end migration uses completed investment attractiveness")
 	var shared_destination: Array[Dictionary] = [
 		{"region_id": "A", "country_id": "T", "population_known": true, "population": 1_000_000,
@@ -351,8 +351,8 @@ func test_spontaneous_migration() -> void:
 	var priority_plan := Planner.plan(economic_priority_snapshots, economic_limit_config,
 		31, 31, "scenario-165", "2026-01")
 	var priority_source: Dictionary = priority_plan.regions.A
-	check(priority_plan.success and priority_source.economic_outgoing_people == 500
-		and priority_source.spontaneous_outgoing_people == 500
+	check(priority_plan.success and priority_source.economic_outgoing_people == 300
+		and priority_source.spontaneous_outgoing_people == 700
 		and priority_source.outgoing_people == 1_000,
 		"economic allocation is preserved before spontaneous flow uses remaining monthly capacity")
 
@@ -383,7 +383,7 @@ func test_spontaneous_migration() -> void:
 			"housing_capacity_people": 1_000_000, "infrastructure_index": 25,
 			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
 		{"region_id": "Y", "country_id": "T", "population_known": true, "population": 1_000_000,
-			"housing_capacity_people": 1_001_000, "infrastructure_index": 35,
+			"housing_capacity_people": 1_001_000, "infrastructure_index": 45,
 			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0}]
 	var no_reuse_plan := Planner.plan(no_reuse_snapshots, no_reuse_config, 31, 31,
 		"scenario-165", "2026-01")
@@ -426,6 +426,7 @@ func test_spontaneous_migration() -> void:
 			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
 		{"region_id": "U", "country_id": "T", "population_known": false,
 			"housing_capacity_people": null, "infrastructure_index": 25,
+			"employment_bonus_bps": 200,
 			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
 		{"region_id": "Z", "country_id": "T", "population_known": true, "population": 0,
 			"housing_capacity_people": 10_000, "infrastructure_index": 25,
@@ -433,8 +434,9 @@ func test_spontaneous_migration() -> void:
 	var known_data_plan := Planner.plan(known_and_unknown, spontaneous_config, 31, 31,
 		"scenario-165", "2026-01")
 	check(known_data_plan.success and known_data_plan.flows.size() == 1
-		and known_data_plan.flows[0].source_id == "A" and known_data_plan.flows[0].target_id == "Z",
-		"zero population may receive a feasible flow while unknown population is excluded")
+		and known_data_plan.flows[0].source_id == "A" and known_data_plan.flows[0].target_id == "Z"
+		and known_data_plan.regions.U.attractiveness_score == 22,
+		"zero population may receive a feasible flow while unknown population stays excluded and reports its complete attractiveness")
 
 	var old_config := disabled_migration_config()
 	var economic_snapshots: Array[Dictionary] = [
@@ -446,8 +448,8 @@ func test_spontaneous_migration() -> void:
 			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0}]
 	var disabled_plan := Planner.plan(economic_snapshots, old_config, 31, 31, "scenario-165", "2026-01")
 	check(disabled_plan.success and disabled_plan.flows.size() == 1
-		and disabled_plan.flows[0].people == 500
-		and disabled_plan.flows[0].economic_people == 500
+		and disabled_plan.flows[0].people == 300
+		and disabled_plan.flows[0].economic_people == 300
 		and disabled_plan.flows[0].spontaneous_people == 0,
 		"zero spontaneous rates preserve the existing economic migration amount")
 	var full_snapshots := economic_snapshots.duplicate(true)
@@ -481,7 +483,7 @@ func test_zero_migration_diagnosis_reproduction() -> void:
 	check(january_migration.country.total_internal_migrants == 0
 		and january_migration.country.net_migration == 0 and january_migration.flows.is_empty(),
 		"two full attractive regions and fourteen equal regions produce a true zero-flow month")
-	check(low_region.attractiveness_score == 25
+	check(low_region.attractiveness_score == 12
 		and low_region.housing_capacity_people == 1_020_000
 		and low_region.opening_available_housing_people == 20_000
 		and low_region.available_housing_people == 20_000
@@ -489,7 +491,7 @@ func test_zero_migration_diagnosis_reproduction() -> void:
 		and low_region.net_migration == 0
 		and low_region.eligible_destination_count == 0,
 		"a lower-attraction region has capacity but no eligible higher destination")
-	check(top_region.attractiveness_score == 45
+	check(top_region.attractiveness_score == 22
 		and top_region.opening_available_housing_people == 0
 		and top_region.available_housing_people == 0
 		and top_region.incoming_people == 0 and top_region.outgoing_people == 0
@@ -515,7 +517,7 @@ func test_zero_migration_diagnosis_reproduction() -> void:
 		and not active_order.is_empty() and active_order.completed_days < active_order.duration_days,
 		"a project remains active through the next short month")
 	check(reader.get_infrastructure_index("R2") == 25
-		and february_migration.regions.R2.attractiveness_score == 25
+		and february_migration.regions.R2.attractiveness_score == 12
 		and february_migration.regions.R2.housing_capacity_people == 1_020_000
 		and february_migration.regions.R2.opening_available_housing_people == 20_000
 		and february_migration.regions.R2.available_housing_people == 20_000
@@ -526,7 +528,7 @@ func test_zero_migration_diagnosis_reproduction() -> void:
 		and february_migration.country.net_migration == 0 and february_migration.flows.is_empty(),
 		"an active investment leaves attraction and migration unchanged until completion")
 	check(february_explanation.message.contains("01.02.2026–28.02.2026")
-		and february_explanation.current_note.contains("Obecnie trwa inwestycja")
+		and february_explanation.current_note.contains("Obecnie trwa projekt")
 		and february_explanation.current_note.contains("po ukończeniu"),
 		"active construction is labelled current and separated from the February cause")
 	var february_saved_state: Dictionary = engine.export_save_state()
@@ -540,13 +542,13 @@ func test_zero_migration_diagnosis_reproduction() -> void:
 		and reader.get_active_investment("R2").is_empty(),
 		"March is the first closed month after the investment completes")
 	check(reader.get_infrastructure_index("R2") == 27
-		and completed_region.attractiveness_score == 27
+		and completed_region.attractiveness_score == 13
 		and completed_region.housing_capacity_people == 1_020_000
 		and completed_region.opening_available_housing_people == 20_000
-		and completed_region.available_housing_people == 17_400
-		and completed_region.incoming_people > 0
-		and completed_region.outgoing_people == 0 and completed_region.net_migration == 2_600
-		and march_migration.country.total_internal_migrants == 2_600
+		and completed_region.available_housing_people == 18_700
+		and completed_region.incoming_people == 1_300
+		and completed_region.outgoing_people == 0 and completed_region.net_migration == 1_300
+		and march_migration.country.total_internal_migrants == 1_300
 		and march_migration.country.net_migration == 0 and march_migration.flows.size() == 13,
 		"migration resumes after the completed investment makes the region more attractive")
 	check(reader.aggregate_population("T").subtotal == 16_000_000

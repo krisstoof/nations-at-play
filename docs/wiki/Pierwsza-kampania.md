@@ -8,7 +8,7 @@ Jeśli masz paczkę Windows, wypakuj całe archiwum. Zostaw pliki EXE i PCK raze
 2. Przełącz widok ludnościowy w lewym panelu. Kolor pokazuje liczbę osób. Duży obszar w ciemniejszym kolorze może mieć niższą gęstość zaludnienia niż mały region.
 3. Porównaj prognozy małego projektu w dwóch województwach. Zatwierdź jedną inwestycję. Budżet spada już w momencie akceptacji.
 4. Uruchom czas. Prędkości +1, +2 i +3 wykonują odpowiednio 1, 3 i 7 dni na sekundę. Przyciski „−” i „+” nie zmieniają stanu pauzy; każdy krok nadal rozlicza pełny dzień.
-5. Zapisz grę w trakcie prac. Wczytaj, sprawdź postęp i wznów zegar. Po 30 dniach realizacji mały projekt podnosi indeks o dwa punkty. Porównaj kolejny dzień rozliczeniowy z prognozą.
+5. Zapisz grę w trakcie prac. Wczytaj, sprawdź postęp i wznów zegar. Po 30 dniach realizacji mały projekt transportowy podnosi indeks o dwa punkty. Porównaj kolejny dzień rozliczeniowy z prognozą.
 6. Klawisz E lub **Do wydarzenia** przewija do najbliższego ukończenia inwestycji. Sprawdź datę i raporty, a potem wybierz zwykłą szybkość albo zatrzymaj grę.
 7. Po zniknięciu powiadomienia naciśnij J albo wybierz **Dziennik**, aby wrócić do dowolnego ukończonego projektu. Wpisz fragment nazwy regionu, ustaw okres lub skalę, a w szczegółach wybierz **Pokaż region**.
 

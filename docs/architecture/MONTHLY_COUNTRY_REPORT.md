@@ -12,7 +12,7 @@ Zmiany porównują średnią dzienną ostatniego zamkniętego miesiąca ze śred
 
 Przepływy krajowe i regionalne pochodzą z planu migracji zamkniętego dnia. Raport pokazuje napływ i odpływ brutto, saldo kraju oraz największe regionalne wartości obu kierunków. W migracji wewnętrznej napływ i odpływ brutto mogą być dodatnie przy zerowym saldzie kraju. Brak przepływów jest przedstawiony jako zero, bez sztucznych wyróżnień regionów.
 
-Ukończenia projektów zbierane są do osobnego, ograniczonego do aktualnego miesiąca licznika. Migawka zachowuje identyfikator i datę projektu, koszt oraz zapisane wyniki gospodarcze przed i po zmianie infrastruktury. Wartości przed/po są lokalnym pomiarem projektu. Raport nie przypisuje projektowi całej równoczesnej zmiany produkcji, na którą mogą wpływać populacja, migracja i inne zdarzenia.
+Ukończenia projektów zbierane są do osobnego, ograniczonego do aktualnego miesiąca licznika. Migawka zachowuje identyfikator i datę projektu, koszt oraz zapisane wyniki gospodarcze przed i po jego efekcie. Wartości przed/po są lokalnym pomiarem projektu. Raport nie przypisuje projektowi całej równoczesnej zmiany produkcji, na którą mogą wpływać populacja, migracja i inne zdarzenia.
 
 Rozliczenie środków sprawdza równania `stan początkowy + zmiana netto = stan końcowy` oraz `wpływy inwestycyjne - wydatki = zmiana netto`. Podatki modelowe są pokazane osobno; wpływają na fundusz inwestycyjny według konfiguracji gospodarki i nie są drugi raz dodawane przy odczycie raportu.
 

@@ -27,8 +27,11 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 		var country_id: Variant = snapshot.get("country_id")
 		var population_known: Variant = snapshot.get("population_known", false)
 		var infrastructure_index: Variant = snapshot.get("infrastructure_index")
+		var employment_bonus_bps: Variant = snapshot.get("employment_bonus_bps", 0)
 		if not country_id is String or country_id.is_empty() or not population_known is bool \
-				or not infrastructure_index is int or infrastructure_index < 0 or infrastructure_index > 100:
+				or not infrastructure_index is int or infrastructure_index < 0 or infrastructure_index > 100 \
+				or not employment_bonus_bps is int or employment_bonus_bps < 0 \
+				or employment_bonus_bps > 1_000:
 			return _failure("invalid_snapshot")
 		if not population_known:
 			by_id[id] = snapshot.duplicate(true)
@@ -48,7 +51,7 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 				or reserved_workforce < 0 or workforce_capacity < reserved_workforce \
 				or workforce_capacity > population or (not workforce_known and workforce_capacity != 0):
 			return _failure("invalid_workforce")
-		var attraction := Attractiveness.calculate(infra)
+		var attraction := Attractiveness.calculate(infra, employment_bonus_bps)
 		if not attraction.success:
 			return _failure(attraction.error)
 		var entry: Dictionary = snapshot.duplicate(true)
@@ -465,6 +468,10 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 			"workforce_capacity_delta": 0}
 	for id in unknown_ids:
 		var record: Dictionary = by_id[id]
+		var attraction := Attractiveness.calculate(record.infrastructure_index,
+			int(record.get("employment_bonus_bps", 0)))
+		if not attraction.success:
+			return _failure(attraction.error)
 		regional[id] = {"region_id": id, "opening_population": null,
 			"incoming_people": 0, "outgoing_people": 0, "net_migration": null,
 			"economic_incoming_people": null, "economic_outgoing_people": null,
@@ -472,7 +479,7 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 			"spontaneous_outgoing_people": null, "spontaneous_net_migration": null,
 			"closing_population": null, "housing_capacity_people": record.get("housing_capacity_people"),
 			"opening_available_housing_people": null, "available_housing_people": null,
-			"attractiveness_score": record.get("infrastructure_index"), "data_complete": false,
+			"attractiveness_score": attraction.attractiveness_score, "data_complete": false,
 			"eligible_destination_count": null, "potential_outflow_before_reserve_people": null,
 			"potential_outflow_people": null, "eligible_incoming_source_count": null,
 			"potential_incoming_source_count": null,
@@ -582,7 +589,7 @@ static func explain_region(month_summary: Dictionary, region_id: String,
 		"message": "Brak zamkniętego miesiąca. Nie ma jeszcze danych o rzeczywistych przepływach.",
 		"current_note": ""}
 	if has_active_investment:
-		result["current_note"] = "Obecnie trwa inwestycja. Wpływ infrastruktury na atrakcyjność nastąpi po ukończeniu."
+		result["current_note"] = "Obecnie trwa projekt. Jego efekt zacznie działać po ukończeniu."
 	if month_summary.is_empty():
 		return result
 	var migration: Variant = month_summary.get("migration")

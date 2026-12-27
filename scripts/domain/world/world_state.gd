@@ -88,7 +88,8 @@ func update_population(id: String, population: PopulationState) -> Error:
 	if current == null or population == null:
 		return ERR_INVALID_PARAMETER
 	return replace_region_state(RegionState.new(
-		id, current.territorial_control, current.infrastructure_index, population, current.active_order_ids
+		id, current.territorial_control, current.infrastructure_index, population,
+		current.active_order_ids, current.employment_bonus_bps
 	))
 
 
@@ -97,7 +98,8 @@ func update_territorial_control(id: String, control: TerritorialControl) -> Erro
 	if current == null:
 		return ERR_INVALID_PARAMETER
 	return replace_region_state(RegionState.new(
-		id, control, current.infrastructure_index, current.population, current.active_order_ids
+		id, control, current.infrastructure_index, current.population,
+		current.active_order_ids, current.employment_bonus_bps
 	))
 
 
