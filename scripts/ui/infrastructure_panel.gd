@@ -30,6 +30,8 @@ var _heading: Label
 var _index: Label
 var _level: ProgressBar
 var _open: Button
+var _launcher_preview: Label
+var _launcher_progress: ProgressBar
 var _form: Container
 var _type_group: ButtonGroup
 var _type_buttons: Array[Button] = []
@@ -107,11 +109,23 @@ func _build_launcher() -> void:
 	_open.tooltip_text = "Inwestycje"
 	_open.icon = preload("res://assets/ui/investment.svg")
 	_open.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_open.custom_minimum_size = Vector2(240, 128)
+	_open.custom_minimum_size = Vector2(240, 48)
 	_open.size_flags_horizontal = Control.SIZE_FILL
 	_open.add_theme_font_size_override("font_size", 16)
 	_open.pressed.connect(_request_investment)
 	add_child(_open)
+	_launcher_preview = Label.new()
+	_launcher_preview.name = "ActiveInvestmentPreview"
+	_launcher_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_launcher_preview.add_theme_font_size_override("font_size", 10)
+	_launcher_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_launcher_preview)
+	_launcher_progress = ProgressBar.new()
+	_launcher_progress.name = "ActiveInvestmentProgressPreview"
+	_launcher_progress.custom_minimum_size.y = 8
+	_launcher_progress.show_percentage = true
+	_launcher_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_launcher_progress)
 
 
 func _build_dialog_form() -> void:
@@ -153,7 +167,7 @@ func _build_dialog_form() -> void:
 	add_child(_cancel_order)
 	_form = VBoxContainer.new()
 	_form.name = "InvestmentForm"
-	_form.add_theme_constant_override("separation", 12)
+	_form.add_theme_constant_override("separation", 8)
 	_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_form.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	add_child(_form)
@@ -178,7 +192,7 @@ func _build_dialog_form() -> void:
 		type_button.toggle_mode = true
 		type_button.button_group = _type_group
 		type_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		type_button.custom_minimum_size = Vector2(180, 132)
+		type_button.custom_minimum_size = Vector2(180, 120)
 		type_button.add_theme_font_size_override("font_size", 15)
 		type_button.pressed.connect(_on_project_type_pressed.bind(index))
 		_type_buttons.append(type_button)
@@ -198,7 +212,7 @@ func _build_dialog_form() -> void:
 	for index in SCALE_NAMES.size():
 		var card := PanelContainer.new()
 		card.name = ["SmallScaleCard", "MediumScaleCard", "LargeScaleCard"][index]
-		card.custom_minimum_size = Vector2(170, 104)
+		card.custom_minimum_size = Vector2(170, 112)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var card_content := VBoxContainer.new()
 		card_content.add_theme_constant_override("separation", 6)
@@ -220,10 +234,11 @@ func _build_dialog_form() -> void:
 		detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		detail.clip_text = true
+		detail.clip_text = false
 		detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		detail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		detail.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		detail.custom_minimum_size.x = 0
+		detail.custom_minimum_size.y = 52
 		detail.add_theme_font_size_override("font_size", 12)
 		detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_scale_details.append(detail)
@@ -235,8 +250,8 @@ func _build_dialog_form() -> void:
 	_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_quote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_quote.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_quote.add_theme_font_size_override("font_size", 14)
-	_quote.custom_minimum_size.y = 126
+	_quote.add_theme_font_size_override("font_size", 13)
+	_quote.custom_minimum_size.y = 104
 	_form.add_child(_quote)
 	_confirm.name = "ConfirmInvestmentButton"
 	_confirm.text = "Rozpocznij inwestycję"
@@ -459,8 +474,30 @@ func _close_form_requested() -> void:
 func _refresh_launcher(reader, value: Variant) -> void:
 	_open.show()
 	_open.text = "Inwestycje"
-	_open.tooltip_text = "Inwestycje"
 	_open.disabled = reader == null or value == null or _region_id.is_empty()
+	var order: Dictionary = reader.get_active_investment(_region_id) if reader != null else {}
+	_launcher_preview.visible = not order.is_empty()
+	_launcher_progress.visible = not order.is_empty()
+	if order.is_empty():
+		_open.tooltip_text = "Otwórz wybór inwestycji"
+		return
+	var type_id := str(order.get("investment_type_id", "TRANSPORT"))
+	var type_name: String = TYPE_NAMES[TYPE_IDS.find(type_id)] if TYPE_IDS.has(type_id) else "Inwestycja"
+	var completed := int(order.get("completed_days", 0))
+	var duration := int(order.get("duration_days", 0))
+	var remaining := maxi(0, duration - completed)
+	var deadline := Formatter.format_date(str(order.get("end_date", "")))
+	_launcher_preview.text = "%s · %d/%d dni · pozostało %d · koniec %s" % [
+		type_name, completed, duration, remaining, deadline]
+	_launcher_progress.max_value = maxi(1, duration)
+	_launcher_progress.value = completed
+	_open.tooltip_text = "%s\n%s\nEfekt po ukończeniu: %s" % [
+		_launcher_preview.text, _scale_name_for_order(order), _order_effect_text(order, int(value))]
+
+
+func _scale_name_for_order(order: Dictionary) -> String:
+	return str({"SMALL": "Mała skala", "MEDIUM": "Średnia skala", "LARGE": "Duża skala"}.get(
+		str(order.get("investment_scale", "SMALL")), "Mała skala"))
 
 
 func _refresh_scale_quotes() -> void:
@@ -510,6 +547,10 @@ func refresh() -> void:
 			_quote.hide()
 		if _open != null:
 			_open.hide()
+		if _launcher_preview != null:
+			_launcher_preview.hide()
+		if _launcher_progress != null:
+			_launcher_progress.hide()
 		if _progress != null:
 			_progress.hide()
 		if _progress_bar != null:
@@ -569,11 +610,16 @@ func refresh() -> void:
 			var investment_pool_delta := format_daily_delta(quote.get("investment_delta_pln"))
 			var production_delta := format_daily_delta(quote.get("production_delta_pln"))
 			var tax_delta := format_daily_delta(quote.get("tax_delta_pln"))
-			_quote.text = "%s · %s\nKoszt: %s zł · termin: %d dni · %s\nEfekt podstawowy: %s\n\nPrognoza modelowa na dobę\nProdukcja: %s\nPodatki: %s\nWpływ do puli: %s\nDodatkowe utrzymanie: %s\nZmiana netto po utrzymaniu: %s" % [
-				_region_name, type_name, Formatter.format_population(int(quote.cost_pln)),
-				int(quote.duration_days), Formatter.format_date(str(quote.end_date)), effect_text,
+			var employment_text := ""
+			if _selected_type == 1:
+				employment_text = "\n" + _quote_employment_limit_text(quote)
+			_quote.text = "Koszt: %s zł · termin: %s (%d dni)\nEfekt %s · %s: %s\nProdukcja: %s · podatki: %s · Wpływ do puli: %s\nUtrzymanie: %s · Zmiana netto po utrzymaniu: %s%s" % [
+				Formatter.format_population(int(quote.cost_pln)),
+				Formatter.format_date(str(quote.end_date)), int(quote.duration_days), type_name,
+				scale_name, effect_text,
 				production_delta, tax_delta, investment_pool_delta,
-				format_daily_delta(quote.get("daily_maintenance_delta_pln")), net_funds_delta]
+				format_daily_delta(quote.get("daily_maintenance_delta_pln")), net_funds_delta,
+				employment_text]
 			_quote.tooltip_text = "Dostępne środki: %s zł · środki po zleceniu: %s zł" % [
 				Formatter.format_population(int(quote.budget_pln)),
 				Formatter.format_population(int(quote.balance_after_pln))]
@@ -607,13 +653,27 @@ func _quote_effect_text(quote: Dictionary) -> String:
 func _scale_effect_for_type(type_index: int, quote: Dictionary) -> String:
 	match type_index:
 		0:
-			return "Infrastruktura +%d pkt" % int(quote.get("infrastructure_gain", 0))
+			return "Infrastruktura +%d pkt" % int(quote.infrastructure_gain) \
+				if quote.get("infrastructure_gain") is int else "Efekt: brak danych"
 		1:
-			return "Potencjał +%d pb" % int(quote.get("employment_bonus_bps", 0))
+			return "Potencjał +%d pb" % int(quote.employment_bonus_bps) \
+				if quote.get("employment_bonus_bps") is int else "Efekt: brak danych"
 		2:
-			return "Miejsca +%s osób" % Formatter.format_population(
-				int(quote.get("housing_capacity_people", 0)))
-	return "Brak efektu"
+			return "Miejsca +%s osób" % Formatter.format_population(int(quote.housing_capacity_people)) \
+				if quote.get("housing_capacity_people") is int else "Efekt: brak danych"
+	return "Efekt: brak danych"
+
+
+func _quote_employment_limit_text(quote: Dictionary) -> String:
+	var current: Variant = quote.get("current_employed_people")
+	var predicted: Variant = quote.get("predicted_employed_people")
+	var workforce: Variant = quote.get("available_workforce_people")
+	if not current is int or not predicted is int:
+		return "Pracujący modelowo: brak danych · limit siły roboczej: brak danych"
+	var workforce_text := Formatter.format_population(workforce) + " osób" \
+		if workforce is int else "brak danych"
+	return "Pracujący modelowo %s → %s osób · dostępna siła robocza %s" % [
+		Formatter.format_population(current), Formatter.format_population(predicted), workforce_text]
 
 
 func _quote_effect_for_type(type_index: int, quote: Dictionary) -> String:
@@ -621,11 +681,15 @@ func _quote_effect_for_type(type_index: int, quote: Dictionary) -> String:
 		return "Brak efektu"
 	match TYPE_IDS[type_index]:
 		"TRANSPORT":
-			return "Infrastruktura %d → %d/100" % [quote.current_index, quote.predicted_index]
+			if quote.get("current_index") is int and quote.get("predicted_index") is int:
+				return "Infrastruktura %d → %d/100" % [quote.current_index, quote.predicted_index]
+			return "Infrastruktura: brak danych"
 		"ECONOMIC_SITE":
-			return "Modelowy bonus zatrudnienia %d → %d pb" % [
-				quote.get("current_employment_bonus_bps", 0),
-				quote.get("predicted_employment_bonus_bps", 0)]
+			if quote.get("current_employment_bonus_bps") is int \
+					and quote.get("predicted_employment_bonus_bps") is int:
+				return "Modelowy bonus zatrudnienia %d → %d pb" % [
+					quote.current_employment_bonus_bps, quote.predicted_employment_bonus_bps]
+			return "Modelowy bonus zatrudnienia: brak danych"
 		"HOUSING":
 			if quote.get("current_housing_capacity_people") is int \
 					and quote.get("predicted_housing_capacity_people") is int:

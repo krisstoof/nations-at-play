@@ -255,9 +255,12 @@ func _run_project_type_effect_checks() -> void:
 		"investment_type_id": "ECONOMIC_SITE", "scale": "SMALL"})
 	_check(reserved_quote.get("available", false)
 		and reserved_quote.get("employment_delta_people") == 0
+		and reserved_quote.get("current_employed_people") == 50
+		and reserved_quote.get("predicted_employed_people") == 50
+		and reserved_quote.get("available_workforce_people") == 50
 		and reserved_quote.get("production_delta_pln") == 0
 		and reserved_quote.get("tax_delta_pln") == 0,
-		"employment bonus remains feasible when known workforce is capped after reservations")
+		"quote reports the actual 50-person workforce cap and zero modeled employment change")
 	var no_workforce = _make_engine()
 	var no_workforce_id: String = _region_ids[4]
 	var no_workforce_state = no_workforce._world.get_region_state(no_workforce_id)
@@ -298,6 +301,47 @@ func _run_project_type_effect_checks() -> void:
 
 
 func _run_project_save_checks() -> void:
+	for type_id in ["TRANSPORT", "ECONOMIC_SITE", "HOUSING"]:
+		var uninterrupted = _make_engine()
+		if not uninterrupted.is_initialized():
+			continue
+		var save_target_id: String = _region_ids[0]
+		var save_start: Dictionary = uninterrupted.execute_command({
+			"type": "start_infrastructure_investment", "region_id": save_target_id,
+			"investment_type_id": type_id, "scale": "SMALL"})
+		_check(save_start.get("success", false), "%s project starts before mid-order save" % type_id)
+		for _day in 12:
+			uninterrupted.step()
+		var mid_order_state: Dictionary = uninterrupted.export_save_state()
+		_check(mid_order_state.orders.size() == 1
+			and mid_order_state.orders[0].get("investment_type_id") == type_id
+			and mid_order_state.orders[0].get("investment_scale") == "SMALL",
+			"%s type and scale are preserved by the active order contract" % type_id)
+		var resumed = _make_engine()
+		_check(resumed.restore_save_state(mid_order_state) == OK,
+			"mid-order %s save restores into the same campaign" % type_id)
+		for _day in 18:
+			var uninterrupted_step: Dictionary = uninterrupted.step()
+			var resumed_step: Dictionary = resumed.step()
+			_check(uninterrupted_step.get("success", false) and resumed_step.get("success", false),
+				"continuous and resumed %s orders finish their remaining days" % type_id)
+		_check(uninterrupted.export_save_state() == resumed.export_save_state(),
+			"continuous and save/reload %s campaigns agree after completion" % type_id)
+		var resumed_reports: Array[Dictionary] = resumed.get_investment_completion_reports()
+		var resumed_report: Dictionary = _report_for_region(resumed_reports, save_target_id)
+		var matching_effect := false
+		match type_id:
+			"TRANSPORT":
+				matching_effect = resumed_report.get("infrastructure_after") \
+					== resumed_report.get("infrastructure_before") + 2
+			"ECONOMIC_SITE":
+				matching_effect = resumed_report.get("employment_bonus_after_bps") == 25
+			"HOUSING":
+				matching_effect = resumed_report.get("housing_capacity_after_people") \
+					== resumed_report.get("housing_capacity_before_people") + 500
+		_check(resumed_report.get("investment_type_id") == type_id
+			and resumed_report.get("investment_scale") == "SMALL" and matching_effect,
+			"%s save/reload report keeps the type, scale and actual completed effect" % type_id)
 	var continuous = _make_engine()
 	if not continuous.is_initialized():
 		return

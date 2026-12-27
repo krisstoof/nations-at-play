@@ -183,6 +183,9 @@ func _refresh_region_header() -> void:
 	var infrastructure = reader.get_infrastructure_index(_region_id)
 	if infrastructure != null:
 		summary.append("Infrastruktura %d/100" % int(infrastructure))
+	var state = reader.get_region_state(_region_id)
+	if state != null:
+		summary.append("Bonus zatrudnienia +%d pb" % int(state.employment_bonus_bps))
 	_region_summary.text = " · ".join(summary)
 
 

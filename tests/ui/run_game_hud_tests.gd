@@ -966,6 +966,14 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 				for tile: Button in investment._type_buttons:
 					_check(tile.visible and dialog_rect.encloses(tile.get_global_rect()),
 						"type tile remains inside dialog at %s and scale %.1f" % [resolution, ui_scale])
+			if resolution == Vector2i(1600, 900) or resolution == Vector2i(1920, 1080):
+				var content_scroll: ScrollContainer = investment.get_parent() as ScrollContainer
+				for detail: Label in investment._scale_details:
+					_check(not detail.clip_text and content_scroll.get_global_rect().encloses(detail.get_global_rect()),
+						"scale quote is not clipped or scrolled at %s and scale %.1f" % [resolution, ui_scale])
+				_check(content_scroll.get_global_rect().encloses(investment._quote.get_global_rect()),
+					"cost, deadline, effect, upkeep and net forecast fit without scrolling at %s and scale %.1f (quote=%s scroll=%s dialog=%s)" % [
+					resolution, ui_scale, investment._quote.get_global_rect(), content_scroll.get_global_rect(), dialog_rect])
 			_check(investment._confirm.visible and dialog_rect.encloses(investment._confirm.get_global_rect()),
 				"primary action remains visible at %s and scale %.1f" % [resolution, ui_scale])
 			_check(absf(dialog_rect.get_center().x - viewport.size.x * 0.5) <= 1.0
@@ -974,6 +982,26 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 				resolution, ui_scale, dialog_rect, main.get_global_rect()])
 	main._user_ui_scale = previous_ui_scale
 	viewport.size = previous_size
+	main._on_main_resized()
+	await _settle()
+	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		main._user_ui_scale = 1.0
+		main._on_main_resized()
+		await _settle()
+		var content_scroll: ScrollContainer = investment.get_parent() as ScrollContainer
+		for type_index in investment._type_buttons.size():
+			investment._on_project_type_pressed(type_index)
+			await _settle()
+			_check(content_scroll.get_global_rect().encloses(investment._quote.get_global_rect()),
+				"all investment type summaries fit without scrolling at %s (type=%d quote=%s scroll=%s)" % [
+				resolution, type_index, investment._quote.get_global_rect(), content_scroll.get_global_rect()])
+			for detail: Label in investment._scale_details:
+				_check(not detail.clip_text and content_scroll.get_global_rect().encloses(detail.get_global_rect()),
+					"all scale quotes fit at %s for type %d" % [resolution, type_index])
+	investment.set_project_choice("TRANSPORT", "SMALL")
+	viewport.size = previous_size
+	main._user_ui_scale = previous_ui_scale
 	main._on_main_resized()
 	await _settle()
 	if "--capture-investment-dialog-106" in OS.get_cmdline_user_args():
@@ -1069,6 +1097,45 @@ func _verify_modal_project_choices(main, territory, selection, region_id: String
 		and positive_forecast.begins_with("+") and positive_forecast.contains("12")
 		and positive_forecast.ends_with("/d"),
 		"unknown investment forecast values stay distinct from measured zero")
+	_check(investment._scale_effect_for_type(1, {}) == "Efekt: brak danych"
+		and investment._scale_effect_for_type(1, {"employment_bonus_bps": 0}).contains("0 pb"),
+		"scale cards distinguish an unknown effect from a measured zero effect")
+	var workforce_limit_text: String = investment._quote_employment_limit_text({
+		"current_employed_people": 50, "predicted_employed_people": 50,
+		"available_workforce_people": 50})
+	_check(workforce_limit_text.contains("50") and workforce_limit_text.contains("dostępna siła robocza"),
+		"quote names the actual modeled workforce cap")
+	var original_state = engine._world.get_region_state(region_id)
+	var constrained_population := PopulationState.new(1_000_000, 300, 250, true)
+	_check(engine._world.replace_region_state(RegionState.new(region_id,
+		original_state.territorial_control, original_state.infrastructure_index, constrained_population,
+		original_state.active_order_ids, original_state.employment_bonus_bps)) == OK,
+		"prepare a known 50-person workforce limit for the quote")
+	investment.set_project_choice("ECONOMIC_SITE", "MEDIUM")
+	var constrained_quote: Dictionary = engine.quote_infrastructure_investment(investment._command())
+	_check(constrained_quote.get("current_employed_people") == 50
+		and constrained_quote.get("predicted_employed_people") == 50
+		and constrained_quote.get("available_workforce_people") == 50
+		and investment._quote.text.contains("Pracujący modelowo 50 → 50 osób")
+		and investment._quote.text.contains("dostępna siła robocza 50 osób"),
+		"visible quote shows the actual modeled employment cap and available workforce")
+	_check(engine._world.replace_region_state(original_state) == OK,
+		"restore the original population state after the workforce quote")
+	for type_index in InfrastructurePanel.TYPE_IDS.size():
+		for scale_index in InfrastructurePanel.SCALE_IDS.size():
+			investment.set_project_choice(InfrastructurePanel.TYPE_IDS[type_index],
+				InfrastructurePanel.SCALE_IDS[scale_index])
+			var expected_quote: Dictionary = engine.quote_infrastructure_investment(investment._command())
+			var expected_effect: String = investment._scale_effect_for_type(type_index, expected_quote)
+			var card_text: String = investment._scale_details[scale_index].text
+			_check(expected_quote.has("cost_pln") and expected_quote.has("duration_days")
+				and card_text.contains(ViewModel.format_population(int(expected_quote.get("cost_pln", 0))))
+				and card_text.contains("%d dni" % int(expected_quote.get("duration_days", 0)))
+				and card_text.contains(ViewModel.format_date(str(expected_quote.get("end_date", ""))))
+				and card_text.contains(expected_effect),
+				"type %s and scale %s display their matching domain quote" % [
+				InfrastructurePanel.TYPE_IDS[type_index], InfrastructurePanel.SCALE_IDS[scale_index]])
+	investment.set_project_choice("TRANSPORT", "SMALL")
 	_check(engine.get_reader().get_active_investment(region_id).is_empty(),
 		"changing project tiles never starts an order")
 	var active_regions: Array[String] = engine.get_active_region_ids()
@@ -1897,6 +1964,13 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	_check(main._investment_dialog.visible and active_build_panel._progress.visible
 		and active_build_panel._progress.text.contains("0/30 dni"),
 		"opening the investment tile shows a build started while information was selected")
+	_check(investment_launcher._launcher_preview.visible
+		and investment_launcher._launcher_preview.text.contains("0/30 dni")
+		and investment_launcher._launcher_progress.value == 0
+		and main.region_management_panel._region_summary.text.contains("Bonus zatrudnienia +0 pb"),
+		"Development tile previews active progress and region header shows the current employment bonus "
+		+ "(preview=%s summary=%s value=%s)" % [investment_launcher._launcher_preview.text,
+			main.region_management_panel._region_summary.text, investment_launcher._launcher_progress.value])
 	var development_tab: ScrollContainer = main.region_management_panel.get_node(
 		"Padding/Content/ManagementTabs/Development")
 	var active_card: Control = investment_launcher
@@ -2041,22 +2115,94 @@ func _capture_investment_dialog_106(viewport: SubViewport, main) -> void:
 		"create #106 investment dialog evidence directory")
 	var previous_size: Vector2i = viewport.size
 	var previous_ui_scale: float = main._user_ui_scale
+	var engine = main.simulation_engine
+	var state_before: Dictionary = engine.export_save_state()
+	var region_id: String = main._investment_dialog.get_region_id()
+	var management_panel = main.region_management_panel
+	var development_tab: TabContainer = management_panel.get_node("Padding/Content/ManagementTabs")
+	var launcher = management_panel.get_development_panel()
+	var dialog = main._investment_dialog
+	var investment = dialog.get_investment_panel()
 	main._user_ui_scale = 1.0
-	viewport.size = Vector2i(1600, 900)
-	main._on_main_resized()
-	await _settle()
-	await _await_layout_observation_frame()
-	var texture: Texture2D = viewport.get_texture()
-	if texture == null:
-		print("SKIP #106 screenshot capture because this renderer has no viewport texture")
-	else:
-		_check(texture.get_image().save_png(
-			"res://artifacts/pr-106-investment-dialog/investment-dialog-1600x900.png") == OK,
-			"save #106 investment dialog screenshot")
+	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = resolution
+		main._on_main_resized()
+		await _settle()
+		await _await_layout_observation_frame()
+		development_tab.current_tab = 0
+		dialog.close_dialog()
+		await _settle()
+		await _save_106_screenshot(viewport,
+			"res://artifacts/pr-106-investment-dialog/development-tile-after-%dx%d.png" % [
+			resolution.x, resolution.y], "Development investment tile")
+		_check(main._open_investment_dialog(region_id),
+			"reopen the investment dialog for #106 screenshot at %s" % resolution)
+		await _settle()
+		await _save_106_screenshot(viewport,
+			"res://artifacts/pr-106-investment-dialog/investment-dialog-after-%dx%d.png" % [
+			resolution.x, resolution.y], "investment dialog")
+		investment.set_project_choice("ECONOMIC_SITE", "MEDIUM")
+		var quote_state = engine._world.get_region_state(region_id)
+		var constrained_population := PopulationState.new(1_000_000, 300, 250, true)
+		_check(engine._world.replace_region_state(RegionState.new(region_id,
+			quote_state.territorial_control, quote_state.infrastructure_index, constrained_population,
+			quote_state.active_order_ids, quote_state.employment_bonus_bps)) == OK,
+			"prepare the known workforce cap for the #106 quote screenshot")
+		investment.refresh()
+		await _settle()
+		await _save_106_screenshot(viewport,
+			"res://artifacts/pr-106-investment-dialog/investment-dialog-choice-after-%dx%d.png" % [
+			resolution.x, resolution.y], "economic site and medium quote")
+		var current_state = engine._world.get_region_state(region_id)
+		_check(engine._world.replace_region_state(RegionState.new(region_id,
+			current_state.territorial_control, 100, current_state.population,
+			current_state.active_order_ids, current_state.employment_bonus_bps)) == OK,
+			"prepare an unavailable transport quote for #106 screenshot")
+		investment.set_project_choice("TRANSPORT", "LARGE")
+		await _settle()
+		await _save_106_screenshot(viewport,
+			"res://artifacts/pr-106-investment-dialog/investment-dialog-unavailable-after-%dx%d.png" % [
+			resolution.x, resolution.y], "unavailable transport quote")
+		_check(engine.restore_save_state(state_before) == OK,
+			"restore campaign after the unavailable quote screenshot")
+		main._on_game_loaded()
+		_check(main._open_investment_dialog(region_id),
+			"reopen the investment dialog for active progress screenshot at %s" % resolution)
+		var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": region_id, "investment_type_id": "TRANSPORT", "scale": "SMALL"})
+		_check(started.get("success", false), "start a disposable order for #106 active screenshot")
+		await _settle()
+		await _save_106_screenshot(viewport,
+			"res://artifacts/pr-106-investment-dialog/investment-dialog-active-after-%dx%d.png" % [
+			resolution.x, resolution.y], "active investment dialog")
+		dialog.close_dialog()
+		development_tab.current_tab = 0
+		await _settle()
+		await _save_106_screenshot(viewport,
+			"res://artifacts/pr-106-investment-dialog/development-active-after-%dx%d.png" % [
+			resolution.x, resolution.y], "active investment preview in Development")
+		_check(engine.restore_save_state(state_before) == OK,
+			"restore campaign after active investment screenshots")
+		main._on_game_loaded()
+		dialog.close_dialog()
 	main._user_ui_scale = previous_ui_scale
 	viewport.size = previous_size
 	main._on_main_resized()
 	await _settle()
+	_check(main._open_investment_dialog(region_id),
+		"restore the open dialog after completing #106 screenshot capture")
+
+
+func _save_106_screenshot(viewport: SubViewport, path: String, description: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		await process_frame
+	else:
+		await RenderingServer.frame_post_draw
+	var texture: Texture2D = viewport.get_texture()
+	if texture == null:
+		_check(false, "%s renderer provides a viewport texture" % description)
+		return
+	_check(texture.get_image().save_png(path) == OK, "save %s at %s" % [description, path])
 
 
 func _capture_region_action_bar_150(viewport: SubViewport, main, management_panel: Control) -> void:

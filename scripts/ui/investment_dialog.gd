@@ -38,11 +38,11 @@ func _ready() -> void:
 	var margin := MarginContainer.new()
 	margin.name = "DialogPadding"
 	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 20)
+		margin.add_theme_constant_override("margin_" + side, 16)
 	_dialog_panel.add_child(margin)
 	var content := VBoxContainer.new()
 	content.name = "DialogContent"
-	content.add_theme_constant_override("separation", 12)
+	content.add_theme_constant_override("separation", 8)
 	margin.add_child(content)
 	var header := HBoxContainer.new()
 	header.name = "DialogHeader"
@@ -207,7 +207,7 @@ func layout_in_viewport(viewport_size: Vector2, scale_factor: float = 1.0) -> vo
 	var logical_size := viewport_size / _ui_scale
 	var dialog_size := Vector2(
 		minf(1080.0, maxf(560.0, logical_size.x - 56.0)),
-		minf(740.0, maxf(320.0, logical_size.y - 56.0)))
+		minf(740.0, maxf(320.0, logical_size.y - 32.0)))
 	_dialog_panel.size = dialog_size
 	var resolved_size := _dialog_panel.size
 	var effective_scale := minf(_ui_scale, minf(viewport_size.x / resolved_size.x,
