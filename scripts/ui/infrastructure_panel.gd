@@ -300,6 +300,18 @@ func set_project_choice(type_id: String = "", scale_id: String = "") -> void:
 	refresh()
 
 
+func get_selected_project_type_id() -> String:
+	if _selected_type < 0 or _selected_type >= TYPE_IDS.size():
+		return ""
+	return TYPE_IDS[_selected_type]
+
+
+func get_selected_scale_id() -> String:
+	if _selected_scale < 0 or _selected_scale >= SCALE_IDS.size():
+		return ""
+	return SCALE_IDS[_selected_scale]
+
+
 func set_compact_mode(compact: bool) -> void:
 	_compact_mode = compact
 

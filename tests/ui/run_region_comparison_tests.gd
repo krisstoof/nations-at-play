@@ -65,7 +65,9 @@ class TestReader extends RefCounted:
 	var active_investments: Array = []
 	var regional_signals: Array[Dictionary] = []
 	var quotes_by_scale := {}
+	var quotes_by_type_and_scale := {}
 	var quote_calls: Array[String] = []
+	var quote_commands: Array[Dictionary] = []
 	var states := {}
 	var investment_budget := 5_000_000_000
 	var current_date := "2025-03-15"
@@ -128,13 +130,37 @@ class TestReader extends RefCounted:
 		read_count += 1
 		var region_id: String = str(command.get("region_id", ""))
 		quote_calls.append(region_id)
+		quote_commands.append(command.duplicate(true))
 		for investment in active_investments:
 			if investment is Dictionary and investment.get("region_id") == region_id:
 				return {"available": false, "reason": "investment_in_progress"}
 		var scale := str(command.get("scale", "SMALL"))
-		var scale_quotes: Dictionary = quotes_by_scale.get(scale, {})
+		var type_id := str(command.get("investment_type_id", "TRANSPORT"))
+		var type_quotes: Dictionary = quotes_by_type_and_scale.get(type_id, {})
+		var scale_quotes: Dictionary = type_quotes.get(scale, {})
+		if scale_quotes.is_empty() and type_id == "TRANSPORT":
+			scale_quotes = quotes_by_scale.get(scale, {})
 		var quote: Dictionary = scale_quotes.get(region_id,
 			{"available": false, "reason": "missing_quote"}).duplicate(true)
+		quote["investment_type_id"] = type_id
+		if type_id == "ECONOMIC_SITE" and states.get(region_id) != null:
+			var state: TestRegionState = states[region_id]
+			var population_state: TestPopulation = state.population
+			if population_state != null and population_state.total_population >= 0:
+				var current_employed := int(population_state.total_population * 0.45)
+				var employment_bonus: int = int(quote.get("employment_bonus_bps", 0))
+				var model_employed := int(population_state.total_population * (0.45 + employment_bonus / 10_000.0))
+				var workforce: Variant = population_state.workforce_capacity - population_state.reserved_workforce \
+					if population_state.workforce_known else null
+				var predicted_employed: int = mini(model_employed, workforce) if workforce is int else current_employed
+				var production_delta := maxi(0, predicted_employed - current_employed) * 1_000
+				quote.merge({"current_employed_people": current_employed,
+					"predicted_employed_people": predicted_employed,
+					"available_workforce_people": workforce,
+					"production_delta_pln": production_delta,
+					"tax_delta_pln": production_delta / 10,
+					"investment_delta_pln": production_delta / 100,
+					"daily_available_funds_delta_pln": production_delta / 100 - int(quote.get("daily_maintenance_delta_pln", 0))}, true)
 		var end_date := current_date
 		for _day in int(quote.get("duration_days", 0)):
 			end_date = Calendar.next_day(end_date)
@@ -297,6 +323,44 @@ func _test_advisor_model() -> void:
 		and not reader.quote_calls.has("OUTSIDE-01") and production_suggestions <= 1,
 		"quotes stay inside the selected country and the advisor produces at most one recommendation")
 	reader.region_ids.erase("OUTSIDE-01")
+	for project_type_id in ["TRANSPORT", "ECONOMIC_SITE", "HOUSING"]:
+		for scale in ["SMALL", "MEDIUM", "LARGE"]:
+			reader.quote_commands.clear()
+			var type_scale_rows := ViewModel.build_rows(reader, catalog, "T",
+				ViewModel.PRIORITY_PRODUCTION, scale, project_type_id)
+			var commands_match := reader.quote_commands.size() == 16
+			for command in reader.quote_commands:
+				commands_match = commands_match and command.get("investment_type_id") == project_type_id \
+					and command.get("scale") == scale
+			_check(type_scale_rows.size() == 16 and commands_match
+				and _find_row(type_scale_rows, "TEST-02").get("investment_quote", {}).get("investment_type_id") == project_type_id,
+				"comparison quotes only the selected %s project at the %s scale" % [project_type_id, scale])
+	var site_production_rows := ViewModel.build_rows(reader, catalog, "T",
+		ViewModel.PRIORITY_PRODUCTION, "SMALL", "ECONOMIC_SITE")
+	_check(not _find_suggested_row(site_production_rows).is_empty()
+		and str(_find_suggested_row(site_production_rows).get("advisor_explanation", "")).contains("siła robocza"),
+		"investment land recommendations use modelled production and show available workforce")
+	var no_workforce_data := _make_test_data(true)
+	no_workforce_data.reader.states["TEST-02"].population.workforce_capacity = 0
+	var no_workforce_rows := ViewModel.build_rows(no_workforce_data.reader, no_workforce_data.catalog,
+		"T", ViewModel.PRIORITY_PRODUCTION, "SMALL", "ECONOMIC_SITE")
+	_check(no_workforce_rows.size() == 16
+		and not _find_row(no_workforce_rows, "TEST-02").get("advisor_suggested", false)
+		and _find_row(no_workforce_rows, "TEST-02").get("investment_quote", {}).get("production_delta_pln") == 0
+		and _find_row(no_workforce_rows, "TEST-02").get("investment_quote", {}).get("available_workforce_people") == 0,
+		"economic site capacity is limited by the actual available workforce")
+	var unsupported_housing_rows := ViewModel.build_rows(reader, catalog, "T",
+		ViewModel.PRIORITY_EQUALIZATION, "SMALL", "HOUSING")
+	_check(_find_suggested_row(unsupported_housing_rows).is_empty()
+		and str(_find_row(unsupported_housing_rows, "TEST-02").get("advisor_reason", "")).contains("nie zmienia bezpośrednio"),
+		"housing never replaces a transport project for an infrastructure objective")
+	var housing_migration_rows := ViewModel.build_rows(reader, catalog, "T",
+		ViewModel.PRIORITY_MIGRATION, "SMALL", "HOUSING")
+	var full_housing_row: Dictionary = _find_row(housing_migration_rows, "TEST-00")
+	_check(full_housing_row.get("migration_potential", {}).get("available", false)
+		and full_housing_row.get("migration_potential", {}).get("available_housing_people", 0) > 0
+		and full_housing_row.get("investment_quote", {}).get("housing_capacity_people") == 500,
+		"housing quotes show added capacity while keeping migration potential separately measured")
 	var production_choice := _find_suggested_row(production_rows)
 	var high_output := _find_row(production_rows, "TEST-15")
 	_check(production_choice.get("region_id") == "TEST-02"
@@ -396,7 +460,7 @@ func _test_advisor_model() -> void:
 	var no_capacity := _find_row(migration_rows, "TEST-00")
 	_check(not migration_choice.is_empty() and migration_choice.region_id != "TEST-00"
 		and no_capacity.get("advisor_status") == "limited"
-		and str(no_capacity.get("advisor_reason", "")).contains("Brak wolnych miejsc"),
+		and str(no_capacity.get("advisor_reason", "")).to_lower().contains("brak wolnych miejsc"),
 		"migration priority excludes zero-capacity regions and uses model-compatible sources")
 	_check(str(migration_choice.get("advisor_explanation", "")).contains("nie gwarancja")
 		and str(migration_choice.get("advisor_explanation", "")).contains("spontaniczne przepływy")
@@ -527,9 +591,14 @@ func _test_panel_and_main_integration() -> void:
 		var advisor_budget_before: int = display_data.reader.investment_budget
 		var advisor_infrastructure_before: Dictionary = display_data.reader.infrastructure.duplicate(true)
 		_check(panel.get_priority_option().item_count == 3
+			and panel.get_project_type_option().item_count == 3
 			and panel.get_advisor_priority() == ViewModel.PRIORITY_PRODUCTION
-			and panel.get_advisor_scale() == "SMALL",
-			"existing ranking defaults to production advice with a common SMALL scale")
+			and panel.get_advisor_scale() == "SMALL"
+			and panel.get_advisor_project_type_id() == "TRANSPORT"
+			and panel.get_scale_option().get_item_text(0) == "Mała"
+			and panel.get_scale_option().get_item_text(1) == "Średnia"
+			and panel.get_scale_option().get_item_text(2) == "Duża",
+			"advisor defaults to transport and shows Polish names for every scale")
 		panel.get_priority_option().select(1)
 		panel.get_priority_option().item_selected.emit(1)
 		panel.get_scale_option().select(1)
@@ -539,13 +608,22 @@ func _test_panel_and_main_integration() -> void:
 			and panel.get_advisor_scale() == "MEDIUM"
 			and _find_suggested_row(panel.get_rows()).get("region_id") != "TEST-00",
 			"changing priority and scale refreshes the same comparison table")
+		panel.get_project_type_option().select(1)
+		panel.get_project_type_option().item_selected.emit(1)
+		await _settle()
+		_check(panel.get_advisor_project_type_id() == "ECONOMIC_SITE"
+			and _find_row(panel.get_rows(), "TEST-02").get("investment_quote", {}).get("investment_type_id") == "ECONOMIC_SITE",
+			"switching project type refreshes every region with an economic-site quote")
+		panel.get_project_type_option().select(0)
+		panel.get_project_type_option().item_selected.emit(0)
+		await _settle()
 		var advisor_launches: Array[Dictionary] = []
 		panel.investment_requested.connect(func(target_region_id: String,
 				preferred_type_id: String, preferred_scale_id: String) -> void:
 			advisor_launches.append({"region_id": target_region_id,
 				"type_id": preferred_type_id, "scale_id": preferred_scale_id}))
 		var advisor_investment_button: Button = panel.get_investment_button("TEST-02")
-		_check(advisor_investment_button != null and advisor_investment_button.text == "Inwestycje",
+		_check(advisor_investment_button != null and advisor_investment_button.text == "Inwestuj",
 			"each comparison row has a direct investment-dialog action")
 		if advisor_investment_button != null:
 			advisor_investment_button.pressed.emit()
@@ -562,7 +640,7 @@ func _test_panel_and_main_integration() -> void:
 		_check(panel.get_program_context().contains("priorytet")
 			and panel.get_row_button("TEST-02").tooltip_text.contains("wolne miejsca"),
 			"the existing ranking explains its program context and per-region migration constraints")
-		_check(panel.get_advisor_summary().contains("pierwszym ID w porządku leksykograficznym"),
+		_check(panel.get_advisor_summary().contains("rosnące, stabilne ID regionu"),
 			"the advisor explains its stable region-ID tie break in the visible summary")
 		var missing_migration_display := _make_test_data(true)
 		missing_migration_display.reader.states["TEST-02"].population = null
@@ -570,10 +648,10 @@ func _test_panel_and_main_integration() -> void:
 		await _settle()
 		var missing_migration_cell: Label = panel._advisor_labels_by_region.get("TEST-02")
 		_check(missing_migration_cell != null
+			and missing_migration_cell.text.contains("Model migracji niedostępny")
 			and missing_migration_cell.text.contains("ludności regionu TEST-02")
-			and missing_migration_cell.text.contains("zgodne źródła ekonomiczne: brak danych")
-			and not missing_migration_cell.text.contains("zgodne źródła ekonomiczne: 0"),
-			"missing migration inputs show their cause in the advisor column without implying zero potential")
+			and not missing_migration_cell.text.contains("0 zgodnych źródeł"),
+			"missing migration inputs show their cause without implying zero potential")
 		var zero_potential_display := _make_test_data(true)
 		for region_id in zero_potential_display.reader.region_ids:
 			var infrastructure := 99 if region_id != "TEST-02" else 20
@@ -586,7 +664,7 @@ func _test_panel_and_main_integration() -> void:
 		await _settle()
 		var zero_potential_cell: Label = panel._advisor_labels_by_region.get("TEST-02")
 		_check(zero_potential_cell != null
-			and zero_potential_cell.text.contains("zgodne źródła ekonomiczne: 0")
+			and zero_potential_cell.text.contains("0 zgodnych źródeł ekonomicznych")
 			and zero_potential_cell.text.contains("0 źródeł"),
 			"a measured zero migration potential is shown as zero with its distinct reason")
 		panel.configure(display_data.reader, display_data.catalog, "T")
@@ -599,6 +677,25 @@ func _test_panel_and_main_integration() -> void:
 		_check(panel._format_advisor_details(_find_row(panel.get_rows(), "TEST-02"))
 			.contains("Uwaga: saldo netto maleje"),
 			"production details visibly flag a negative daily net funds delta")
+		var best_button: Button = panel.get_recommendation_button()
+		var details_button: Button = panel._details_buttons.get("TEST-02")
+		var details_label: Label = panel._advisor_labels_by_region.get("TEST-02")
+		_check(best_button.visible and best_button.text == "Inwestuj"
+			and panel._recommendation_title.text.contains("Transport")
+			and panel._recommendation_title.text.contains("Mała"),
+			"best project and its Polish scale are highlighted in a separate action tile")
+		if details_button != null:
+			details_button.pressed.emit()
+		_check(details_label != null and details_label.visible
+			and details_label.text.contains("Koszt:") and details_label.text.contains("Efekt:")
+			and details_label.text.contains("Uzasadnienie:")
+			and details_label.text.contains("Dodatkowe utrzymanie:")
+			and details_label.text.contains("zmiana netto po utrzymaniu:"),
+			"expanded project details separate cost, effect, rationale, upkeep and net funds")
+		if details_button != null:
+			details_button.pressed.emit()
+		_check(details_label != null and not details_label.visible,
+			"project details collapse after review")
 		var signal_row_button: Button = panel.get_row_button("TEST-02")
 		_check(signal_row_button != null and signal_row_button.tooltip_text.contains("Sygnały regionalne")
 			and signal_row_button.tooltip_text.contains("Okres: 01.02.2025–28.02.2025")
@@ -639,28 +736,24 @@ func _test_panel_and_main_integration() -> void:
 		_check(rect.position.x >= 0.0 and rect.position.y >= 0.0
 			and rect.end.x <= size.x and rect.end.y <= size.y,
 			"comparison layout fits %dx%d" % [size.x, size.y])
-		for key in ViewModel.SORTABLE_KEYS:
+		for key in ["region_name", "population_people", "infrastructure_index"]:
 			_check(is_instance_valid(panel.get_sort_button(key)),
 				"header exposes sort control for %s" % key)
-		var housing_header: Button = panel.get_sort_button("available_housing_people")
-		_check(housing_header.text.contains("Wolne miejsca dla mieszkańców")
-			and housing_header.size.x >= 180.0,
-			"housing capacity header names people and fits without clipping at %dx%d" % [size.x, size.y])
-		_check(panel._content.size.x >= 1512.0,
-			"comparison table keeps all columns readable at %dx%d" % [size.x, size.y])
+		_check(panel._content.size.x <= panel._comparison_scroll.size.x + 1.0,
+			"simplified comparison content fits without horizontal clipping at %dx%d" % [size.x, size.y])
 		if "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
-			var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-180-comparison-scroll")
+			var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-175-investment-advisor")
 			DirAccess.make_dir_recursive_absolute(output_dir)
 			var image := viewport.get_texture().get_image()
-			var output_path := output_dir.path_join("layout-%dx%d.png" % [size.x, size.y])
+			var output_path := output_dir.path_join("%dx%d.png" % [size.x, size.y])
 			_check(image != null and not image.is_empty() and image.save_png(output_path) == OK,
 				"comparison screenshot saved for %dx%d" % [size.x, size.y])
 
-	var sort_button: Button = panel.get_sort_button("daily_production_delta_pln")
+	var sort_button: Button = panel.get_sort_button("infrastructure_index")
 	var initial_sort: String = panel.get_sort_key()
 	sort_button.pressed.emit()
-	_check(panel.get_sort_key() == "daily_production_delta_pln"
+	_check(panel.get_sort_key() == "infrastructure_index"
 		and not panel.is_sort_ascending(), "delta header starts with the largest change")
 	sort_button.pressed.emit()
 	_check(panel.is_sort_ascending(), "pressing the same metric toggles ascending order")
@@ -749,6 +842,11 @@ func _test_panel_and_main_integration() -> void:
 			and str(panel._advisor_labels_by_region["TEST-03"].text).contains("02.02.2025")
 			and panel.get_row_button("TEST-03").tooltip_text.contains("02.02.2025"),
 			"date updates the potential completion date in place without reading data or rebuilding the table")
+		panel.get_project_type_option().select(2)
+		panel.get_project_type_option().item_selected.emit(2)
+		await _settle()
+		var cancellation_refresh_count: int = panel.get_refresh_count()
+		var cancellation_read_count: int = refresh_data.reader.read_count
 		refresh_data.reader.populations["TEST-03"] = 90_000
 		for _notification in 32:
 			main.simulation_engine.regions_changed.emit(first_changed_ids)
@@ -757,11 +855,12 @@ func _test_panel_and_main_integration() -> void:
 		main.simulation_engine.investment_cancelled.emit(investment_event_order, {})
 		main.simulation_engine.regions_changed.emit(second_changed_ids)
 		await _settle()
-		_check(panel.get_refresh_count() == visible_refresh_count + 1
-			and refresh_data.reader.read_count > visible_read_count
+		_check(panel.get_refresh_count() == cancellation_refresh_count + 1
+			and refresh_data.reader.read_count > cancellation_read_count
 			and _find_row(panel.get_rows(), "TEST-03").population_people == 90_000
+			and panel.get_advisor_project_type_id() == "HOUSING"
 			and panel.get_sort_key() == "population_people" and panel.is_sort_ascending(),
-			"visible region and investment notifications coalesce into one refresh and retain sorting")
+			"month-close, cancellation and investment notifications retain the selected housing comparison")
 
 		panel.close_panel()
 		var second_hidden_count: int = panel.get_refresh_count()
@@ -782,6 +881,7 @@ func _test_panel_and_main_integration() -> void:
 
 	panel.close_panel()
 	panel.configure(reader, catalog, country_id)
+	await _test_all_type_scale_dialog_routing(main, panel, reader, catalog, country_id)
 	var active_ids: Array[String] = reader.get_active_region_ids()
 	var region_id: String = active_ids[0]
 	var before_view: Dictionary = main._capture_view_state()
@@ -831,6 +931,65 @@ func _test_panel_and_main_integration() -> void:
 	quit(0 if _failures == 0 else 1)
 
 
+func _test_all_type_scale_dialog_routing(main, panel, reader, catalog, country_id: String) -> void:
+	var dialog = main._investment_dialog
+	var starting_budget: int = reader.get_investment_budget(country_id)
+	var active_ids: Array[String] = reader.get_active_region_ids()
+	var checks := 0
+	for type_index in panel.get_project_type_option().item_count:
+		var project_type_id: String = panel.get_project_type_option().get_item_metadata(type_index)
+		for scale_index in panel.get_scale_option().item_count:
+			var scale_id: String = panel.get_scale_option().get_item_metadata(scale_index)
+			panel.open_panel()
+			panel.get_project_type_option().select(type_index)
+			panel.get_project_type_option().item_selected.emit(type_index)
+			panel.get_scale_option().select(scale_index)
+			panel.get_scale_option().item_selected.emit(scale_index)
+			await _settle()
+			var chosen_region_id := ""
+			if not panel.get_rows().is_empty():
+				chosen_region_id = str(panel.get_rows()[0].get("region_id", ""))
+			var action: Button = panel.get_investment_button(chosen_region_id)
+			var suggested_row := _find_suggested_row(panel.get_rows())
+			if not suggested_row.is_empty() and panel.get_recommendation_button().visible:
+				chosen_region_id = str(suggested_row.get("region_id", ""))
+				action = panel.get_recommendation_button()
+			_check(not chosen_region_id.is_empty() and action != null,
+				"%s / %s retains an explicit row action" % [project_type_id, scale_id])
+			if action == null:
+				continue
+			var expected_quote: Dictionary = reader.quote_infrastructure_investment({
+				"type": "start_infrastructure_investment", "region_id": chosen_region_id,
+				"investment_type_id": project_type_id, "scale": scale_id})
+			var budget_before_click: int = reader.get_investment_budget(country_id)
+			action.pressed.emit()
+			await _settle()
+			var form = dialog.get_investment_panel()
+			var dialog_quote: Dictionary = reader.quote_infrastructure_investment(form._command()) \
+				if dialog.visible else {}
+			_check(dialog.visible and dialog.get_region_id() == chosen_region_id
+				and form.get_selected_project_type_id() == project_type_id
+				and form.get_selected_scale_id() == scale_id
+				and dialog_quote.get("available", false) == expected_quote.get("available", false)
+				and form._confirm.disabled == not bool(expected_quote.get("available", false))
+				and (expected_quote.get("available", false)
+					or form._quote.text.contains("Inwestycja niedostępna")),
+				"Inwestuj routes %s / %s / %s into the existing dialog and refreshes the same quote" % [
+					chosen_region_id, project_type_id, scale_id])
+			_check(reader.get_investment_budget(country_id) == budget_before_click
+				and reader.get_active_investment(chosen_region_id).is_empty(),
+				"opening %s / %s leaves funds and orders unchanged until player approval" % [
+					project_type_id, scale_id])
+			checks += 1
+			if dialog.visible:
+				dialog.close_dialog()
+			await _settle()
+	_check(checks == 9 and reader.get_investment_budget(country_id) == starting_budget
+		and not active_ids.is_empty(),
+		"all nine type-scale pairs preserve the campaign budget and active regions")
+	panel.close_panel()
+
+
 func _test_comparison_scroll_input(viewport: SubViewport, main, panel) -> void:
 	var scroll := panel.find_child("ComparisonScroll", true, false) as ScrollContainer
 	_check(is_instance_valid(scroll), "comparison table exposes its scroll container")
@@ -850,18 +1009,16 @@ func _test_comparison_scroll_input(viewport: SubViewport, main, panel) -> void:
 			var horizontal_max := maxi(0, int(horizontal_bar.max_value - horizontal_bar.page))
 			print("COMPARISON_SCROLL %dx%d scale=%.1f rows=%d vertical_range=%d horizontal_range=%d" % [
 				size.x, size.y, ui_scale, original_rows.size(), vertical_max, horizontal_max])
-			_check(vertical_max > 0 and horizontal_max > 0,
-				"16-row comparison has both scroll axes at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
-			_check(vertical_bar.visible and horizontal_bar.visible,
-				"vertical and horizontal bars are visible at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
-			if vertical_max <= 0 or horizontal_max <= 0:
+			_check(vertical_max > 0 and horizontal_max == 0,
+				"16-row comparison scrolls vertically without horizontal overflow at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
+			_check(vertical_bar.visible and not horizontal_bar.visible,
+				"only the necessary vertical bar is visible at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
+			if vertical_max <= 0:
 				continue
 			scroll.scroll_vertical = 0
 			scroll.scroll_horizontal = 0
 			await _settle()
-			var point := scroll.get_global_rect().position + Vector2(80.0, 100.0)
-			if is_equal_approx(ui_scale, 1.0):
-				await _capture_comparison_scroll_image(viewport, size, "top")
+			var point := scroll.get_global_rect().get_center()
 			var camera_position: Vector2 = main.camera.camera_state.position
 			var camera_zoom: float = main.camera.camera_state.target_zoom
 			var selected_region_before: String = main.selection_controller.get_selected_region_id()
@@ -880,8 +1037,6 @@ func _test_comparison_scroll_input(viewport: SubViewport, main, panel) -> void:
 				size.x, size.y, ui_scale, before_wheel_up, scroll.scroll_vertical])
 			scroll.scroll_vertical = vertical_max
 			await _settle()
-			if is_equal_approx(ui_scale, 1.0):
-				await _capture_comparison_scroll_image(viewport, size, "bottom")
 			await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN)
 			_check(scroll.scroll_vertical == vertical_max,
 				"wheel down stays at the bottom of the table at %dx%d scale %.1f" % [size.x, size.y, ui_scale])
@@ -899,9 +1054,9 @@ func _test_comparison_scroll_input(viewport: SubViewport, main, panel) -> void:
 				var before_horizontal := scroll.scroll_horizontal
 				var before_vertical := scroll.scroll_vertical
 				await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN, true)
-				_check(scroll.scroll_horizontal > before_horizontal
+				_check(scroll.scroll_horizontal == before_horizontal
 					and scroll.scroll_vertical == before_vertical,
-					"Shift plus wheel moves only horizontally when both axes overflow")
+					"Shift plus wheel cannot move the fitted comparison sideways")
 				scroll.scroll_horizontal = 0
 				var middle := int(vertical_max / 2)
 				scroll.scroll_vertical = middle
@@ -919,17 +1074,17 @@ func _test_comparison_scroll_input(viewport: SubViewport, main, panel) -> void:
 	await _settle()
 	var no_vertical_max := scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page
 	var horizontal_max := scroll.get_h_scroll_bar().max_value - scroll.get_h_scroll_bar().page
-	_check(no_vertical_max <= 0.0 and horizontal_max > 0.0,
-		"one-row table can overflow horizontally without vertical overflow")
-	if no_vertical_max <= 0.0 and horizontal_max > 0.0:
+	_check(no_vertical_max <= 0.0 and horizontal_max <= 0.0,
+		"one-row comparison fits without either scroll axis")
+	if no_vertical_max <= 0.0 and horizontal_max <= 0.0:
 		scroll.scroll_horizontal = 0
 		var point := scroll.get_global_rect().position + Vector2(80.0, 100.0)
 		await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN)
 		_check(scroll.scroll_horizontal == 0 and scroll.scroll_vertical == 0,
-			"wheel down does not turn horizontal when the table has no vertical overflow")
+			"wheel down cannot move a one-row comparison")
 		await _push_comparison_wheel(viewport, point, MOUSE_BUTTON_WHEEL_DOWN, true)
-		_check(scroll.scroll_horizontal > 0 and scroll.scroll_vertical == 0,
-			"Shift plus wheel provides deliberate horizontal access without changing vertical position")
+		_check(scroll.scroll_horizontal == 0 and scroll.scroll_vertical == 0,
+			"Shift plus wheel cannot clip a one-row comparison")
 	panel._rows = original_rows
 	panel._rebuild_rows()
 	scroll.scroll_horizontal = 0
@@ -960,18 +1115,6 @@ func _push_comparison_wheel(viewport: SubViewport, point: Vector2,
 	wheel.pressed = false
 	viewport.push_input(wheel, true)
 	await _settle()
-
-
-func _capture_comparison_scroll_image(viewport: SubViewport, size: Vector2i, position_name: String) -> void:
-	if "--capture" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless":
-		return
-	await RenderingServer.frame_post_draw
-	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-180-comparison-scroll")
-	DirAccess.make_dir_recursive_absolute(output_dir)
-	var image := viewport.get_texture().get_image()
-	var output_path := output_dir.path_join("table-%dx%d-%s.png" % [size.x, size.y, position_name])
-	_check(image != null and not image.is_empty() and image.save_png(output_path) == OK,
-		"comparison table %s screenshot saved for %dx%d" % [position_name, size.x, size.y])
 
 
 func _test_camera_navigation_and_resize(main, panel, viewport: SubViewport, region_id: String) -> void:
@@ -1070,8 +1213,9 @@ func _test_loaded_save_refresh(main, panel, reader, catalog, country_id: String,
 	await _settle()
 	var loaded_row := _find_row(panel.get_rows(), region_id)
 	_check(panel.get_refresh_count() == refresh_count_before_load + 1
-		and loaded_row.get("infrastructure_index") == saved_infrastructure,
-		"opening comparison after save load displays the restored regional value")
+		and loaded_row.get("infrastructure_index") == saved_infrastructure
+		and panel.get_advisor_project_type_id() == "HOUSING",
+		"opening comparison after save load displays restored data and retains the selected type")
 	main._save_service.repository = Repository.new()
 	for path in [repository.slot_path("slot_01"), repository.slot_path("slot_01") + ".tmp",
 			repository.slot_path("slot_01") + ".bak"]:
@@ -1085,8 +1229,8 @@ func _test_loaded_save_refresh(main, panel, reader, catalog, country_id: String,
 func _visible_row_ids(panel) -> Array[String]:
 	var result: Array[String] = []
 	for child in panel._table.get_children():
-		if child is Button:
-			result.append(str(child.name).trim_prefix("RegionRow_"))
+		if child is PanelContainer:
+			result.append(str(child.name).trim_prefix("ComparisonRow_"))
 	return result
 
 
@@ -1122,7 +1266,7 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 			reader.housing[region_id] = {"housing_capacity_people": housing_capacity,
 				"available_housing_people": 0}
 		reader.migration[region_id] = {"net_migration": 0}
-		var workforce_capacity := int(population * 0.45)
+		var workforce_capacity := int(population * 0.8)
 		reader.states[region_id] = TestRegionState.new(
 			TestPopulation.new(population, workforce_capacity), infrastructure)
 		var production_delta := 300 + index * 10
@@ -1130,24 +1274,52 @@ func _make_test_data(with_closed_month: bool) -> Dictionary:
 			production_delta = 900
 		elif index == 15:
 			production_delta = 100
-		for scale in ["SMALL", "MEDIUM", "LARGE"]:
-			var scale_data: Dictionary = InvestmentConfig.get_scale(scale)
-			var scale_effect: Dictionary = InvestmentConfig.get_effect("TRANSPORT", scale)
-			var scale_multiplier := 1 if scale == "SMALL" else (3 if scale == "MEDIUM" else 5)
-			var scaled_production_delta := production_delta * scale_multiplier
-			reader.quotes_by_scale[scale] = reader.quotes_by_scale.get(scale, {})
-			reader.quotes_by_scale[scale][region_id] = {
-				"available": true, "reason": "", "cost_pln": scale_data.cost_pln,
-				"duration_days": scale_data.duration_days, "end_date": "2025-03-30",
+		for project_type_id in ["TRANSPORT", "ECONOMIC_SITE", "HOUSING"]:
+			reader.quotes_by_type_and_scale[project_type_id] = reader.quotes_by_type_and_scale.get(project_type_id, {})
+			for scale in ["SMALL", "MEDIUM", "LARGE"]:
+				var scale_data: Dictionary = InvestmentConfig.get_scale(scale)
+				var scale_effect: Dictionary = InvestmentConfig.get_effect(project_type_id, scale)
+				var scale_multiplier := 1 if scale == "SMALL" else (3 if scale == "MEDIUM" else 5)
+				var scaled_production_delta := production_delta * scale_multiplier
+				var employment_delta := int(population * int(scale_effect.get("employment_bonus_bps", 0)) / 10_000.0)
+				var current_employed := int(population * 0.45)
+				var predicted_employed := mini(current_employed + employment_delta,
+					int(reader.states[region_id].population.workforce_capacity))
+				if project_type_id == "ECONOMIC_SITE":
+					scaled_production_delta = maxi(0, predicted_employed - current_employed) * 1_000
+				elif project_type_id == "HOUSING":
+					scaled_production_delta = 0
+				var maintenance := 2_000 * scale_multiplier \
+					if project_type_id == "TRANSPORT" else 0
+				var current_housing: int = int(reader.housing[region_id].get("housing_capacity_people", 0))
+				var quote := {
+					"available": true, "reason": "", "cost_pln": scale_data.cost_pln,
+					"duration_days": scale_data.duration_days, "end_date": "2025-03-30",
 				"current_index": infrastructure,
-				"predicted_index": infrastructure + scale_effect.infrastructure_gain,
-				"infrastructure_gain": scale_effect.infrastructure_gain,
+				"predicted_index": infrastructure + int(scale_effect.get("infrastructure_gain", 0)),
+				"infrastructure_gain": int(scale_effect.get("infrastructure_gain", 0)),
+				"current_employment_bonus_bps": 0,
+				"predicted_employment_bonus_bps": int(scale_effect.get("employment_bonus_bps", 0)),
+				"current_housing_capacity_people": current_housing,
+				"predicted_housing_capacity_people": current_housing + int(scale_effect.get("housing_capacity_people", 0)),
+				"housing_capacity_people": int(scale_effect.get("housing_capacity_people", 0)),
+				"employment_bonus_bps": int(scale_effect.get("employment_bonus_bps", 0)),
+				"available_workforce_people": int(reader.states[region_id].population.workforce_capacity),
+				"current_employed_people": current_employed,
+				"predicted_employed_people": predicted_employed,
 				"production_delta_pln": scaled_production_delta,
 				"tax_delta_pln": int(scaled_production_delta / 10),
 				"investment_delta_pln": int(scaled_production_delta / 100),
-				"daily_maintenance_delta_pln": 2_000 * scale_multiplier,
-				"daily_available_funds_delta_pln": int(scaled_production_delta / 100) - 2_000 * scale_multiplier,
-			}
+				"daily_maintenance_delta_pln": maintenance,
+				"daily_available_funds_delta_pln": int(scaled_production_delta / 100) - maintenance,
+				}
+				var scale_map: Dictionary = reader.quotes_by_type_and_scale[project_type_id]
+				scale_map[scale] = scale_map.get(scale, {})
+				scale_map[scale][region_id] = quote
+				reader.quotes_by_type_and_scale[project_type_id] = scale_map
+				if project_type_id == "TRANSPORT":
+					reader.quotes_by_scale[scale] = reader.quotes_by_scale.get(scale, {})
+					reader.quotes_by_scale[scale][region_id] = quote
 	if not with_closed_month:
 		reader.populations["TEST-01"] = null
 		reader.infrastructure["TEST-01"] = null
