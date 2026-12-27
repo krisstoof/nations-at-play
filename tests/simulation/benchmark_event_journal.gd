@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const ReportPanel = preload("res://scripts/ui/event_journal_panel.gd")
 
 const RUNS := 3
@@ -149,11 +150,15 @@ func _make_reports(count: int, id_prefix: String) -> Array[Dictionary]:
 		var day := index % 28 + 1
 		var date := "2025-%02d-%02d" % [month, day]
 		var before := 25
-		var after := 27
+		var scale := "SMALL" if index % 3 == 0 else "MEDIUM"
+		var scale_config: Dictionary = InvestmentConfig.get_scale(scale)
+		var effect: Dictionary = InvestmentConfig.get_effect(InvestmentConfig.DEFAULT_PROJECT_TYPE_ID, scale)
+		var after := before + int(effect.get("infrastructure_gain", 0))
 		var population := 1_000_000
 		var order := {"order_id": report_id, "region_id": region_id, "country_id": "PL",
-			"investment_scale": "SMALL" if index % 3 == 0 else "MEDIUM",
-			"start_date": date, "cost_pln": 50_000_000, "infrastructure_before": before}
+			"investment_scale": scale,
+			"start_date": date, "cost_pln": int(scale_config.get("cost_pln", 0)),
+			"infrastructure_before": before}
 		var economy_before := {"success": true, "complete": true,
 			"daily_production_pln": 9_000_000, "daily_tax_revenue_pln": 900_000,
 			"daily_investment_contribution_pln": 90_000, "population_people": population,

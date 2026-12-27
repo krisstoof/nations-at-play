@@ -10,11 +10,11 @@ const TEXTURE_FILTERS := ["linear", "nearest"]
 
 const SHORTCUT_DEFINITIONS := [
 	{"id": "time_pause", "label": "Pauza / wznowienie", "default": KEY_SPACE},
-	{"id": "time_speed_1", "label": "Prędkość 1", "default": KEY_1},
-	{"id": "time_speed_2", "label": "Prędkość 2", "default": KEY_2},
-	{"id": "time_speed_3", "label": "Prędkość 3", "default": KEY_3},
-	{"id": "time_speed_4", "label": "Prędkość 3 · skrót 4", "default": KEY_4},
-	{"id": "time_speed_5", "label": "Prędkość 3 · skrót 5", "default": KEY_5},
+	{"id": "time_speed_1", "label": "Prędkość · poziom 1", "default": KEY_1},
+	{"id": "time_speed_2", "label": "Prędkość · poziom 2", "default": KEY_2},
+	{"id": "time_speed_3", "label": "Prędkość · poziom 3", "default": KEY_3},
+	{"id": "time_speed_4", "label": "Prędkość · poziom 4", "default": KEY_4},
+	{"id": "time_speed_5", "label": "Prędkość · poziom 4 · skrót 5", "default": KEY_5},
 	{"id": "time_step", "label": "Jeden dzień", "default": KEY_N},
 	{"id": "time_advance_event", "label": "Do ukończenia inwestycji", "default": KEY_E},
 	{"id": "toggle_event_journal", "label": "Dziennik zdarzeń", "default": KEY_J},

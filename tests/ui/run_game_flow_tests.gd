@@ -392,12 +392,12 @@ func _run() -> void:
 		"Escape leaves Load without changing the campaign")
 	flow.resume_campaign()
 	var campaign_clock = main.simulation_runner.clock
-	campaign_clock.set_speed(3)
+	campaign_clock.set_speed(4)
 	campaign_clock.set_paused(false)
 	var speed_before_pause: int = campaign_clock.get_speed()
 	var date_before_pause: String = main.simulation_engine.get_current_date()
-	var speed_three_advance: Dictionary = campaign_clock.advance(1.0)
-	var speed_three_steps: int = speed_three_advance.get("steps", 0)
+	var maximum_speed_advance: Dictionary = campaign_clock.advance(1.0)
+	var maximum_speed_steps: int = maximum_speed_advance.get("steps", 0)
 	var day_duration_usec: int = int(campaign_clock.export_save_state().get("day_usec", 0))
 	for _attempt in 8:
 		if day_duration_usec < 1 or campaign_clock.get_accumulated_usec() < day_duration_usec:
@@ -405,21 +405,21 @@ func _run() -> void:
 		var catch_up: Dictionary = campaign_clock.advance(0.0)
 		if not catch_up.get("success", false):
 			break
-		speed_three_steps += int(catch_up.get("steps", 0))
-	var date_after_speed_three: String = main.simulation_engine.get_current_date()
+		maximum_speed_steps += int(catch_up.get("steps", 0))
+	var date_after_maximum_speed: String = main.simulation_engine.get_current_date()
 	var menu_button: Button = main.get_node("TopBar")._game_menu
 	_push_embedder_click(root, menu_button.get_global_rect().get_center())
 	await _settle(2)
-	_check(speed_three_advance.get("success", false)
-		and speed_three_steps == 7
+	_check(maximum_speed_advance.get("success", false)
+		and maximum_speed_steps == 3
 		and main.simulation_engine.get_current_date() != date_before_pause,
-		"maximum speed advances seven days before the menu is requested")
+		"maximum speed advances three days before the menu is requested")
 	_check(flow._current_page == "pause" and main._shell_menu_open
-		and campaign_clock.is_paused() and campaign_clock.get_speed() == 3,
+		and campaign_clock.is_paused() and campaign_clock.get_speed() == 4,
 		"TopBar Menu opens and pauses the campaign at maximum speed")
 	var blocked_advance: Dictionary = campaign_clock.advance(1.0)
 	_check(blocked_advance.get("steps", -1) == 0
-		and main.simulation_engine.get_current_date() == date_after_speed_three,
+		and main.simulation_engine.get_current_date() == date_after_maximum_speed,
 		"campaign time does not advance while the pause menu is open")
 	flow.resume_campaign()
 	_check(not campaign_clock.is_paused()
@@ -428,7 +428,7 @@ func _run() -> void:
 	flow._open_pause_menu()
 	flow.resume_campaign()
 	_check(not main.simulation_runner.clock.is_paused()
-		and main.simulation_engine.get_current_date() == date_after_speed_three,
+		and main.simulation_engine.get_current_date() == date_after_maximum_speed,
 		"repeated pause cycles do not add simulation days")
 
 	var service = main._save_service
@@ -598,7 +598,7 @@ func _run() -> void:
 		flow._apply_preferences_to_main(flow._applied_settings)
 		await flow.continue_latest_save()
 		_check(flow._campaign_active and flow._current_page == "game"
-			and main.simulation_engine.get_current_date() == date_after_speed_three,
+			and main.simulation_engine.get_current_date() == date_after_maximum_speed,
 			"Continue restores the older valid campaign")
 		_check(map_preference_saved and scale_preference_saved
 			and not flow._preferences.get_settings().map.labels
@@ -684,7 +684,7 @@ func _run() -> void:
 	flow._confirm_load()
 	flow._load_confirmation.hide()
 	await _settle()
-	_check(flow._campaign_active and main.simulation_engine.get_current_date() == date_after_speed_three
+	_check(flow._campaign_active and main.simulation_engine.get_current_date() == date_after_maximum_speed
 		and FileAccess.file_exists(service.repository.slot_path("quicksave")),
 		"confirmed load replaces the campaign after the previous state was saved")
 
@@ -739,7 +739,7 @@ func _test_unsaved_exit(flow, main) -> void:
 	var clock = main.simulation_runner.clock
 	var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
 		"region_id": Fixture.ID, "scale": "SMALL"})
-	clock.set_speed(2)
+	clock.set_speed(4)
 	clock.set_paused(false)
 	clock.advance(1.0)
 	flow._open_pause_menu()

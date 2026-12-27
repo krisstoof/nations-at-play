@@ -155,9 +155,9 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("time_speed_3"):
 		_choose_speed(3)
 	elif event.is_action_pressed("time_speed_4"):
-		_choose_speed(3)
+		_choose_speed(4)
 	elif event.is_action_pressed("time_speed_5"):
-		_choose_speed(3)
+		_choose_speed(4)
 	elif event.is_action_pressed("time_advance_event"):
 		_toggle_event_scroll()
 	elif event.is_action_pressed("time_step"):

@@ -155,14 +155,14 @@ func _run() -> void:
 	await process_frame
 	var focused_row_id := focused_row.get_instance_id()
 	var row_creations_after_open: int = investment_panel.get_row_creation_count()
-	clock.set_speed(3)
+	clock.set_speed(4)
 	clock.set_paused(false)
-	if clock.get_days_per_second() != 7:
-		fail("maximum simulation speed is seven days per second"); return
-	for day in range(1, 8):
-		var step: Dictionary = clock.advance(1.0 / 7.0)
+	if not is_equal_approx(clock.get_days_per_second(), 3.0):
+		fail("maximum simulation speed is three days per second"); return
+	for day in range(1, 4):
+		var step: Dictionary = clock.advance(1.0 / 3.0)
 		if not step.success or step.steps != 1:
-			fail("advance day %d at seven days per second" % day); return
+			fail("advance day %d at three days per second" % day); return
 		await process_frame
 		await process_frame
 		var current_row: Button = investment_panel.get_row_button(str(first_live_order.order_id))
@@ -174,7 +174,7 @@ func _run() -> void:
 				or int(engine.get_reader().get_active_investment(ids[0]).completed_days) != day \
 				or not current_row.get_node("OrderDetails/ProgressLabel").text.contains("%d/30 dni" % day):
 			fail("16 active rows update progress on day %d" % day); return
-	print("PASS real: same-day reports, protected action target, navigation, 16 active rows at 7 days/s, focus and incremental updates, mid-order load")
+	print("PASS real: same-day reports, protected action target, navigation, 16 active rows at 3 days/s, focus and incremental updates, mid-order load")
 	viewport.queue_free()
 	await process_frame
 	quit()

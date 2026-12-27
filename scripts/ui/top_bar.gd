@@ -17,6 +17,8 @@ const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd
 const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
 const BRAND_LABEL_MIN_WIDTH := 1400.0
 const COUNTRY_LABEL_MIN_WIDTH := 1320.0
+const EVENT_STATUS_MIN_VIEWPORT_WIDTH := 1400.0
+const EVENT_BRAND_COLLAPSE_WIDTH := 1800.0
 
 var _country := Label.new()
 var _brand_title := Label.new()
@@ -40,7 +42,7 @@ var _pause := Button.new()
 var _slower := Button.new()
 var _speed_label := Label.new()
 var _faster := Button.new()
-var _current_speed := 1
+var _current_speed := SpeedConfig.DEFAULT_LEVEL
 var _step := Button.new()
 var _event_button := Button.new()
 var _event_status := Label.new()
@@ -132,17 +134,17 @@ func _ready() -> void:
 			speed_adjust_requested.emit(_current_speed - 1)
 	)
 	row.add_child(_slower)
-	_speed_label.text = "Pauza · 1 dzień/s"
+	_speed_label.text = "Pauza · %d" % SpeedConfig.DEFAULT_LEVEL
 	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_speed_label.custom_minimum_size.x = 100
-	_speed_label.add_theme_font_size_override("font_size", 12)
+	_speed_label.add_theme_font_size_override("font_size", 10)
 	_speed_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	_speed_label.theme_type_variation = &"Brand"
 	row.add_child(_speed_label)
 	_faster.text = "+"
 	_faster.custom_minimum_size.x = 22
 	_faster.pressed.connect(func() -> void:
-		if _enabled and _current_speed < 3:
+		if _enabled and _current_speed < SpeedConfig.MAX_LEVEL:
 			speed_adjust_requested.emit(_current_speed + 1)
 	)
 	row.add_child(_faster)
@@ -201,7 +203,7 @@ func _ready() -> void:
 	_event_status_timer.timeout.connect(_hide_event_status)
 	add_child(_event_status_timer)
 	set_paused(true)
-	set_speed(1)
+	set_speed(SpeedConfig.DEFAULT_LEVEL)
 	set_time_controls_enabled(false)
 	get_viewport().size_changed.connect(_resize_finance_popup)
 	get_viewport().size_changed.connect(_update_responsive_layout)
@@ -212,7 +214,10 @@ func _update_responsive_layout() -> void:
 	if get_viewport() == null:
 		return
 	var viewport_width: float = get_viewport_rect().size.x
-	_brand_title.visible = viewport_width >= BRAND_LABEL_MIN_WIDTH
+	_event_status.visible = not _event_status.text.is_empty() \
+		and viewport_width >= EVENT_STATUS_MIN_VIEWPORT_WIDTH
+	var collapse_brand_for_event := _event_status.visible and viewport_width < EVENT_BRAND_COLLAPSE_WIDTH
+	_brand_title.visible = viewport_width >= BRAND_LABEL_MIN_WIDTH and not collapse_brand_for_event
 	_country.visible = viewport_width >= COUNTRY_LABEL_MIN_WIDTH
 	_political_assessment_button.custom_minimum_size.x = 64.0 \
 		if viewport_width < COUNTRY_LABEL_MIN_WIDTH else 76.0
@@ -461,15 +466,14 @@ func set_speed(speed: int) -> void:
 	_current_speed = speed
 	_refresh_clock_status()
 	_slower.disabled = not _enabled or speed <= 1
-	_faster.disabled = not _enabled or speed >= 3
-	_slower.tooltip_text = "Wolniej · %s" % _rate_text(maxi(1, speed - 1))
-	_faster.tooltip_text = "Szybciej · %s" % _rate_text(mini(3, speed + 1))
+	_faster.disabled = not _enabled or speed >= SpeedConfig.MAX_LEVEL
+	_slower.tooltip_text = "Wolniej · %s" % _speed_tooltip(maxi(1, speed - 1))
+	_faster.tooltip_text = "Szybciej · %s" % _speed_tooltip(mini(SpeedConfig.MAX_LEVEL, speed + 1))
 
 
 func _refresh_clock_status() -> void:
-	var rate := _rate_text(_current_speed)
-	_speed_label.text = "Pauza · %s" % rate if _paused else "Tempo · %s" % rate
-	_speed_label.tooltip_text = SpeedConfig.tooltip(_current_speed, str(_current_speed))
+	_speed_label.text = "Pauza · %d" % _current_speed if _paused else "Tempo · %d" % _current_speed
+	_speed_label.tooltip_text = _speed_tooltip(_current_speed)
 
 
 func set_event_target(target: Dictionary, region_name: String = "") -> void:
@@ -488,15 +492,19 @@ func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String
 		_event_region_name = region_name
 		_event_available = bool(target.get("available", false))
 		_sync_event_button()
-		_event_status.text = _event_description(target, region_name, true)
+		_event_status.text = _event_scroll_status(target)
 		_event_status.tooltip_text = _event_description(target, region_name)
-		_event_status.show()
+		_event_status.visible = get_viewport_rect().size.x >= EVENT_STATUS_MIN_VIEWPORT_WIDTH
+		_update_responsive_layout()
 		return
 	_sync_event_button()
 	if not message.is_empty():
 		_event_status.text = message
 		_event_status.tooltip_text = message
-		_event_status.show()
+		_event_status.visible = get_viewport_rect().size.x >= EVENT_STATUS_MIN_VIEWPORT_WIDTH
+		if not _event_status.visible:
+			_event_button.tooltip_text = message
+		_update_responsive_layout()
 		_event_status_timer.start(4.0)
 	else:
 		clear_event_status()
@@ -507,11 +515,15 @@ func clear_event_status() -> void:
 	_event_status.text = ""
 	_event_status.tooltip_text = ""
 	_event_status.hide()
+	_update_responsive_layout()
 
 
 func _hide_event_status() -> void:
 	if not _event_active and is_instance_valid(_event_status):
 		_event_status.hide()
+		_event_status.text = ""
+		_event_status.tooltip_text = ""
+		_update_responsive_layout()
 
 
 func _event_description(target: Dictionary, region_name: String, compact: bool = false) -> String:
@@ -532,6 +544,13 @@ func _event_description(target: Dictionary, region_name: String, compact: bool =
 	return "%s%s · %s · %d %s" % [location, date, days_text, count, project_text]
 
 
+func _event_scroll_status(target: Dictionary) -> String:
+	var date: String = DateFormat.format_date(str(target.get("target_date", "")))
+	var days := int(target.get("days_remaining", 0))
+	var count := int(target.get("order_count", 0))
+	return "%s · %d d. · %d proj." % [date, days, count]
+
+
 func _count_word(count: int, singular: String, few: String, many: String) -> String:
 	if count == 1:
 		return singular
@@ -547,11 +566,11 @@ func set_time_controls_enabled(enabled: bool) -> void:
 	_step.disabled = not enabled or not _paused
 	_step.tooltip_text = "Następny dzień (N)" if enabled else tooltip
 	_slower.disabled = not enabled or _current_speed <= 1
-	_faster.disabled = not enabled or _current_speed >= 3
-	_slower.tooltip_text = "Wolniej · %s" % _rate_text(maxi(1, _current_speed - 1)) if enabled else tooltip
-	_faster.tooltip_text = "Szybciej · %s" % _rate_text(mini(3, _current_speed + 1)) if enabled else tooltip
+	_faster.disabled = not enabled or _current_speed >= SpeedConfig.MAX_LEVEL
+	_slower.tooltip_text = "Wolniej · %s" % _speed_tooltip(maxi(1, _current_speed - 1)) if enabled else tooltip
+	_faster.tooltip_text = "Szybciej · %s" % _speed_tooltip(mini(SpeedConfig.MAX_LEVEL, _current_speed + 1)) if enabled else tooltip
 	_refresh_clock_status()
-	_speed_label.tooltip_text = SpeedConfig.tooltip(_current_speed, str(_current_speed)) if enabled else tooltip
+	_speed_label.tooltip_text = _speed_tooltip(_current_speed) if enabled else tooltip
 	_sync_event_button()
 
 
@@ -559,16 +578,29 @@ func _pause_action_tooltip() -> String:
 	return "Wznów symulację (Space)" if _paused else "Wstrzymaj symulację (Space)"
 
 
-func _rate_text(speed: int) -> String:
-	var rate := SpeedConfig.days_per_second(speed)
-	return "%d %s/s" % [rate, "dzień" if rate == 1 else "dni"]
+func _speed_tooltip(speed: int) -> String:
+	return SpeedConfig.tooltip(speed, _speed_shortcut_label(speed))
+
+
+func _speed_shortcut_label(speed: int) -> String:
+	var action_id := "time_speed_%d" % speed
+	if not InputMap.has_action(action_id):
+		return ""
+	for event in InputMap.action_get_events(action_id):
+		if event is InputEventKey:
+			var key_event := event as InputEventKey
+			var keycode: int = key_event.physical_keycode if key_event.physical_keycode > 0 else key_event.keycode
+			if keycode > 0:
+				return OS.get_keycode_string(keycode)
+	return ""
 
 
 func _sync_event_button() -> void:
 	_event_button.disabled = not _enabled or not (_event_available or _event_active)
 	if _event_active:
 		_event_button.text = "Zatrzymaj"
-		_event_button.tooltip_text = "Zatrzymaj przewijanie do wydarzenia (E lub Escape)"
+		_event_button.tooltip_text = "Zatrzymaj przewijanie do wydarzenia (E lub Escape): %s" % \
+			_event_description(_event_target, _event_region_name)
 	elif _event_available:
 		_event_button.text = "Do wydarzenia"
 		_event_button.tooltip_text = "Przewiń do najbliższego ukończenia (E): %s" % \

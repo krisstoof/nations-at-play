@@ -39,5 +39,5 @@ Aktywne sygnały problemów regionalnych również korzystają z widoku dziennik
 - `tests/ui/run_save_game_integration_tests.gd` sprawdza wymianę historii oraz opróżnianie callbacka batcha po odczycie innej kampanii.
 - `tests/simulation/benchmark_investment_report_ui.gd` zachowuje pomiar batchowego przyjęcia raportów i wpływu historii na symulację.
 - `tests/simulation/benchmark_event_journal.gd` mierzy listę 100/500/1000/5000 wpisów w trzech rozdzielczościach, po trzy przebiegi każdej kombinacji.
-- `tests/simulation/benchmark_event_journal_time_filter.gd` mierzy odroczone odświeżenie otwartego dziennika z filtrem 30 dni przy poziomie 3 (7 dni/s), dla 100/1000/5000 wpisów oraz wygasania zera, jednego lub wielu raportów i dopływu nowych raportów; zmianę daty i raport łączy przed jednym odświeżeniem UI.
+- `tests/simulation/benchmark_event_journal_time_filter.gd` mierzy odroczone odświeżenie otwartego dziennika z filtrem 30 dni przy poziomie 4 (3 dni/s), dla 100/1000/5000 wpisów oraz wygasania zera, jednego lub wielu raportów i dopływu nowych raportów; zmianę daty i raport łączy przed jednym odświeżeniem UI.
 - `artifacts/pr-81-event-journal/selected-last-1280x720.png` pokazuje zaznaczony ostatni raport w widocznym obszarze listy po przewinięciu.

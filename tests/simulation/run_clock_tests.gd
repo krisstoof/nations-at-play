@@ -44,7 +44,10 @@ func _initialize() -> void:
 	var boundary = make_engine("9999-12-31")
 	check(not boundary.step().success and boundary.get_step_index() == 0 and boundary.get_current_date() == "9999-12-31", "date limit atomic")
 	var clock := Clock.new()
-	check(clock.configure(engine) == OK and clock.is_paused(), "clock starts paused")
+	check(clock.configure(engine) == OK and clock.is_paused()
+		and clock.get_speed() == SpeedConfig.DEFAULT_LEVEL
+		and is_equal_approx(clock.get_days_per_second(), 0.25),
+		"clock starts paused at the slowest quarter-day-per-second level")
 	check(clock.advance(10.0).steps == 0, "paused delta ignored")
 	clock.set_paused(false)
 	clock.advance(0.25)
@@ -53,10 +56,10 @@ func _initialize() -> void:
 	check(clock.advance_one_day().success and engine.get_step_index() == before + 1, "manual step")
 	clock.set_speed(3)
 	clock.set_paused(false)
-	check(clock.advance(0.11).steps == 1, "speed preserves fractional day progress")
+	check(clock.advance(0.9375).steps == 1, "speed change preserves fractional day progress")
 	check(not clock.advance_one_day().success, "manual step rejected while running")
-	check(clock.set_speed(6) != OK and not clock.advance(-1.0).success and not clock.advance(INF).success and not clock.advance(NAN).success, "invalid inputs")
-	for pair in [[1, 1], [2, 2], [4, 3]]:
+	check(clock.set_speed(5) != OK and not clock.advance(-1.0).success and not clock.advance(INF).success and not clock.advance(NAN).success, "invalid inputs")
+	for pair in [[1, 2], [2, 3], [4, 4]]:
 		var migration_clock := Clock.new()
 		migration_clock.configure(engine)
 		var legacy_state := {"paused": false, "speed": pair[0], "day_usec": 2_000_000,
@@ -68,7 +71,7 @@ func _initialize() -> void:
 			and migration_clock.get_accumulated_usec() == 1_250_000
 			and is_equal_approx(migration_clock.get_fractional_usec(), 0.25),
 			"legacy progress and speed map %d to %d" % pair)
-	for pair in [[1, 1], [2, 2], [3, 3], [4, 3], [5, 3]]:
+	for pair in [[1, 3], [2, 4], [3, 4], [4, 4], [5, 4]]:
 		var migrated_clock := Clock.new()
 		migrated_clock.configure(engine)
 		var version_two_state := {"config_version": 2, "paused": false, "speed": pair[0],
@@ -80,7 +83,20 @@ func _initialize() -> void:
 		check(migrated_clock.get_speed() == pair[1] and migrated_clock.is_paused()
 			and migrated_clock.get_accumulated_usec() == 250000
 			and is_equal_approx(migrated_clock.get_fractional_usec(), 0.5),
-			"v2 level caps at level 3 without changing saved day progress")
+			"v2 speed maps to a supported rate without changing saved day progress")
+	for pair in [[1, 3], [2, 4], [3, 4]]:
+		var version_three_clock := Clock.new()
+		version_three_clock.configure(engine)
+		var version_three_state := {"config_version": 3, "paused": false, "speed": pair[0],
+			"day_usec": SpeedConfig.DAY_USEC, "max_steps": 8,
+			"accumulated_usec": 250000, "fractional_usec": 0.5}
+		check(Clock.is_valid_save_state(version_three_state)
+			and version_three_clock.restore_save_state(version_three_state) == OK
+			and version_three_clock.get_speed() == pair[1]
+			and version_three_clock.is_paused()
+			and version_three_clock.get_accumulated_usec() == 250000
+			and is_equal_approx(version_three_clock.get_fractional_usec(), 0.5),
+			"v3 speed %d migrates to level %d without changing day progress" % pair)
 	var current_clock_save: Dictionary = clock.export_save_state()
 	check(current_clock_save.config_version == SpeedConfig.CONFIG_VERSION
 		and Clock.is_valid_save_state(current_clock_save)
@@ -88,11 +104,17 @@ func _initialize() -> void:
 	var unsupported_clock_save: Dictionary = current_clock_save.duplicate(true)
 	unsupported_clock_save.config_version = SpeedConfig.CONFIG_VERSION + 1
 	check(not Clock.is_valid_save_state(unsupported_clock_save), "unknown clock configuration version rejected")
+	clock.set_speed(4)
 	check(clock.advance(10.0).steps == 8 and clock.advance(0.0).steps == 8, "backlog preserved")
-	check(SpeedConfig.levels() == [1, 2, 3]
+	check(SpeedConfig.levels() == [1, 2, 3, 4]
 		and [SpeedConfig.days_per_second(1), SpeedConfig.days_per_second(2),
-			SpeedConfig.days_per_second(3)] == [1, 3, 7]
-		and not SpeedConfig.is_valid_level(4), "three configured speeds")
+			SpeedConfig.days_per_second(3), SpeedConfig.days_per_second(4)] == [0.25, 0.5, 1.0, 3.0]
+		and SpeedConfig.rate_text(1) == "0,25 dnia/s"
+		and SpeedConfig.rate_text(2) == "0,5 dnia/s"
+		and SpeedConfig.rate_text(3) == "1 dzień/s"
+		and SpeedConfig.rate_text(4) == "3 dni/s"
+		and SpeedConfig.tooltip(1, "1") == "Poziom 1 · 0,25 dnia/s · klawisz 1"
+		and not SpeedConfig.is_valid_level(5), "four fractional and whole-day rates have clear labels")
 	for fps in [15, 30, 60, 120]:
 		for speed in SpeedConfig.levels():
 			var timed = make_engine()
@@ -101,46 +123,52 @@ func _initialize() -> void:
 			fps_clock.set_speed(speed)
 			fps_clock.set_paused(false)
 			var rate := SpeedConfig.days_per_second(speed)
-			for i in fps - 1:
+			for frame in fps * 4:
 				fps_clock.advance(1.0 / fps)
-			check(timed.get_step_index() == int(floor(float(rate * (fps - 1)) / fps)), "%d FPS speed %d has no early day" % [fps, speed])
-			fps_clock.advance(1.0 / fps)
-			fps_clock.advance(0.000001)
-			check(timed.get_step_index() == rate, "%d FPS speed %d completes exact one-second total" % [fps, speed])
+				var elapsed_days := float(frame + 1) * rate / float(fps)
+				var allowed_steps := int(floor(elapsed_days + 0.000001))
+				check(timed.get_step_index() <= allowed_steps,
+					"%d FPS speed %d never advances before its fractional day" % [fps, speed])
+			var expected_days := roundi(rate * 4.0)
+			while timed.get_step_index() < expected_days:
+				fps_clock.advance(0.0)
+			check(timed.get_step_index() == expected_days,
+				"%d FPS speed %d completes four-second day total" % [fps, speed])
 	var long_engine = make_engine()
 	var long_clock := Clock.new()
 	long_clock.configure(long_engine)
-	long_clock.set_speed(3)
+	long_clock.set_speed(4)
 	long_clock.set_paused(false)
 	for i in 120 * 120:
 		long_clock.advance(1.0 / 120.0)
 	long_clock.advance(0.000001)
 	var long_reference = make_engine()
-	for i in 840:
+	for i in 360:
 		long_reference.step()
-	check(long_engine.get_step_index() == 840 and long_engine.get_current_date() == long_reference.get_current_date(), "120 seconds at 120 FPS has no accumulated drift")
+	check(long_engine.get_step_index() == 360 and long_engine.get_current_date() == long_reference.get_current_date(), "120 seconds at 120 FPS has no accumulated drift")
 	for fps in [15, 30, 60, 120]:
 		var duration_engine = make_engine("2025-12-30")
 		var duration_clock := Clock.new()
 		duration_clock.configure(duration_engine)
-		duration_clock.set_speed(3)
+		duration_clock.set_speed(4)
 		duration_clock.set_paused(false)
 		var periods: Array[String] = []
 		duration_engine.month_closed.connect(func(summary): periods.append("%04d-%02d" % [summary.year, summary.month]))
 		duration_engine.year_closed.connect(func(year): periods.append(str(year)))
 		for i in fps * 60:
 			duration_clock.advance(1.0 / fps)
-		check(duration_engine.get_step_index() in [419, 420], "60 seconds at %d FPS and speed 3" % fps)
-		duration_clock.advance(0.000001)
-		check(duration_engine.get_step_index() == 420, "bounded long-run drift at %d FPS" % fps)
+		while duration_engine.get_step_index() < 180:
+			duration_clock.advance(0.0)
+		check(duration_engine.get_step_index() == 180, "60 seconds at %d FPS and 3 days/s" % fps)
 		var date_reference = make_engine("2025-12-30")
-		for i in 420:
+		for i in 180:
 			date_reference.step()
 		check(duration_engine.get_current_date() == date_reference.get_current_date(), "accelerated calendar date at %d FPS" % fps)
-		check(not periods.is_empty() and periods[0] == "2025-12" and periods[1] == "2025", "accelerated month and year events at %d FPS" % fps)
+		check(not periods.is_empty() and periods[0] == "2025-12" and periods[1] == "2025", "month and year events remain ordered at %d FPS" % fps)
 	var early_engine = make_engine()
 	var early_clock := Clock.new()
 	early_clock.configure(early_engine)
+	early_clock.set_speed(3)
 	early_clock.set_paused(false)
 	early_clock.advance(0.999999999)
 	check(early_engine.get_step_index() == 0, "no step one nanosecond early")
@@ -153,6 +181,7 @@ func _initialize() -> void:
 		var paused_engine = make_engine("2025-01-31")
 		var paused_clock := Clock.new()
 		paused_clock.configure(paused_engine)
+		paused_clock.set_speed(3)
 		var pause_callback := func(_value): paused_clock.set_paused(true)
 		paused_engine.connect(event_name, pause_callback)
 		paused_clock.set_paused(false)
@@ -175,9 +204,9 @@ func _initialize() -> void:
 		speed_clock.configure(timed)
 		speed_clock.set_speed(speed)
 		speed_clock.set_paused(false)
-		var expected_days := SpeedConfig.days_per_second(speed) * 2
+		var expected_days := roundi(SpeedConfig.days_per_second(speed) * 4.0)
 		var completed_days := 0
-		completed_days += speed_clock.advance(2.0).steps
+		completed_days += speed_clock.advance(4.0).steps
 		while completed_days < expected_days:
 			completed_days += speed_clock.advance(0.0).steps
 		check(timed.get_step_index() == expected_days, "speed level %d" % speed)
@@ -206,10 +235,12 @@ func _initialize() -> void:
 		for i in 40:
 			session_clock.advance(1.0 / SpeedConfig.days_per_second(speed))
 		comparisons.append([session.get_current_date(), session.get_step_index(), session.get_last_month_summary(), session.get_reader().aggregate_population("PL")])
-	check(comparisons[0] == comparisons[1] and comparisons[1] == comparisons[2], "same world at every speed")
+	for index in range(1, comparisons.size()):
+		check(comparisons[index] == comparisons[0], "same world at speed level %d" % (index + 1))
 	var irregular = make_engine()
 	var irregular_clock := Clock.new()
 	irregular_clock.configure(irregular)
+	irregular_clock.set_speed(3)
 	irregular_clock.set_paused(false)
 	for elapsed in [0.1, 0.3, 0.6, 1.0, 4.0]:
 		irregular_clock.advance(elapsed)

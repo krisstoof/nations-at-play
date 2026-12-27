@@ -73,7 +73,7 @@ Wskaźnik infrastruktury musi pozostać w zakresie 0–100 po każdej zmianie. K
 
 ## Czas i powtarzalność
 
-Pauza zatrzymuje datę i postęp. Pięć poziomów zegara wykonuje 1, 3, 7, 15 lub 30 dni na sekundę. Każdy krok przesuwa datę o jeden dzień i aktualizuje zlecenia w ustalonej kolejności. Przyspieszenie nie pomija dni.
+Pauza zatrzymuje datę i postęp. Nowa kampania startuje na pauzie na poziomie 1. Cztery poziomy zegara wykonują 0,25, 0,5, 1 lub 3 dni na sekundę; HUD pokazuje poziom, a tooltip dokładne tempo. Każdy krok przesuwa datę o jeden dzień i aktualizuje zlecenia w ustalonej kolejności. Przyspieszenie nie pomija dni.
 
 Przy jednakowym stanie początkowym, tych samych poleceniach w tych samych krokach i tej samej liczbie kroków reguły deterministyczne muszą dać identyczny wynik niezależnie od liczby klatek na sekundę i wybranej prędkości.
 

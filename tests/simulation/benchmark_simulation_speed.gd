@@ -34,7 +34,8 @@ class BenchmarkTopBar:
 
 const RUNS := 3
 const EVENT_SCROLL_RUNS := 5
-const REAL_TIMEOUT_SECONDS := 20.0
+const REAL_TIMEOUT_SECONDS := 150.0
+const REAL_NO_ACTION_RUNS := 1
 
 var failures := 0
 
@@ -45,7 +46,14 @@ func _initialize() -> void:
 		if argument == "--post-real":
 			mode = "post-real"
 	if mode == "post-real":
-		await _run_real_investments(5, "POST_REAL")
+		print("TEMPO_REAL environment=%s processor=%s godot=%s" % [
+			OS.get_name(), OS.get_processor_name(), Engine.get_version_info().string])
+		for profile in _real_speed_profiles():
+			print("TEMPO_REAL_PROFILE name=%s baseline_levels=%s candidate_level=%s rate=%.2f days_per_second" % [
+				profile.name, profile.get("baseline_levels", "—"),
+				profile.get("candidate_level", "—"), profile.rate])
+			await _run_real_no_action(profile)
+			await _run_real_investments(profile)
 	else:
 		_run_benchmarks()
 	quit(1 if failures else 0)
@@ -311,20 +319,20 @@ func _measure_rate_profiles() -> void:
 				clock.configure(engine)
 				clock.set_speed(level)
 				clock.set_paused(false)
-				for _frame in fps:
+				for _frame in fps * 4:
 					var started := Time.get_ticks_usec()
 					clock.advance(1.0 / float(fps))
 					frame_costs.append(float(Time.get_ticks_usec() - started))
-				clock.advance(0.000001)
 				while clock.get_accumulated_usec() >= Clock.DAY_USEC:
 					clock.advance(0.0)
 				actual_days = engine.get_step_index()
-				if actual_days != SpeedConfig.days_per_second(level):
-					printerr("FAIL: benchmark speed level %d produced %d days at %d FPS" % [level, actual_days, fps])
+				var expected_days := roundi(SpeedConfig.days_per_second(level) * 4.0)
+				if actual_days != expected_days:
+					printerr("FAIL: benchmark speed level %d produced %d days at %d FPS, expected %d" % [level, actual_days, fps, expected_days])
 					failures += 1
 					return
 			var summary := _summaries(frame_costs)
-			print("BENCH frame_profile nominal_fps=%d level=%d days_per_second=%d runs=%d days=%d median_frame_cpu_us=%.2f max_frame_cpu_us=%.2f"
+			print("BENCH frame_profile nominal_fps=%d level=%d days_per_second=%.2f simulated_seconds=4 runs=%d days=%d median_frame_cpu_us=%.2f max_frame_cpu_us=%.2f"
 				% [fps, level, SpeedConfig.days_per_second(level), RUNS, actual_days, summary.median, summary.maximum])
 
 
@@ -343,8 +351,21 @@ func _summaries(values: Array[float]) -> Dictionary:
 	return {"minimum": sorted[0], "maximum": sorted[-1], "median": middle}
 
 
-func _run_real_investments(speed_level: int, label: String) -> void:
+func _real_speed_profiles() -> Array[Dictionary]:
+	return [
+		{"name": "baseline_level_3", "baseline_levels": "3", "level": 4, "rate": 7.0},
+		{"name": "baseline_2_candidate_4", "baseline_levels": "2", "candidate_level": "4",
+			"level": 4, "rate": 3.0},
+		{"name": "baseline_1_candidate_3", "baseline_levels": "1", "candidate_level": "3",
+			"level": 3, "rate": 1.0},
+		{"name": "candidate_level_2", "candidate_level": "2", "level": 2, "rate": 0.5},
+		{"name": "candidate_level_1", "candidate_level": "1", "level": 1, "rate": 0.25},
+	]
+
+
+func _run_real_investments(profile: Dictionary) -> void:
 	var durations: Array[float] = []
+	var frame_rates: Array[float] = []
 	for run_index in RUNS:
 		var engine = Fixture.make_engine()
 		var clock := Clock.new()
@@ -357,16 +378,19 @@ func _run_real_investments(speed_level: int, label: String) -> void:
 		if not engine.execute_command(command).success:
 			_fail("real-time investment start %d" % (run_index + 1))
 			return
-		clock.set_speed(speed_level)
+		clock.set_speed(int(profile.level))
 		clock.set_paused(false)
 		var started_usec := Time.get_ticks_usec()
 		var previous_usec := started_usec
+		var frames := 0
 		while not completion.seen and float(Time.get_ticks_usec() - started_usec) / 1000000.0 < REAL_TIMEOUT_SECONDS:
 			await process_frame
+			frames += 1
 			var now_usec := Time.get_ticks_usec()
 			var delta := float(now_usec - previous_usec) / 1000000.0
 			previous_usec = now_usec
-			var advance_result: Dictionary = clock.advance(delta)
+			var adjusted_delta := delta * float(profile.rate) / SpeedConfig.days_per_second(int(profile.level))
+			var advance_result: Dictionary = clock.advance(adjusted_delta)
 			if not advance_result.success:
 				_fail("real-time clock failed: %s" % str(advance_result.error))
 				return
@@ -375,12 +399,59 @@ func _run_real_investments(speed_level: int, label: String) -> void:
 			_fail("real-time run timed out or reached an unexpected date: %.3f s, %s" % [elapsed, engine.get_current_date()])
 			return
 		durations.append(elapsed)
-		print("%s run=%d elapsed_seconds=%.3f days=%d level=%d rate=%d" % [label, run_index + 1,
-			elapsed, engine.get_step_index(), speed_level, SpeedConfig.days_per_second(speed_level)])
+		frame_rates.append(float(frames) / elapsed if elapsed > 0.0 else 0.0)
+		print("POST_REAL_INVESTMENT profile=%s run=%d elapsed_seconds=%.3f days=%d candidate_level=%s rate=%.2f" % [
+			profile.name, run_index + 1, elapsed, engine.get_step_index(),
+			profile.get("candidate_level", "—"), profile.rate])
 	var sorted := durations.duplicate()
 	sorted.sort()
-	print("%s summary runs=%d median_seconds=%.3f range_seconds=%.3f..%.3f" % [label,
-		sorted.size(), sorted[sorted.size() / 2], sorted[0], sorted[-1]])
+	var sorted_rates := frame_rates.duplicate()
+	sorted_rates.sort()
+	print("POST_REAL_INVESTMENT_SUMMARY profile=%s runs=%d median_seconds=%.3f range_seconds=%.3f..%.3f median_fps=%.2f" % [
+		profile.name, sorted.size(), sorted[sorted.size() / 2], sorted[0], sorted[-1],
+		sorted_rates[sorted_rates.size() / 2]])
+
+
+func _run_real_no_action(profile: Dictionary) -> void:
+	var durations: Array[float] = []
+	var frame_rates: Array[float] = []
+	for run_index in REAL_NO_ACTION_RUNS:
+		var engine = Fixture.make_engine()
+		var clock := Clock.new()
+		if engine == null or clock.configure(engine) != OK or clock.set_speed(int(profile.level)) != OK:
+			_fail("real-time no-action fixture setup %d" % (run_index + 1))
+			return
+		clock.set_paused(false)
+		var started_usec := Time.get_ticks_usec()
+		var previous_usec := started_usec
+		var frames := 0
+		while engine.get_step_index() < 30 \
+				and float(Time.get_ticks_usec() - started_usec) / 1000000.0 < REAL_TIMEOUT_SECONDS:
+			await process_frame
+			frames += 1
+			var now_usec := Time.get_ticks_usec()
+			var delta := float(now_usec - previous_usec) / 1000000.0
+			previous_usec = now_usec
+			var adjusted_delta := delta * float(profile.rate) / SpeedConfig.days_per_second(int(profile.level))
+			var advance_result: Dictionary = clock.advance(adjusted_delta)
+			if not advance_result.success:
+				_fail("real-time no-action clock failed: %s" % str(advance_result.error))
+				return
+		var elapsed := float(Time.get_ticks_usec() - started_usec) / 1000000.0
+		if engine.get_step_index() != 30 or engine.get_current_date() != "2025-01-31":
+			_fail("real-time no-action run timed out or reached an unexpected date: %.3f s, %s" % [
+				elapsed, engine.get_current_date()])
+			return
+		durations.append(elapsed)
+		frame_rates.append(float(frames) / elapsed if elapsed > 0.0 else 0.0)
+		print("POST_REAL_NO_ACTION profile=%s run=%d elapsed_seconds=%.3f days=%d candidate_level=%s rate=%.2f reports=%d" % [
+			profile.name, run_index + 1, elapsed, engine.get_step_index(),
+			profile.get("candidate_level", "—"), profile.rate,
+			engine.get_investment_completion_reports().size()])
+	var sorted := durations.duplicate()
+	sorted.sort()
+	print("POST_REAL_NO_ACTION_SUMMARY profile=%s runs=%d median_seconds=%.3f range_seconds=%.3f..%.3f median_fps=%.2f" % [
+		profile.name, sorted.size(), sorted[sorted.size() / 2], sorted[0], sorted[-1], frame_rates[0]])
 
 
 func _fail(message: String) -> void:

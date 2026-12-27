@@ -4,6 +4,7 @@ const Clock = preload("res://scripts/simulation/simulation_clock.gd")
 const Runner = preload("res://scripts/simulation_runner.gd")
 const Fixture = preload("res://tests/fixtures/m2_loop_fixture.gd")
 const Resolver = preload("res://scripts/simulation/next_investment_event_resolver.gd")
+const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
 
 class TestTopBar:
 	extends Node
@@ -121,7 +122,7 @@ func _test_empty_and_single_event() -> void:
 	check(engine.get_current_date() == "2025-01-31" and engine.get_step_index() == 30
 		and engine.get_investment_completion_reports().size() == 1,
 		"single investment stops on its report date without an extra day")
-	check(runner.clock.is_paused() and runner.clock.get_speed() == 1 and not runner._event_active,
+	check(runner.clock.is_paused() and runner.clock.get_speed() == SpeedConfig.DEFAULT_LEVEL and not runner._event_active,
 		"automatic event stop pauses and retains normal speed")
 	runner.queue_free()
 	top_bar.queue_free()
@@ -219,7 +220,7 @@ func _test_interrupt_restart_and_speed() -> void:
 	_start_investment(engine, Fixture.INVESTMENT_REGION, "MEDIUM")
 	var pair: Dictionary = make_runner(engine)
 	var runner: Runner = pair.runner
-	runner.clock.set_speed(2)
+	runner.clock.set_speed(4)
 	runner._toggle_event_scroll()
 	runner._process(0.016)
 	check(engine.get_step_index() == 8 and runner._event_active, "event travel is capped to one responsive frame batch")
@@ -241,7 +242,7 @@ func _test_interrupt_restart_and_speed() -> void:
 	for _day in 82:
 		loaded_engine.step()
 	check(engine.get_current_date() == "2025-04-01" and engine.get_step_index() == 90
-		and runner.clock.get_speed() == 2 and runner.clock.is_paused(),
+		and runner.clock.get_speed() == 4 and runner.clock.is_paused(),
 		"restarted scroll reaches the original target and retains normal speed")
 	check(engine.export_save_state() == loaded_engine.export_save_state(),
 		"interrupted scroll and paused mid-investment load match manual continuation")
@@ -263,9 +264,9 @@ func _test_interrupt_restart_and_speed() -> void:
 	check(not shortcuts_runner._event_active and shortcuts_runner.clock.is_paused()
 		and shortcuts_engine.get_current_date() == paused_date, "Space interrupts and pauses event scrolling")
 	shortcuts_runner._input(event_key)
-	shortcuts_runner._choose_speed(3)
+	shortcuts_runner._choose_speed(4)
 	check(not shortcuts_runner._event_active and not shortcuts_runner.clock.is_paused()
-		and shortcuts_runner.clock.get_speed() == 3, "normal speed selection interrupts and resumes at that speed")
+		and shortcuts_runner.clock.get_speed() == 4, "normal speed selection interrupts and resumes at that speed")
 	shortcuts_runner._input(event_key)
 	var date_before_adjust: String = shortcuts_engine.get_current_date()
 	shortcuts_runner._adjust_speed(2)
@@ -302,7 +303,7 @@ func _test_event_scroll_preserves_clock_backlog() -> void:
 	_start_investment(engine, Fixture.INVESTMENT_REGION, "MEDIUM")
 	var pair: Dictionary = make_runner(engine)
 	var runner: Runner = pair.runner
-	runner.clock.set_speed(2)
+	runner.clock.set_speed(4)
 	runner.clock.set_paused(false)
 	runner.clock.advance(8.0001)
 	runner.clock.set_paused(true)

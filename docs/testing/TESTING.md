@@ -73,7 +73,7 @@ python tools/run_tests.py --real
 python tools/run_tests.py --benchmarks
 ```
 
-`--real` używa wyłącznie lokalnego `data/generated/prg-pl-2025`; nie pobiera danych. Gdy pakietu nie ma lub nie można go odczytać, testy rzeczywistych danych otrzymują status SKIP. `--benchmarks` uruchamia pełne, kosztowne przebiegi dla 380 i 1000 regionów oraz dedykowane benchmarki gospodarki, migracji, save/load, szybkości symulacji i dziennika zdarzeń. Benchmark dziennika mierzy 100, 500, 1000 i 5000 wpisów, po trzy przebiegi dla rozdzielczości 1280×720, 1600×900 i 1920×1080; raportuje medianę, rozrzut, koszt interakcji, pamięć i liczbę węzłów. Benchmark zegara porównuje trzy bieżące poziomy tempa i zdarzenia inwestycyjne; jego zakres, mediany i ograniczenia opisuje [raport szybkości](SIMULATION_SPEED_BENCHMARK.md). Domyślne testy zachowują lekkie sprawdzenia poprawności katalogów 380 i 1000 regionów, wykonując dla nich po jednym kroku symulacji.
+`--real` używa wyłącznie lokalnego `data/generated/prg-pl-2025`; nie pobiera danych. Gdy pakietu nie ma lub nie można go odczytać, testy rzeczywistych danych otrzymują status SKIP. `--benchmarks` uruchamia pełne, kosztowne przebiegi dla 380 i 1000 regionów oraz dedykowane benchmarki gospodarki, migracji, save/load, szybkości symulacji i dziennika zdarzeń. Benchmark dziennika mierzy 100, 500, 1000 i 5000 wpisów, po trzy przebiegi dla rozdzielczości 1280×720, 1600×900 i 1920×1080; raportuje medianę, rozrzut, koszt interakcji, pamięć i liczbę węzłów. Benchmark zegara porównuje cztery bieżące poziomy tempa i zdarzenia inwestycyjne; jego zakres, mediany i ograniczenia opisuje [raport szybkości](SIMULATION_SPEED_BENCHMARK.md). Domyślne testy zachowują lekkie sprawdzenia poprawności katalogów 380 i 1000 regionów, wykonując dla nich po jednym kroku symulacji.
 
 Testy Python GIS wymagają Python 3 oraz pakietów `numpy`, `pyproj`, `pyshp` i `shapely`; wskazówki instalacji znajdują się w [tools/gis/README.md](../../tools/gis/README.md). Jeżeli interpreter lub pakiety GIS są niedostępne, runner raportuje SKIP tej opcjonalnej części. Testy runnera używają wyłącznie biblioteki standardowej Pythona.
 
@@ -85,7 +85,7 @@ W izolowanej kopii projektu z lokalnie przygotowaną mapą PRG/Europy uruchom `g
 
 ## Centralny panel aktywnych inwestycji (#119)
 
-`tests/ui/run_central_investment_panel_tests.gd` sprawdza czytelny pusty stan, 1 i 16 pozycji, sortowanie po terminie i regionie ze stabilnym ID, tekst skali/kosztu/progresu, rzeczywiste kliknięcie myszy w wiersz oraz układ na 1600×900 i 1920×1080. Integracja z panelem głównym sprawdza dostęp z TopBar, aktualizowanie istniejącego wiersza po ID z zachowaniem fokusu, odświeżanie samego licznika przy zamkniętej liście, otwarcie właściwego okna akcji bez zmiany kamery lub zaznaczenia, ochronę celu podczas odświeżenia regionu i odczytu kampanii, pauzę, 7 dni/s, skok, ukończenie oraz wymianę pustej i aktywnej kampanii po odczycie. Zapis testowy pozostaje w osobnym katalogu pod `.godot`.
+`tests/ui/run_central_investment_panel_tests.gd` sprawdza czytelny pusty stan, 1 i 16 pozycji, sortowanie po terminie i regionie ze stabilnym ID, tekst skali/kosztu/progresu, rzeczywiste kliknięcie myszy w wiersz oraz układ na 1600×900 i 1920×1080. Integracja z panelem głównym sprawdza dostęp z TopBar, aktualizowanie istniejącego wiersza po ID z zachowaniem fokusu, odświeżanie samego licznika przy zamkniętej liście, otwarcie właściwego okna akcji bez zmiany kamery lub zaznaczenia, ochronę celu podczas odświeżenia regionu i odczytu kampanii, pauzę, 3 dni/s, skok, ukończenie oraz wymianę pustej i aktywnej kampanii po odczycie. Zapis testowy pozostaje w osobnym katalogu pod `.godot`.
 
 ## Przewijanie porównania województw (#180)
 
@@ -98,7 +98,7 @@ $env:GODOT_BIN = "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\god
 & $env:GODOT_BIN --path . --script res://tests/ui/run_central_investment_panel_tests.gd -- --capture
 ```
 
-Obrazy w `artifacts/pr-119-active-investments/` używają syntetycznych nazw i kwot, więc nie przedstawiają ich jako danych prawdziwych regionów. `tests/ui/check_finance_real.gd` na lokalnych danych sprawdza równoczesne zakończenie dwóch projektów i powrót do istniejącego Dziennika, przejście A → B → kliknięcie przycisku „Zarządzaj” dla A oraz pokazanie inwestycji A w oknie akcji, stabilny cel okna podczas odświeżenia i odczytu, a także 16 aktywnych projektów przez 7 symulowanych dni przy prędkości 7 dni/s z zachowaniem fokusu i instancji wiersza. Panel nie utrwala drugiej historii ani dodatkowego stanu kampanii. Ta zmiana UI nie zmienia formatu zapisów.
+Obrazy w `artifacts/pr-119-active-investments/` używają syntetycznych nazw i kwot, więc nie przedstawiają ich jako danych prawdziwych regionów. `tests/ui/check_finance_real.gd` na lokalnych danych sprawdza równoczesne zakończenie dwóch projektów i powrót do istniejącego Dziennika, przejście A → B → kliknięcie przycisku „Zarządzaj” dla A oraz pokazanie inwestycji A w oknie akcji, stabilny cel okna podczas odświeżenia i odczytu, a także 16 aktywnych projektów przez 3 symulowane dni przy prędkości 3 dni/s z zachowaniem fokusu i instancji wiersza. Panel nie utrwala drugiej historii ani dodatkowego stanu kampanii. Ta zmiana UI nie zmienia formatu zapisów.
 
 ## Dziennik zdarzeń (#81)
 
@@ -106,7 +106,7 @@ Obrazy w `artifacts/pr-119-active-investments/` używają syntetycznych nazw i k
 
 `tests/simulation/benchmark_event_journal.gd`, uruchamiany przez `python tools/run_tests.py --benchmarks`, mierzy konfigurację, otwarcie, region, wyszukiwanie, sort, zmianę strony, szczegóły i batch 16 raportów dla historii 100/500/1000/5000. Dla każdej wielkości i widoku 1280×720, 1600×900, 1920×1080 wykonuje trzy przebiegi i podaje medianę oraz zakres. Zlicza też pamięć statyczną Godota, elementy listy, stałe 20 komórek tabeli i węzły po sprzątaniu. Wyniki i metodologia są w [raporcie benchmarku dziennika](EVENT_JOURNAL_BENCHMARK.md).
 
-`tests/simulation/benchmark_event_journal_time_filter.gd` sprawdza otwarty panel z filtrem 30 dni przy zegarowym harmonogramie poziomu 3 (7 dni/s, 60 FPS), trzy przebiegi po 30 zmian daty dla 100/1000/5000 wpisów oraz scenariusze bez wygasania, jednego wygasłego wpisu, wielu wpisów wygasających tego samego dnia i nowych raportów. Każdy dzień jest ograniczony do 12 synchronicznych kroków zegara; raport dodawany jest przed oczekiwaniem na odroczone odświeżenie, a czas pobierany po trzech klatkach i sprawdzeniu pojedynczego odświeżenia. Metodę i świeże wyniki opisuje [raport benchmarku dziennika](EVENT_JOURNAL_BENCHMARK.md).
+`tests/simulation/benchmark_event_journal_time_filter.gd` sprawdza otwarty panel z filtrem 30 dni przy zegarowym harmonogramie poziomu 4 (3 dni/s, 60 FPS), trzy przebiegi po 30 zmian daty dla 100/1000/5000 wpisów oraz scenariusze bez wygasania, jednego wygasłego wpisu, wielu wpisów wygasających tego samego dnia i nowych raportów. Każdy dzień jest ograniczony do 24 synchronicznych kroków zegara; raport dodawany jest przed oczekiwaniem na odroczone odświeżenie, a czas pobierany po trzech klatkach i sprawdzeniu pojedynczego odświeżenia. Metodę i świeże wyniki opisuje [raport benchmarku dziennika](EVENT_JOURNAL_BENCHMARK.md).
 
 Zrzuty faktycznego UI generuje uruchomienie skryptu HUD z rendererem oraz lokalnymi danymi PRG:
 
@@ -134,7 +134,7 @@ Skrypt zapisuje zrzuty do `artifacts/pr-79-map-changes`. Sprawdza ukończenie dw
 
 ## Tempo symulacji i przejście do wydarzenia (#80)
 
-`tests/simulation/run_clock_tests.gd` sprawdza tempa 1, 3 i 7 dni/s przy 15, 30, 60 i 120 klatkach/s, zachowanie ułamka i zaległych dni, jitter, pauzę, pojedynczy krok oraz migracje v1/v2. Test zapisu ładuje też stare poziomy 4 i 5 w istniejącym przepływie odczytu. `tests/simulation/run_event_scroll_tests.gd` porównuje wynik przewijania z ręcznym wykonaniem każdego dnia; obejmuje wspólne i rozdzielone daty ukończenia, koniec miesiąca/roku, rok przestępny, przerwanie, wznowienie, zapis/odczyt, zmianę celu, brak raportu, błąd kroku i zachowanie niezależnego akumulatora zwykłego tempa.
+`tests/simulation/run_clock_tests.gd` sprawdza tempa 0,25, 0,5, 1 i 3 dni/s przy 15, 30, 60 i 120 klatkach/s, zachowanie ułamka i zaległych dni, jitter, pauzę, pojedynczy krok oraz migracje zapisów v1–v3. Test zapisu ładuje też stare poziomy v2 i v3 w istniejącym przepływie odczytu. `tests/simulation/run_event_scroll_tests.gd` porównuje wynik przewijania z ręcznym wykonaniem każdego dnia; obejmuje wspólne i rozdzielone daty ukończenia, koniec miesiąca/roku, rok przestępny, przerwanie, wznowienie, zapis/odczyt, zmianę celu, brak raportu, błąd kroku i zachowanie niezależnego akumulatora zwykłego tempa.
 
 Test graficzny rzeczywistej mapy uruchom w Godot 4.8 z rendererem:
 
@@ -144,7 +144,7 @@ $env:GODOT_BIN = "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\god
 & $env:GODOT_BIN --path . --script res://tests/ui/check_simulation_speed_real.gd -- --1920
 ```
 
-Skrypt zapisuje stany pauzy i braku celu, prędkości +1 i +3, równoczesnego przewijania, zatrzymania po dwóch raportach oraz panelu regionu do `artifacts/pr-80-simulation-speed/`. Oddzielne obrazy `07-finance-popup-1600x900.png` i `07-finance-popup-1920x1080.png` pokazują treść okna finansów. Weryfikuje położenie i kolizje kontrolek TopBar, zatrzymanie bez dodatkowego dnia oraz zachowanie mapy, kamery, panelu i zaznaczenia.
+Skrypt zapisuje stany pauzy i braku celu, poziomy 1–4, równoczesnego przewijania, zatrzymania po dwóch raportach oraz panelu regionu do `artifacts/pr-181-simulation-tempo/`. Oddzielne obrazy `07-finance-popup-1600x900.png` i `07-finance-popup-1920x1080.png` pokazują treść okna finansów. Weryfikuje położenie i kolizje kontrolek TopBar, zatrzymanie bez dodatkowego dnia oraz zachowanie mapy, kamery, panelu i zaznaczenia.
 
 `python tools/run_tests.py --real` przechodzi testy produkcyjnej mapy, etykiet, renderowania i selekcji; 93 testy GIS również przechodzą. Jedynym niezaliczonym zestawem jest `tests/ui/run_game_hud_tests.gd --real`: Godot 4.8 Windows kończy się kodem 3221225477/sygnałem 11, wypisując `Object was deleted while awaiting a callback`. Ten sam crash odtworzono na dokładnym bazowym `main` brancha #80 (`170accc9087aff9db9fedf4c991e390398cf5f60`). Syntezowane testy HUD przechodzą (1217/1217), więc awaria produkcyjnego testu teardownu nie zależy od zmian zegara.
 
@@ -180,7 +180,7 @@ Zrzuty widoku gracza: [`menu z fokusem pola`](../../artifacts/pr-83-save-overwri
 
 Wszystkie runner-y `run_*_tests.gd` są częścią podstawowego zestawu; istniejących zestawów nie zastępuje nowy scenariusz E2E. Czasochłonne benchmarki i testy rzeczywistych danych nie wchodzą do domyślnego przebiegu.
 
-Dla dowodów stanu zegara uruchom `tests/ui/run_game_hud_tests.gd -- --clock-capture`. Test porównuje pauzę i bieg przy tej samej prędkości 3 dni/s oraz zapisuje oba stany przy 1600×900 i 1920×1080 w `artifacts/pr-149-clock-state/`.
+Dla dowodów stanu zegara uruchom `tests/ui/run_game_hud_tests.gd -- --clock-capture`. Test porównuje pauzę i bieg przy tym samym poziomie 4 (3 dni/s) oraz zapisuje oba stany przy 1600×900 i 1920×1080 w `artifacts/pr-149-clock-state/`.
 
 ## Macierz kryteriów issue #112
 

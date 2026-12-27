@@ -89,8 +89,8 @@ func _run() -> void:
 					break
 			await process_frame
 			var normal_days := await _run_normal_speed_second(_main.simulation_runner, engine)
-			_check(normal_days == 7,
-				"highest normal speed advances exactly seven days through SimulationRunner")
+			_check(normal_days == 3,
+				"highest normal speed advances exactly three days through SimulationRunner")
 			for index in range(8, REGION_COUNT):
 				if not _start_large(engine, regions[index]):
 					break
@@ -241,7 +241,7 @@ func _start_large(engine, region_id: String) -> bool:
 
 func _run_normal_speed_second(runner, engine) -> int:
 	var before: int = engine.get_step_index()
-	runner.clock.set_speed(3)
+	runner.clock.set_speed(4)
 	runner.clock.set_paused(false)
 	for _day in 30:
 		var started_usec := Time.get_ticks_usec()
