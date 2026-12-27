@@ -259,6 +259,8 @@ func open_panel() -> void:
 	_data_dirty = true
 	_rebuild_rows_from_reader()
 	show()
+	if _reader != null and _reader.has_method("get_current_date"):
+		on_date_changed(str(_reader.get_current_date()))
 
 
 func close_panel() -> void:
@@ -286,17 +288,7 @@ func on_date_changed(current_date: String) -> void:
 	for index in _rows.size():
 		var row: Dictionary = _rows[index]
 		var quote: Dictionary = row.get("investment_quote", {})
-		var duration: Variant = quote.get("duration_days")
-		if not duration is int or duration < 1:
-			continue
-		var end_date := current_date
-		for _day in duration:
-			end_date = Calendar.next_day(end_date)
-			if end_date.is_empty():
-				break
-		if quote.get("end_date", "") == end_date:
-			continue
-		quote["end_date"] = end_date
+		var row_quote_changed := _refresh_quote_end_date(quote, current_date)
 		row["investment_quote"] = quote
 		var options: Variant = row.get("advisor_options", [])
 		if options is Array:
@@ -304,17 +296,11 @@ func on_date_changed(current_date: String) -> void:
 				if not option is Dictionary:
 					continue
 				var option_quote: Dictionary = option.get("investment_quote", {})
-				var option_duration: Variant = option_quote.get("duration_days")
-				if not option_duration is int or option_duration < 1:
-					continue
-				var option_end_date := current_date
-				for _day in option_duration:
-					option_end_date = Calendar.next_day(option_end_date)
-					if option_end_date.is_empty():
-						break
-				option_quote["end_date"] = option_end_date
+				row_quote_changed = _refresh_quote_end_date(option_quote, current_date) or row_quote_changed
 				option["investment_quote"] = option_quote
-			row["advisor_options"] = options
+		if not row_quote_changed:
+			continue
+		row["advisor_options"] = options
 		_rows[index] = row
 		var advisor_label: Variant = _advisor_labels_by_region.get(str(row.get("region_id", "")))
 		if is_instance_valid(advisor_label):
@@ -323,6 +309,21 @@ func on_date_changed(current_date: String) -> void:
 		if is_instance_valid(button):
 			button.tooltip_text = _row_tooltip_text(row)
 	_update_advisor_summary()
+
+
+func _refresh_quote_end_date(quote: Dictionary, current_date: String) -> bool:
+	var duration: Variant = quote.get("duration_days")
+	if not duration is int or duration < 1:
+		return false
+	var end_date := current_date
+	for _day in duration:
+		end_date = Calendar.next_day(end_date)
+		if end_date.is_empty():
+			return false
+	if quote.get("end_date", "") == end_date:
+		return false
+	quote["end_date"] = end_date
+	return true
 
 
 func _rebuild_rows_from_reader() -> void:

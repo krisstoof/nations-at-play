@@ -1054,6 +1054,24 @@ func _test_panel_and_main_integration() -> void:
 			and reopened_auto_row.get("advisor_project_type_id") == "HOUSING"
 			and reopened_auto_row.get("advisor_scale") == "SMALL",
 			"reopening re-reads changed regional need and refreshes the recommendation without a screen resize")
+		var date_reopen_quote_calls: int = display_data.reader.quote_calls.size()
+		var date_reopen_refresh_count: int = panel.get_refresh_count()
+		var date_reopen_quote_calculations := int(panel._quote_cache.get("__stats", {}).get("quote_calculations", 0))
+		var date_reopen_forecast_calculations := int(panel._forecast_cache.get("__stats", {}).get("forecast_calculations", 0))
+		var date_reopen_signature: String = panel._reader_input_signature
+		panel.close_panel()
+		display_data.reader.current_date = "2025-03-22"
+		main.simulation_engine.date_changed.emit("2025-03-22")
+		await _settle()
+		main.get_node("TopBar")._region_comparison_button.pressed.emit()
+		await _settle()
+		_check(panel._reader_input_signature == date_reopen_signature
+			and _all_quote_dates_match(panel.get_rows(), "2025-03-22")
+			and panel.get_refresh_count() == date_reopen_refresh_count
+			and display_data.reader.quote_calls.size() == date_reopen_quote_calls
+			and int(panel._quote_cache.get("__stats", {}).get("quote_calculations", 0)) == date_reopen_quote_calculations
+			and int(panel._forecast_cache.get("__stats", {}).get("forecast_calculations", 0)) == date_reopen_forecast_calculations,
+			"reopening after same-month date changes refreshes every quote term without recalculating quotes or forecasts")
 		panel.get_mode_option().select(1)
 		panel.get_mode_option().item_selected.emit(1)
 		await _settle()
@@ -1776,6 +1794,31 @@ func _visible_row_ids(panel) -> Array[String]:
 		if child is PanelContainer:
 			result.append(str(child.name).trim_prefix("ComparisonRow_"))
 	return result
+
+
+func _all_quote_dates_match(rows: Array[Dictionary], current_date: String) -> bool:
+	for row in rows:
+		if not _quote_date_matches(row.get("investment_quote", {}), current_date):
+			return false
+		var options: Variant = row.get("advisor_options", [])
+		if options is Array:
+			for option in options:
+				if option is Dictionary and not _quote_date_matches(
+					option.get("investment_quote", {}), current_date):
+					return false
+	return true
+
+
+func _quote_date_matches(quote: Dictionary, current_date: String) -> bool:
+	var duration: Variant = quote.get("duration_days")
+	if not duration is int or duration < 1:
+		return str(quote.get("end_date", "")).is_empty()
+	var expected_end_date := current_date
+	for _day in duration:
+		expected_end_date = Calendar.next_day(expected_end_date)
+		if expected_end_date.is_empty():
+			return false
+	return str(quote.get("end_date", "")) == expected_end_date
 
 
 func _make_test_data(with_closed_month: bool) -> Dictionary:

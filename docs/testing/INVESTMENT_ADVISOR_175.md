@@ -26,7 +26,8 @@ Gdy potrzeba jest potwierdzona, lecz wycena wskazuje niedostępność, wiersz za
 - poprawę modelowego potencjału migracyjnego i wyraźne rozróżnienie jej od liczby migrantów oraz przyczynowości;
 - brak środków, aktywne zlecenie, niekompletne dane i brak domysłu o zatrudnieniu;
 - niezależną od miesiąca diagnozę infrastruktury i mieszkań, pierwszy dzień kampanii, wygaszenie starego sygnału po ustąpieniu warunku i odświeżenie typu/skali;
-- cache wycen i prognoz, brak przebudowy bez zmiany wejść oraz ponowne wyceny tylko po przekroczeniu progów dostępności budżetowej;
+- cache wycen i prognoz, brak przeliczenia wariantów po samej zmianie dnia w tym samym miesiącu oraz ponowne wyceny tylko po przekroczeniu progów dostępności budżetowej;
+- ponowne otwarcie po kilku dniach aktualizuje terminy wszystkich wycen z cache, bez liczenia od nowa 144 wariantów ani prognoz migracyjnych;
 - prawdziwy polski scenariusz, pierwszy dzień, zamknięcia miesięcy, ukończenie rzeczywistego projektu i działanie zegara przy najwyższej prędkości;
 - utrzymanie otwartych szczegółów po aktualizacji tabeli;
 - przekazanie regionu, typu i skali z automatycznego wiersza do istniejącego przepływu inwestycji oraz ponowną wycenę w oknie;
