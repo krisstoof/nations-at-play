@@ -624,6 +624,34 @@ func _run() -> void:
 		and main._investment_dialog.get_investment_panel()._selected_type == 0,
 		"the regional signal opens the shared investment dialog with transport preselected")
 	main._investment_dialog.close_dialog()
+	var housing_signal: Dictionary = regional_signal.duplicate(true)
+	housing_signal["signal_id"] = "blocked_housing_capacity:%s:%s" % [region_id,
+		main.simulation_engine.get_country_id()]
+	housing_signal["event_id"] = "REGIONAL_PROBLEM:" + str(housing_signal.signal_id) + ":2025-01-31"
+	housing_signal["signal_type"] = "blocked_housing_capacity"
+	housing_signal["title"] = "Brak wolnej pojemności mieszkaniowej"
+	parallel_report_panel.configure(main.simulation_engine._catalog, [],
+		main.simulation_engine.get_country_id(), main.simulation_engine.get_active_region_ids(),
+		"2025-01-31", [], [housing_signal])
+	parallel_report_panel.open_panel()
+	_check(parallel_report_panel.select_event(str(housing_signal.event_id))
+		and parallel_report_panel._investment_button.text == "Sprawdź mieszkalnictwo"
+		and parallel_report_panel._investment_button.get_meta("preferred_type_id") == "HOUSING",
+		"confirmed housing-capacity signals open the matching project choice")
+	var migration_signal: Dictionary = regional_signal.duplicate(true)
+	migration_signal["signal_id"] = "negative_net_migration:%s:%s" % [region_id,
+		main.simulation_engine.get_country_id()]
+	migration_signal["event_id"] = "REGIONAL_PROBLEM:" + str(migration_signal.signal_id) + ":2025-01-31"
+	migration_signal["signal_type"] = "negative_net_migration"
+	migration_signal["title"] = "Odpływ netto"
+	parallel_report_panel.configure(main.simulation_engine._catalog, [],
+		main.simulation_engine.get_country_id(), main.simulation_engine.get_active_region_ids(),
+		"2025-01-31", [], [migration_signal])
+	parallel_report_panel.open_panel()
+	_check(parallel_report_panel.select_event(str(migration_signal.event_id))
+		and parallel_report_panel._investment_button.text == "Otwórz wybór inwestycji"
+		and str(parallel_report_panel._investment_button.get_meta("preferred_type_id", "")).is_empty(),
+		"negative migration opens a neutral choice without assigning a cause")
 	parallel_report_panel.free()
 	top._event_journal_button.pressed.emit()
 	await _settle()
