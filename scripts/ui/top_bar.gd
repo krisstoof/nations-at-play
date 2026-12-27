@@ -9,12 +9,14 @@ signal event_journal_requested
 signal active_investments_requested
 signal region_comparison_requested
 signal development_program_requested
+signal political_assessment_requested
 
 const Money = preload("res://scripts/ui/finance_format.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
 const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
 const BRAND_LABEL_MIN_WIDTH := 1400.0
+const COUNTRY_LABEL_MIN_WIDTH := 1320.0
 
 var _country := Label.new()
 var _brand_title := Label.new()
@@ -24,6 +26,7 @@ var _event_journal_button := Button.new()
 var _active_investments_button := Button.new()
 var _region_comparison_button := Button.new()
 var _development_program_button := Button.new()
+var _political_assessment_button := Button.new()
 var _game_menu := Button.new()
 var _finance_panel := PopupPanel.new()
 var _finance_values: Array[Label] = []
@@ -52,7 +55,7 @@ var _event_status_timer := Timer.new()
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 0)
+	row.add_theme_constant_override("separation", 1)
 	add_child(row)
 	var globe := TextureRect.new()
 	globe.texture = preload("res://assets/ui/globe.svg")
@@ -92,6 +95,13 @@ func _ready() -> void:
 	_development_program_button.pressed.connect(func() -> void:
 		development_program_requested.emit())
 	row.add_child(_development_program_button)
+	_political_assessment_button.text = "Polityka"
+	_political_assessment_button.custom_minimum_size.x = 76
+	_political_assessment_button.add_theme_font_size_override("font_size", 14)
+	_political_assessment_button.tooltip_text = "Poparcie grup, ocena rządu, zaufanie i stabilność"
+	_political_assessment_button.pressed.connect(func() -> void:
+		political_assessment_requested.emit())
+	row.add_child(_political_assessment_button)
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -201,7 +211,11 @@ func _ready() -> void:
 func _update_responsive_layout() -> void:
 	if get_viewport() == null:
 		return
-	_brand_title.visible = get_viewport_rect().size.x >= BRAND_LABEL_MIN_WIDTH
+	var viewport_width: float = get_viewport_rect().size.x
+	_brand_title.visible = viewport_width >= BRAND_LABEL_MIN_WIDTH
+	_country.visible = viewport_width >= COUNTRY_LABEL_MIN_WIDTH
+	_political_assessment_button.custom_minimum_size.x = 64.0 \
+		if viewport_width < COUNTRY_LABEL_MIN_WIDTH else 76.0
 
 
 func set_country(country_name: String) -> void:
@@ -230,6 +244,13 @@ func set_development_program(program: Dictionary) -> void:
 	var title := DevelopmentProgram.template_name(str(program.get("type", "")))
 	var progress: float = float(program.get("progress_basis_points", 0)) / 100.0
 	_development_program_button.tooltip_text = "%s · %s · %.2f%%" % [title, status, progress]
+
+
+func set_political_assessment(assessment: Dictionary) -> void:
+	var metrics: Dictionary = assessment.get("metrics", {})
+	var approval: Dictionary = metrics.get("government_approval", {})
+	var score: float = float(approval.get("score", 50.0))
+	_political_assessment_button.tooltip_text = "Ocena rządu %.1f/100 pkt · demonstracyjna skala testowa" % score
 
 
 func configure_finances(reader, country_id: String) -> void:

@@ -116,6 +116,26 @@ func get_development_program() -> Dictionary:
 	return engine.get_development_program() if engine != null else {}
 
 
+func get_internal_politics_state() -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_internal_politics_state() if engine != null else {}
+
+
+func quote_administrative_decision() -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.quote_administrative_decision().duplicate(true) if engine != null else {}
+
+
+func get_administrative_decision_history() -> Array[Dictionary]:
+	var engine = _engine.get_ref()
+	return engine.get_administrative_decision_history() if engine != null else []
+
+
+func get_last_administrative_decision() -> Dictionary:
+	var engine = _engine.get_ref()
+	return engine.get_last_administrative_decision() if engine != null else {}
+
+
 func get_region_attractiveness(region_id: String):
 	var engine = _engine.get_ref()
 	return engine.get_region_attractiveness(region_id) if engine != null else null

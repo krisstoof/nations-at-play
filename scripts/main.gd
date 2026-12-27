@@ -34,6 +34,7 @@ const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country
 const AnnualCountryReport = preload("res://scripts/domain/world/annual_country_report.gd")
 const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
 const DevelopmentProgramPanel = preload("res://scripts/ui/development_program_panel.gd")
+const PoliticalAssessmentPanel = preload("res://scripts/ui/political_assessment_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
@@ -77,6 +78,7 @@ var _investment_cancellation_confirmation: InvestmentCancellationConfirmation
 var _investment_dialog: InvestmentDialogScript
 var _region_comparison_panel: RegionComparisonPanelScript
 var _development_program_panel: DevelopmentProgramPanel
+var _political_assessment_panel: PoliticalAssessmentPanel
 var _pending_investment_reports: Array[Dictionary] = []
 var _pending_investment_cancellation_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
@@ -341,6 +343,17 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	$TopBar.development_program_requested.connect(_toggle_development_program_panel)
 	$TopBar.set_development_program(simulation_engine.get_development_program())
 	simulation_engine.development_program_changed.connect(_on_development_program_changed)
+	_political_assessment_panel = PoliticalAssessmentPanel.new()
+	_political_assessment_panel.name = "PoliticalAssessmentPanel"
+	_political_assessment_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	add_child(_political_assessment_panel)
+	_political_assessment_panel.visibility_changed.connect(_queue_investment_notice_layout)
+	_political_assessment_panel.layout_in_viewport(size, _ui_scale_factor())
+	_political_assessment_panel.configure(simulation_engine, data.get_catalog())
+	_political_assessment_panel.cancellation_requested.connect(_request_investment_cancellation)
+	$TopBar.political_assessment_requested.connect(_toggle_political_assessment_panel)
+	$TopBar.set_political_assessment(simulation_engine.get_internal_politics_state())
+	simulation_engine.political_assessment_changed.connect(_on_political_assessment_changed)
 	simulation_engine.regions_changed.connect(func(region_ids: Array[String]) -> void:
 		if not region_ids.is_empty():
 			_region_comparison_panel.queue_reader_refresh())
@@ -673,7 +686,7 @@ func get_map_exclusion_rects(include_management_panel := true) -> Array[Rect2]:
 		if notice_rect.has_area():
 			result.append(notice_rect)
 	for overlay in [_event_journal_panel, _monthly_country_report_panel, _active_investment_panel,
-			_region_comparison_panel, _development_program_panel]:
+			_region_comparison_panel, _development_program_panel, _political_assessment_panel]:
 		if is_instance_valid(overlay) and overlay.is_visible_in_tree():
 			var overlay_rect: Rect2 = to_map_area * overlay.get_global_transform() * Rect2(Vector2.ZERO, overlay.size)
 			if overlay_rect.has_area():
@@ -775,6 +788,8 @@ func _on_main_resized() -> void:
 		_region_comparison_panel.layout_in_viewport(size, ui_scale)
 	if _development_program_panel != null:
 		_development_program_panel.layout_in_viewport(size, ui_scale)
+	if _political_assessment_panel != null:
+		_political_assessment_panel.layout_in_viewport(size, ui_scale)
 	if _investment_dialog != null:
 		_investment_dialog.layout_in_viewport(size, ui_scale)
 
@@ -807,7 +822,7 @@ func _apply_ui_scale() -> void:
 		map_mode_selector, $MapScaleOverlay]
 	for control in [_investment_notice_scroll, _event_journal_panel,
 			_monthly_country_report_panel, _active_investment_panel, _region_comparison_panel,
-			_development_program_panel]:
+			_development_program_panel, _political_assessment_panel]:
 		if control is Control:
 			controls.append(control)
 	for control in controls:
@@ -990,7 +1005,8 @@ func _layout_investment_notices() -> void:
 	var safe_rect := Rect2(left, top, available_width, maxf(0.0, safe_bottom - top))
 	var obstacles: Array[Rect2] = []
 	for control in [status, region_management_panel, _event_journal_panel, _monthly_country_report_panel,
-			_active_investment_panel, _region_comparison_panel, _development_program_panel]:
+			_active_investment_panel, _region_comparison_panel, _development_program_panel,
+			_political_assessment_panel]:
 		if is_instance_valid(control) and control.is_visible_in_tree() and control.size.x > 0.0 and control.size.y > 0.0:
 			obstacles.append(_main_local_rect(control))
 	var notice_rect := _largest_free_notice_rect(safe_rect, obstacles)
@@ -1068,6 +1084,8 @@ func _toggle_active_investment_panel() -> void:
 		_region_comparison_panel.close_panel()
 	if _development_program_panel != null:
 		_development_program_panel.close_panel()
+	if _political_assessment_panel != null:
+		_political_assessment_panel.close_panel()
 	if _event_journal_panel != null:
 		_event_journal_panel.close_panel()
 	if _monthly_country_report_panel != null:
@@ -1107,7 +1125,8 @@ func _open_investment_dialog(region_id: String, preferred_type_id: String = "",
 	if not view_model.is_available or not view_model.can_manage_investment:
 		return false
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
-			_active_investment_panel, _region_comparison_panel, _development_program_panel]:
+			_active_investment_panel, _region_comparison_panel, _development_program_panel,
+			_political_assessment_panel]:
 		if panel != null:
 			panel.close_panel()
 	$TopBar.close_finances()
@@ -1131,6 +1150,8 @@ func _open_region_comparison_panel() -> void:
 		_active_investment_panel.close_panel()
 	if _development_program_panel != null:
 		_development_program_panel.close_panel()
+	if _political_assessment_panel != null:
+		_political_assessment_panel.close_panel()
 	if region_info_controller != null:
 		region_info_controller.close_management_panel()
 	$TopBar.close_finances()
@@ -1144,7 +1165,7 @@ func _toggle_development_program_panel() -> void:
 		_development_program_panel.close_panel()
 		return
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
-			_active_investment_panel, _region_comparison_panel]:
+			_active_investment_panel, _region_comparison_panel, _political_assessment_panel]:
 		if panel != null:
 			panel.close_panel()
 	region_info_controller.close_management_panel()
@@ -1152,9 +1173,30 @@ func _toggle_development_program_panel() -> void:
 	_development_program_panel.open_panel()
 
 
+func _toggle_political_assessment_panel() -> void:
+	if _political_assessment_panel == null:
+		return
+	if _political_assessment_panel.visible:
+		_political_assessment_panel.close_panel()
+		return
+	for panel in [_event_journal_panel, _monthly_country_report_panel,
+			_active_investment_panel, _region_comparison_panel, _development_program_panel,
+			_political_assessment_panel]:
+		if panel != null:
+			panel.close_panel()
+	if region_info_controller != null:
+		region_info_controller.close_management_panel()
+	$TopBar.close_finances()
+	_political_assessment_panel.open_panel()
+
+
 func _on_development_program_changed(program: Dictionary) -> void:
 	$TopBar.set_development_program(program)
 	_mark_campaign_dirty()
+
+
+func _on_political_assessment_changed(assessment: Dictionary) -> void:
+	$TopBar.set_political_assessment(assessment)
 
 
 func _show_region_from_comparison(region_id: String) -> void:
@@ -1185,6 +1227,8 @@ func _toggle_event_journal() -> void:
 		_active_investment_panel.close_panel()
 	if _development_program_panel != null:
 		_development_program_panel.close_panel()
+	if _political_assessment_panel != null:
+		_political_assessment_panel.close_panel()
 	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 		_monthly_country_report_panel.close_panel()
 		region_info_controller.close_management_panel()
@@ -1205,6 +1249,8 @@ func _open_monthly_country_report() -> void:
 		_active_investment_panel.close_panel()
 	if _development_program_panel != null:
 		_development_program_panel.close_panel()
+	if _political_assessment_panel != null:
+		_political_assessment_panel.close_panel()
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
 	var annual_report: Dictionary = simulation_engine.get_reader().get_last_annual_report()
 	if not MonthlyCountryReport.has_monthly_report(report) \
@@ -1717,6 +1763,10 @@ func _input(event: InputEvent) -> void:
 			_development_program_panel.close_panel()
 			get_viewport().set_input_as_handled()
 			return
+		if _political_assessment_panel != null and _political_assessment_panel.visible:
+			_political_assessment_panel.close_panel()
+			get_viewport().set_input_as_handled()
+			return
 		if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 			_monthly_country_report_panel.close_panel()
 			get_viewport().set_input_as_handled()
@@ -1775,4 +1825,7 @@ func _on_game_loaded() -> void:
 	if _development_program_panel != null:
 		$TopBar.set_development_program(simulation_engine.get_development_program())
 		_development_program_panel.refresh()
+	if _political_assessment_panel != null:
+		$TopBar.set_political_assessment(simulation_engine.get_internal_politics_state())
+		_political_assessment_panel.refresh()
 	_sync_monthly_country_report()

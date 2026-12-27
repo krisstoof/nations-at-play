@@ -14,6 +14,7 @@ signal investment_budget_changed(country_id: String, budget: int)
 signal economy_changed(country_id: String)
 signal migration_changed(summary: Dictionary)
 signal development_program_changed(program: Dictionary)
+signal political_assessment_changed(assessment: Dictionary)
 
 const Initializer = preload("res://scripts/simulation/scenario_initializer.gd")
 const Reader = preload("res://scripts/simulation/world_state_reader.gd")
@@ -37,6 +38,10 @@ const MonthlyCountryReport = preload("res://scripts/domain/world/monthly_country
 const AnnualCountryReport = preload("res://scripts/domain/world/annual_country_report.gd")
 const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
 const RegionalProblemSignalMonitor = preload("res://scripts/simulation/regional_problem_signal_monitor.gd")
+const PoliticalAssessment = preload("res://scripts/domain/politics/internal_policy_assessment.gd")
+
+const POLICY_HOUSING_SCALE := "MEDIUM"
+const POLICY_ALTERNATIVE_SCALE := "LARGE"
 
 var _world
 var _reader
@@ -63,6 +68,7 @@ var _month_report_elapsed_days := 0
 var _month_report_data_complete := true
 var _development_program := {}
 var _development_program_sequence := 0
+var _political_assessment_state := {}
 var _economy_config := {}
 var _maintenance_config := {}
 var _migration_config := {}
@@ -157,6 +163,7 @@ func initialize(catalog, config: Dictionary,
 	var opening_regions := _build_annual_region_snapshot(_current_region_states(), _economy_config)
 	_annual_report_state = AnnualCountryReport.create_state(
 		_current_date.substr(0, 4).to_int(), _current_date, _budget, opening_regions)
+	_political_assessment_state = _create_political_assessment_state()
 	_reader = Reader.new(_world, self)
 	return OK
 
@@ -211,6 +218,28 @@ func get_development_program() -> Dictionary:
 	return _development_program.duplicate(true)
 
 
+func get_internal_politics_state() -> Dictionary:
+	var result: Variant = PoliticalAssessment.canonicalize(_political_assessment_state)
+	return result if result is Dictionary else {}
+
+
+func get_administrative_decision_history() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for decision: Dictionary in _political_assessment_state.get("decision_history", []):
+		var normalized: Variant = PoliticalAssessment.canonicalize(decision)
+		if normalized is Dictionary:
+			result.append(normalized)
+	return result
+
+
+func get_last_administrative_decision() -> Dictionary:
+	var history: Array = _political_assessment_state.get("decision_history", [])
+	if history.is_empty() or not history.back() is Dictionary:
+		return {}
+	var result: Variant = PoliticalAssessment.canonicalize(history.back())
+	return result if result is Dictionary else {}
+
+
 func get_region_name(region_id: String) -> String:
 	if _catalog == null:
 		return ""
@@ -224,6 +253,223 @@ func get_start_date() -> String:
 
 func get_current_date() -> String:
 	return _current_date
+
+
+func _create_political_assessment_state() -> Dictionary:
+	if _world == null:
+		return {}
+	var candidates: Array[Dictionary] = []
+	for region_id in _world.get_active_region_ids():
+		var definition = _catalog.get_region(region_id)
+		var state: RegionState = _world.get_region_state(region_id)
+		var demography_state: DemographyState = _demography_states.get(region_id)
+		if definition == null or state == null or demography_state == null \
+				or definition.admin_level != 1 \
+				or state.territorial_control.controller_country_id != _country_id \
+				or state.population == null or not demography_state.housing_capacity_people is int \
+				or demography_state.housing_capacity_people <= 0 or not state.active_order_ids.is_empty():
+			continue
+		candidates.append({"region_id": region_id,
+			"population": state.population.total_population,
+			"housing_capacity": demography_state.housing_capacity_people,
+			"housing_pressure": float(state.population.total_population)
+				/ float(demography_state.housing_capacity_people),
+			"infrastructure_index": state.infrastructure_index})
+	if candidates.size() < 2:
+		return {}
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if not is_equal_approx(a.housing_pressure, b.housing_pressure):
+			return a.housing_pressure > b.housing_pressure
+		return a.region_id < b.region_id)
+	var housing_candidate: Dictionary = candidates[0]
+	var regional_candidates: Array[Dictionary] = []
+	for candidate: Dictionary in candidates:
+		if candidate.region_id != housing_candidate.region_id:
+			regional_candidates.append(candidate)
+	regional_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.infrastructure_index != b.infrastructure_index:
+			return a.infrastructure_index < b.infrastructure_index
+		return a.region_id < b.region_id)
+	var regional_candidate: Dictionary = regional_candidates[0]
+	return PoliticalAssessment.create_state(housing_candidate.region_id,
+		regional_candidate.region_id, _current_date, housing_candidate.population,
+		housing_candidate.housing_capacity, regional_candidate.infrastructure_index)
+
+
+func _find_policy_group(groups: Array, group_id: String) -> Dictionary:
+	for group: Dictionary in groups:
+		if group.get("group_id") == group_id:
+			return group.duplicate(true)
+	return {}
+
+
+func quote_administrative_decision() -> Dictionary:
+	var result := {"available": false, "reason": "decision_unavailable",
+		"decision_id": PoliticalAssessment.DECISION_ID}
+	if _world == null or _political_assessment_state.is_empty():
+		result.reason = "uninitialized"
+		return result
+	var latest := get_last_administrative_decision()
+	if latest.get("status") == "IN_PROGRESS":
+		result.reason = "decision_in_progress"
+		result["current_decision"] = latest
+		return result
+	var housing_region_id: String = str(_political_assessment_state.get("housing_region_id", ""))
+	var regional_region_id: String = str(_political_assessment_state.get("regional_region_id", ""))
+	if housing_region_id.is_empty() or regional_region_id.is_empty():
+		result.reason = "regional_data_unavailable"
+		return result
+	var housing_command := {"type": "start_infrastructure_investment",
+		"region_id": housing_region_id, "investment_type_id": "HOUSING",
+		"scale": POLICY_HOUSING_SCALE}
+	var alternative_command := {"type": "start_infrastructure_investment",
+		"region_id": regional_region_id, "investment_type_id": "TRANSPORT",
+		"scale": POLICY_ALTERNATIVE_SCALE}
+	var housing_quote := quote_infrastructure_investment(housing_command)
+	var alternative_quote := quote_infrastructure_investment(alternative_command)
+	if not housing_quote.get("available", false):
+		result.reason = str(housing_quote.get("reason", "housing_project_unavailable"))
+		return result
+	if not alternative_quote.get("available", false):
+		result.reason = "alternative_unavailable:" + str(alternative_quote.get("reason", ""))
+		result["housing_quote"] = housing_quote
+		result["alternative_quote"] = alternative_quote
+		return result
+	var housing_state: RegionState = _world.get_region_state(housing_region_id)
+	var regional_state: RegionState = _world.get_region_state(regional_region_id)
+	if housing_state == null or regional_state == null \
+			or housing_state.population == null \
+			or not _demography_states[housing_region_id].housing_capacity_people is int:
+		result.reason = "regional_data_unavailable"
+		return result
+	var housing_definition = _catalog.get_region(housing_region_id)
+	var regional_definition = _catalog.get_region(regional_region_id)
+	var would_delay_alternative: bool = _budget - int(housing_quote.cost_pln) \
+		< int(alternative_quote.cost_pln)
+	var current_groups: Array = _political_assessment_state.get("groups", []).duplicate(true)
+	var housing_group := _find_policy_group(current_groups, PoliticalAssessment.HOUSING_GROUP_ID)
+	var regional_group := _find_policy_group(current_groups, PoliticalAssessment.REGIONAL_GROUP_ID)
+	var housing_after_score := PoliticalAssessment.satisfaction_for_housing(
+		housing_state.population.total_population, int(housing_quote.predicted_housing_capacity_people))
+	var regional_after_score := PoliticalAssessment.satisfaction_for_infrastructure(
+		int(alternative_quote.predicted_index))
+	var would_delay_housing: bool = _budget - int(alternative_quote.cost_pln) \
+		< int(housing_quote.cost_pln)
+	var current_housing_support := float(housing_group.get("support", 50.0))
+	var current_regional_support := float(regional_group.get("support", 50.0))
+	var housing_support_baseline := clampf(PoliticalAssessment.BASE_APPROVAL \
+		+ (float(housing_group.get("satisfaction", 50.0)) - 50.0) * 0.1, 0.0, 100.0)
+	var regional_support_baseline := clampf(PoliticalAssessment.BASE_APPROVAL \
+		+ (float(regional_group.get("satisfaction", 50.0)) - 50.0) * 0.1, 0.0, 100.0)
+	var housing_support_after_a_target := clampf(housing_support_baseline + 6.0, 0.0, 100.0)
+	var regional_support_after_a_target := clampf(regional_support_baseline \
+		+ (-6.0 if would_delay_alternative else 0.0), 0.0, 100.0)
+	var housing_support_after_b_target := clampf(housing_support_baseline \
+		+ (-6.0 if would_delay_housing else 0.0), 0.0, 100.0)
+	var regional_support_after_b_target := clampf(regional_support_baseline + 6.0, 0.0, 100.0)
+	var housing_support_change_a := housing_support_after_a_target - current_housing_support
+	var regional_support_change_a := regional_support_after_a_target - current_regional_support
+	var housing_support_change_b := housing_support_after_b_target - current_housing_support
+	var regional_support_change_b := regional_support_after_b_target - current_regional_support
+	var housing_support_after_a := clampf(current_housing_support + housing_support_change_a, 0.0, 100.0)
+	var regional_support_after_a := clampf(current_regional_support + regional_support_change_a, 0.0, 100.0)
+	var housing_support_after_b := clampf(current_housing_support + housing_support_change_b, 0.0, 100.0)
+	var regional_support_after_b := clampf(current_regional_support + regional_support_change_b, 0.0, 100.0)
+	var current_metrics: Dictionary = _political_assessment_state.get("metrics", {}).duplicate(true)
+	var current_trust: float = float(current_metrics.get("trust", {}).get("score", 50.0))
+	var housing_result := housing_quote.duplicate(true)
+	housing_result["region_name"] = str(housing_definition.name) if housing_definition != null else housing_region_id
+	var alternative_result := alternative_quote.duplicate(true)
+	alternative_result["region_name"] = str(regional_definition.name) if regional_definition != null else regional_region_id
+	var option_a_forecast := _build_policy_option_forecast("A",
+		str(housing_quote.get("end_date", "")), housing_group, regional_group,
+		housing_after_score, float(regional_group.get("satisfaction", 0.0)), housing_support_change_a,
+		regional_support_change_a, current_trust,
+		absf(housing_support_after_a - regional_support_after_a) >= PoliticalAssessment.TENSION_GAP_THRESHOLD,
+		would_delay_alternative)
+	var option_b_forecast := _build_policy_option_forecast("B",
+		str(alternative_quote.get("end_date", "")), housing_group, regional_group,
+		float(housing_group.get("satisfaction", 0.0)), regional_after_score,
+		housing_support_change_b, regional_support_change_b, current_trust,
+		absf(housing_support_after_b - regional_support_after_b) >= PoliticalAssessment.TENSION_GAP_THRESHOLD,
+		would_delay_housing)
+	result.merge({
+		"available": true,
+		"reason": "",
+		"date": _current_date,
+		"author": "player",
+		"housing_region_id": housing_region_id,
+		"housing_region_name": housing_result.region_name,
+		"housing_quote": housing_result,
+		"alternative_region_id": regional_region_id,
+		"alternative_region_name": alternative_result.region_name,
+		"alternative_quote": alternative_result,
+		"current": {"groups": current_groups, "metrics": current_metrics},
+		"forecast": {
+			"option_a": option_a_forecast,
+			"option_b": option_b_forecast,
+			"alternative_delayed_by_choice": would_delay_alternative,
+			"source": "existing_infrastructure_investment_command"
+		}}, true)
+	return result
+
+
+func _build_policy_option_forecast(option_id: String, completion_date: String,
+		housing_group: Dictionary, regional_group: Dictionary,
+		housing_satisfaction_after: float, regional_satisfaction_after: float,
+		housing_support_change: float, regional_support_change: float,
+		current_trust: float, tension_after_seven_days: bool,
+		alternative_delayed_by_choice: bool) -> Dictionary:
+	var housing_support_after: float = clampf(
+		float(housing_group.get("support", 50.0)) + housing_support_change, 0.0, 100.0)
+	var regional_support_after: float = clampf(
+		float(regional_group.get("support", 50.0)) + regional_support_change, 0.0, 100.0)
+	var projected_tension_days := int(_political_assessment_state.get("tension_days", 0))
+	if tension_after_seven_days:
+		projected_tension_days += 7
+	else:
+		projected_tension_days = maxi(0, projected_tension_days - 7)
+	var forecast_stability := maxf(0.0, PoliticalAssessment.BASE_STABILITY \
+		- floori(float(projected_tension_days) / PoliticalAssessment.TENSION_DAYS_PER_STEP) \
+		* PoliticalAssessment.TENSION_STABILITY_LOSS)
+	var housing_reason := "Warunki mieszkaniowe pozostają bez zmian."
+	if option_id == "A":
+		housing_reason = "Projekt A zwiększy pojemność o 2 000 miejsc."
+	elif alternative_delayed_by_choice:
+		housing_reason = "Koszt projektu B czasowo blokuje dostępny projekt A."
+	var regional_reason := "Warunki infrastrukturalne pozostają bez zmian."
+	if option_id == "B":
+		regional_reason = "Projekt B zwiększy indeks infrastruktury o 10 pkt."
+	elif alternative_delayed_by_choice:
+		regional_reason = "Koszt projektu A czasowo blokuje dostępny projekt B."
+	var housing_forecast_support := clampf(
+		float(housing_group.get("support", 50.0)) + housing_support_change, 0.0, 100.0)
+	var regional_forecast_support := clampf(
+		float(regional_group.get("support", 50.0)) + regional_support_change, 0.0, 100.0)
+	return {
+		"selected_option": option_id,
+		"completion_date": completion_date,
+		"group_support_changes": {
+			PoliticalAssessment.HOUSING_GROUP_ID: housing_support_change,
+			PoliticalAssessment.REGIONAL_GROUP_ID: regional_support_change},
+		"approval_after_decision": (housing_support_after + regional_support_after) / 2.0,
+		"trust_after_completion": minf(100.0, current_trust + 5.0),
+		"stability_after_seven_tension_days": forecast_stability,
+		"alternative_delayed_by_choice": alternative_delayed_by_choice,
+		"groups": [
+			{"group_id": PoliticalAssessment.HOUSING_GROUP_ID,
+				"current_satisfaction": housing_group.get("satisfaction", 0.0),
+				"after_satisfaction": housing_satisfaction_after,
+				"support_change": housing_support_change,
+				"forecast_support": housing_forecast_support,
+				"reason": housing_reason},
+			{"group_id": PoliticalAssessment.REGIONAL_GROUP_ID,
+				"current_satisfaction": regional_group.get("satisfaction", 0.0),
+				"after_satisfaction": regional_satisfaction_after,
+				"support_change": regional_support_change,
+				"forecast_support": regional_forecast_support,
+				"reason": regional_reason}]
+	}
 
 
 func get_last_month_summary() -> Dictionary:
@@ -348,6 +594,7 @@ func export_save_state() -> Dictionary:
 		"active_regional_problem_signals": _active_regional_problem_signals.duplicate(true),
 		"development_program": _development_program.duplicate(true),
 		"development_program_sequence": _development_program_sequence,
+		"political_assessment_state": PoliticalAssessment.canonicalize(_political_assessment_state),
 		"regions": regions,
 		"investment_completion_reports": get_investment_completion_reports(),
 		"investment_cancellation_reports": get_investment_cancellation_reports()}
@@ -386,6 +633,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	var last_summary: Dictionary = snapshot.last_month_summary
 	var saved_program: Variant = snapshot.get("development_program", {})
 	var saved_program_sequence: Variant = snapshot.get("development_program_sequence", 0)
+	var saved_political_assessment: Variant = snapshot.get("political_assessment_state", {})
 	if scenario_id != _scenario_id or country_id != _country_id \
 			or not DomainDate.is_valid(start_date) or not DomainDate.is_valid(current_date) \
 			or current_date < start_date or step < 0 or period_days < 0 \
@@ -394,6 +642,11 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	var ids: Array[String] = _world.get_active_region_ids()
 	if not saved_program is Dictionary or not saved_program_sequence is int \
 			or not DevelopmentProgram.is_valid(saved_program, ids, current_date, saved_program_sequence):
+		return ERR_INVALID_DATA
+	if not saved_political_assessment is Dictionary:
+		return ERR_INVALID_DATA
+	if not saved_political_assessment.is_empty() \
+			and not PoliticalAssessment.is_valid(saved_political_assessment, ids, current_date):
 		return ERR_INVALID_DATA
 	var region_rows: Variant = snapshot.get("regions")
 	var order_rows: Variant = snapshot.get("orders")
@@ -717,6 +970,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_next_order_id = next_id
 	_development_program = saved_program.duplicate(true)
 	_development_program_sequence = saved_program_sequence
+	_political_assessment_state = PoliticalAssessment.canonicalize(saved_political_assessment)
 	_month_finances = normalized_finances
 	_last_month_finances = normalized_last_finances
 	if not _last_month_finances.is_empty():
@@ -743,7 +997,10 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			_last_country_migration["flows"] = migration_summary.flows.duplicate(true)
 			migration_summary.country["flows"] = migration_summary.flows.duplicate(true)
 	_demography_states = candidate_demography
+	if _political_assessment_state.is_empty():
+		_political_assessment_state = _create_political_assessment_state()
 	_annual_report_state = candidate_annual_report_state
+	_refresh_political_assessment(false)
 	return OK
 
 
@@ -1930,6 +2187,230 @@ func quote_development_program_cancellation(command: Dictionary) -> Dictionary:
 	return result
 
 
+func _find_policy_completion_report(order_id: String) -> InvestmentReport:
+	if order_id.is_empty():
+		return null
+	for report: InvestmentReport in _investment_completion_reports:
+		if report.order_id == order_id:
+			return report
+	return null
+
+
+func _find_policy_cancellation_report(order_id: String) -> InvestmentCancellationReport:
+	if order_id.is_empty():
+		return null
+	for report: InvestmentCancellationReport in _investment_cancellation_reports:
+		if report.order_id == order_id:
+			return report
+	return null
+
+
+func _policy_alternative_delay_is_causal(decision: Dictionary) -> bool:
+	var saved_causality: Variant = decision.get("alternative_delay_caused_by_decision")
+	if saved_causality is bool:
+		return saved_causality
+	var budget_before: Variant = decision.get("budget_before_pln", -1)
+	var selected_cost: Variant = decision.get("cost_pln", -1)
+	var alternative_cost: Variant = decision.get("alternative_cost_pln", -1)
+	return budget_before is int and selected_cost is int and alternative_cost is int \
+			and budget_before >= selected_cost and budget_before >= alternative_cost \
+			and budget_before - selected_cost < alternative_cost
+
+
+func _refresh_policy_primary_project(decision: Dictionary) -> void:
+	if decision.get("status") != "IN_PROGRESS":
+		return
+	var order_id: String = str(decision.get("investment_order_id", ""))
+	var completion_report := _find_policy_completion_report(order_id)
+	if completion_report != null:
+		decision.status = "COMPLETED"
+		decision.result_date = completion_report.completion_date
+		decision.actual_refund_pln = 0
+		decision.net_cost_pln = completion_report.cost_pln
+		return
+	var cancellation_report := _find_policy_cancellation_report(order_id)
+	if cancellation_report != null:
+		decision.status = "CANCELLED"
+		decision.result_date = cancellation_report.cancellation_date
+		decision.actual_refund_pln = cancellation_report.refund_pln
+		decision.net_cost_pln = cancellation_report.net_cost_pln
+
+
+func _refresh_policy_alternative_project(decision: Dictionary,
+		count_simulation_day: bool) -> void:
+	var previous_status: String = str(decision.get("alternative_status", "AVAILABLE"))
+	if previous_status in ["COMPLETED", "CANCELLED"]:
+		return
+	var alternative_region_id: String = str(decision.get("alternative_region_id", ""))
+	var alternative_order_id: String = str(decision.get("alternative_order_id", ""))
+	var alternative_order: Dictionary = _orders.get(alternative_region_id, {})
+	var active_order_matches: bool = not alternative_order.is_empty() \
+		and alternative_order.get("investment_type_id") == decision.get("alternative_type_id") \
+		and alternative_order.get("investment_scale") == decision.get("alternative_scale")
+	if previous_status == "IN_PROGRESS":
+		if active_order_matches and (alternative_order_id.is_empty() \
+				or alternative_order.get("order_id") == alternative_order_id):
+			decision.alternative_order_id = str(alternative_order.get("order_id", ""))
+			decision.alternative_start_date = str(alternative_order.get("start_date", _current_date))
+			decision.alternative_expected_completion_date = str(alternative_order.get("end_date", ""))
+			return
+		var completion_report := _find_policy_completion_report(alternative_order_id)
+		if completion_report != null:
+			decision.alternative_status = "COMPLETED"
+			decision.alternative_result_date = completion_report.completion_date
+			decision.alternative_actual_refund_pln = 0
+			decision.alternative_net_cost_pln = completion_report.cost_pln
+			decision.alternative_unavailable_reason = ""
+			return
+		var cancellation_report := _find_policy_cancellation_report(alternative_order_id)
+		if cancellation_report != null:
+			decision.alternative_status = "CANCELLED"
+			decision.alternative_result_date = cancellation_report.cancellation_date
+			decision.alternative_actual_refund_pln = cancellation_report.refund_pln
+			decision.alternative_net_cost_pln = cancellation_report.net_cost_pln
+			decision.alternative_unavailable_reason = ""
+		return
+	if active_order_matches:
+		var alternative_start_date: String = str(alternative_order.get("start_date", _current_date))
+		if previous_status == "DELAYED_BUDGET" \
+				and _policy_alternative_delay_is_causal(decision) \
+				and not bool(decision.get("alternative_delay_closed", false)):
+			decision.alternative_available_again_date = alternative_start_date
+			decision.alternative_delay_closed = true
+		decision.alternative_status = "IN_PROGRESS"
+		decision.alternative_order_id = str(alternative_order.get("order_id", ""))
+		decision.alternative_start_date = alternative_start_date
+		decision.alternative_expected_completion_date = str(
+			alternative_order.get("end_date", decision.get("alternative_expected_completion_date", "")))
+		decision.alternative_unavailable_reason = ""
+		return
+	var alternative_command := {"type": "start_infrastructure_investment",
+		"region_id": alternative_region_id,
+		"investment_type_id": str(decision.get("alternative_type_id", "")),
+		"scale": str(decision.get("alternative_scale", ""))}
+	var alternative_quote := quote_infrastructure_investment(alternative_command)
+	var delay_is_open_and_causal: bool = _policy_alternative_delay_is_causal(decision) \
+		and not bool(decision.get("alternative_delay_closed", false))
+	if alternative_quote.get("available", false):
+		if previous_status == "DELAYED_BUDGET" and delay_is_open_and_causal:
+			decision.alternative_available_again_date = _current_date
+			decision.alternative_delay_closed = true
+		decision.alternative_status = "AVAILABLE"
+		decision.alternative_unavailable_reason = ""
+	elif alternative_quote.get("reason") == "insufficient_funds":
+		if delay_is_open_and_causal:
+			if previous_status == "DELAYED_BUDGET":
+				if count_simulation_day:
+					decision.alternative_delay_days = int(decision.get("alternative_delay_days", 0)) + 1
+			else:
+				decision.alternative_delay_started_date = _current_date
+			decision.alternative_status = "DELAYED_BUDGET"
+			decision.alternative_unavailable_reason = ""
+		else:
+			decision.alternative_status = "UNAVAILABLE"
+			decision.alternative_unavailable_reason = "insufficient_funds_unrelated"
+	else:
+		if previous_status == "DELAYED_BUDGET" and delay_is_open_and_causal:
+			decision.alternative_delay_closed = true
+		decision.alternative_status = "UNAVAILABLE"
+		decision.alternative_unavailable_reason = str(alternative_quote.get("reason", ""))
+
+
+func _refresh_political_assessment(count_simulation_day: bool) -> void:
+	if _world == null:
+		return
+	if _political_assessment_state.is_empty():
+		_political_assessment_state = _create_political_assessment_state()
+		if _political_assessment_state.is_empty():
+			return
+	var latest := get_last_administrative_decision()
+	if not latest.is_empty():
+		var previous := latest.duplicate(true)
+		if not latest.has("alternative_delay_caused_by_decision"):
+			latest.alternative_delay_caused_by_decision = _policy_alternative_delay_is_causal(latest)
+		if not latest.has("alternative_delay_closed"):
+			latest.alternative_delay_closed = not str(latest.get(
+				"alternative_available_again_date", "")).is_empty()
+		for key in ["alternative_result_date", "alternative_unavailable_reason"]:
+			if not latest.has(key):
+				latest[key] = ""
+		for key in ["alternative_actual_refund_pln", "alternative_net_cost_pln"]:
+			if not latest.has(key):
+				latest[key] = 0
+		_refresh_policy_primary_project(latest)
+		_refresh_policy_alternative_project(latest, count_simulation_day)
+		if latest != previous:
+			_political_assessment_state = PoliticalAssessment.replace_decision(
+				_political_assessment_state, str(latest.decision_id), latest)
+	var housing_region_id: String = str(_political_assessment_state.get("housing_region_id", ""))
+	var regional_region_id: String = str(_political_assessment_state.get("regional_region_id", ""))
+	var housing_state: RegionState = _world.get_region_state(housing_region_id)
+	var regional_state: RegionState = _world.get_region_state(regional_region_id)
+	if housing_state == null or regional_state == null or housing_state.population == null:
+		return
+	var demography_state: DemographyState = _demography_states.get(housing_region_id)
+	if demography_state == null or not demography_state.housing_capacity_people is int:
+		return
+	var alternative_status := str(get_last_administrative_decision().get("alternative_status", "AVAILABLE"))
+	var updated_state := PoliticalAssessment.update(_political_assessment_state, _current_date,
+		housing_state.population.total_population, demography_state.housing_capacity_people,
+		regional_state.infrastructure_index, alternative_status, count_simulation_day)
+	if updated_state.is_empty():
+		return
+	_political_assessment_state = updated_state
+	political_assessment_changed.emit(get_internal_politics_state())
+
+
+func _execute_investment_start(command: Dictionary, result: Dictionary,
+		policy_record: Dictionary = {}) -> Dictionary:
+	var quote := quote_infrastructure_investment(command)
+	if not quote.available:
+		result.error = ERR_INVALID_PARAMETER
+		result["reason"] = quote.reason
+		return result
+	var id: String = command.region_id
+	var state: RegionState = _world.get_region_state(id)
+	var order_id := "investment-%08d" % _next_order_id
+	if not policy_record.is_empty() \
+			and policy_record.get("investment_order_id") != order_id:
+		result.error = ERR_INVALID_DATA
+		return result
+	var order := InvestmentOrder.create(order_id, id, _country_id,
+		quote.investment_type_id, command.scale, quote, _current_date, _step_index)
+	var next_expenses := _checked_add(_month_finances.investment_expenses_pln, quote.cost_pln)
+	var next_net := _checked_add(_month_finances.net_change_pln, -quote.cost_pln)
+	if not next_expenses.success or not next_net.success:
+		result.error = ERR_INVALID_DATA
+		return result
+	var order_ids: Array[String] = state.active_order_ids
+	order_ids.append(order_id)
+	var replacement := RegionState.new(id, state.territorial_control,
+		state.infrastructure_index, state.population, order_ids, state.employment_bonus_bps)
+	if _world.replace_region_state(replacement) != OK:
+		result.error = ERR_INVALID_DATA
+		return result
+	_budget -= quote.cost_pln
+	_month_finances.investment_expenses_pln = next_expenses.value
+	_month_finances.net_change_pln = next_net.value
+	_month_finances.closing_balance_pln = _budget
+	_orders[id] = order
+	_next_order_id += 1
+	if not policy_record.is_empty():
+		_political_assessment_state = PoliticalAssessment.append_decision(
+			_political_assessment_state, policy_record)
+	_refresh_political_assessment(false)
+	result.success = true
+	result.changed_region_ids.append(id)
+	result["order"] = order.duplicate(true)
+	result["investment_quote"] = quote.duplicate(true)
+	if not policy_record.is_empty():
+		result["decision"] = get_last_administrative_decision()
+	investment_budget_changed.emit(_country_id, _budget)
+	investment_started.emit(order.duplicate(true))
+	regions_changed.emit(result.changed_region_ids.duplicate())
+	return result
+
+
 func execute_command(command: Dictionary) -> Dictionary:
 	var changed_region_ids: Array[String] = []
 	var result := {"success": false, "error": OK, "step_index": _step_index,
@@ -1974,42 +2455,83 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result["program"] = _development_program.duplicate(true)
 		development_program_changed.emit(_development_program.duplicate(true))
 		return result
-	if command_type is String and command_type == "start_infrastructure_investment":
-		var quote := quote_infrastructure_investment(command)
-		if not quote.available:
+	if command_type is String and command_type == "commit_administrative_decision":
+		if command.size() != 3 or not command.get("decision_id") is String \
+				or command.decision_id != PoliticalAssessment.DECISION_ID \
+				or not command.get("option_id") is String or command.option_id not in ["A", "B"]:
 			result.error = ERR_INVALID_PARAMETER
-			result["reason"] = quote.reason
+			result["reason"] = "invalid_decision"
 			return result
-		var id: String = command.region_id
-		var state = _world.get_region_state(id)
-		var order_id := "investment-%08d" % _next_order_id
-		var order := InvestmentOrder.create(order_id, id, _country_id,
-			quote.investment_type_id, command.scale, quote, _current_date, _step_index)
-		var next_expenses := _checked_add(_month_finances.investment_expenses_pln, quote.cost_pln)
-		var next_net := _checked_add(_month_finances.net_change_pln, -quote.cost_pln)
-		if not next_expenses.success or not next_net.success:
+		var decision_quote := quote_administrative_decision()
+		if not decision_quote.get("available", false):
+			result.error = ERR_INVALID_PARAMETER
+			result["reason"] = decision_quote.get("reason", "decision_unavailable")
+			return result
+		var sequence: int = int(_political_assessment_state.get("decision_sequence", 0)) + 1
+		if sequence > 99999999:
 			result.error = ERR_INVALID_DATA
+			result["reason"] = "decision_id_limit"
 			return result
-		var order_ids: Array[String] = state.active_order_ids
-		order_ids.append(order_id)
-		var replacement = RegionState.new(id, state.territorial_control,
-			state.infrastructure_index, state.population, order_ids, state.employment_bonus_bps)
-		if _world.replace_region_state(replacement) != OK:
-			result.error = ERR_INVALID_DATA
-			return result
-		_budget -= quote.cost_pln
-		_month_finances.investment_expenses_pln = next_expenses.value
-		_month_finances.net_change_pln = next_net.value
-		_month_finances.closing_balance_pln = _budget
-		_orders[id] = order
-		_next_order_id += 1
-		result.success = true
-		result.changed_region_ids.append(id)
-		result["order"] = order.duplicate(true)
-		investment_budget_changed.emit(_country_id, _budget)
-		investment_started.emit(order.duplicate(true))
-		regions_changed.emit(result.changed_region_ids.duplicate())
-		return result
+		var option_id: String = command.option_id
+		var selected_quote: Dictionary = decision_quote.housing_quote \
+			if option_id == "A" else decision_quote.alternative_quote
+		var alternative_quote: Dictionary = decision_quote.alternative_quote \
+			if option_id == "A" else decision_quote.housing_quote
+		var selected_region_id: String = str(decision_quote.housing_region_id) \
+			if option_id == "A" else str(decision_quote.alternative_region_id)
+		var alternative_region_id: String = str(decision_quote.alternative_region_id) \
+			if option_id == "A" else str(decision_quote.housing_region_id)
+		var selected_type_id := "HOUSING" if option_id == "A" else "TRANSPORT"
+		var selected_scale_id := POLICY_HOUSING_SCALE if option_id == "A" else POLICY_ALTERNATIVE_SCALE
+		var alternative_type_id := "TRANSPORT" if option_id == "A" else "HOUSING"
+		var alternative_scale_id := POLICY_ALTERNATIVE_SCALE \
+			if option_id == "A" else POLICY_HOUSING_SCALE
+		var alternative_blocked_by_decision: bool = _budget >= int(alternative_quote.cost_pln) \
+			and _budget - int(selected_quote.cost_pln) < int(alternative_quote.cost_pln)
+		var option_forecast: Dictionary = decision_quote.forecast.option_a \
+			if option_id == "A" else decision_quote.forecast.option_b
+		var policy_record := {
+			"decision_id": "political-decision-%08d" % sequence,
+			"choice_id": PoliticalAssessment.DECISION_ID,
+			"selected_option": option_id,
+			"date": _current_date,
+			"author": "player",
+			"region_id": selected_region_id,
+			"investment_order_id": "investment-%08d" % _next_order_id,
+			"investment_type_id": selected_type_id,
+			"investment_scale": selected_scale_id,
+			"cost_pln": int(selected_quote.cost_pln),
+			"expected_completion_date": str(selected_quote.end_date),
+			"status": "IN_PROGRESS",
+			"source": "infrastructure_investment",
+			"alternative_region_id": alternative_region_id,
+			"alternative_type_id": alternative_type_id,
+			"alternative_scale": alternative_scale_id,
+			"alternative_cost_pln": int(alternative_quote.cost_pln),
+			"alternative_status": "DELAYED_BUDGET" if alternative_blocked_by_decision else "AVAILABLE",
+			"alternative_delay_days": 0,
+			"alternative_delay_started_date": _current_date if alternative_blocked_by_decision else "",
+			"alternative_available_again_date": "",
+			"alternative_delay_caused_by_decision": alternative_blocked_by_decision,
+			"alternative_delay_closed": false,
+			"alternative_order_id": "",
+			"alternative_start_date": "",
+			"alternative_expected_completion_date": str(alternative_quote.end_date),
+			"alternative_result_date": "",
+			"alternative_unavailable_reason": "",
+			"alternative_actual_refund_pln": 0,
+			"alternative_net_cost_pln": 0,
+			"actual_refund_pln": 0,
+			"result_date": "",
+			"forecast": option_forecast.duplicate(true),
+			"budget_before_pln": _budget,
+		}
+		var investment_command := {"type": "start_infrastructure_investment",
+			"region_id": selected_region_id,
+			"investment_type_id": selected_type_id, "scale": selected_scale_id}
+		return _execute_investment_start(investment_command, result, policy_record)
+	if command_type is String and command_type == "start_infrastructure_investment":
+		return _execute_investment_start(command, result)
 	if command_type is String and command_type == "cancel_infrastructure_investment":
 		var quote := quote_investment_cancellation(command)
 		if not quote.available:
@@ -2054,6 +2576,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 		_month_finances.net_change_pln = next_net.value
 		_month_finances.closing_balance_pln = _budget
 		_investment_cancellation_reports.append(report)
+		_refresh_political_assessment(false)
 		result.success = true
 		result["cancellation_report"] = report.to_dictionary()
 		result.changed_region_ids.append(region_id)
@@ -2496,6 +3019,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 			annual_report_closed.emit(annual_close.report.duplicate(true))
 		else:
 			_annual_report_state["accumulator"] = candidate_annual_accumulator
+	_refresh_political_assessment(true)
 	for order in progressed:
 		investment_progressed.emit(order)
 	for order in completed:
