@@ -19,18 +19,20 @@ const PROJECT_TYPE_NAMES := {
 	"HOUSING": "Mieszkalnictwo",
 }
 const SCALE_NAMES := {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}
+const MODE_AUTOMATIC := ViewModel.MODE_AUTOMATIC
+const MODE_ADVANCED := ViewModel.MODE_ADVANCED
 const STATUS_GREEN := Color(0.36, 0.88, 0.58)
 const STATUS_YELLOW := Color(0.96, 0.77, 0.32)
 const STATUS_RED := Color(0.96, 0.38, 0.34)
 const STATUS_BLUE := Color(0.43, 0.67, 1.0)
 
 const COLUMN_WIDTHS := {
-	"region_name": 170.0,
-	"population_people": 90.0,
-	"infrastructure_index": 90.0,
-	"effect": 240.0,
-	"quote": 150.0,
-	"actions": 230.0,
+	"region_name": 150.0,
+	"population_people": 145.0,
+	"infrastructure_index": 80.0,
+	"effect": 230.0,
+	"quote": 122.0,
+	"actions": 204.0,
 }
 
 var _reader
@@ -48,12 +50,14 @@ var _ascending := false
 var _advisor_priority := ViewModel.PRIORITY_PRODUCTION
 var _advisor_scale := ViewModel.DEFAULT_SCALE
 var _advisor_project_type_id := InvestmentConfig.DEFAULT_PROJECT_TYPE_ID
+var _advisor_mode := MODE_AUTOMATIC
 var _refresh_queued := false
 var _data_dirty := true
 var _refresh_count := 0
 var _program_context_signature := ""
 var _last_budget_affordable := false
 var _budget_state_initialized := false
+var _last_budget_observed := -1
 var _content := VBoxContainer.new()
 var _comparison_scroll: ScrollContainer
 var _table := VBoxContainer.new()
@@ -62,6 +66,8 @@ var _period_label := Label.new()
 var _priority_option := OptionButton.new()
 var _project_type_option := OptionButton.new()
 var _scale_option := OptionButton.new()
+var _mode_option := OptionButton.new()
+var _advanced_controls: HBoxContainer
 var _program_context := Label.new()
 var _advisor_summary := Label.new()
 var _recommendation_title := Label.new()
@@ -88,11 +94,28 @@ func _ready() -> void:
 	heading.add_child(close_button)
 	column.add_child(heading)
 	var explanation := Label.new()
-	explanation.text = "Wybierz wspólny cel, typ i skalę. Porównanie korzysta z bieżących wycen silnika."
+	explanation.text = "Doradca automatycznie sprawdza typ i skalę projektu w każdym województwie."
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	explanation.theme_type_variation = &"Secondary"
 	column.add_child(explanation)
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 8)
+	var mode_label := Label.new()
+	mode_label.text = "Tryb doradcy"
+	mode_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	mode_row.add_child(mode_label)
+	_mode_option.name = "AdvisorMode"
+	_mode_option.custom_minimum_size.x = 280
+	_mode_option.add_item("Automatyczny doradca", 0)
+	_mode_option.set_item_metadata(0, MODE_AUTOMATIC)
+	_mode_option.add_item("Porównanie ręczne (zaawansowane)", 1)
+	_mode_option.set_item_metadata(1, MODE_ADVANCED)
+	_mode_option.item_selected.connect(_on_mode_selected)
+	mode_row.add_child(_mode_option)
+	column.add_child(mode_row)
 	var advisor_controls := HBoxContainer.new()
+	advisor_controls.name = "AdvancedAdvisorControls"
+	_advanced_controls = advisor_controls
 	advisor_controls.add_theme_constant_override("separation", 8)
 	var priority_label := Label.new()
 	priority_label.text = "Cel doradcy"
@@ -133,9 +156,11 @@ func _ready() -> void:
 	_scale_option.item_selected.connect(_on_scale_selected)
 	advisor_controls.add_child(_scale_option)
 	column.add_child(advisor_controls)
+	_advanced_controls.hide()
 	_program_context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_program_context.theme_type_variation = &"Secondary"
 	_program_context.name = "AdvisorProgramContext"
+	_program_context.hide()
 	column.add_child(_program_context)
 	_advisor_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_advisor_summary.name = "AdvisorSummary"
@@ -276,17 +301,24 @@ func on_date_changed(current_date: String) -> void:
 
 
 func _rebuild_rows_from_reader() -> void:
-	var next_rows := ViewModel.build_rows(
-		_reader, _catalog, _country_id, _advisor_priority, _advisor_scale,
-		_advisor_project_type_id)
-	var next_program_context := ViewModel.program_context_text(
-		_reader, _catalog, next_rows, _advisor_scale, _advisor_project_type_id)
+	var next_rows: Array[Dictionary] = []
+	if _advisor_mode == MODE_AUTOMATIC:
+		next_rows = ViewModel.build_auto_rows(_reader, _catalog, _country_id)
+	else:
+		next_rows = ViewModel.build_rows(
+			_reader, _catalog, _country_id, _advisor_priority, _advisor_scale,
+			_advisor_project_type_id)
+	var next_program_context := ""
+	if _advisor_mode == MODE_ADVANCED:
+		next_program_context = ViewModel.program_context_text(
+			_reader, _catalog, next_rows, _advisor_scale, _advisor_project_type_id)
 	var program: Dictionary = _reader.get_development_program() \
 		if _reader != null and _reader.has_method("get_development_program") else {}
 	_program_context_signature = ViewModel.program_context_signature(program)
 	var rows_changed := next_rows != _rows or next_program_context != _program_context.text
 	_rows = next_rows
 	_program_context.text = next_program_context
+	_program_context.visible = _advisor_mode == MODE_ADVANCED
 	_period_label.text = _period_text()
 	_update_advisor_summary()
 	_data_dirty = false
@@ -312,7 +344,7 @@ func layout_in_viewport(viewport_size: Vector2, ui_scale: float = 1.0) -> void:
 	var available_width := maxf(0.0, viewport_size.x - margin * 2.0)
 	var available_height := maxf(0.0, safe_bottom - safe_top)
 	var actual_width := minf(1600.0 * factor, available_width)
-	var actual_height := minf(820.0 * factor, available_height)
+	var actual_height := available_height
 	position = Vector2((viewport_size.x - actual_width) * 0.5, safe_top)
 	var panel_size := Vector2(actual_width / factor, actual_height / factor)
 	custom_minimum_size = Vector2(minf(1120.0, panel_size.x), minf(480.0, panel_size.y))
@@ -359,6 +391,14 @@ func get_priority_option() -> OptionButton:
 	return _priority_option
 
 
+func get_mode_option() -> OptionButton:
+	return _mode_option
+
+
+func get_advisor_mode() -> String:
+	return _advisor_mode
+
+
 func get_scale_option() -> OptionButton:
 	return _scale_option
 
@@ -394,6 +434,12 @@ func get_recommendation_button() -> Button:
 func on_investment_budget_changed(country_id: String, budget: int) -> void:
 	if country_id != _country_id:
 		return
+	if _advisor_mode == MODE_AUTOMATIC:
+		if _last_budget_observed == budget:
+			return
+		_last_budget_observed = budget
+		queue_reader_refresh()
+		return
 	var scale_data: Dictionary = InvestmentConfig.get_scale(_advisor_scale)
 	if scale_data.is_empty():
 		return
@@ -427,6 +473,8 @@ func _update_budget_affordability() -> void:
 	if _reader == null or not _reader.has_method("get_investment_budget"):
 		return
 	var budget: Variant = _reader.get_investment_budget(_country_id)
+	if budget is int:
+		_last_budget_observed = budget
 	var scale_data: Dictionary = InvestmentConfig.get_scale(_advisor_scale)
 	if not budget is int or scale_data.is_empty():
 		return
@@ -435,15 +483,15 @@ func _update_budget_affordability() -> void:
 
 
 func _update_advisor_summary() -> void:
-	var tie_note := "Remis rozstrzyga rosnące, stabilne ID regionu."
+	if _advisor_mode == MODE_AUTOMATIC:
+		_update_automatic_summary()
+		return
 	for row in _rows:
 		if row.get("advisor_suggested", false):
 			var region_id := str(row.get("region_id", ""))
-			_recommendation_title.text = "Najlepsza rekomendacja · %s · %s · skala %s" % [
-				str(row.get("region_name", region_id)),
-			PROJECT_TYPE_NAMES.get(_advisor_project_type_id, _advisor_project_type_id),
-			SCALE_NAMES.get(_advisor_scale, _advisor_scale)]
-			_advisor_summary.text = _format_advisor_details(row) + "\n" + tie_note
+			_recommendation_title.text = "Najlepsza rekomendacja · %s" % str(row.get("region_name", region_id))
+			_advisor_summary.text = _format_advisor_details(row) \
+				+ "\nRemis rozstrzyga rosnące, stabilne ID regionu."
 			_recommendation_button.visible = true
 			_recommendation_region_button.visible = true
 			_recommendation_button.set_meta("region_id", region_id)
@@ -452,17 +500,55 @@ func _update_advisor_summary() -> void:
 			_recommendation_button.tooltip_text = "Otwórz wspólne okno inwestycji. Wycena zostanie ponownie sprawdzona, a zatwierdzenie pozostaje po stronie gracza."
 			_recommendation_region_button.set_meta("region_id", region_id)
 			return
-	_recommendation_title.text = "Brak rekomendacji · %s · skala %s" % [
-		PROJECT_TYPE_NAMES.get(_advisor_project_type_id, _advisor_project_type_id),
-		SCALE_NAMES.get(_advisor_scale, _advisor_scale)]
+	_recommendation_title.text = "Brak rekomendacji dla wybranego porównania"
 	var reason := "Wszystkie projekty są niedostępne albo nie realizują wybranego celu."
 	for row in _rows:
 		if not str(row.get("advisor_reason", "")).is_empty():
 			reason = str(row.get("advisor_reason", ""))
 			break
-	_advisor_summary.text = reason + "\n" + tie_note
+	_advisor_summary.text = reason
 	_recommendation_button.visible = false
 	_recommendation_region_button.visible = false
+
+
+func _update_automatic_summary() -> void:
+	var recommended_count := 0
+	var global_best: Dictionary = {}
+	for row in _rows:
+		if row.get("advisor_suggested", false):
+			recommended_count += 1
+			if row.get("advisor_global_best", false):
+				global_best = row
+	if global_best.is_empty():
+		_recommendation_title.text = "Automatyczny doradca"
+		_advisor_summary.text = "Sprawdzono 9 projektów na region. Uzasadnione inwestycje: %d z %d województw. Brak dostępnego projektu o potwierdzonej potrzebie." % [recommended_count, _rows.size()]
+		_recommendation_button.visible = false
+		_recommendation_region_button.visible = false
+		return
+	var region_id := str(global_best.get("region_id", ""))
+	_recommendation_title.text = "Najlepsza rekomendacja"
+	_advisor_summary.text = "Uzasadnione projekty: %d z %d województw. Najwyższy priorytet oznaczono w tabeli." % [recommended_count, _rows.size()]
+	_recommendation_button.visible = true
+	_recommendation_region_button.visible = true
+	_recommendation_button.set_meta("region_id", region_id)
+	_recommendation_button.set_meta("project_type_id", str(global_best.get("advisor_project_type_id", "")))
+	_recommendation_button.set_meta("scale_id", str(global_best.get("advisor_scale", "")))
+	_recommendation_button.tooltip_text = "Otwórz istniejące okno z tym dokładnym projektem. Wycena jest ponownie sprawdzana, a wydatek zatwierdza gracz."
+	_recommendation_region_button.set_meta("region_id", region_id)
+
+
+func _on_mode_selected(index: int) -> void:
+	if index < 0 or index >= _mode_option.item_count:
+		return
+	var next_mode := str(_mode_option.get_item_metadata(index))
+	if next_mode == _advisor_mode:
+		return
+	_advisor_mode = next_mode
+	_advanced_controls.visible = _advisor_mode == MODE_ADVANCED
+	_program_context.visible = _advisor_mode == MODE_ADVANCED
+	_data_dirty = true
+	if is_inside_tree() and is_visible_in_tree():
+		_rebuild_rows_from_reader()
 
 
 func _on_priority_selected(index: int) -> void:
@@ -511,16 +597,17 @@ func _make_header() -> HBoxContainer:
 	_add_header_button(header, "region_name", "Województwo", COLUMN_WIDTHS.region_name)
 	_add_header_button(header, "population_people", "Ludność", COLUMN_WIDTHS.population_people)
 	_add_header_button(header, "infrastructure_index", "Infrastruktura", COLUMN_WIDTHS.infrastructure_index)
-	_add_column_heading(header, "Efekt dla wybranego celu", COLUMN_WIDTHS.effect)
+	_add_column_heading(header, "Rekomendacja", COLUMN_WIDTHS.effect, true)
 	_add_column_heading(header, "Koszt · czas", COLUMN_WIDTHS.quote)
 	_add_column_heading(header, "Działanie", COLUMN_WIDTHS.actions)
 	return header
 
 
-func _add_column_heading(parent: HBoxContainer, text: String, width: float) -> void:
+func _add_column_heading(parent: HBoxContainer, text: String, width: float,
+		fill_remaining := false) -> void:
 	var label := Label.new()
 	label.custom_minimum_size.x = width
-	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL if fill_remaining else Control.SIZE_SHRINK_BEGIN
 	label.text = text
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.theme_type_variation = &"Heading"
@@ -592,7 +679,7 @@ func _rebuild_rows() -> void:
 		_apply_row_status_style(region_button, row)
 		cells.add_child(region_button)
 		_add_plain_cell(cells, _format_people(row.get("population_people"), " osób"),
-			COLUMN_WIDTHS.population_people, HORIZONTAL_ALIGNMENT_RIGHT)
+			COLUMN_WIDTHS.population_people, HORIZONTAL_ALIGNMENT_RIGHT, false)
 		_add_plain_cell(cells, _format_index(row.get("infrastructure_index")),
 			COLUMN_WIDTHS.infrastructure_index, HORIZONTAL_ALIGNMENT_RIGHT)
 		var effect_label := Label.new()
@@ -612,15 +699,21 @@ func _rebuild_rows() -> void:
 		var details_button := Button.new()
 		details_button.name = "ShowInvestmentDetailsButton_" + region_id
 		details_button.text = "Szczegóły"
-		details_button.custom_minimum_size = Vector2(104, 40)
+		details_button.custom_minimum_size = Vector2(96, 40)
 		actions.add_child(details_button)
 		var investment_button := Button.new()
 		investment_button.name = "OpenInvestmentDialogButton_" + region_id
-		investment_button.text = "Inwestuj" if row.get("investment_quote", {}).get("available", false) else "Sprawdź"
-		investment_button.custom_minimum_size = Vector2(104, 40)
+		var row_has_choice := not str(row.get("advisor_project_type_id", "")).is_empty() \
+			and not str(row.get("advisor_scale", "")).is_empty()
+		var quote_available: bool = row.get("investment_quote", {}).get("available", false)
+		investment_button.text = "Inwestuj" if quote_available else "Sprawdź"
+		investment_button.custom_minimum_size = Vector2(96, 40)
+		investment_button.visible = _advisor_mode == MODE_ADVANCED or row_has_choice
 		investment_button.tooltip_text = "Otwórz wspólne okno z tym samym typem i skalą. Wycena zostanie ponownie sprawdzona."
 		investment_button.pressed.connect(func() -> void:
-			investment_requested.emit(region_id, _advisor_project_type_id, _advisor_scale))
+			investment_requested.emit(region_id,
+				str(row.get("advisor_project_type_id", _advisor_project_type_id)),
+				str(row.get("advisor_scale", _advisor_scale))))
 		actions.add_child(investment_button)
 		cells.add_child(actions)
 		item_content.add_child(cells)
@@ -644,13 +737,14 @@ func _rebuild_rows() -> void:
 	_update_sort_labels()
 
 
-func _add_plain_cell(parent: HBoxContainer, text: String, width: float, alignment: HorizontalAlignment) -> void:
+func _add_plain_cell(parent: HBoxContainer, text: String, width: float,
+		alignment: HorizontalAlignment, clip_text := true) -> void:
 	var label := Label.new()
 	label.custom_minimum_size.x = width
 	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	label.horizontal_alignment = alignment
 	label.text = text
-	label.clip_text = true
+	label.clip_text = clip_text
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)
 
@@ -690,14 +784,16 @@ func _add_region_cell(parent: HBoxContainer, row: Dictionary, region_id: String)
 	var badges := HBoxContainer.new()
 	badges.add_theme_constant_override("separation", 5)
 	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if row.get("advisor_suggested", false):
-		_add_status_badge(badges, "★ Sugerowany", STATUS_GREEN)
+	if row.get("advisor_global_best", false):
+		_add_status_badge(badges, "★ Najwyższy priorytet", Color(0.32, 0.94, 0.72))
+	elif row.get("advisor_suggested", false):
+		_add_status_badge(badges, "✓ Rekomendacja", STATUS_GREEN)
 	var confirmed_signal_count := _confirmed_signal_count(row)
 	if confirmed_signal_count > 0:
 		_add_status_badge(badges, "● Problem: %d" % confirmed_signal_count, STATUS_RED)
 	if row.get("investment_in_progress", false):
 		_add_status_badge(badges, "■ Projekt aktywny", STATUS_BLUE)
-	if row.get("advisor_status", "") == "limited":
+	if row.get("advisor_status", "") in ["limited", "unavailable"]:
 		_add_status_badge(badges, "⚠ Ograniczenie", STATUS_YELLOW)
 	if badges.get_child_count() == 0:
 		_add_status_badge(badges, "Projekt dostępny", get_theme_color("font_color", "Label"))
@@ -739,7 +835,30 @@ func _row_tooltip_text(row: Dictionary) -> String:
 func _format_advisor_details(row: Dictionary) -> String:
 	var quote: Dictionary = row.get("investment_quote", {})
 	if quote.is_empty():
-		return str(row.get("advisor_reason", "Brak wyceny projektu."))
+		var lines: Array[String] = [str(row.get("advisor_reason", "Brak wyceny projektu."))]
+		if str(row.get("advisor_mode", "")) == MODE_AUTOMATIC:
+			var available_housing: Variant = row.get("available_housing_people")
+			if available_housing is int:
+				lines.append("Wolna pojemność mieszkaniowa: %s osób." % _format_people(available_housing, ""))
+			else:
+				lines.append("Wolna pojemność mieszkaniowa: brak danych.")
+			var migration_balance: Variant = row.get("last_month_net_migration")
+			if migration_balance is int:
+				lines.append("Zmiana migracji w ostatnim zamkniętym miesiącu: %s osób." % _format_people(migration_balance, "", true))
+			var options: Variant = row.get("advisor_options", [])
+			if options is Array:
+				for option in options:
+					if not option is Dictionary or str(option.get("project_type_id", "")) != "ECONOMIC_SITE":
+						continue
+					var workforce_quote: Dictionary = option.get("investment_quote", {})
+					var current_employed: Variant = workforce_quote.get("current_employed_people")
+					var workforce: Variant = workforce_quote.get("available_workforce_people")
+					if current_employed is int:
+						lines.append("Pracujący modelowo: %s osób · dostępna siła robocza: %s." % [
+							_format_people(current_employed, ""),
+							_format_people(workforce, " osób") if workforce is int else "brak danych"])
+					break
+		return "\n".join(lines)
 	var type_id := str(row.get("advisor_project_type_id", _advisor_project_type_id))
 	var scale_id := str(row.get("advisor_scale", _advisor_scale))
 	var lines: Array[String] = ["Typ: %s · skala: %s" % [
@@ -781,9 +900,13 @@ func _format_advisor_details(row: Dictionary) -> String:
 			var maintenance_text := "brak danych" if not maintenance is int else Money.short(maintenance, true) + "/dzień"
 			lines.append("Produkcja, podatki i zmiana puli: brak kompletnej prognozy. Dodatkowe utrzymanie: %s; zmiana netto: brak danych." % maintenance_text)
 		var migration: Dictionary = row.get("migration_potential", {})
-		if row.get("advisor_priority", "") == ViewModel.PRIORITY_MIGRATION:
+		var show_migration_detail: bool = row.get("advisor_priority", "") == ViewModel.PRIORITY_MIGRATION \
+			or str(row.get("advisor_need_kind", "")) in [
+				"blocked_housing_capacity", "negative_net_migration"]
+		if show_migration_detail:
 			if migration.get("available", false):
-				lines.append("Model migracji: %d zgodnych źródeł ekonomicznych · %s wolnych miejsc po projekcie. Nie jest to prognoza napływu." % [
+				lines.append("Model migracji: %d zgodnych źródeł ekonomicznych (regionów) przed projektem, %d po projekcie · %s wolnych miejsc po projekcie. Nie jest to prognoza napływu." % [
+					int(migration.get("baseline_source_regions", 0)),
 					int(migration.get("potential_source_regions", 0)),
 					_format_people(migration.get("available_housing_people"), " osób")])
 			else:
@@ -802,6 +925,23 @@ func _format_advisor_details(row: Dictionary) -> String:
 func _format_compact_effect(row: Dictionary) -> String:
 	var quote: Dictionary = row.get("investment_quote", {})
 	var reason := str(row.get("advisor_reason", ""))
+	if str(row.get("advisor_mode", "")) == MODE_AUTOMATIC:
+		if row.get("advisor_suggested", false):
+			var type_id := str(row.get("advisor_project_type_id", ""))
+			var scale_id := str(row.get("advisor_scale", ""))
+			return "%s · %s · %s\n%s" % [
+				str(row.get("advisor_priority", "")),
+				PROJECT_TYPE_NAMES.get(type_id, type_id),
+				SCALE_NAMES.get(scale_id, scale_id),
+				str(row.get("advisor_explanation", ""))]
+		if row.get("advisor_status", "") == "unavailable":
+			var type_id := str(row.get("advisor_project_type_id", ""))
+			var scale_id := str(row.get("advisor_scale", ""))
+			return "%s · %s · %s\nNiedostępna: %s" % [
+				str(row.get("advisor_priority", "")),
+				PROJECT_TYPE_NAMES.get(type_id, type_id),
+				SCALE_NAMES.get(scale_id, scale_id), reason]
+		return reason if not reason.is_empty() else "Brak uzasadnionej inwestycji"
 	if not quote.get("available", false):
 		return "Niedostępny · " + reason
 	if not row.get("advisor_suggested", false) and not reason.is_empty():
@@ -867,13 +1007,15 @@ func _investment_details_tooltip(row: Dictionary) -> String:
 
 func _apply_row_status_style(button: Button, row: Dictionary) -> void:
 	var color := Color(0.35, 0.39, 0.45)
-	if row.get("advisor_suggested", false):
+	if row.get("advisor_global_best", false):
+		color = Color(0.32, 0.94, 0.72)
+	elif row.get("advisor_suggested", false):
 		color = STATUS_GREEN
 	elif _confirmed_signal_count(row) > 0:
 		color = STATUS_RED
 	elif row.get("investment_in_progress", false):
 		color = STATUS_BLUE
-	elif row.get("advisor_status", "") == "limited":
+	elif row.get("advisor_status", "") in ["limited", "unavailable"]:
 		color = STATUS_YELLOW
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color(color.r * 0.13, color.g * 0.13, color.b * 0.13, 0.94)
