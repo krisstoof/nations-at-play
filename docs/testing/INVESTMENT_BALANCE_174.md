@@ -99,6 +99,10 @@ Saldo po odczycie zgodne jest z zapisanym saldem w obu kierunkach.
 
 Obliczenia pokazują wyraźny kompromis czasu i kosztu. SMALL bez zmian najszybciej osiąga +10. B obniża barierę kosztu dla MEDIUM i LARGE, z opóźnionym efektem dla większej skali. Ujemny bilans dzienny w warmińsko-mazurskim i dodatni w mazowieckim zależą od regionu, więc sama nazwa skali nie określa opłacalności.
 
-Wyniki nie mierzą preferencji człowieka. Nie zebrano odpowiedzi gracza, czy przed wyborem rozumiał koszt, termin, pierwszy efekt, utrzymanie i dzienny bilans ani czy potrafił nazwać odrzuconą skalę i jej kompromis. Z tego powodu raport nie uzasadnia zmiany wartości domyślnych. Proponowanym punktem wyjścia do próby z graczem jest zachowanie A i porównanie jego wyboru z kartami A/B przed decyzją.
+### Ręczna próba właściciela
+
+Właściciel podsumował próbę następująco: „to wszystko wciąż jest mało jasne i przejrzyste”. To negatywny wynik oceny przejrzystości decyzji. Odpowiedź nie wskazuje wybranego regionu ani skali, odczytanych wartości, odrzuconej skali i jej kompromisu, odnalezienia efektu po powiadomieniu ani chęci podjęcia kolejnej decyzji. Data sesji nie została podana. Nie dopisuję brakujących szczegółów.
+
+Kryterium wyjaśnienia odrzuconej skali nie zostało zaliczone. Wynik ręcznej próby nie uzasadnia zmiany wartości domyślnych, zgodnie z zakresem #174. Eksperymentalna B pozostaje materiałem do dalszej oceny czytelności decyzji.
 
 Zakres wspiera decyzje GDD w §02 o przewidywalnym koszcie, terminie i wyjaśnieniu skutku oraz rejestr w §03.5.14 i §03.10.7, które opisują utrzymanie infrastruktury oraz informacje o inwestycji w interfejsie. Automatyczny test pokrywa wartości symulacji i zgodność zapisanych kontraktów. Nie zastępuje obserwacji gracza. Wynik należy uwzględnić przy dalszym odbiorze interakcji w #106 i przy porównaniu wariantów decyzji w #175.
