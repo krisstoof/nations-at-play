@@ -6,9 +6,9 @@ Dziennik daje dostęp do historycznych raportów ukończonych i anulowanych inwe
 
 ## Źródło i model prezentacji
 
-`InvestmentCompletionReport` pozostaje autorytatywnym, niezmiennym zapisem faktów z chwili ukończenia. `EventJournalViewModel` tworzy z niego tymczasowy wpis zawierający typ i stabilne ID `INVESTMENT_COMPLETED:<report_id>`, datę, nazwę aktywnego regionu, skalę, zmianę infrastruktury i referencję do raportu. Wpisy są budowane ponownie z raportów i katalogu po zmianie kampanii. Powtórzone ID w historii deduplikuje się; `configure()` zastępuje cały poprzedni zbiór, dlatego ten sam ID z innego zapisu nie zachowuje starych danych.
+`InvestmentCompletionReport` pozostaje autorytatywnym, niezmiennym zapisem faktów z chwili ukończenia. `EventJournalViewModel` tworzy z niego tymczasowy wpis zawierający typ i stabilne ID `INVESTMENT_COMPLETED:<report_id>`, datę, nazwę aktywnego regionu, skalę, nazwę projektu, jego efekt i referencję do raportu. Wpisy są budowane ponownie z raportów i katalogu po zmianie kampanii. Powtórzone ID w historii deduplikuje się; `configure()` zastępuje cały poprzedni zbiór, dlatego ten sam ID z innego zapisu nie zachowuje starych danych.
 
-Model nie dopisuje kopii danych do silnika ani zapisu. Brakująca nazwa katalogowa ma bezpieczny opis „Nieznany region”. Szczegółowy widok czyta istniejące pola raportu: faktyczny koszt i daty, infrastrukturę oraz zapisane wyniki kalkulatora przy stałej populacji. Nie wykonuje obliczeń symulacji i nie dopisuje ekonomicznych skutków.
+Model nie dopisuje kopii danych do silnika ani zapisu. Brakująca nazwa katalogowa ma bezpieczny opis „Nieznany region”. Szczegółowy widok czyta istniejące pola raportu: faktyczny koszt i daty, efekt właściwy dla typu projektu, atrakcyjność migracyjną oraz zapisane wyniki kalkulatora przy stałej populacji. Nie wykonuje obliczeń symulacji i nie dopisuje ekonomicznych skutków.
 
 ## Filtry, sortowanie i aktualizacja
 
@@ -22,7 +22,7 @@ Silnik przekazuje zakończone raporty istniejącym batchowym kanałem `investmen
 
 Przycisk **Dziennik** w `TopBar` jest dostępny również przy pustej historii. J przełącza panel, ale nie przechwytuje znaków, gdy fokus ma `LineEdit` lub `TextEdit`; zdarzenia echo są pomijane. Escape zamyka dziennik przed powrotem do menu, a panel przy zamknięciu przywraca poprzedni fokus, jeżeli kontrolka nadal istnieje.
 
-Kliknięcie powiadomienia inwestycji wybiera raport po jego ID i otwiera dziennik. Po ułożeniu listy zaznaczony wpis jest przewijany do viewportu, także gdy jest na dalszej stronie albo ukrywa go aktywny filtr. Ponowne otwarcie przywraca widoczność bieżącego wyboru. Zwykły napływ raportów nie przewija listy, gdy gracz przegląda historię. Jeżeli raport ukrywa bieżący filtr, wybór czyści filtry i wyszukiwanie, aby raport pozostał widoczny. **Pokaż region** przekazuje cały wybrany historyczny raport: UI zamyka dziennik, zaznacza jego region i centruje kamerę. Raport ukończenia odtwarza marker zmiany infrastruktury. Anulowanie nie odtwarza takiego markera, ponieważ efekt infrastrukturalny nie został zastosowany. Nawigacja nie szuka ostatniego zdarzenia wyłącznie po ID regionu.
+Kliknięcie powiadomienia inwestycji wybiera raport po jego ID i otwiera dziennik. Po ułożeniu listy zaznaczony wpis jest przewijany do viewportu, także gdy jest na dalszej stronie albo ukrywa go aktywny filtr. Ponowne otwarcie przywraca widoczność bieżącego wyboru. Zwykły napływ raportów nie przewija listy, gdy gracz przegląda historię. Jeżeli raport ukrywa bieżący filtr, wybór czyści filtry i wyszukiwanie, aby raport pozostał widoczny. **Pokaż region** przekazuje cały wybrany historyczny raport: UI zamyka dziennik, zaznacza jego region i centruje kamerę. Raport ukończenia odtwarza marker efektu właściwego dla typu projektu. Anulowanie nie odtwarza takiego markera, ponieważ efekt projektu nie został zastosowany. Nawigacja nie szuka ostatniego zdarzenia wyłącznie po ID regionu.
 
 ## Zapis i przyszłe zdarzenia
 

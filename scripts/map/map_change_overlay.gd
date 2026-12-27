@@ -9,6 +9,7 @@ const HitTester = preload("res://scripts/map/region_hit_tester.gd")
 const Marker = preload("res://scripts/map/map_change_marker.gd")
 const Outline = preload("res://scripts/map/region_selection_overlay.gd")
 const Layout = preload("res://scripts/map/map_label_layout.gd")
+const EffectPresentation = preload("res://scripts/ui/investment_effect_presentation.gd")
 const LIFETIME_SECONDS := 6.0
 const FADE_IN_SECONDS := 0.22
 const FADE_OUT_SECONDS := 0.65
@@ -85,8 +86,7 @@ func show_reports(reports: Array[Dictionary], replay := false) -> void:
 				_effects[id].started = now
 				changed = true
 			continue
-		var marker := _create_marker("+%d pkt\nInfrastruktura" % [
-			report.get("infrastructure_after", 0) - report.get("infrastructure_before", 0)], true)
+		var marker := _create_marker(EffectPresentation.map_marker_caption(report), true)
 		_effects[id] = {"marker": marker, "region_id": region_id, "priority": 2,
 			"anchor": get_region_anchor(region_id), "started": now}
 		if not _outlines.has(region_id):

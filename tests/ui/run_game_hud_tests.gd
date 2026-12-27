@@ -496,7 +496,7 @@ func _run() -> void:
 	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().size() == 1,
 		"completed investment has persistent report access after notification")
 	_check(main._event_journal_panel._list.get_item_count() == 1
-		and main._event_journal_panel._list.get_item_text(0).contains("Mała · +2 pkt"),
+		and main._event_journal_panel._list.get_item_text(0).contains("Mała · Transport · +2 pkt infrastruktury"),
 		"the completed report appears as one compact event row")
 	var first_report: Dictionary = main.simulation_engine.get_investment_completion_reports()[0]
 	_check(first_report.get("maintenance_cost_before_pln") == 0
@@ -574,8 +574,8 @@ func _run() -> void:
 	_check(parallel_report_panel.get_reports().size() == 18
 		and parallel_report_panel._list.get_item_count() == 18,
 		"batched report arrivals append every item without replacing history")
-	_check(parallel_report_panel._list.get_item_text(0).contains("Mała · +2 pkt"),
-		"journal rows show a readable short scale and signed infrastructure change")
+	_check(parallel_report_panel._list.get_item_text(0).contains("Mała · Transport · +2 pkt infrastruktury"),
+		"journal rows show the project type and its signed effect")
 	_check(parallel_report_panel._table.get_child_count() == 20
 		and parallel_report_panel._table_cell_creation_count == 20
 		and parallel_report_panel._list_rebuild_count == rebuild_count

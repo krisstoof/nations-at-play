@@ -1,4 +1,4 @@
-# Inwestycje infrastrukturalne
+# Projekty regionalne
 
 Scenariusz używa parametrów balansu, które nie są danymi gospodarczymi: początkowy budżet państwa wynosi 5 mld PLN, a indeks infrastruktury regionu 25/100. Wspólne skale SMALL/MEDIUM/LARGE kosztują odpowiednio 50/200/500 mln PLN i trwają 30/90/180 dni. Kwoty są liczbami całkowitymi w PLN. Definicje skal znajdują się poza UI i są walidowane przy inicjalizacji.
 
@@ -18,7 +18,7 @@ Raporty można otwierać po zniknięciu powiadomienia z trwałego przycisku HUD.
 
 Krok przygotowuje kopie zleceń i wszystkie nowe stany regionów, a `WorldState` waliduje całą paczkę przed jej zatwierdzeniem. Nieprawidłowy stan choćby jednego regionu powoduje odrzucenie kroku bez zmiany daty, postępu, budżetu i podsumowań oraz bez zdarzeń sukcesu. Otwarty formularz odświeża wycenę po zmianie daty i budżetu, zachowując skalę i przewijanie; zdarzenia postępu innych regionów nie odświeżają panelu. Osobne, czasowe powiadomienia pozwalają jednocześnie pokazać ukończenie kilku inwestycji.
 
-Anulowanie jest dostępne wyłącznie dla aktywnego zlecenia kraju kontrolującego region. Wycena jest bez zmian stanu i pokazuje koszt, postęp, pozostałe dni, zwrot oraz koszt netto. Potwierdzenie ponownie sprawdza ofertę, a komenda atomowo usuwa rezerwację, zwraca środki i zapisuje osobny raport anulowania z typem projektu. Zwrot wynosi 80% proporcjonalnej wartości niewykonanych dni, zaokrąglone w dół raz do pełnego PLN. Projekt anulowany nie zwiększa infrastruktury ani nie emituje raportu ukończenia; powtórzenie komendy nie może zwrócić środków ponownie.
+Anulowanie jest dostępne wyłącznie dla aktywnego zlecenia kraju kontrolującego region. Wycena jest bez zmian stanu i pokazuje koszt, postęp, pozostałe dni, zwrot oraz koszt netto. Potwierdzenie ponownie sprawdza ofertę, a komenda atomowo usuwa rezerwację, zwraca środki i zapisuje osobny raport anulowania z typem projektu. Zwrot wynosi 80% proporcjonalnej wartości niewykonanych dni, zaokrąglone w dół raz do pełnego PLN. Anulowany projekt nie stosuje efektu ani nie emituje raportu ukończenia; powtórzenie komendy nie może zwrócić środków ponownie.
 
 Księga rozdziela wpływy, wydatki i zwroty. Zmiana netto to wpływy inwestycyjne plus zwroty minus wydatki; saldo końcowe jest równe saldu początkowemu plus zmianie netto. Zwrot trafia do miesiąca anulowania, w tym do miesiąca domkniętego tego samego dnia. Raport anulowania zachowuje datę, region, typ, skalę, koszt, zwrot, koszt netto i postęp w [wersjonowanym formacie kampanii](SAVE_GAME.md). Starsze zapisy bez pól zwrotu lub historii anulowań przyjmują zero i pustą historię.
 

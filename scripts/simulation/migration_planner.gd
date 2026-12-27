@@ -468,6 +468,10 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 			"workforce_capacity_delta": 0}
 	for id in unknown_ids:
 		var record: Dictionary = by_id[id]
+		var attraction := Attractiveness.calculate(record.infrastructure_index,
+			int(record.get("employment_bonus_bps", 0)))
+		if not attraction.success:
+			return _failure(attraction.error)
 		regional[id] = {"region_id": id, "opening_population": null,
 			"incoming_people": 0, "outgoing_people": 0, "net_migration": null,
 			"economic_incoming_people": null, "economic_outgoing_people": null,
@@ -475,7 +479,7 @@ static func _summarize(ids: Array[String], known_ids: Array[String], unknown_ids
 			"spontaneous_outgoing_people": null, "spontaneous_net_migration": null,
 			"closing_population": null, "housing_capacity_people": record.get("housing_capacity_people"),
 			"opening_available_housing_people": null, "available_housing_people": null,
-			"attractiveness_score": record.get("infrastructure_index"), "data_complete": false,
+			"attractiveness_score": attraction.attractiveness_score, "data_complete": false,
 			"eligible_destination_count": null, "potential_outflow_before_reserve_people": null,
 			"potential_outflow_people": null, "eligible_incoming_source_count": null,
 			"potential_incoming_source_count": null,
@@ -585,7 +589,7 @@ static func explain_region(month_summary: Dictionary, region_id: String,
 		"message": "Brak zamkniętego miesiąca. Nie ma jeszcze danych o rzeczywistych przepływach.",
 		"current_note": ""}
 	if has_active_investment:
-		result["current_note"] = "Obecnie trwa inwestycja. Wpływ infrastruktury na atrakcyjność nastąpi po ukończeniu."
+		result["current_note"] = "Obecnie trwa projekt. Jego efekt zacznie działać po ukończeniu."
 	if month_summary.is_empty():
 		return result
 	var migration: Variant = month_summary.get("migration")

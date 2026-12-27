@@ -743,9 +743,10 @@ func _list_text(entry: Dictionary) -> String:
 		return "%s · %s · anulowano · zwrot %s zł" % [
 			Formatter.format_date(str(entry.occurrence_date)), entry.region_name,
 			Formatter.format_population(int(entry.get("refund_pln", 0)))]
-	return "%s · %s · %s · %s pkt" % [
+	return "%s · %s · %s · %s · %s" % [
 		Formatter.format_date(str(entry.occurrence_date)), entry.region_name,
-		short_scale, ViewModel.signed_number(int(entry.infrastructure_delta))]
+		short_scale, str(entry.get("project_type_name", "Inwestycja")),
+		str(entry.get("project_effect_text", "Brak danych o efekcie projektu"))]
 
 
 func _list_tooltip(entry: Dictionary) -> String:
@@ -877,24 +878,50 @@ func _render_report(entry: Dictionary) -> void:
 		_render_cancellation_report(entry, report)
 		_rendered_event_id = str(entry.event_id)
 		return
-	_details.text = "%s\nData rozpoczęcia: %s\nData ukończenia: %s\nKoszt poniesiony przy zleceniu: %s zł" % [
-		entry.scale_name, Formatter.format_date(str(report.start_date)),
+	_details.text = "%s · %s\nData rozpoczęcia: %s\nData ukończenia: %s\nKoszt poniesiony przy zleceniu: %s zł" % [
+		entry.scale_name, str(entry.get("project_type_name", "Inwestycja")),
+		Formatter.format_date(str(report.start_date)),
 		Formatter.format_date(str(report.completion_date)), Formatter.format_population(int(report.cost_pln))]
-	var rows: Array[Array] = [["Wskaźnik", "Przed", "Po", "Zmiana"],
-		["Infrastruktura", "%s pkt" % Formatter.format_population(int(report.infrastructure_before)),
+	var rows: Array[Array] = [["Wskaźnik", "Przed", "Po", "Zmiana"]]
+	var type_id := str(report.get("investment_type_id", "TRANSPORT"))
+	var effect_context := ""
+	if type_id == "TRANSPORT":
+		rows.append(["Infrastruktura", "%s pkt" % Formatter.format_population(int(report.infrastructure_before)),
 			"%s pkt" % Formatter.format_population(int(report.infrastructure_after)),
-			_signed(int(report.infrastructure_after) - int(report.infrastructure_before)) + " pkt"]]
-	var maintenance_before: int = int(report.get("maintenance_cost_before_pln", 0))
-	var maintenance_after: int = int(report.get("maintenance_cost_after_pln", 0))
-	rows.append(["Utrzymanie infrastruktury", "%s zł/d" % Formatter.format_population(maintenance_before),
-		"%s zł/d" % Formatter.format_population(maintenance_after),
-		_signed(maintenance_after - maintenance_before) + " zł/d"])
+			_signed(int(report.infrastructure_after) - int(report.infrastructure_before)) + " pkt"])
+		var maintenance_before: int = int(report.get("maintenance_cost_before_pln", 0))
+		var maintenance_after: int = int(report.get("maintenance_cost_after_pln", 0))
+		rows.append(["Utrzymanie infrastruktury", "%s zł/d" % Formatter.format_population(maintenance_before),
+			"%s zł/d" % Formatter.format_population(maintenance_after),
+			_signed(maintenance_after - maintenance_before) + " zł/d"])
+		effect_context = "Transport zmienia produktywność i koszt utrzymania; rozliczenie nowych wartości zaczyna się następnego dnia."
+	elif type_id == "ECONOMIC_SITE":
+		var bonus_before: int = int(report.get("employment_bonus_before_bps", 0))
+		var bonus_after: int = int(report.get("employment_bonus_after_bps", bonus_before))
+		rows.append(["Bonus zatrudnienia", "%s pb" % Formatter.format_population(bonus_before),
+			"%s pb" % Formatter.format_population(bonus_after),
+			_signed(bonus_after - bonus_before) + " pb"])
+		effect_context = "Bonus może zwiększyć modelowaną liczbę pracujących w granicach dostępnej zdolności zatrudnienia."
+	elif type_id == "HOUSING":
+		var housing_before: Variant = report.get("housing_capacity_before_people")
+		var housing_after: Variant = report.get("housing_capacity_after_people")
+		if housing_before is int and housing_after is int:
+			rows.append(["Pojemność mieszkaniowa", Formatter.format_population(housing_before),
+				Formatter.format_population(housing_after),
+				_signed(housing_after - housing_before) + " miejsc"])
+		else:
+			rows.append(["Pojemność mieszkaniowa", "Brak danych", "Brak danych", "Brak danych"])
+		effect_context = "Projekt zwiększa pojemność, ale nie tworzy ludności. Migracje korzystają z nowych miejsc przy zamknięciu miesiąca."
+	if report.get("attractiveness_before") is int and report.get("attractiveness_after") is int:
+		rows.append(["Atrakcyjność migracyjna", "%s/100" % report.attractiveness_before,
+			"%s/100" % report.attractiveness_after,
+			_signed(int(report.attractiveness_after) - int(report.attractiveness_before))])
 	var explanation := "Porównanie przy stałej populacji %s osób. Zmiany ludności po ukończeniu nie są przypisywane projektowi." % Formatter.format_population(int(report.population_people)) \
 		if report.population_people != null else "Brak danych populacyjnych; wpływ gospodarczy pozostaje nieznany."
 	if report.economy_before.is_empty() or report.economy_after.is_empty():
 		for label in ["Produkcja dzienna", "Podatki dzienne", "Środki na inwestycje dziennie"]:
 			rows.append([label, "Brak danych", "Brak danych", "Brak danych"])
-		_impact.text = explanation + " Wpływ infrastruktury na gospodarkę zaczyna się w rozliczeniu następnego dnia."
+		_impact.text = effect_context + " " + explanation
 	else:
 		for metric: Array in [
 			["Produkcja dzienna", "daily_production_pln"],
@@ -907,8 +934,8 @@ func _render_report(entry: Dictionary) -> void:
 				"%s zł/d" % Formatter.format_population(after), "%s zł/d" % _signed(after - before)])
 		var production_delta: int = report.economy_after.daily_production_pln - report.economy_before.daily_production_pln
 		var contribution_delta: int = report.economy_after.daily_investment_contribution_pln - report.economy_before.daily_investment_contribution_pln
-		_impact.text = "Wpływ infrastruktury przy niezmienionej populacji. Produkcja: %s zł/d; wkład do budżetu inwestycyjnego: %s zł/d. Utrzymanie jest osobnym kosztem publicznym. Produkcja i wkład do budżetu są wynikiem modelu, nie gwarantowanym dochodem firm. Rozliczenie kosztu i efektu zaczyna się następnego dnia.\n%s" % [
-			_signed(production_delta), _signed(contribution_delta), explanation]
+		_impact.text = "%s Produkcja modelowa: %s zł/d; wkład do budżetu inwestycyjnego: %s zł/d. Są to wartości modelu, nie gwarantowany dochód firm.\n%s" % [
+			effect_context, _signed(production_delta), _signed(contribution_delta), explanation]
 	_fill_table(rows)
 	_show_region_button.disabled = not _can_navigate(entry)
 	_rendered_event_id = str(entry.event_id)

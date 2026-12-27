@@ -3,6 +3,7 @@ extends SceneTree
 const Report = preload("res://scripts/domain/world/investment_completion_report.gd")
 const CancellationReport = preload("res://scripts/domain/world/investment_cancellation_report.gd")
 const ViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
+const EffectPresentation = preload("res://scripts/ui/investment_effect_presentation.gd")
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
@@ -63,11 +64,24 @@ func _run() -> void:
 		and single_entries[0].region_name == "Mazowieckie", "entry exposes date and catalog names")
 	_check(single_entries[0].occurrence_ordinal == DomainDate.ordinal_day("2025-01-01"),
 		"presentation entry caches its Gregorian ordinal once")
-	_check(single_entries[0].summary.contains("Mała inwestycja")
-		and single_entries[0].summary.contains("+2 pkt")
+	_check(single_entries[0].summary.contains("Mała")
+		and single_entries[0].summary.contains("Transport")
+		and single_entries[0].summary.contains("+2 pkt infrastruktury")
 		and single_entries[0].summary.contains("utrzymanie")
 		and single_entries[0].summary.contains("zł/d"),
-		"entry summarizes the infrastructure delta and its separate upkeep cause")
+		"transport entry summarizes its infrastructure delta and separate upkeep cause")
+	var economic_report := _make_report("economic", "R1", "2025-01-02", "SMALL", 0, "ECONOMIC_SITE")
+	var economic_entry: Dictionary = ViewModel.build_entry(economic_report, catalog)
+	_check(economic_entry.summary.contains("Teren inwestycyjny")
+		and economic_entry.summary.contains("+25 pb bonusu zatrudnienia")
+		and not economic_entry.summary.contains("infrastruktury"),
+		"economic site history describes its employment effect")
+	var housing_report := _make_report("housing", "R1", "2025-01-03", "SMALL", 0, "HOUSING")
+	var housing_project_entry: Dictionary = ViewModel.build_entry(housing_report, catalog)
+	_check(housing_project_entry.summary.contains("Mieszkania")
+		and housing_project_entry.summary.contains("+500 miejsc mieszkaniowych")
+		and EffectPresentation.map_marker_caption(housing_report).contains("+500 miejsc"),
+		"housing history and map marker describe added resident capacity")
 	_check(single == original, "preparing and reading an entry does not mutate its report")
 	var missing_region := _make_report("missing-region", "NO-CATALOG-ENTRY", "2025-01-01", "SMALL", 2)
 	_check(ViewModel.build_entry(missing_region, catalog).region_name == "Nieznany region",
@@ -118,9 +132,9 @@ func _run() -> void:
 	housing_explanation_signal["metric_label"] = "Wolna pojemność mieszkaniowa"
 	var housing_entry: Dictionary = ViewModel.build_regional_signal_entry(
 		housing_explanation_signal, catalog)
-	_check(housing_entry.summary.contains("wynika ze scenariusza")
-		and housing_entry.summary.contains("nie budują mieszkań"),
-		"housing signal explains the current stage's lack of a direct housing-development action")
+	_check(housing_entry.summary.contains("Projekt mieszkaniowy może ją zwiększyć")
+		and housing_entry.summary.contains("nie tworzy ludności"),
+		"housing signal explains the completed effect without promising population growth")
 	var persistent_signal: Dictionary = regional_signal.duplicate(true)
 	persistent_signal["context"] = "Napływ 0, odpływ 22."
 	persistent_signal["metric_value"] = -22
@@ -295,12 +309,19 @@ func _run() -> void:
 
 
 func _make_report(report_id: String, region_id: String, completion_date: String,
-		investment_scale: String, infrastructure_change: int) -> Dictionary:
+		investment_scale: String, infrastructure_change: int,
+		investment_type_id: String = "TRANSPORT") -> Dictionary:
 	var before := 20
-	var after := before + infrastructure_change
+	var effect: Dictionary = {
+		"TRANSPORT": {"infrastructure_gain": infrastructure_change},
+		"ECONOMIC_SITE": {"employment_bonus_bps": 25},
+		"HOUSING": {"housing_capacity_people": 500},
+	}.get(investment_type_id, {})
+	var after := before + int(effect.get("infrastructure_gain", 0))
 	var population := 1000
 	var order := {"order_id": report_id, "region_id": region_id, "country_id": "T",
-		"investment_scale": investment_scale, "start_date": completion_date,
+		"investment_type_id": investment_type_id, "investment_scale": investment_scale,
+		"start_date": completion_date,
 		"cost_pln": 100, "infrastructure_before": before}
 	var economy_before := {"success": true, "complete": true,
 		"daily_production_pln": 10000, "daily_tax_revenue_pln": 1000,
@@ -311,8 +332,14 @@ func _make_report(report_id: String, region_id: String, completion_date: String,
 		"daily_tax_revenue_pln": 1000 + infrastructure_change * 10,
 		"daily_investment_contribution_pln": 100 + infrastructure_change,
 		"population_people": population, "infrastructure_index": after}
+	var employment_before := 0
+	var employment_after: int = int(effect.get("employment_bonus_bps", 0))
+	var housing_before: Variant = 10_000 if investment_type_id == "HOUSING" else null
+	var housing_after: Variant = 10_000 + int(effect.get("housing_capacity_people", 0)) \
+		if investment_type_id == "HOUSING" else null
 	return Report.create(order, completion_date, population, before, after,
-		economy_before, economy_after).to_dictionary()
+		economy_before, economy_after, 0, 0, employment_before, employment_after,
+		housing_before, housing_after).to_dictionary()
 
 
 func _check(condition: bool, message: String) -> void:

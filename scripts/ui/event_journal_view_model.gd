@@ -6,6 +6,7 @@ const CancellationReport = preload("res://scripts/domain/world/investment_cancel
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
+const EffectPresentation = preload("res://scripts/ui/investment_effect_presentation.gd")
 
 const EVENT_INVESTMENT_COMPLETED := "INVESTMENT_COMPLETED"
 const EVENT_INVESTMENT_CANCELLED := "INVESTMENT_CANCELLED"
@@ -157,11 +158,15 @@ static func build_entry(report: Dictionary, catalog) -> Dictionary:
 	if region_name.is_empty():
 		region_name = "Nieznany region"
 	var scale := scale_name(str(report.investment_scale))
+	var project_type := EffectPresentation.project_type_name(str(report.get("investment_type_id", "TRANSPORT")))
+	var effect_text := EffectPresentation.report_effect_text(report)
 	var delta := int(report.infrastructure_after) - int(report.infrastructure_before)
-	var delta_text := signed_number(delta)
 	var maintenance_delta := int(report.get("maintenance_cost_after_pln", 0)) \
 		- int(report.get("maintenance_cost_before_pln", 0))
 	var normalized_region_name := Filter.normalize_search(region_name)
+	var summary := "%s · %s · %s" % [scale, project_type, effect_text]
+	if str(report.get("investment_type_id", "TRANSPORT")) == "TRANSPORT":
+		summary += " · utrzymanie %s zł/d" % signed_number(maintenance_delta)
 	return {
 		"event_id": EVENT_INVESTMENT_COMPLETED + ":" + report_id,
 		"event_type": EVENT_INVESTMENT_COMPLETED,
@@ -171,11 +176,12 @@ static func build_entry(report: Dictionary, catalog) -> Dictionary:
 		"region_id": region_id,
 		"region_name": region_name,
 		"short_title": "Ukończono inwestycję · %s" % region_name,
-		"summary": "%s · %s pkt infrastruktury · utrzymanie %s zł/d" % [
-			scale, delta_text, signed_number(maintenance_delta)],
+		"summary": summary,
 		"report_id": report_id,
 		"investment_scale": str(report.investment_scale),
 		"scale_name": scale,
+		"project_type_name": project_type,
+		"project_effect_text": effect_text,
 		"infrastructure_delta": delta,
 		"report": report,
 		"_normalized_region_name": normalized_region_name,
@@ -243,7 +249,7 @@ static func build_regional_signal_entry(signal_record: Dictionary, catalog) -> D
 	var evaluation_status := str(signal_record.get("evaluation_status", "confirmed"))
 	var summary := str(signal_record.get("context", ""))
 	if signal_type == "blocked_housing_capacity":
-		summary += "\nAktualny etap: pojemność mieszkaniowa wynika ze scenariusza. Gracz nie może jej bezpośrednio zwiększyć; dostępne inwestycje rozwijają infrastrukturę, nie budują mieszkań."
+		summary += "\nPojemność wynika ze scenariusza i ukończonych projektów. Projekt mieszkaniowy może ją zwiększyć po ukończeniu, ale nie tworzy ludności; migracje rozliczane są przy zamknięciu miesiąca."
 	if evaluation_status == "unavailable":
 		summary += "\nBrak danych do oceny od %s; ostatnia potwierdzona ocena: %s." % [
 			str(signal_record.get("evaluation_unavailable_since_date", "")),
@@ -273,11 +279,7 @@ static func build_regional_signal_entry(signal_record: Dictionary, catalog) -> D
 
 
 static func scale_name(value: String) -> String:
-	return {
-		"SMALL": "Mała inwestycja infrastrukturalna",
-		"MEDIUM": "Średnia inwestycja infrastrukturalna",
-		"LARGE": "Duża inwestycja infrastrukturalna",
-	}.get(value, "Inwestycja infrastrukturalna")
+	return EffectPresentation.scale_name(value)
 
 
 static func signed_number(value: int) -> String:

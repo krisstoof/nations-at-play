@@ -426,6 +426,7 @@ func test_spontaneous_migration() -> void:
 			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
 		{"region_id": "U", "country_id": "T", "population_known": false,
 			"housing_capacity_people": null, "infrastructure_index": 25,
+			"employment_bonus_bps": 200,
 			"workforce_known": false, "workforce_capacity": 0, "reserved_workforce": 0},
 		{"region_id": "Z", "country_id": "T", "population_known": true, "population": 0,
 			"housing_capacity_people": 10_000, "infrastructure_index": 25,
@@ -433,8 +434,9 @@ func test_spontaneous_migration() -> void:
 	var known_data_plan := Planner.plan(known_and_unknown, spontaneous_config, 31, 31,
 		"scenario-165", "2026-01")
 	check(known_data_plan.success and known_data_plan.flows.size() == 1
-		and known_data_plan.flows[0].source_id == "A" and known_data_plan.flows[0].target_id == "Z",
-		"zero population may receive a feasible flow while unknown population is excluded")
+		and known_data_plan.flows[0].source_id == "A" and known_data_plan.flows[0].target_id == "Z"
+		and known_data_plan.regions.U.attractiveness_score == 22,
+		"zero population may receive a feasible flow while unknown population stays excluded and reports its complete attractiveness")
 
 	var old_config := disabled_migration_config()
 	var economic_snapshots: Array[Dictionary] = [
@@ -526,7 +528,7 @@ func test_zero_migration_diagnosis_reproduction() -> void:
 		and february_migration.country.net_migration == 0 and february_migration.flows.is_empty(),
 		"an active investment leaves attraction and migration unchanged until completion")
 	check(february_explanation.message.contains("01.02.2026–28.02.2026")
-		and february_explanation.current_note.contains("Obecnie trwa inwestycja")
+		and february_explanation.current_note.contains("Obecnie trwa projekt")
 		and february_explanation.current_note.contains("po ukończeniu"),
 		"active construction is labelled current and separated from the February cause")
 	var february_saved_state: Dictionary = engine.export_save_state()

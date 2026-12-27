@@ -33,7 +33,7 @@ Proponowana sesja testowa dla polskiego prototypu. Podane minuty dotyczą czasu 
 | 5–10 min | Porównuje dwie lokalizacje dla takiej samej inwestycji. | Koszt, czas i przewidywana zmiana dziennej produkcji oraz wpływów. Przy brakach danych widzi przyczynę braku prognozy. |
 | 10–15 min | Wybiera region i zatwierdza zlecenie. | Spadek dostępnego budżetu, rezerwacja zasobów, termin oraz informacja, kiedy oczekiwać efektu. |
 | 15–22 min | Przyspiesza czas. Sprawdza postęp, zapisuje i wczytuje kampanię. | Ten sam stan zlecenia. Po zakończeniu krótki komunikat prowadzi do wyniku. |
-| 22–30 min | Porównuje prognozę z pierwszym rozliczeniem uwzględniającym inwestycję. Wraca do drugiego regionu. | Widać, co zmieniła infrastruktura i co wynikało z innych zmian. Gracz ma podstawę do kolejnej decyzji. |
+| 22–30 min | Porównuje prognozę z pierwszym rozliczeniem uwzględniającym inwestycję. Wraca do drugiego regionu. | Widać efekt wybranego projektu i co wynikało z innych zmian. Gracz ma podstawę do kolejnej decyzji. |
 
 **Próba grywalności.** Po pierwszej inwestycji prowadzący przestaje podpowiadać. Zapisuje, czy gracz sam otworzył następną decyzję, jaki efekt chciał zobaczyć i czy potrafił wyjaśnić zmianę budżetu. Po 30 minutach proponuje zakończenie sesji. Najważniejsza jest dobrowolna chęć dalszej gry i konkretny powód. Same kliknięcia ani czas spędzony na szukaniu opcji nie potwierdzają sukcesu.
 

@@ -5,6 +5,7 @@ const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const RegionDefinition = preload("res://scripts/domain/geography/region_definition.gd")
 const CountryDefinition = preload("res://scripts/domain/geography/country_definition.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
+const EffectPresentation = preload("res://scripts/ui/investment_effect_presentation.gd")
 
 const NO_DATA := "Brak danych"
 const GROUP_SEPARATOR := " " # Narrow no-break space keeps grouped counts together.
@@ -215,10 +216,11 @@ func _set_investment_details(reader, selected_region_id: String) -> void:
 		return
 	var end_date := format_date(str(order.get("end_date", "")))
 	var days_remaining := maxi(0, int(order.get("duration_days", 0)) - int(order.get("completed_days", 0)))
-	var scale: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}.get(
-		str(order.get("investment_scale", "")), "Inwestycja")
+	var scale := EffectPresentation.scale_name(str(order.get("investment_scale", "")))
+	var project_type := EffectPresentation.project_type_name(str(order.get("investment_type_id", "TRANSPORT")))
 	var deadline_text := "do %s" % end_date if not end_date.is_empty() else "bez daty zakończenia"
-	investment_summary_text = "Aktywna inwestycja: %s · %s · pozostało %d dni" % [scale, deadline_text, days_remaining]
+	investment_summary_text = "Aktywna inwestycja: %s · %s · %s · pozostało %d dni" % [
+		project_type, scale, deadline_text, days_remaining]
 
 
 func _investment_report_text(report: Dictionary) -> String:

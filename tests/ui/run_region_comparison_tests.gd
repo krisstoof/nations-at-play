@@ -238,7 +238,7 @@ func _test_view_model() -> void:
 		and str(zero_net_row.get("migration_tooltip", "")).contains("Ekonomiczna: napływ 70")
 		and str(zero_net_row.get("migration_tooltip", "")).contains("Spontaniczna: napływ 30"),
 		"zero net migration is distinguished from zero flows and shows both modelled components")
-	_check(str(active_project_row.get("migration_tooltip", "")).contains("Obecnie trwa inwestycja")
+	_check(str(active_project_row.get("migration_tooltip", "")).contains("Obecnie trwa projekt")
 		and str(active_project_row.get("migration_tooltip", "")).contains("po ukończeniu"),
 		"an active investment is described as a current constraint")
 	diagnostic_data.reader.regional_signals.assign([{"signal_id": "infrastructure_gap:TEST-02:T",
@@ -253,7 +253,7 @@ func _test_view_model() -> void:
 	var regional_signals: Variant = active_project_row.get("regional_problem_signals", [])
 	_check(regional_signals is Array and regional_signals.size() == 1
 		and regional_signals[0].get("metric_label") == "Różnica infrastruktury od średniej"
-		and str(active_project_row.get("migration_tooltip", "")).contains("Obecnie trwa inwestycja"),
+		and str(active_project_row.get("migration_tooltip", "")).contains("Obecnie trwa projekt"),
 		"comparison exposes current signal context alongside the existing migration explanation")
 
 	_check(complete_rows[0].region_id == "TEST-00",
@@ -713,7 +713,7 @@ func _test_panel_and_main_integration() -> void:
 			and active_project_style != null and active_project_style.border_color == panel.STATUS_BLUE,
 			"active infrastructure orders stay visibly marked in blue")
 		_check(diagnostic_button.tooltip_text.contains("01.02.2025–28.02.2025")
-			and diagnostic_button.tooltip_text.contains("Obecnie trwa inwestycja"),
+			and diagnostic_button.tooltip_text.contains("Obecnie trwa projekt"),
 			"ranking tooltip shows the closed-month period and separates the active project")
 		_check(panel.get_sort_key() == "population_people" and panel.is_sort_ascending()
 			and sorted_ids.size() == 16 and sorted_ids[0] == "TEST-00"
