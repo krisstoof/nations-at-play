@@ -614,6 +614,16 @@ func _run() -> void:
 		and signal_navigation[0].get("event_type") == "REGIONAL_PROBLEM"
 		and signal_navigation[0].get("region_id") == region_id,
 		"regional signal journal action navigates to its source region without investment data")
+	parallel_report_panel.investment_requested.connect(main._open_investment_dialog)
+	_check(parallel_report_panel._investment_button.visible
+		and parallel_report_panel._investment_button.text == "Sprawdź transport"
+		and parallel_report_panel._investment_button.get_meta("preferred_type_id") == "TRANSPORT",
+		"confirmed infrastructure signals offer the matching investment choice")
+	parallel_report_panel._investment_button.pressed.emit()
+	_check(main._investment_dialog.visible and main._investment_dialog.get_region_id() == region_id
+		and main._investment_dialog.get_investment_panel()._selected_type == 0,
+		"the regional signal opens the shared investment dialog with transport preselected")
+	main._investment_dialog.close_dialog()
 	parallel_report_panel.free()
 	top._event_journal_button.pressed.emit()
 	await _settle()
