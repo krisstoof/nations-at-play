@@ -54,6 +54,13 @@ func _group(state: Dictionary, group_id: String) -> Dictionary:
 	return {}
 
 
+func _forecast_group(forecast: Dictionary, group_id: String) -> Dictionary:
+	for group: Dictionary in forecast.get("groups", []):
+		if group.get("group_id") == group_id:
+			return group
+	return {}
+
+
 func _run_days(engine, days: int) -> void:
 	for _day in days:
 		var result: Dictionary = engine.step()
@@ -108,6 +115,9 @@ func _run() -> void:
 		and housing_group.get("source", "") != ""
 		and transport_group.get("source", "") != "",
 		"group satisfaction is measurable and names the live conditions used")
+	var expected_initial_approval := (float(housing_group.support) + float(transport_group.support)) / 2.0
+	_check(is_equal_approx(float(state.metrics.government_approval.score), expected_initial_approval),
+		"initial government approval equals the average of both initialized group support scores")
 	_check(quote.get("forecast", {}).get("option_a", {}).get("completion_date", "") != ""
 		and quote.get("forecast", {}).get("option_b", {}).get("completion_date", "") != ""
 		and quote.get("forecast", {}).get("option_a", {}).get("group_support_changes", {}).get("housing_seekers", 0.0) > 0
@@ -119,6 +129,19 @@ func _run() -> void:
 			"option_a": quote.get("forecast", {}).get("option_a", {}).get("group_support_changes", {}),
 			"option_a_delayed": quote.get("forecast", {}).get("option_a", {}).get("alternative_delayed_by_choice", true),
 			"option_b": quote.get("forecast", {}).get("option_b", {}).get("group_support_changes", {})}))
+	var option_a_housing := _forecast_group(quote.forecast.option_a, "housing_seekers")
+	var option_a_regional := _forecast_group(quote.forecast.option_a, "regional_commuters")
+	var option_b_housing := _forecast_group(quote.forecast.option_b, "housing_seekers")
+	var option_b_regional := _forecast_group(quote.forecast.option_b, "regional_commuters")
+	_check(float(option_a_housing.get("after_satisfaction", -1.0))
+			> float(housing_group.get("satisfaction", 0.0))
+		and is_equal_approx(float(option_a_regional.get("after_satisfaction", -1.0)),
+			float(transport_group.get("satisfaction", 0.0)))
+		and is_equal_approx(float(option_b_housing.get("after_satisfaction", -1.0)),
+			float(housing_group.get("satisfaction", 0.0)))
+		and is_equal_approx(float(option_b_regional.get("after_satisfaction", -1.0)),
+			float(quote.alternative_quote.predicted_index)),
+		"each forecast applies only its selected project's effect to the affected group")
 	_check(engine.get_reader().get_internal_politics_state() == state,
 		"the world-state reader exposes the same political assessment used by the engine")
 	var legacy_snapshot: Dictionary = before_state.duplicate(true)
@@ -130,6 +153,26 @@ func _run() -> void:
 		and not legacy_restored.get_internal_politics_state().is_empty()
 		and legacy_restored.get_administrative_decision_history().is_empty(),
 		"a pre-policy save restores with a fresh assessment and no invented decision history")
+	var busy_legacy_fixture := _make_fixture()
+	var busy_legacy_engine: SimulationEngine = busy_legacy_fixture.engine
+	for index in 16:
+		_check(busy_legacy_engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": "R%02d" % index, "scale": "SMALL"}).success,
+			"legacy continuation fixture starts a project in R%02d" % index)
+	var busy_legacy_snapshot: Dictionary = busy_legacy_engine.export_save_state()
+	busy_legacy_snapshot.erase("political_assessment_state")
+	var busy_legacy_restored := SimulationEngine.new()
+	_check(busy_legacy_restored.initialize(busy_legacy_fixture.catalog,
+		busy_legacy_fixture.config) == OK
+		and busy_legacy_restored.validate_save_state(busy_legacy_snapshot) == OK
+		and busy_legacy_restored.restore_save_state(busy_legacy_snapshot) == OK
+		and busy_legacy_restored.get_internal_politics_state().is_empty(),
+		"a legacy save with every assessed region busy defers assessment initialization")
+	_run_days(busy_legacy_restored, 30)
+	_check(not busy_legacy_restored.get_internal_politics_state().is_empty()
+		and busy_legacy_restored.get_administrative_decision_history().is_empty()
+		and busy_legacy_restored.quote_administrative_decision().get("available", false),
+		"legacy continuation retries initialization after active investments release the regions")
 
 	var clock := SimulationClock.new()
 	_check(clock.configure(engine) == OK and clock.is_paused(), "clock starts paused")
@@ -182,6 +225,86 @@ func _run() -> void:
 		and transport_engine.get_current_month_finances("PL").investment_expenses_pln
 			== transport_quote.alternative_quote.cost_pln,
 		"choosing option B records its region and uses the existing transport ledger once")
+	var housing_alternative_start := transport_engine.execute_command({
+		"type": "start_infrastructure_investment", "region_id": transport_quote.housing_region_id,
+		"investment_type_id": "HOUSING", "scale": "MEDIUM"})
+	var paired_decision: Dictionary = transport_engine.get_last_administrative_decision()
+	_check(housing_alternative_start.success
+		and paired_decision.get("status") == "IN_PROGRESS"
+		and paired_decision.get("alternative_status") == "IN_PROGRESS"
+		and paired_decision.get("alternative_order_id") == housing_alternative_start.order.order_id
+		and paired_decision.get("alternative_start_date") == transport_engine.get_current_date(),
+		"a separately financed housing alternative stores its own active order ID and start date")
+	var paired_active_snapshot: Dictionary = transport_engine.export_save_state()
+	var invalid_alternative_order_snapshot := paired_active_snapshot.duplicate(true)
+	var invalid_alternative_history: Array = invalid_alternative_order_snapshot.political_assessment_state.decision_history
+	var invalid_alternative_record: Dictionary = invalid_alternative_history.back()
+	invalid_alternative_record.alternative_order_id = ""
+	_check(transport_engine.validate_save_state(invalid_alternative_order_snapshot) == ERR_INVALID_DATA,
+		"save validation rejects an in-progress alternative without its investment order ID")
+	var paired_restored := SimulationEngine.new()
+	_check(paired_restored.initialize(transport_fixture.catalog, transport_fixture.config) == OK
+		and paired_restored.validate_save_state(paired_active_snapshot) == OK
+		and paired_restored.restore_save_state(paired_active_snapshot) == OK
+		and paired_restored.get_last_administrative_decision() == paired_decision,
+		"save and load preserve both active project IDs, statuses, and dates")
+	_run_days(paired_restored, transport_quote.housing_quote.duration_days)
+	var housing_completed_first: Dictionary = paired_restored.get_last_administrative_decision()
+	_check(housing_completed_first.get("status") == "IN_PROGRESS"
+		and housing_completed_first.get("alternative_status") == "COMPLETED"
+		and housing_completed_first.get("alternative_order_id") == housing_alternative_start.order.order_id
+		and housing_completed_first.get("alternative_result_date", "") != "",
+		"the completed alternative is recorded while the selected transport project remains active")
+	_run_days(paired_restored, transport_quote.alternative_quote.duration_days
+		- transport_quote.housing_quote.duration_days)
+	var both_completed: Dictionary = paired_restored.get_last_administrative_decision()
+	_check(both_completed.get("status") == "COMPLETED"
+		and both_completed.get("result_date", "").is_empty() == false
+		and both_completed.get("alternative_status") == "COMPLETED"
+		and both_completed.get("alternative_result_date", "").is_empty() == false
+		and paired_restored.get_reader().get_region_state("R01").infrastructure_index == 30
+		and paired_restored.get_reader().get_region_housing("R00").housing_capacity_people == 1_002_000,
+		"both projects complete with their own dated effects and the existing investment system applies each once")
+	var paired_completed_snapshot: Dictionary = paired_restored.export_save_state()
+	var paired_completed_restore := SimulationEngine.new()
+	_check(paired_completed_restore.initialize(transport_fixture.catalog, transport_fixture.config) == OK
+		and paired_completed_restore.validate_save_state(paired_completed_snapshot) == OK
+		and paired_completed_restore.restore_save_state(paired_completed_snapshot) == OK
+		and paired_completed_restore.get_last_administrative_decision() == both_completed,
+		"save and load preserve both completed project statuses, IDs, and result dates")
+
+	var alternative_cancel_fixture := _make_fixture()
+	var alternative_cancel_engine: SimulationEngine = alternative_cancel_fixture.engine
+	var alternative_cancel_quote: Dictionary = alternative_cancel_engine.quote_administrative_decision()
+	var alternative_cancel_primary := alternative_cancel_engine.execute_command({
+		"type": "commit_administrative_decision",
+		"decision_id": alternative_cancel_quote.decision_id, "option_id": "B"})
+	var alternative_cancel_start := alternative_cancel_engine.execute_command({
+		"type": "start_infrastructure_investment", "region_id": alternative_cancel_quote.housing_region_id,
+		"investment_type_id": "HOUSING", "scale": "MEDIUM"})
+	var alternative_order: Dictionary = alternative_cancel_start.order
+	var alternative_refund_quote: Dictionary = alternative_cancel_engine.quote_investment_cancellation({
+		"type": "cancel_infrastructure_investment", "order_id": alternative_order.order_id})
+	var alternative_cancel_result := alternative_cancel_engine.execute_command({
+		"type": "cancel_infrastructure_investment", "order_id": alternative_order.order_id})
+	var alternative_cancel_record: Dictionary = alternative_cancel_engine.get_last_administrative_decision()
+	_check(alternative_cancel_primary.success and alternative_cancel_start.success
+		and alternative_cancel_result.success
+		and alternative_cancel_record.get("alternative_status") == "CANCELLED"
+		and alternative_cancel_record.get("alternative_order_id") == alternative_order.order_id
+		and alternative_cancel_record.get("alternative_start_date") == alternative_order.start_date
+		and alternative_cancel_record.get("alternative_result_date") == alternative_cancel_result.cancellation_report.cancellation_date
+		and alternative_cancel_record.get("alternative_actual_refund_pln") == alternative_refund_quote.refund_pln
+		and alternative_cancel_record.get("alternative_net_cost_pln") == alternative_cancel_result.cancellation_report.net_cost_pln,
+		"cancelling the alternative records its own order ID, dates, actual refund, and net cost")
+	var alternative_cancel_snapshot: Dictionary = alternative_cancel_engine.export_save_state()
+	var alternative_cancel_restore := SimulationEngine.new()
+	_check(alternative_cancel_restore.initialize(alternative_cancel_fixture.catalog,
+		alternative_cancel_fixture.config) == OK
+		and alternative_cancel_restore.validate_save_state(alternative_cancel_snapshot) == OK
+		and alternative_cancel_restore.restore_save_state(alternative_cancel_snapshot) == OK
+		and alternative_cancel_restore.get_last_administrative_decision() == alternative_cancel_record,
+		"save and load preserve an alternative cancellation and its actual refund")
 
 	var constrained_transport := _make_fixture()
 	var constrained_transport_engine: SimulationEngine = constrained_transport.engine
@@ -211,6 +334,8 @@ func _run() -> void:
 		"type": "cancel_infrastructure_investment", "order_id": transport_order.order_id})
 	_check(blocked_housing_decision.get("alternative_delay_days", -1) >= 1
 		and blocked_housing_decision.get("alternative_status") == "DELAYED_BUDGET"
+		and blocked_housing_decision.get("alternative_delay_caused_by_decision", false)
+		and blocked_housing_decision.get("alternative_delay_started_date") == "2025-01-01"
 		and transport_cancelled.success
 		and transport_cancelled.get("cancellation_report", {}).get("refund_pln") == transport_cancel_quote.refund_pln
 		and constrained_transport_engine.get_last_administrative_decision().get("alternative_status") == "AVAILABLE",
@@ -238,6 +363,11 @@ func _run() -> void:
 		"type": "start_infrastructure_investment", "region_id": "R01",
 		"investment_type_id": "TRANSPORT", "scale": "LARGE"}).available,
 		"the real housing expense makes the previously affordable alternative unaffordable")
+	var caused_a_delay: Dictionary = constrained_engine.get_last_administrative_decision()
+	_check(caused_a_delay.get("alternative_status") == "DELAYED_BUDGET"
+		and caused_a_delay.get("alternative_delay_caused_by_decision", false)
+		and caused_a_delay.get("alternative_delay_started_date") == "2025-01-01",
+		"option A records a budget lock only when its own cost crosses option B's affordability threshold")
 	_run_days(constrained_engine, 7)
 	var tense_state: Dictionary = constrained_engine.get_internal_politics_state()
 	_check(tense_state.metrics.stability.score < state.metrics.stability.score
@@ -255,11 +385,62 @@ func _run() -> void:
 		and last_decision.get("actual_refund_pln") == cancel_quote.refund_pln,
 		"cancellation records only the actual refund and never invents a second refund")
 	_check(last_decision.get("alternative_delay_days", -1) >= 1
-		and last_decision.get("alternative_status") == "AVAILABLE",
+		and last_decision.get("alternative_status") == "AVAILABLE"
+		and last_decision.get("alternative_delay_closed", false)
+		and last_decision.get("alternative_available_again_date") == constrained_engine.get_current_date(),
 		"the alternative delay lasts only while the real budget blocks its existing quote")
 	_check(constrained_engine.get_current_month_finances("PL").investment_refunds_pln
 		== cancel_quote.refund_pln,
 		"the existing cancellation refund remains the only refund in the monthly ledger")
+	var delay_days_before_unrelated_spend: int = int(last_decision.alternative_delay_days)
+	_check(constrained_engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R12", "scale": "MEDIUM"}).success,
+		"an unrelated later project can spend recovered funds")
+	_run_days(constrained_engine, 7)
+	var after_unrelated_spend: Dictionary = constrained_engine.get_last_administrative_decision()
+	_check(after_unrelated_spend.get("alternative_status") == "UNAVAILABLE"
+		and after_unrelated_spend.get("alternative_unavailable_reason") == "insufficient_funds_unrelated"
+		and int(after_unrelated_spend.get("alternative_delay_days", -1)) == delay_days_before_unrelated_spend
+		and after_unrelated_spend.get("alternative_delay_started_date") == "2025-01-01"
+		and after_unrelated_spend.get("alternative_available_again_date") == last_decision.alternative_available_again_date,
+		"a later unrelated spend does not reopen or extend the decision's completed lock period")
+
+	var unrelated_fixture := _make_fixture()
+	var unrelated_engine: SimulationEngine = unrelated_fixture.engine
+	for index in range(2, 10):
+		_check(unrelated_engine.execute_command({"type": "start_infrastructure_investment",
+			"region_id": "R%02d" % index, "scale": "LARGE"}).success,
+			"unrelated-expense fixture spends a large project in R%02d" % index)
+	_check(unrelated_engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R10", "scale": "MEDIUM"}).success,
+		"unrelated-expense fixture leaves exactly enough for both choices")
+	var unrelated_quote: Dictionary = unrelated_engine.quote_administrative_decision()
+	_check(unrelated_engine.get_investment_budget("PL") == 800_000_000
+		and unrelated_quote.available
+		and 800_000_000 - unrelated_quote.housing_quote.cost_pln
+			>= unrelated_quote.alternative_quote.cost_pln,
+		"the unrelated-expense fixture keeps the alternative affordable after option A")
+	var unrelated_choice := unrelated_engine.execute_command({"type": "commit_administrative_decision",
+		"decision_id": unrelated_quote.decision_id, "option_id": "A"})
+	var unrelated_choice_record: Dictionary = unrelated_engine.get_last_administrative_decision()
+	_check(unrelated_choice.success
+		and not unrelated_choice_record.get("alternative_delay_caused_by_decision", true)
+		and unrelated_choice_record.get("alternative_status") == "AVAILABLE",
+		"option A carries no opportunity-cost attribution while the alternative remains affordable")
+	_check(unrelated_engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": "R11", "scale": "LARGE"}).success,
+		"a later unrelated project can make option B unaffordable")
+	_run_days(unrelated_engine, 7)
+	var unrelated_delay_record: Dictionary = unrelated_engine.get_last_administrative_decision()
+	var unrelated_regional_group := _group(unrelated_engine.get_internal_politics_state(), "regional_commuters")
+	var unrelated_expected_support := clampf(50.0
+		+ (float(unrelated_regional_group.satisfaction) - 50.0) * 0.1, 0.0, 100.0)
+	_check(unrelated_delay_record.get("alternative_status") == "UNAVAILABLE"
+		and unrelated_delay_record.get("alternative_unavailable_reason") == "insufficient_funds_unrelated"
+		and unrelated_delay_record.get("alternative_delay_days", -1) == 0
+		and str(unrelated_delay_record.get("alternative_delay_started_date", "")).is_empty()
+		and is_equal_approx(float(unrelated_regional_group.support), unrelated_expected_support),
+		"later unrelated spending never becomes an alternative delay or support penalty for option A")
 
 	var completion_fixture := _make_fixture()
 	var completion_engine: SimulationEngine = completion_fixture.engine

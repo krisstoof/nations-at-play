@@ -383,7 +383,7 @@ func quote_administrative_decision() -> Dictionary:
 	alternative_result["region_name"] = str(regional_definition.name) if regional_definition != null else regional_region_id
 	var option_a_forecast := _build_policy_option_forecast("A",
 		str(housing_quote.get("end_date", "")), housing_group, regional_group,
-		housing_after_score, regional_after_score, housing_support_change_a,
+		housing_after_score, float(regional_group.get("satisfaction", 0.0)), housing_support_change_a,
 		regional_support_change_a, current_trust,
 		absf(housing_support_after_a - regional_support_after_a) >= PoliticalAssessment.TENSION_GAP_THRESHOLD,
 		would_delay_alternative)
@@ -1000,6 +1000,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	if _political_assessment_state.is_empty():
 		_political_assessment_state = _create_political_assessment_state()
 	_annual_report_state = candidate_annual_report_state
+	_refresh_political_assessment(false)
 	return OK
 
 
@@ -2186,80 +2187,161 @@ func quote_development_program_cancellation(command: Dictionary) -> Dictionary:
 	return result
 
 
-func _record_policy_cancellation(order_id: String, report: Dictionary) -> void:
-	for decision: Dictionary in _political_assessment_state.get("decision_history", []):
-		if decision.get("investment_order_id") != order_id \
-				or decision.get("status") != "IN_PROGRESS":
-			continue
-		var updated := decision.duplicate(true)
-		updated.status = "CANCELLED"
-		updated.result_date = str(report.get("cancellation_date", _current_date))
-		updated.actual_refund_pln = int(report.get("refund_pln", 0))
-		updated.net_cost_pln = int(report.get("net_cost_pln", updated.cost_pln))
-		_political_assessment_state = PoliticalAssessment.replace_decision(
-			_political_assessment_state, str(updated.decision_id), updated)
+func _find_policy_completion_report(order_id: String) -> InvestmentReport:
+	if order_id.is_empty():
+		return null
+	for report: InvestmentReport in _investment_completion_reports:
+		if report.order_id == order_id:
+			return report
+	return null
+
+
+func _find_policy_cancellation_report(order_id: String) -> InvestmentCancellationReport:
+	if order_id.is_empty():
+		return null
+	for report: InvestmentCancellationReport in _investment_cancellation_reports:
+		if report.order_id == order_id:
+			return report
+	return null
+
+
+func _policy_alternative_delay_is_causal(decision: Dictionary) -> bool:
+	var saved_causality: Variant = decision.get("alternative_delay_caused_by_decision")
+	if saved_causality is bool:
+		return saved_causality
+	var budget_before: Variant = decision.get("budget_before_pln", -1)
+	var selected_cost: Variant = decision.get("cost_pln", -1)
+	var alternative_cost: Variant = decision.get("alternative_cost_pln", -1)
+	return budget_before is int and selected_cost is int and alternative_cost is int \
+			and budget_before >= selected_cost and budget_before >= alternative_cost \
+			and budget_before - selected_cost < alternative_cost
+
+
+func _refresh_policy_primary_project(decision: Dictionary) -> void:
+	if decision.get("status") != "IN_PROGRESS":
 		return
+	var order_id: String = str(decision.get("investment_order_id", ""))
+	var completion_report := _find_policy_completion_report(order_id)
+	if completion_report != null:
+		decision.status = "COMPLETED"
+		decision.result_date = completion_report.completion_date
+		decision.actual_refund_pln = 0
+		decision.net_cost_pln = completion_report.cost_pln
+		return
+	var cancellation_report := _find_policy_cancellation_report(order_id)
+	if cancellation_report != null:
+		decision.status = "CANCELLED"
+		decision.result_date = cancellation_report.cancellation_date
+		decision.actual_refund_pln = cancellation_report.refund_pln
+		decision.net_cost_pln = cancellation_report.net_cost_pln
+
+
+func _refresh_policy_alternative_project(decision: Dictionary,
+		count_simulation_day: bool) -> void:
+	var previous_status: String = str(decision.get("alternative_status", "AVAILABLE"))
+	if previous_status in ["COMPLETED", "CANCELLED"]:
+		return
+	var alternative_region_id: String = str(decision.get("alternative_region_id", ""))
+	var alternative_order_id: String = str(decision.get("alternative_order_id", ""))
+	var alternative_order: Dictionary = _orders.get(alternative_region_id, {})
+	var active_order_matches: bool = not alternative_order.is_empty() \
+		and alternative_order.get("investment_type_id") == decision.get("alternative_type_id") \
+		and alternative_order.get("investment_scale") == decision.get("alternative_scale")
+	if previous_status == "IN_PROGRESS":
+		if active_order_matches and (alternative_order_id.is_empty() \
+				or alternative_order.get("order_id") == alternative_order_id):
+			decision.alternative_order_id = str(alternative_order.get("order_id", ""))
+			decision.alternative_start_date = str(alternative_order.get("start_date", _current_date))
+			decision.alternative_expected_completion_date = str(alternative_order.get("end_date", ""))
+			return
+		var completion_report := _find_policy_completion_report(alternative_order_id)
+		if completion_report != null:
+			decision.alternative_status = "COMPLETED"
+			decision.alternative_result_date = completion_report.completion_date
+			decision.alternative_actual_refund_pln = 0
+			decision.alternative_net_cost_pln = completion_report.cost_pln
+			decision.alternative_unavailable_reason = ""
+			return
+		var cancellation_report := _find_policy_cancellation_report(alternative_order_id)
+		if cancellation_report != null:
+			decision.alternative_status = "CANCELLED"
+			decision.alternative_result_date = cancellation_report.cancellation_date
+			decision.alternative_actual_refund_pln = cancellation_report.refund_pln
+			decision.alternative_net_cost_pln = cancellation_report.net_cost_pln
+			decision.alternative_unavailable_reason = ""
+		return
+	if active_order_matches:
+		var alternative_start_date: String = str(alternative_order.get("start_date", _current_date))
+		if previous_status == "DELAYED_BUDGET" \
+				and _policy_alternative_delay_is_causal(decision) \
+				and not bool(decision.get("alternative_delay_closed", false)):
+			decision.alternative_available_again_date = alternative_start_date
+			decision.alternative_delay_closed = true
+		decision.alternative_status = "IN_PROGRESS"
+		decision.alternative_order_id = str(alternative_order.get("order_id", ""))
+		decision.alternative_start_date = alternative_start_date
+		decision.alternative_expected_completion_date = str(
+			alternative_order.get("end_date", decision.get("alternative_expected_completion_date", "")))
+		decision.alternative_unavailable_reason = ""
+		return
+	var alternative_command := {"type": "start_infrastructure_investment",
+		"region_id": alternative_region_id,
+		"investment_type_id": str(decision.get("alternative_type_id", "")),
+		"scale": str(decision.get("alternative_scale", ""))}
+	var alternative_quote := quote_infrastructure_investment(alternative_command)
+	var delay_is_open_and_causal: bool = _policy_alternative_delay_is_causal(decision) \
+		and not bool(decision.get("alternative_delay_closed", false))
+	if alternative_quote.get("available", false):
+		if previous_status == "DELAYED_BUDGET" and delay_is_open_and_causal:
+			decision.alternative_available_again_date = _current_date
+			decision.alternative_delay_closed = true
+		decision.alternative_status = "AVAILABLE"
+		decision.alternative_unavailable_reason = ""
+	elif alternative_quote.get("reason") == "insufficient_funds":
+		if delay_is_open_and_causal:
+			if previous_status == "DELAYED_BUDGET":
+				if count_simulation_day:
+					decision.alternative_delay_days = int(decision.get("alternative_delay_days", 0)) + 1
+			else:
+				decision.alternative_delay_started_date = _current_date
+			decision.alternative_status = "DELAYED_BUDGET"
+			decision.alternative_unavailable_reason = ""
+		else:
+			decision.alternative_status = "UNAVAILABLE"
+			decision.alternative_unavailable_reason = "insufficient_funds_unrelated"
+	else:
+		if previous_status == "DELAYED_BUDGET" and delay_is_open_and_causal:
+			decision.alternative_delay_closed = true
+		decision.alternative_status = "UNAVAILABLE"
+		decision.alternative_unavailable_reason = str(alternative_quote.get("reason", ""))
 
 
 func _refresh_political_assessment(count_simulation_day: bool) -> void:
-	if _world == null or _political_assessment_state.is_empty():
+	if _world == null:
 		return
+	if _political_assessment_state.is_empty():
+		_political_assessment_state = _create_political_assessment_state()
+		if _political_assessment_state.is_empty():
+			return
 	var latest := get_last_administrative_decision()
 	if not latest.is_empty():
-		var primary_order_id: String = str(latest.get("investment_order_id", ""))
-		if latest.get("status") == "IN_PROGRESS" and not _orders.has(latest.region_id):
-			for report: InvestmentReport in _investment_completion_reports:
-				if report.order_id == primary_order_id:
-					latest.status = "COMPLETED"
-					latest.result_date = report.completion_date
-					latest.actual_refund_pln = 0
-					break
-			if latest.get("status") == "IN_PROGRESS":
-				for report: InvestmentCancellationReport in _investment_cancellation_reports:
-					if report.order_id == primary_order_id:
-						latest.status = "CANCELLED"
-						latest.result_date = report.cancellation_date
-						latest.actual_refund_pln = report.refund_pln
-						break
-		var previous_alternative_status: String = str(latest.get("alternative_status", "AVAILABLE"))
-		var alternative_region_id: String = str(latest.get("alternative_region_id", ""))
-		var alternative_order: Dictionary = _orders.get(alternative_region_id, {})
-		if not alternative_order.is_empty() \
-				and alternative_order.get("investment_type_id") == latest.get("alternative_type_id") \
-				and alternative_order.get("investment_scale") == latest.get("alternative_scale"):
-			latest.alternative_status = "IN_PROGRESS"
-			latest.alternative_order_id = str(alternative_order.get("order_id", ""))
-			latest.alternative_start_date = str(alternative_order.get("start_date", _current_date))
-		else:
-			var alternative_completed := false
-			var alternative_order_id: String = str(latest.get("alternative_order_id", ""))
-			for report: InvestmentReport in _investment_completion_reports:
-				if not alternative_order_id.is_empty() and report.order_id == alternative_order_id:
-					latest.alternative_status = "COMPLETED"
-					latest.alternative_result_date = report.completion_date
-					alternative_completed = true
-					break
-			if not alternative_completed:
-				var alternative_command := {"type": "start_infrastructure_investment",
-					"region_id": alternative_region_id,
-					"investment_type_id": str(latest.get("alternative_type_id", "")),
-					"scale": str(latest.get("alternative_scale", ""))}
-				var alternative_quote := quote_infrastructure_investment(alternative_command)
-				if count_simulation_day and previous_alternative_status == "DELAYED_BUDGET":
-					latest.alternative_delay_days = int(latest.get("alternative_delay_days", 0)) + 1
-				if alternative_quote.get("available", false):
-					if previous_alternative_status == "DELAYED_BUDGET":
-						latest.alternative_available_again_date = _current_date
-					latest.alternative_status = "AVAILABLE"
-				elif alternative_quote.get("reason") == "insufficient_funds":
-					if previous_alternative_status != "DELAYED_BUDGET":
-						latest.alternative_delay_started_date = _current_date
-					latest.alternative_status = "DELAYED_BUDGET"
-				else:
-					latest.alternative_status = "UNAVAILABLE"
-			if latest != get_last_administrative_decision():
-				_political_assessment_state = PoliticalAssessment.replace_decision(
-					_political_assessment_state, str(latest.decision_id), latest)
+		var previous := latest.duplicate(true)
+		if not latest.has("alternative_delay_caused_by_decision"):
+			latest.alternative_delay_caused_by_decision = _policy_alternative_delay_is_causal(latest)
+		if not latest.has("alternative_delay_closed"):
+			latest.alternative_delay_closed = not str(latest.get(
+				"alternative_available_again_date", "")).is_empty()
+		for key in ["alternative_result_date", "alternative_unavailable_reason"]:
+			if not latest.has(key):
+				latest[key] = ""
+		for key in ["alternative_actual_refund_pln", "alternative_net_cost_pln"]:
+			if not latest.has(key):
+				latest[key] = 0
+		_refresh_policy_primary_project(latest)
+		_refresh_policy_alternative_project(latest, count_simulation_day)
+		if latest != previous:
+			_political_assessment_state = PoliticalAssessment.replace_decision(
+				_political_assessment_state, str(latest.decision_id), latest)
 	var housing_region_id: String = str(_political_assessment_state.get("housing_region_id", ""))
 	var regional_region_id: String = str(_political_assessment_state.get("regional_region_id", ""))
 	var housing_state: RegionState = _world.get_region_state(housing_region_id)
@@ -2404,6 +2486,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 		var alternative_type_id := "TRANSPORT" if option_id == "A" else "HOUSING"
 		var alternative_scale_id := POLICY_ALTERNATIVE_SCALE \
 			if option_id == "A" else POLICY_HOUSING_SCALE
+		var alternative_blocked_by_decision: bool = _budget >= int(alternative_quote.cost_pln) \
+			and _budget - int(selected_quote.cost_pln) < int(alternative_quote.cost_pln)
 		var option_forecast: Dictionary = decision_quote.forecast.option_a \
 			if option_id == "A" else decision_quote.forecast.option_b
 		var policy_record := {
@@ -2424,12 +2508,19 @@ func execute_command(command: Dictionary) -> Dictionary:
 			"alternative_type_id": alternative_type_id,
 			"alternative_scale": alternative_scale_id,
 			"alternative_cost_pln": int(alternative_quote.cost_pln),
-			"alternative_status": "AVAILABLE",
+			"alternative_status": "DELAYED_BUDGET" if alternative_blocked_by_decision else "AVAILABLE",
 			"alternative_delay_days": 0,
-			"alternative_delay_started_date": "",
+			"alternative_delay_started_date": _current_date if alternative_blocked_by_decision else "",
 			"alternative_available_again_date": "",
+			"alternative_delay_caused_by_decision": alternative_blocked_by_decision,
+			"alternative_delay_closed": false,
 			"alternative_order_id": "",
 			"alternative_start_date": "",
+			"alternative_expected_completion_date": str(alternative_quote.end_date),
+			"alternative_result_date": "",
+			"alternative_unavailable_reason": "",
+			"alternative_actual_refund_pln": 0,
+			"alternative_net_cost_pln": 0,
 			"actual_refund_pln": 0,
 			"result_date": "",
 			"forecast": option_forecast.duplicate(true),
@@ -2485,7 +2576,6 @@ func execute_command(command: Dictionary) -> Dictionary:
 		_month_finances.net_change_pln = next_net.value
 		_month_finances.closing_balance_pln = _budget
 		_investment_cancellation_reports.append(report)
-		_record_policy_cancellation(order_id, report.to_dictionary())
 		_refresh_political_assessment(false)
 		result.success = true
 		result["cancellation_report"] = report.to_dictionary()

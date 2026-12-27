@@ -224,13 +224,22 @@ func _add_active_decision(decision: Dictionary) -> void:
 	var project_name := "A · mieszkania" if selected_option == "A" else "B · transport"
 	var alternative_name := "B · transport" if selected_option == "A" else "A · mieszkania"
 	var order_id: String = str(decision.get("investment_order_id", ""))
-	var alternative_status: String = _alternative_status_name(str(decision.get("alternative_status", "")))
+	var alternative_status: String = _alternative_status_text(decision)
 	_add_text("Projekt %s w toku · rozpoczęto %s · koszt %s · ukończenie %s." % [
 		project_name,
 		str(decision.get("date", "—")), Money.exact(int(decision.get("cost_pln", 0))),
 		str(decision.get("expected_completion_date", "—"))])
-	_add_text("Alternatywa %s: %s · opóźnienie z powodu budżetu: %d dni." % [
+	_add_text("Alternatywa %s: %s · blokada przypisana tej decyzji: %d dni." % [
 		alternative_name, alternative_status, int(decision.get("alternative_delay_days", 0))])
+	if not str(decision.get("alternative_order_id", "")).is_empty():
+		_add_text("ID alternatywy %s · rozpoczęto %s · planowane ukończenie %s." % [
+			str(decision.alternative_order_id), str(decision.get("alternative_start_date", "—")),
+			str(decision.get("alternative_expected_completion_date", "—"))])
+	if not str(decision.get("alternative_result_date", "")).is_empty():
+		_add_text("Wynik alternatywy: %s · zwrot %s · koszt netto %s." % [
+			str(decision.alternative_result_date),
+			Money.exact(int(decision.get("alternative_actual_refund_pln", 0))),
+			Money.exact(int(decision.get("alternative_net_cost_pln", 0)))])
 	var cancellation_quote: Dictionary = _engine.quote_investment_cancellation({
 		"type": "cancel_infrastructure_investment", "order_id": order_id})
 	if cancellation_quote.get("available", false):
@@ -251,6 +260,16 @@ func _add_history(decision: Dictionary) -> void:
 		_region_name(str(decision.get("region_id", ""))),
 		Money.exact(int(decision.get("cost_pln", 0))),
 		_region_name(str(decision.get("alternative_region_id", ""))), result_name])
+	_add_text("Stan alternatywy: %s." % _alternative_status_text(decision))
+	if not str(decision.get("alternative_order_id", "")).is_empty():
+		_add_text("ID alternatywy %s · rozpoczęto %s · planowane ukończenie %s." % [
+			str(decision.alternative_order_id), str(decision.get("alternative_start_date", "—")),
+			str(decision.get("alternative_expected_completion_date", "—"))])
+	if not str(decision.get("alternative_result_date", "")).is_empty():
+		_add_text("Wynik alternatywy: %s · faktyczny zwrot %s · koszt netto %s." % [
+			str(decision.alternative_result_date),
+			Money.exact(int(decision.get("alternative_actual_refund_pln", 0))),
+			Money.exact(int(decision.get("alternative_net_cost_pln", 0)))])
 	if decision.get("status") == "CANCELLED":
 		_add_text("Anulowano %s · faktyczny zwrot %s · koszt netto %s." % [
 			str(decision.get("result_date", "—")),
@@ -305,9 +324,22 @@ func _alternative_status_name(status: String) -> String:
 			return "w realizacji"
 		"COMPLETED":
 			return "ukończona"
+		"CANCELLED":
+			return "anulowana"
 		"UNAVAILABLE":
 			return "niedostępna z innego powodu"
 	return "brak danych"
+
+
+func _alternative_status_text(decision: Dictionary) -> String:
+	var status: String = str(decision.get("alternative_status", ""))
+	if status == "UNAVAILABLE":
+		match str(decision.get("alternative_unavailable_reason", "")):
+			"insufficient_funds_unrelated":
+				return "brak środków po późniejszym, niezwiązanym wydatku"
+			"investment_in_progress":
+				return "inny projekt zajmuje region alternatywy"
+	return _alternative_status_name(status)
 
 
 func _decision_status_name(status: String) -> String:

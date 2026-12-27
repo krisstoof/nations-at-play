@@ -114,6 +114,20 @@ func _run() -> void:
 		cancel_button.pressed.emit()
 	_check(cancel_requests.has(str(decision.get("investment_order_id", ""))),
 		"active decision emits the existing order ID for its actual-refund cancellation route")
+	var alternative_start := engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": quote.housing_region_id, "investment_type_id": "HOUSING", "scale": "MEDIUM"})
+	await _settle()
+	var active_alternative_text := _collect_text(panel)
+	_check(alternative_start.success
+		and active_alternative_text.contains(str(alternative_start.order.order_id))
+		and active_alternative_text.contains("planowane ukończenie"),
+		"the panel shows the alternative project's ID and actual expected completion date")
+	var unrelated_budget_state := engine.get_last_administrative_decision().duplicate(true)
+	unrelated_budget_state.alternative_status = "UNAVAILABLE"
+	unrelated_budget_state.alternative_unavailable_reason = "insufficient_funds_unrelated"
+	_check(panel._alternative_status_text(unrelated_budget_state)
+		== "brak środków po późniejszym, niezwiązanym wydatku",
+		"the panel distinguishes unrelated spending from a decision-caused lock")
 	var delayed_history_entry := decision.duplicate(true)
 	delayed_history_entry.alternative_delay_days = 4
 	panel._add_history(delayed_history_entry)

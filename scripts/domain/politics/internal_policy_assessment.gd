@@ -43,20 +43,22 @@ static func create_state(housing_region_id: String, regional_region_id: String,
 			or housing_population < 0 or housing_capacity <= 0 \
 			or regional_infrastructure < 0 or regional_infrastructure > 100:
 		return {}
+	var groups := [
+		_group(HOUSING_GROUP_ID, "Gospodarstwa szukające mieszkań", housing_region_id,
+			_housing_satisfaction(housing_population, housing_capacity),
+			"Wolna pojemność mieszkaniowa / pojemność regionu"),
+		_group(REGIONAL_GROUP_ID, "Dojazdy i firmy regionalne", regional_region_id,
+			float(regional_infrastructure), "Bieżący indeks infrastruktury regionu")
+	]
+	var initial_approval := (float(groups[0].support) + float(groups[1].support)) / 2.0
 	return {
 		"schema_version": SCHEMA_VERSION,
 		"housing_region_id": housing_region_id,
 		"regional_region_id": regional_region_id,
 		"last_updated_date": current_date,
-		"groups": [
-			_group(HOUSING_GROUP_ID, "Gospodarstwa szukające mieszkań", housing_region_id,
-				_housing_satisfaction(housing_population, housing_capacity),
-				"Wolna pojemność mieszkaniowa / pojemność regionu"),
-			_group(REGIONAL_GROUP_ID, "Dojazdy i firmy regionalne", regional_region_id,
-				float(regional_infrastructure), "Bieżący indeks infrastruktury regionu")
-		],
+		"groups": groups,
 		"metrics": {
-			"government_approval": _metric(BASE_APPROVAL,
+			"government_approval": _metric(initial_approval,
 				"Średnia poparcia obu grup; waga równa, nie jest udziałem głosów."),
 			"trust": _metric(BASE_TRUST,
 				"Baza 50 pkt + 5 pkt za każde ukończone zobowiązanie, maksymalnie 100."),
@@ -273,18 +275,59 @@ static func _is_valid_decision(record: Variant, active_region_ids: Array[String]
 			or not DomainDate.is_valid(record.expected_completion_date) \
 			or record.expected_completion_date < record.date \
 			or record.status not in ["IN_PROGRESS", "COMPLETED", "CANCELLED"] \
-			or record.alternative_status not in ["AVAILABLE", "DELAYED_BUDGET", "IN_PROGRESS", "COMPLETED", "UNAVAILABLE"] \
+			or record.alternative_status not in ["AVAILABLE", "DELAYED_BUDGET", "IN_PROGRESS", "COMPLETED", "CANCELLED", "UNAVAILABLE"] \
 			or (record.status == "IN_PROGRESS" and not record.result_date.is_empty()) \
 			or (record.status in ["COMPLETED", "CANCELLED"] and record.result_date.is_empty()) \
 			or (not record.result_date.is_empty() and (not DomainDate.is_valid(record.result_date) \
 				or record.result_date < record.date or record.result_date > current_date)):
 		return false
-	for key in ["cost_pln", "alternative_cost_pln", "alternative_delay_days", "actual_refund_pln"]:
-		if not record.get(key) is int or record[key] < 0:
+	for key in ["alternative_order_id", "alternative_start_date",
+			"alternative_expected_completion_date", "alternative_result_date",
+			"alternative_delay_started_date", "alternative_available_again_date",
+			"alternative_unavailable_reason"]:
+		if record.has(key) and not record[key] is String:
+			return false
+	for key in ["alternative_delay_caused_by_decision", "alternative_delay_closed"]:
+		if record.has(key) and not record[key] is bool:
+			return false
+	for key in ["cost_pln", "alternative_cost_pln", "alternative_delay_days", "actual_refund_pln",
+			"alternative_actual_refund_pln", "alternative_net_cost_pln"]:
+		if not record.get(key, 0) is int or record.get(key, 0) < 0:
 			return false
 	if record.cost_pln <= 0 or record.alternative_cost_pln <= 0 \
 			or record.author.is_empty() or record.investment_order_id.is_empty() \
-			or record.actual_refund_pln > record.cost_pln:
+			or record.actual_refund_pln > record.cost_pln \
+			or record.get("alternative_actual_refund_pln", 0) > record.alternative_cost_pln:
+		return false
+	var alternative_start_date: String = str(record.get("alternative_start_date", ""))
+	var alternative_order_id: String = str(record.get("alternative_order_id", ""))
+	var alternative_expected_completion_date: String = str(
+		record.get("alternative_expected_completion_date", ""))
+	var alternative_result_date: String = str(record.get("alternative_result_date", ""))
+	var delay_started_date: String = str(record.get("alternative_delay_started_date", ""))
+	var available_again_date: String = str(record.get("alternative_available_again_date", ""))
+	for date_value in [alternative_start_date, alternative_result_date,
+			delay_started_date, available_again_date]:
+		if not date_value.is_empty() and (not DomainDate.is_valid(date_value)
+				or date_value < record.date or date_value > current_date):
+			return false
+	if not alternative_expected_completion_date.is_empty() \
+			and (not DomainDate.is_valid(alternative_expected_completion_date)
+				or alternative_expected_completion_date < record.date
+				or (not alternative_start_date.is_empty()
+					and alternative_expected_completion_date < alternative_start_date)):
+		return false
+	if record.alternative_status in ["IN_PROGRESS", "COMPLETED", "CANCELLED"] \
+			and (alternative_order_id.is_empty() or alternative_start_date.is_empty()
+				or alternative_expected_completion_date.is_empty()):
+		return false
+	if record.alternative_status in ["COMPLETED", "CANCELLED"] \
+			and alternative_result_date.is_empty():
+		return false
+	if record.alternative_status == "IN_PROGRESS" and not alternative_result_date.is_empty():
+		return false
+	if not alternative_result_date.is_empty() \
+			and record.alternative_status not in ["COMPLETED", "CANCELLED"]:
 		return false
 	return true
 
