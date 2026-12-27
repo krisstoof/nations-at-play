@@ -58,6 +58,10 @@ var _program_context_signature := ""
 var _last_budget_affordable := false
 var _budget_state_initialized := false
 var _last_budget_observed := -1
+var _budget_affordability_signature := ""
+var _reader_input_signature := ""
+var _quote_cache := {}
+var _forecast_cache := {}
 var _content := VBoxContainer.new()
 var _comparison_scroll: ScrollContainer
 var _table := VBoxContainer.new()
@@ -239,6 +243,10 @@ func _input(event: InputEvent) -> void:
 
 
 func configure(reader, catalog, country_id: String) -> void:
+	if reader != _reader or catalog != _catalog or country_id != _country_id:
+		_quote_cache.clear()
+		_forecast_cache.clear()
+		_reader_input_signature = ""
 	_reader = reader
 	_catalog = catalog
 	_country_id = country_id
@@ -290,6 +298,23 @@ func on_date_changed(current_date: String) -> void:
 			continue
 		quote["end_date"] = end_date
 		row["investment_quote"] = quote
+		var options: Variant = row.get("advisor_options", [])
+		if options is Array:
+			for option in options:
+				if not option is Dictionary:
+					continue
+				var option_quote: Dictionary = option.get("investment_quote", {})
+				var option_duration: Variant = option_quote.get("duration_days")
+				if not option_duration is int or option_duration < 1:
+					continue
+				var option_end_date := current_date
+				for _day in option_duration:
+					option_end_date = Calendar.next_day(option_end_date)
+					if option_end_date.is_empty():
+						break
+				option_quote["end_date"] = option_end_date
+				option["investment_quote"] = option_quote
+			row["advisor_options"] = options
 		_rows[index] = row
 		var advisor_label: Variant = _advisor_labels_by_region.get(str(row.get("region_id", "")))
 		if is_instance_valid(advisor_label):
@@ -301,20 +326,29 @@ func on_date_changed(current_date: String) -> void:
 
 
 func _rebuild_rows_from_reader() -> void:
+	var program: Dictionary = _reader.get_development_program() \
+		if _reader != null and _reader.has_method("get_development_program") else {}
+	var next_program_signature := ViewModel.program_context_signature(program)
+	var next_signature := ViewModel.advisor_input_signature(_reader, _catalog, _country_id,
+		_advisor_mode, _advisor_priority, _advisor_scale, _advisor_project_type_id,
+		next_program_signature)
+	if next_signature == _reader_input_signature:
+		_data_dirty = false
+		return
 	var next_rows: Array[Dictionary] = []
 	if _advisor_mode == MODE_AUTOMATIC:
-		next_rows = ViewModel.build_auto_rows(_reader, _catalog, _country_id)
+		next_rows = ViewModel.build_auto_rows(_reader, _catalog, _country_id,
+			_quote_cache, _forecast_cache)
 	else:
 		next_rows = ViewModel.build_rows(
 			_reader, _catalog, _country_id, _advisor_priority, _advisor_scale,
-			_advisor_project_type_id)
+			_advisor_project_type_id, _quote_cache, _forecast_cache)
 	var next_program_context := ""
 	if _advisor_mode == MODE_ADVANCED:
 		next_program_context = ViewModel.program_context_text(
 			_reader, _catalog, next_rows, _advisor_scale, _advisor_project_type_id)
-	var program: Dictionary = _reader.get_development_program() \
-		if _reader != null and _reader.has_method("get_development_program") else {}
-	_program_context_signature = ViewModel.program_context_signature(program)
+	_program_context_signature = next_program_signature
+	_reader_input_signature = next_signature
 	var rows_changed := next_rows != _rows or next_program_context != _program_context.text
 	_rows = next_rows
 	_program_context.text = next_program_context
@@ -435,9 +469,12 @@ func on_investment_budget_changed(country_id: String, budget: int) -> void:
 	if country_id != _country_id:
 		return
 	if _advisor_mode == MODE_AUTOMATIC:
-		if _last_budget_observed == budget:
+		var next_affordability := ViewModel.affordability_signature(budget)
+		if _budget_state_initialized and _budget_affordability_signature == next_affordability:
 			return
 		_last_budget_observed = budget
+		_budget_affordability_signature = next_affordability
+		_budget_state_initialized = true
 		queue_reader_refresh()
 		return
 	var scale_data: Dictionary = InvestmentConfig.get_scale(_advisor_scale)
@@ -475,6 +512,8 @@ func _update_budget_affordability() -> void:
 	var budget: Variant = _reader.get_investment_budget(_country_id)
 	if budget is int:
 		_last_budget_observed = budget
+		_budget_affordability_signature = ViewModel.affordability_signature(budget)
+		_budget_state_initialized = true
 	var scale_data: Dictionary = InvestmentConfig.get_scale(_advisor_scale)
 	if not budget is int or scale_data.is_empty():
 		return
@@ -513,28 +552,62 @@ func _update_advisor_summary() -> void:
 
 func _update_automatic_summary() -> void:
 	var recommended_count := 0
+	var missing_count := 0
 	var global_best: Dictionary = {}
 	for row in _rows:
 		if row.get("advisor_suggested", false):
 			recommended_count += 1
 			if row.get("advisor_global_best", false):
 				global_best = row
+		if str(row.get("advisor_diagnostic_status", "")) == "missing_data":
+			missing_count += 1
 	if global_best.is_empty():
 		_recommendation_title.text = "Automatyczny doradca"
-		_advisor_summary.text = "Sprawdzono 9 projektów na region. Uzasadnione inwestycje: %d z %d województw. Brak dostępnego projektu o potwierdzonej potrzebie." % [recommended_count, _rows.size()]
+		_advisor_summary.text = "Sprawdzono 9 wariant\u00f3w w ka\u017cdym z %d wojew\u00f3dztw. Uzasadnione rekomendacje: %d. Regiony z brakami danych: %d." % [_rows.size(), recommended_count, missing_count]
 		_recommendation_button.visible = false
 		_recommendation_region_button.visible = false
 		return
 	var region_id := str(global_best.get("region_id", ""))
-	_recommendation_title.text = "Najlepsza rekomendacja"
-	_advisor_summary.text = "Uzasadnione projekty: %d z %d województw. Najwyższy priorytet oznaczono w tabeli." % [recommended_count, _rows.size()]
+	var quote: Dictionary = global_best.get("investment_quote", {})
+	var project_type := str(global_best.get("advisor_project_type_id", ""))
+	var scale := str(global_best.get("advisor_scale", ""))
+	var cost: Variant = quote.get("cost_pln")
+	var duration: Variant = quote.get("duration_days")
+	var cost_text := Money.short(cost) if cost is int else "brak wyceny"
+	var duration_text := "%d dni" % duration if duration is int else "brak terminu"
+	var effect_text := _format_recommendation_effect(project_type, quote)
+	var problem_text := str(global_best.get("advisor_problem_text", "Nie wskazano problemu."))
+	_recommendation_title.text = "Najlepsza rekomendacja \u00b7 %s" % str(global_best.get("region_name", region_id))
+	_advisor_summary.text = "%s priorytet \u00b7 Problem: %s\n%s \u00b7 %s \u00b7 Koszt: %s \u00b7 Czas: %s\nPrzewidywany efekt: %s\nUzasadnione rekomendacje: %d z %d wojew\u00f3dztw." % [
+		str(global_best.get("advisor_priority", "")), problem_text,
+		PROJECT_TYPE_NAMES.get(project_type, project_type), _scale_name(scale),
+		cost_text, duration_text, effect_text, recommended_count, _rows.size()]
 	_recommendation_button.visible = true
 	_recommendation_region_button.visible = true
 	_recommendation_button.set_meta("region_id", region_id)
-	_recommendation_button.set_meta("project_type_id", str(global_best.get("advisor_project_type_id", "")))
-	_recommendation_button.set_meta("scale_id", str(global_best.get("advisor_scale", "")))
-	_recommendation_button.tooltip_text = "Otwórz istniejące okno z tym dokładnym projektem. Wycena jest ponownie sprawdzana, a wydatek zatwierdza gracz."
+	_recommendation_button.set_meta("project_type_id", project_type)
+	_recommendation_button.set_meta("scale_id", scale)
+	_recommendation_button.tooltip_text = "Otw\u00f3rz istniej\u0105ce okno z tym dok\u0142adnym projektem. Wycena jest ponownie sprawdzana, a wydatek zatwierdza gracz."
 	_recommendation_region_button.set_meta("region_id", region_id)
+
+
+func _format_recommendation_effect(type_id: String, quote: Dictionary) -> String:
+	match type_id:
+		"TRANSPORT":
+			return "infrastruktura %s \u2192 %s/100 (+%d pkt)" % [
+				str(quote.get("current_index", "brak danych")),
+				str(quote.get("predicted_index", "brak danych")),
+				int(quote.get("infrastructure_gain", 0))]
+		"HOUSING":
+			return "+%s miejsc pojemno\u015bci mieszkaniowej" % _format_people(
+				quote.get("housing_capacity_people"), " os\u00f3b")
+		"ECONOMIC_SITE":
+			var employment: Variant = quote.get("employment_delta_people")
+			var production: Variant = quote.get("production_delta_pln")
+			return "+%s pracuj\u0105cych modelowo; produkcja %s/dzie\u0144" % [
+				_format_people(employment, " os\u00f3b") if employment is int else "brak danych",
+				Money.short(production, true) if production is int else "brak danych"]
+	return "brak danych o efekcie"
 
 
 func _on_mode_selected(index: int) -> void:
@@ -650,6 +723,11 @@ func _add_header_pair(parent: HBoxContainer, key: String, label: String,
 
 
 func _rebuild_rows() -> void:
+	var expanded_regions := {}
+	for region_id in _details_panels:
+		var existing_details: Variant = _details_panels[region_id]
+		if is_instance_valid(existing_details) and existing_details.visible:
+			expanded_regions[region_id] = true
 	for child in _table.get_children():
 		_table.remove_child(child)
 		child.queue_free()
@@ -722,7 +800,7 @@ func _rebuild_rows() -> void:
 		details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		details.text = _format_advisor_details(row)
-		details.hide()
+		details.visible = expanded_regions.has(region_id)
 		item_content.add_child(details)
 		details_button.pressed.connect(func() -> void:
 			details.visible = not details.visible
@@ -1034,13 +1112,15 @@ func _apply_row_status_style(button: Button, row: Dictionary) -> void:
 
 
 func _confirmed_signal_count(row: Dictionary) -> int:
+	var fresh_types: Variant = row.get("advisor_fresh_signal_types")
+	if fresh_types is Array:
+		return fresh_types.size()
 	var count := 0
 	var signals: Variant = row.get("regional_problem_signals", [])
 	if not signals is Array:
 		return count
 	for signal_record in signals:
-		if signal_record is Dictionary \
-				and str(signal_record.get("evaluation_status", "confirmed")) == "confirmed":
+		if signal_record is Dictionary and str(signal_record.get("evaluation_status", "confirmed")) == "confirmed":
 			count += 1
 	return count
 
@@ -1058,6 +1138,7 @@ func _regional_signal_tooltip(row: Dictionary) -> String:
 	if not signals is Array or signals.is_empty():
 		return ""
 	var lines: Array[String] = ["\nSygnały regionalne:"]
+	var fresh_types: Variant = row.get("advisor_fresh_signal_types", [])
 	for signal_record in signals:
 		if not signal_record is Dictionary:
 			continue
@@ -1072,6 +1153,8 @@ func _regional_signal_tooltip(row: Dictionary) -> String:
 			if not unavailable_since.is_empty():
 				unavailable_line += " Brak danych od %s." % unavailable_since
 			lines.append(unavailable_line)
+		elif fresh_types is Array and not fresh_types.has(str(signal_record.get("signal_type", ""))):
+			lines.append("Nieaktualny dla bieżącej rekomendacji: aktualny stan regionu nie potwierdza tego sygnału.")
 	return "\n".join(lines)
 
 
