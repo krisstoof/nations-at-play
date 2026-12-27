@@ -5,6 +5,7 @@ const INITIAL_BUDGET_PLN: int = 5_000_000_000
 const MAX_CONTRACT_COST_PLN: int = INITIAL_BUDGET_PLN
 const CANCELLATION_UNUSED_COST_REFUND_BPS: int = 8_000
 const BASIS_POINTS: int = 10_000
+const MAX_EMPLOYMENT_BONUS_BPS: int = 1_000
 const DEFAULT_PROJECT_TYPE_ID := "TRANSPORT"
 const MAX_CONTRACT_DURATION_DAYS: int = 366
 
@@ -22,14 +23,14 @@ const SCALES := {
 }
 
 # Type definitions and effects stay outside the UI. Only effects marked as
-# implemented can be ordered; the other two types are catalogued for later work.
+# implemented can be ordered.
 const PROJECT_TYPES := {
-	"TRANSPORT": {"name_key": "investment.type.transport", "effect_id": "infrastructure",
+	"TRANSPORT": {"name_key": "investment.type.transport", "effect_id": "infrastructure_gain",
 		"implemented": true},
-	"ECONOMIC_SITE": {"name_key": "investment.type.economic_site", "effect_id": "employment_potential",
-		"implemented": false},
-	"HOUSING": {"name_key": "investment.type.housing", "effect_id": "housing_capacity",
-		"implemented": false},
+	"ECONOMIC_SITE": {"name_key": "investment.type.economic_site", "effect_id": "employment_bonus_bps",
+		"implemented": true},
+	"HOUSING": {"name_key": "investment.type.housing", "effect_id": "housing_capacity_people",
+		"implemented": true},
 }
 
 const PROJECT_EFFECTS := {
@@ -38,8 +39,16 @@ const PROJECT_EFFECTS := {
 		"MEDIUM": {"infrastructure_gain": 5},
 		"LARGE": {"infrastructure_gain": 10},
 	},
-	"ECONOMIC_SITE": {},
-	"HOUSING": {},
+	"ECONOMIC_SITE": {
+		"SMALL": {"employment_bonus_bps": 25},
+		"MEDIUM": {"employment_bonus_bps": 50},
+		"LARGE": {"employment_bonus_bps": 100},
+	},
+	"HOUSING": {
+		"SMALL": {"housing_capacity_people": 500},
+		"MEDIUM": {"housing_capacity_people": 2_000},
+		"LARGE": {"housing_capacity_people": 5_000},
+	},
 }
 
 
@@ -68,8 +77,14 @@ static func is_valid() -> bool:
 				return false
 			for scale_id in SCALES:
 				if not effects.has(scale_id) or not effects[scale_id] is Dictionary \
-						or not effects[scale_id].get("infrastructure_gain", 0) is int \
-						or effects[scale_id].infrastructure_gain <= 0:
+						or effects[scale_id].size() != 1 \
+						or not effects[scale_id].get(definition.effect_id) is int \
+						or effects[scale_id][definition.effect_id] <= 0:
+					return false
+				var effect_value: int = effects[scale_id][definition.effect_id]
+				if (type_id == "TRANSPORT" and effect_value > 100) \
+						or (type_id == "ECONOMIC_SITE" and effect_value > MAX_EMPLOYMENT_BONUS_BPS) \
+						or (type_id == "HOUSING" and effect_value > 5_000):
 					return false
 		elif not effects.is_empty():
 			return false
@@ -132,14 +147,16 @@ static func get_effect(type_id: String, scale_id: String) -> Dictionary:
 
 
 static func is_valid_order_contract(type_id: String, scale_id: String,
-		cost_pln: int, duration_days: int, infrastructure_gain: int) -> bool:
+		cost_pln: int, duration_days: int, infrastructure_gain: int,
+		employment_bonus_bps: int = 0, housing_capacity_people: int = 0) -> bool:
 	if not is_project_type_available(type_id) or get_scale(scale_id).is_empty() \
 			or not is_valid_contract_cost_duration(cost_pln, duration_days):
 		return false
 	var expected_effect := get_effect(type_id, scale_id)
 	return not expected_effect.is_empty() \
-		and expected_effect.get("infrastructure_gain") is int \
-		and infrastructure_gain == expected_effect.infrastructure_gain
+		and infrastructure_gain == int(expected_effect.get("infrastructure_gain", 0)) \
+		and employment_bonus_bps == int(expected_effect.get("employment_bonus_bps", 0)) \
+		and housing_capacity_people == int(expected_effect.get("housing_capacity_people", 0))
 
 
 static func is_valid_contract_cost(cost_pln: int) -> bool:
@@ -207,3 +224,16 @@ static func _multiply_divide_nonnegative(left: int, right: int, denominator: int
 static func catalog_signature() -> Dictionary:
 	return {"scales": SCALES.duplicate(true), "project_types": PROJECT_TYPES.duplicate(true),
 		"project_effects": PROJECT_EFFECTS.duplicate(true)}
+
+
+## Exact catalog signature used by M3 saves before project effects were implemented.
+static func legacy_m3_catalog_signature() -> Dictionary:
+	var legacy_types := PROJECT_TYPES.duplicate(true)
+	legacy_types["TRANSPORT"]["effect_id"] = "infrastructure"
+	legacy_types["ECONOMIC_SITE"]["implemented"] = false
+	legacy_types["ECONOMIC_SITE"]["effect_id"] = "employment_potential"
+	legacy_types["HOUSING"]["implemented"] = false
+	legacy_types["HOUSING"]["effect_id"] = "housing_capacity"
+	return {"scales": SCALES.duplicate(true), "project_types": legacy_types,
+		"project_effects": {"TRANSPORT": PROJECT_EFFECTS.TRANSPORT.duplicate(true),
+			"ECONOMIC_SITE": {}, "HOUSING": {}}}

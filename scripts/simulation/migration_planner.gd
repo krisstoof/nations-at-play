@@ -27,8 +27,11 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 		var country_id: Variant = snapshot.get("country_id")
 		var population_known: Variant = snapshot.get("population_known", false)
 		var infrastructure_index: Variant = snapshot.get("infrastructure_index")
+		var employment_bonus_bps: Variant = snapshot.get("employment_bonus_bps", 0)
 		if not country_id is String or country_id.is_empty() or not population_known is bool \
-				or not infrastructure_index is int or infrastructure_index < 0 or infrastructure_index > 100:
+				or not infrastructure_index is int or infrastructure_index < 0 or infrastructure_index > 100 \
+				or not employment_bonus_bps is int or employment_bonus_bps < 0 \
+				or employment_bonus_bps > 1_000:
 			return _failure("invalid_snapshot")
 		if not population_known:
 			by_id[id] = snapshot.duplicate(true)
@@ -48,7 +51,7 @@ static func plan(snapshots: Array[Dictionary], config: Dictionary,
 				or reserved_workforce < 0 or workforce_capacity < reserved_workforce \
 				or workforce_capacity > population or (not workforce_known and workforce_capacity != 0):
 			return _failure("invalid_workforce")
-		var attraction := Attractiveness.calculate(infra)
+		var attraction := Attractiveness.calculate(infra, employment_bonus_bps)
 		if not attraction.success:
 			return _failure(attraction.error)
 		var entry: Dictionary = snapshot.duplicate(true)

@@ -10,7 +10,8 @@ const MaintenanceConfig = preload("res://scripts/simulation/infrastructure_maint
 const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const FORMAT_VERSION := 1
-const SIMULATION_RULES_VERSION := "m3-2026-12-26"
+const SIMULATION_RULES_VERSION := "m3-2026-12-27"
+const PREVIOUS_M3_SIMULATION_RULES_VERSION := "m3-2026-12-26"
 const LEGACY_SIMULATION_RULES_VERSION := "m2-2026-12-17"
 const AUTOSAVE_LIMIT := Repository.AUTOSAVE_LIMIT
 
@@ -339,8 +340,17 @@ static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = 
 		"investments": InvestmentConfig.LEGACY_SCALES}))
 	previous_signature.erase("fingerprint")
 	previous_signature["fingerprint"] = Codec._sha256(Codec._canonical_json(previous_signature))
+	var previous_m3_signature := signature.duplicate(true)
+	previous_m3_signature["simulation_rules_version"] = PREVIOUS_M3_SIMULATION_RULES_VERSION
+	previous_m3_signature["rules_fingerprint"] = Codec._sha256(Codec._canonical_json({
+		"economy": EconomyConfig.defaults(), "migration": MigrationConfig.defaults(),
+		"infrastructure_maintenance": MaintenanceConfig.defaults(),
+		"investment_catalog": InvestmentConfig.legacy_m3_catalog_signature()}))
+	previous_m3_signature.erase("fingerprint")
+	previous_m3_signature["fingerprint"] = Codec._sha256(
+		Codec._canonical_json(previous_m3_signature))
 	signature[Validator.LEGACY_COMPATIBILITY_KEY] = [current_legacy_signature,
-		legacy_signature, previous_signature]
+		legacy_signature, previous_signature, previous_m3_signature]
 	return signature
 
 

@@ -11,6 +11,7 @@ const PopulationScale = preload("res://scripts/map/modes/population_color_scale.
 const ClockTests = preload("res://tests/simulation/run_clock_tests.gd")
 const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
 const EventJournalPanel = preload("res://scripts/ui/event_journal_panel.gd")
+const Attractiveness = preload("res://scripts/simulation/regional_attractiveness_calculator.gd")
 const MapModeSpy = preload("res://tests/ui/map_mode_refresh_spy.gd")
 const InvestmentEngineSpy = preload("res://tests/ui/investment_engine_spy.gd")
 const InvestmentPanelSpy = preload("res://tests/ui/infrastructure_panel_spy.gd")
@@ -344,6 +345,22 @@ func _run() -> void:
 	var investment = main.region_info_controller._development_panel
 	investment._scale_buttons[0].pressed.emit()
 	territory.select_investment_tab()
+	_check(investment._type_buttons.size() == 3
+		and investment._type_buttons[0].name == "TransportInvestmentTile"
+		and investment._type_buttons[1].name == "EconomicSiteInvestmentTile"
+		and investment._type_buttons[2].name == "HousingInvestmentTile"
+		and investment._type_buttons[1].tooltip_text.contains("+25 / +50 / +100")
+		and investment._command().investment_type_id == "TRANSPORT",
+		"development form shows three separate, described project tiles")
+	investment._type_buttons[1].pressed.emit()
+	_check(investment._command().investment_type_id == "ECONOMIC_SITE"
+		and investment._quote.text.contains("Bonus zatrudnienia"),
+		"economic site selection shows its employment bonus")
+	investment._type_buttons[2].pressed.emit()
+	_check(investment._command().investment_type_id == "HOUSING"
+		and investment._quote.text.contains("Pojemność mieszkaniowa"),
+		"housing selection shows resident capacity and reports missing capacity when unknown")
+	investment._type_buttons[0].pressed.emit()
 	_check(investment.visible and investment._index.text == "25 / 100", "investment window shows infrastructure")
 	_check(main.region_management_panel.visible and investment.get_parent().name == "DevelopmentContent"
 		and main.region_management_panel._management_tabs.get_tab_count() == 1
@@ -376,7 +393,7 @@ func _run() -> void:
 		selection.select(region_id)
 		_check(investment._form.visible and main.region_management_panel.get_region_id() == region_id,
 			"changing back refreshes the quote for the original region")
-	investment._form.get_child(3).pressed.emit()
+	investment._cancel_form.pressed.emit()
 	_check(investment._open.visible and main.simulation_engine.get_reader().get_active_investment(region_id).is_empty(), "cancelling investment does not mutate world")
 	investment._open.pressed.emit()
 	territory.close_requested.emit()
@@ -571,6 +588,15 @@ func _run() -> void:
 		report.order_id = report.report_id
 		if index % 2 == 1:
 			report.investment_scale = "LARGE"
+			report.infrastructure_after = report.infrastructure_before + 10
+			if not report.economy_after.is_empty():
+				report.economy_after.infrastructure_index = report.infrastructure_after
+			var score := Attractiveness.calculate(report.infrastructure_after,
+				int(report.get("employment_bonus_after_bps", 0)))
+			if score.success and report.get("attractiveness_after") != null:
+				report.attractiveness_after = score.attractiveness_score
+			if report.has("maintenance_cost_before_pln"):
+				report.maintenance_cost_after_pln = report.maintenance_cost_before_pln + 10_000
 		page_batch.append(report)
 	parallel_report_panel.add_reports(page_batch)
 	_check(parallel_report_panel.get_reports().size() == 203
@@ -1081,7 +1107,7 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 		var predicted_index: int = infrastructure_index + 5
 		var expected_reason := "region osiągnął limit infrastruktury" if infrastructure_index == 100 \
 			else "wybrana skala przekroczyłaby limit infrastruktury"
-		_check(boundary_panel._quote.text.contains("Infrastruktura: %d → %d" % [
+		_check(boundary_panel._quote.text.contains("Infrastruktura %d → %d/100" % [
 			infrastructure_index, predicted_index])
 			and boundary_panel._quote.text.contains(expected_reason)
 			and boundary_panel._confirm.disabled,
@@ -1089,7 +1115,7 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 		boundary_panel.queue_free()
 		await _settle()
 	boundary_fixture.free()
-	spy._form.get_child(3).pressed.emit()
+	spy._cancel_form.pressed.emit()
 	var quotes_before: int = engine.quote_calls
 	var refresh_before: int = spy.refresh_calls
 	engine.step()

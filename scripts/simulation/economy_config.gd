@@ -3,6 +3,7 @@ extends RefCounted
 ## Defaults are game balance, not official Polish economic statistics.
 const BASIS_POINTS: int = 10000
 const MAX_INT: int = 9223372036854775807
+const MAX_EMPLOYMENT_BONUS_BPS: int = 1000
 
 
 static func defaults() -> Dictionary:

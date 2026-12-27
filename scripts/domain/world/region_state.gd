@@ -15,6 +15,10 @@ var _infrastructure_index: int
 var infrastructure_index: int:
 	get: return _infrastructure_index
 	set(_value): push_error("RegionState.infrastructure_index is read-only")
+var _employment_bonus_bps: int
+var employment_bonus_bps: int:
+	get: return _employment_bonus_bps
+	set(_value): push_error("RegionState.employment_bonus_bps is read-only")
 var _population: PopulationState
 var population: PopulationState:
 	get: return _population
@@ -30,17 +34,20 @@ func _init(
 		p_territorial_control: TerritorialControl,
 		p_infrastructure_index: int,
 		p_population: PopulationState = null,
-		p_active_order_ids: Array[String] = []
+		p_active_order_ids: Array[String] = [],
+		p_employment_bonus_bps: int = 0
 ) -> void:
 	_region_id = p_region_id
 	_territorial_control = p_territorial_control
 	_infrastructure_index = p_infrastructure_index
+	_employment_bonus_bps = p_employment_bonus_bps
 	_population = p_population
 	_active_order_ids = p_active_order_ids.duplicate()
 
 
 func is_valid() -> bool:
-	if region_id.strip_edges().is_empty() or infrastructure_index < 0 or infrastructure_index > 100:
+	if region_id.strip_edges().is_empty() or infrastructure_index < 0 or infrastructure_index > 100 \
+			or employment_bonus_bps < 0 or employment_bonus_bps > 1000:
 		return false
 	if territorial_control == null or not territorial_control.is_valid():
 		return false

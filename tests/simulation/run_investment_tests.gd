@@ -54,35 +54,45 @@ func _initialize() -> void:
 		check(quote.available and [quote.cost_pln, quote.duration_days, quote.infrastructure_gain] == prices[scale], "quote " + scale)
 		check(reader.get_investment_budget("PL") == 5_000_000_000 and reader.get_active_investment("R00").is_empty(), "quote is read only")
 	var shared_scale_quotes := {"SMALL": [50_000_000, 30], "MEDIUM": [200_000_000, 90], "LARGE": [500_000_000, 180]}
+	var effect_keys := {"TRANSPORT": "infrastructure_gain",
+		"ECONOMIC_SITE": "employment_bonus_bps", "HOUSING": "housing_capacity_people"}
+	var expected_effects := {"TRANSPORT": {"SMALL": 2, "MEDIUM": 5, "LARGE": 10},
+		"ECONOMIC_SITE": {"SMALL": 25, "MEDIUM": 50, "LARGE": 100},
+		"HOUSING": {"SMALL": 500, "MEDIUM": 2_000, "LARGE": 5_000}}
 	for project_type_id in ["TRANSPORT", "ECONOMIC_SITE", "HOUSING"]:
 		for scale_id in shared_scale_quotes:
 			var typed_quote: Dictionary = engine.quote_infrastructure_investment({
 				"type": "start_infrastructure_investment", "region_id": "R00",
 				"investment_type_id": project_type_id, "scale": scale_id})
 			var expected_price: Array = shared_scale_quotes[scale_id]
-			var expected_available: bool = project_type_id == "TRANSPORT"
-			check(typed_quote.get("investment_type_id", "") == project_type_id
+			var shared_price_matches: bool = typed_quote.get("investment_type_id", "") == project_type_id \
 				and [typed_quote.get("cost_pln"), typed_quote.get("duration_days")] == expected_price
-				and typed_quote.get("available", false) == expected_available,
-				"all investment types use the shared %s quote; availability is explicit (%s)" % [scale_id, project_type_id])
-			if not expected_available:
-				check(typed_quote.get("reason", "") == "project_type_unavailable",
-					"unfinished project types explain why their quote cannot be ordered")
-	var balance_before_unavailable_order: int = reader.get_investment_budget("PL")
-	for project_type_id in ["ECONOMIC_SITE", "HOUSING"]:
-		var unavailable_order: Dictionary = engine.execute_command({
-			"type": "start_infrastructure_investment", "region_id": "R00",
-			"investment_type_id": project_type_id, "scale": "SMALL"})
-		check(not unavailable_order.get("success", false)
-			and reader.get_investment_budget("PL") == balance_before_unavailable_order
-			and reader.get_active_investment("R00").is_empty(),
-			"an unimplemented project effect cannot reserve a region or spend money (%s)" % project_type_id)
+			if project_type_id == "HOUSING":
+				check(shared_price_matches and not typed_quote.get("available", false)
+					and typed_quote.get("reason") == "housing_capacity_unknown",
+					"housing uses the shared %s quote and refuses unknown capacity" % scale_id)
+			else:
+				check(shared_price_matches and typed_quote.get("available", false)
+					and typed_quote.get(effect_keys[project_type_id]) == expected_effects[project_type_id][scale_id],
+					"project type applies its catalog effect with the shared %s quote (%s)" % [scale_id, project_type_id])
+	var type_engine = make_known_housing_engine()
+	var economic_order: Dictionary = type_engine.execute_command({
+		"type": "start_infrastructure_investment", "region_id": "R01",
+		"investment_type_id": "ECONOMIC_SITE", "scale": "SMALL"})
+	var housing_order: Dictionary = type_engine.execute_command({
+		"type": "start_infrastructure_investment", "region_id": "R02",
+		"investment_type_id": "HOUSING", "scale": "SMALL"})
+	check(economic_order.get("success", false) and housing_order.get("success", false)
+		and type_engine.get_investment_budget("PL") == 4_900_000_000
+		and type_engine.get_active_investment("R01").employment_bonus_bps == 25
+		and type_engine.get_active_investment("R02").housing_capacity_people == 500,
+		"economic and housing projects reserve their own regions and charge their shared costs")
 	var unknown_type_quote: Dictionary = engine.quote_infrastructure_investment({
 		"type": "start_infrastructure_investment", "region_id": "R00",
 		"investment_type_id": "UNKNOWN", "scale": "SMALL"})
 	check(not unknown_type_quote.get("available", false)
 		and unknown_type_quote.get("reason", "") == "unknown_project_type"
-		and reader.get_investment_budget("PL") == balance_before_unavailable_order,
+		and reader.get_investment_budget("PL") == 5_000_000_000,
 		"unknown project types are rejected without changing funds")
 	var bad := {"type": "start_infrastructure_investment", "region_id": "R00", "scale": "SMALL", "cost_pln": 1}
 	check(not engine.execute_command(bad).success and reader.get_investment_budget("PL") == 5_000_000_000, "extra field rejected atomically")
@@ -595,7 +605,7 @@ func _initialize() -> void:
 		migration_engine.step()
 	var migration_report: Dictionary = migration_engine.get_investment_completion_reports()[0]
 	check(migration_engine.get_current_date() == "2025-02-01"
-		and migration_engine.get_reader().get_region_population("R00") == 999_800
+		and migration_engine.get_reader().get_region_population("R00") == 999_900
 		and migration_report.population_people == 1_000_000
 		and migration_report.economy_before.population_people == migration_report.economy_after.population_people,
 		"completion-day migration is excluded from the fixed-population project comparison")
@@ -706,3 +716,21 @@ func _initialize() -> void:
 	fixture.free()
 	print("Investment tests: %d failures" % failures)
 	quit(1 if failures else 0)
+
+
+func make_known_housing_engine() -> SimulationEngine:
+	var catalog := Catalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	var housing_overrides := {}
+	for index in 16:
+		var region_id := "R%02d" % index
+		catalog.add_region(Region.new(region_id, region_id, "PL", "PL", 1, region_id,
+			Geometry.new("fixture", region_id, "EPSG:2180", "2025-01-01")))
+		housing_overrides[region_id] = 1_000
+	var engine := SimulationEngine.new()
+	var error: Error = engine.initialize(catalog, {"scenario_id": "investment-test-housing",
+		"country_id": "PL", "start_date": "2025-01-01", "admin_level": 1,
+		"infrastructure_index": 25, "housing_capacity_overrides": housing_overrides,
+		"expected_region_count": 16})
+	check(error == OK, "project-type fixture has explicit housing capacity")
+	return engine

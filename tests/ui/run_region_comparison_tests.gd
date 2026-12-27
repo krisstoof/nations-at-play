@@ -350,7 +350,7 @@ func _test_advisor_model() -> void:
 		"equalization ties use the stable ascending region ID")
 	var zero_migration_data := _make_test_data(true)
 	for region_id in zero_migration_data.reader.region_ids:
-		var infrastructure := 99 if region_id != "TEST-02" else 20
+		var infrastructure := 98 if region_id != "TEST-02" else 20
 		zero_migration_data.reader.infrastructure[region_id] = infrastructure
 		for scale in ["SMALL", "MEDIUM", "LARGE"]:
 			var quote: Dictionary = zero_migration_data.reader.quotes_by_scale[scale][region_id]
