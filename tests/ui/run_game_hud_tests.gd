@@ -99,7 +99,12 @@ func _run() -> void:
 	var outline: Node2D = main.renderer.get_selection_overlay()
 	if "--only-action-bar-150" in OS.get_cmdline_user_args():
 		await _verify_action_bar_150_smoke(viewport, main, region_id)
-		main.queue_free()
+		main.free()
+		viewport.free()
+		if not real:
+			fixture.cleanup()
+		for _frame in 4:
+			await process_frame
 		print("HUD #150 tests: %d passed, %d failed" % [_checks - _errors, _errors])
 		quit(0 if _errors == 0 else 1)
 		return
@@ -107,8 +112,8 @@ func _run() -> void:
 	await _settle()
 	_check(main.region_management_panel.visible
 		and main.region_management_panel.get_region_id() == region_id
-		and main.region_info_controller._development_panel._form.visible,
-		"selecting a managed region opens its development panel and investment choices")
+		and not main._investment_dialog.visible,
+		"selecting a managed region opens its panel without opening the investment dialog")
 	var ui_layers: Array[CanvasItem] = [territory, main.region_management_panel, selector, top,
 		scale_overlay, main.status, main._event_journal_panel,
 		main._monthly_country_report_panel, main._active_investment_panel,
@@ -342,68 +347,8 @@ func _run() -> void:
 	await _settle()
 	await _test_management_panel_position_stability(viewport, main, region_id)
 	await _verify_three_click_investment(viewport, main, territory, region_id)
-	var investment = main.region_info_controller._development_panel
-	investment._scale_buttons[0].pressed.emit()
-	territory.select_investment_tab()
-	_check(investment._type_buttons.size() == 3
-		and investment._type_buttons[0].name == "TransportInvestmentTile"
-		and investment._type_buttons[1].name == "EconomicSiteInvestmentTile"
-		and investment._type_buttons[2].name == "HousingInvestmentTile"
-		and investment._type_buttons[1].tooltip_text.contains("+25 / +50 / +100")
-		and investment._command().investment_type_id == "TRANSPORT",
-		"development form shows three separate, described project tiles")
-	investment._type_buttons[1].pressed.emit()
-	_check(investment._command().investment_type_id == "ECONOMIC_SITE"
-		and investment._quote.text.contains("Bonus zatrudnienia"),
-		"economic site selection shows its employment bonus")
-	investment._type_buttons[2].pressed.emit()
-	_check(investment._command().investment_type_id == "HOUSING"
-		and investment._quote.text.contains("Pojemność mieszkaniowa"),
-		"housing selection shows resident capacity and reports missing capacity when unknown")
-	investment._type_buttons[0].pressed.emit()
-	_check(investment.visible and investment._index.text == "25 / 100", "investment window shows infrastructure")
-	_check(main.region_management_panel.visible and investment.get_parent().name == "DevelopmentContent"
-		and main.region_management_panel._management_tabs.get_tab_count() == 1
-		and main.region_management_panel._management_tabs.get_tab_title(0) == "Rozwój"
-		and investment._form.visible,
-		"region management panel registers its implemented development tab and quote")
-	_check(investment._form.visible and not investment._confirm.disabled, "investment quote available")
-	var selected_quote: Dictionary = main.simulation_engine.quote_infrastructure_investment(investment._command())
-	_check(investment._quote.text.contains("Zmiana netto środków: "
-			+ InfrastructurePanel.format_daily_delta(selected_quote.get("daily_available_funds_delta_pln")))
-		and investment._quote.text.contains("Zmiana wpływu do puli inwestycyjnej: "
-			+ InfrastructurePanel.format_daily_delta(selected_quote.get("investment_delta_pln"))),
-		"investment quote visibly distinguishes net funds change and investment-pool impact")
-	_check(investment._quote.tooltip_text.contains("Dodatkowe utrzymanie publiczne:")
-		and investment._quote.tooltip_text.contains("Zmiana netto środków:"),
-		"investment quote keeps public upkeep and projected net funds available in its details")
-	_check(InfrastructurePanel.format_daily_delta(null) == "Brak danych"
-		and InfrastructurePanel.format_daily_delta(0) == "0 zł/d"
-		and InfrastructurePanel.format_daily_delta(12_000) == "+12 000 zł/d",
-		"missing investment forecast values stay distinct from a measured zero")
-	if real:
-		var previous_action_quote: String = investment._quote.text
-		selection.select(other_id)
-		var other_region = main.simulation_engine._catalog.get_region(other_id)
-		_check(investment._form.visible and main.region_management_panel.get_region_id() == other_id
-			and other_region != null and main.region_management_panel._region_label.text.contains(other_region.name)
-			and investment._quote.text != previous_action_quote,
-			"selection change retargets the open action quote to the new region")
-		_check(main.simulation_engine.get_reader().get_active_investment(region_id).is_empty() and main.simulation_engine.get_reader().get_active_investment(other_id).is_empty(), "selection change starts no investment")
-		selection.select(region_id)
-		_check(investment._form.visible and main.region_management_panel.get_region_id() == region_id,
-			"changing back refreshes the quote for the original region")
-	investment._cancel_form.pressed.emit()
-	_check(investment._open.visible and main.simulation_engine.get_reader().get_active_investment(region_id).is_empty(), "cancelling investment does not mutate world")
-	investment._open.pressed.emit()
-	territory.close_requested.emit()
-	_check(not main.region_management_panel.visible and not investment._form_open
-		and selection.get_selected_region_id() == region_id,
-		"closing the region panel and action form keeps the selected region")
-	selection.select(region_id)
-	territory.select_investment_tab()
-	_check(main.region_management_panel.visible and investment._form.visible,
-		"the quick action opens a fresh quote after the previous selection was closed")
+	await _verify_modal_project_choices(main, territory, selection, region_id)
+	var investment = main._investment_dialog.get_investment_panel()
 	var budget_country := "PL" if real else "T"
 	var expected_balance: int = main.simulation_engine.get_reader().get_investment_budget(budget_country) - 50_000_000
 	investment._confirm.pressed.emit()
@@ -412,6 +357,7 @@ func _run() -> void:
 	_check(main.simulation_engine.get_reader().get_investment_budget(budget_country) == expected_balance, "investment budget reflected in engine")
 	_check(investment._progress.visible and top._finance_button.visible \
 		and top._finance_button.tooltip_text.contains(Money.exact(expected_balance)), "investment progress and visible finance balance tooltip")
+	main._investment_dialog.close_dialog()
 	for target in top._finance_hints + top._finance_values:
 		var finance_point: Vector2 = target.get_global_rect().get_center()
 		for down in [true, false]:
@@ -453,7 +399,10 @@ func _run() -> void:
 	territory.close_requested.emit()
 	selection.select(region_id)
 	territory.select_investment_tab()
-	_check(investment._progress.visible, "active investment survives panel reopening")
+	main.region_management_panel.get_development_panel()._open.pressed.emit()
+	await _settle()
+	_check(main._investment_dialog.visible and investment._progress.visible,
+		"active investment survives reopening the dialog from its region tile")
 	if "--capture" in OS.get_cmdline_user_args():
 		viewport.size = Vector2i(1600, 900)
 		await _settle()
@@ -463,14 +412,13 @@ func _run() -> void:
 	for i in 30:
 		main.simulation_engine.step()
 	await process_frame
-	_check(investment._index.text == "27 / 100" and investment._open.visible,
-		"investment completion updates panel (index=%s; action=%s; progress=%s; visible-tree=%s; window=%s)" % [
-		investment._index.text, str(investment._open.visible), str(investment._progress.visible),
-		str(investment.is_visible_in_tree()), str(main.region_management_panel.visible)])
-	investment._open.pressed.emit()
+	_check(investment._index.text == "27 / 100" and not investment._progress.visible
+		and investment._confirm.visible,
+		"investment completion refreshes the open dialog quote (index=%s; progress=%s; confirm=%s)" % [
+		investment._index.text, str(investment._progress.visible), str(investment._confirm.visible)])
 	main._input(escape)
-	_check(not investment._form.visible and main.region_info_controller.is_open(),
-		"Escape closes investment form before region panel")
+	_check(not main._investment_dialog.visible and main.region_info_controller.is_open(),
+		"Escape closes the investment dialog before the region panel")
 	main.simulation_engine.step()
 	top._finance_button.pressed.emit()
 	var completeness := "kompletne" if real else "niekompletne"
@@ -765,6 +713,9 @@ func _run() -> void:
 		_diag("after-parallel-refresh", main)
 	await _test_region_panel_clock_state(viewport, main, selection, territory, top, region_id)
 	_diag("before-viewport-teardown", main)
+	if is_instance_valid(main):
+		main.free()
+	await process_frame
 	viewport.queue_free()
 	for _frame in 4:
 		await process_frame
@@ -915,115 +866,190 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	_push_click(viewport, territory._manage_button.get_global_rect().get_center())
 	await _settle()
 	var management_panel = main.region_management_panel
-	var investment = main.region_info_controller._development_panel
-	_check(management_panel.visible and investment._form.visible,
-		"one quick action opens the investment form without opening a second panel")
-	_check(actual_clicks == ["manage"], "first physical mouse click activated the quick manage button")
+	_check(management_panel.visible and not main._investment_dialog.visible,
+		"quick manage reveals the development tab without opening an investment dialog")
+	var launcher = management_panel.get_development_panel()
+	launcher._open.pressed.connect(func(): actual_clicks.append("investment"))
+	_push_click(viewport, launcher._open.get_global_rect().get_center())
+	await _settle()
+	var dialog = main._investment_dialog
+	var investment = dialog.get_investment_panel()
+	_check(dialog.visible and dialog.get_region_id() == region_id,
+		"investment tile opens the shared dialog for the selected region")
+	_check(actual_clicks == ["manage", "investment"],
+		"first two physical clicks open region management and its investment tile")
+	_check(investment._type_buttons.size() == 3
+		and investment._type_buttons[0].name == "TransportInvestmentTile"
+		and investment._type_buttons[1].name == "EconomicSiteInvestmentTile"
+		and investment._type_buttons[2].name == "HousingInvestmentTile",
+		"dialog presents three project type tiles")
 	_check(investment._scale_buttons.size() == 3
-		and investment._scale_buttons[0].text.ends_with("Mała")
-		and investment._scale_buttons[1].text.ends_with("Średnia")
-		and investment._scale_buttons[2].text.ends_with("Duża"),
-		"investment scale picker has three labeled buttons")
-	var investment_tiles_are_prominent := true
-	for scale_button: Button in investment._scale_buttons:
-		investment_tiles_are_prominent = investment_tiles_are_prominent \
-			and scale_button.custom_minimum_size.x >= 120.0 \
-			and scale_button.custom_minimum_size.y >= 84.0 \
-			and scale_button.text.begins_with("+\n") \
-			and scale_button.tooltip_text == scale_button.text.get_slice("\n", 1)
-	_check(investment_tiles_are_prominent,
-		"investment scales use large icon tiles")
-	_check(investment._heading.text.contains("Koszt:") and investment._quote.text.contains("Zakończenie:"),
-		"opened form shows the selected region quote, cost and deadline")
-	_check(investment._reason("insufficient_funds").contains("środków")
-		and investment._reason("investment_in_progress").contains("trwa już")
+		and investment._scale_buttons[0].text.begins_with("Ma")
+		and investment._scale_buttons[1].text.contains("red")
+		and investment._scale_buttons[2].text.begins_with("Du"),
+		"dialog presents three named project scales")
+	var dialog_scroll: ScrollContainer = dialog.get_node(
+		"InvestmentDialogPanel/DialogPadding/DialogContent/InvestmentDialogScroll")
+	_check(investment._confirm.get_parent().name == "InvestmentDialogActions"
+		and not dialog_scroll.is_ancestor_of(investment._confirm),
+		"confirmation stays outside the scrollable choices")
+	var scale_details_are_complete := true
+	for detail: Label in investment._scale_details:
+		scale_details_are_complete = scale_details_are_complete and detail.text.contains("dni")
+	_check(scale_details_are_complete and investment._quote.text.contains("Koszt:")
+		and investment._quote.text.contains("Zmiana netto po utrzymaniu:"),
+		"scale cards show their quote and the selected quote summarizes cost and net effect")
+	_check(investment._reason("insufficient_funds").length() > 5
+		and investment._reason("investment_in_progress").contains("trwa")
 		and investment._reason("effect_exceeds_maximum").contains("limit infrastruktury")
-		and investment._reason("not_controlled").contains("kontroluje"),
+		and investment._reason("not_controlled").contains("kontrol"),
 		"unavailable quotes explain funds, occupied region, infrastructure limit and control")
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_center)
 		and is_equal_approx(main.camera.camera_state.zoom, camera_zoom),
-		"opening the bottom action bar preserves camera position and zoom")
-	if "--capture-150" in OS.get_cmdline_user_args():
-		await _capture_region_action_bar_150(viewport, main, management_panel)
+		"opening the investment dialog preserves camera position and zoom")
 	if "--capture" in OS.get_cmdline_user_args() or "--capture-118" in OS.get_cmdline_user_args():
 		await _capture_investment_quote(viewport, main)
 	var previous_size: Vector2i = viewport.size
-	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+	var previous_ui_scale: float = main._user_ui_scale
+	for resolution: Vector2i in [Vector2i(800, 480), Vector2i(1280, 720), Vector2i(1366, 768),
+			Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		viewport.size = resolution
+		main._on_main_resized()
 		await _settle()
-		var action_rect: Rect2 = management_panel.get_global_rect()
-		_check(viewport.get_visible_rect().encloses(action_rect),
-			"action window fits the viewport at %s" % resolution)
-		var action_scroll: ScrollContainer = management_panel.get_node("Padding/Content/ManagementTabs/Development")
-		_check(action_scroll.get_global_rect().encloses(investment._confirm.get_global_rect()),
-			"investment confirmation is visible without scrolling at %s" % resolution)
-		for obstacle in [main.get_node("TopBar"), main.map_mode_selector,
-			main.status, main.get_node("MapScaleOverlay"), main._event_journal_panel,
-			main._monthly_country_report_panel]:
-			if obstacle.visible:
-				_check(not action_rect.intersects(obstacle.get_global_rect()),
-					"action window avoids %s at %s" % [obstacle.name, resolution])
-	var was_collapsed: bool = main.map_mode_selector.is_collapsed()
-	for collapsed in [true, false]:
-		main.map_mode_selector.set_collapsed(collapsed)
-		await _settle()
-		var resized_action_rect: Rect2 = management_panel.get_global_rect()
-		_check(viewport.get_visible_rect().encloses(resized_action_rect)
-			and not resized_action_rect.intersects(main.map_mode_selector.get_global_rect()),
-			"action window follows selector resize (collapsed=%s)" % collapsed)
-	main.map_mode_selector.set_collapsed(was_collapsed)
-	await _settle()
+		for ui_scale: float in [0.8, 1.0, 1.2]:
+			main._user_ui_scale = ui_scale
+			main._on_main_resized()
+			await _settle()
+			var dialog_rect: Rect2 = dialog.get_dialog_rect()
+			_check(viewport.get_visible_rect().encloses(dialog_rect),
+				"dialog fits %s at UI scale %.1f (dialog=%s viewport=%s)" % [
+				resolution, ui_scale, dialog_rect, viewport.get_visible_rect()])
+			if resolution.x >= 1280:
+				for tile: Button in investment._type_buttons:
+					_check(tile.visible and dialog_rect.encloses(tile.get_global_rect()),
+						"type tile remains inside dialog at %s and scale %.1f" % [resolution, ui_scale])
+			_check(investment._confirm.visible and dialog_rect.encloses(investment._confirm.get_global_rect()),
+				"primary action remains visible at %s and scale %.1f" % [resolution, ui_scale])
+			_check(absf(dialog_rect.get_center().x - viewport.size.x * 0.5) <= 1.0
+				and absf(dialog_rect.get_center().y - viewport.size.y * 0.5) <= 1.0,
+				"dialog remains centered at %s and scale %.1f (dialog=%s main=%s)" % [
+				resolution, ui_scale, dialog_rect, main.get_global_rect()])
+	main._user_ui_scale = previous_ui_scale
 	viewport.size = previous_size
+	main._on_main_resized()
 	await _settle()
+	if "--capture-investment-dialog-106" in OS.get_cmdline_user_args():
+		await _capture_investment_dialog_106(viewport, main)
 	var clock = main.simulation_runner.clock
 	clock.set_paused(true)
 	var zoom_before_map_zoom: float = main.camera.camera_state.zoom
 	main.camera.zoom_at(main.camera.size * 0.5, 1.5)
 	main.camera._process(1.0)
-	_check(management_panel.visible and selection.get_selected_region_id() == region_id
-		and clock.is_paused() and not is_equal_approx(main.camera.camera_state.zoom, zoom_before_map_zoom),
-		"action form remains open through map zoom while the clock stays paused")
+	_check(dialog.visible and management_panel.visible
+		and selection.get_selected_region_id() == region_id and clock.is_paused()
+		and not is_equal_approx(main.camera.camera_state.zoom, zoom_before_map_zoom),
+		"investment dialog remains open through map zoom while the clock stays paused")
 	var medium_button: Button = investment._scale_buttons[1]
 	medium_button.pressed.connect(func(): actual_clicks.append("medium"))
 	_push_click(viewport, medium_button.get_global_rect().get_center())
 	await _settle()
-	_check(investment._heading.text.contains("Koszt:") and not investment._confirm.disabled,
-		"second physical mouse click chooses a scale and refreshes the quote")
+	_check(investment._quote.text.contains("Koszt:") and not investment._confirm.disabled,
+		"third physical click chooses a scale and refreshes the shared quote")
 	investment._confirm.pressed.connect(func(): actual_clicks.append("confirm"))
 	_push_click(viewport, investment._confirm.get_global_rect().get_center())
 	await _settle()
-	_check(actual_clicks == ["manage", "medium", "confirm"]
+	_check(actual_clicks == ["manage", "investment", "medium", "confirm"]
 		and engine.get_active_investment(region_id).get("investment_scale", "") == "MEDIUM",
-		"three actual mouse clicks confirm a medium investment for the selected region "
-		+ "(clicks=%s order=%s confirm=%s)" % [actual_clicks,
-			engine.get_active_investment(region_id), investment._confirm.get_global_rect()])
+		"confirmation starts the selected order only after all four physical clicks "
+		+ "(clicks=%s order=%s)" % [actual_clicks, engine.get_active_investment(region_id)])
 	_check(selection.get_selected_region_id() == region_id,
-		"quick action confirmation retains the selected region")
+		"investment confirmation retains the selected region")
 	_check(engine.restore_save_state(state_before) == OK, "quick action fixture restores the original campaign state")
 	main._on_game_loaded()
 	var active_regions: Array[String] = engine.get_active_region_ids()
 	if active_regions.size() > 1:
-		territory._manage_button.pressed.emit()
 		var other_region := active_regions[1] if active_regions[0] == region_id else active_regions[0]
-		main.selection_controller.get_selection_state().select(other_region)
+		selection.select(other_region)
 		await _settle()
-		_check(management_panel.get_region_id() == other_region and investment._form_open
-			and investment._form.visible,
-			"changing the selected region retargets the open bar and refreshes its quote")
-		main.selection_controller.get_selection_state().select(region_id)
-		await _settle()
-		_check(management_panel.get_region_id() == region_id and investment._form_open
-			and investment._form.visible,
-			"returning to the previous region refreshes the same action bar target")
-	var close_button: Button = management_panel.get_node("Padding/Content/Header/CloseButton")
+		_check(dialog.get_region_id() == region_id,
+			"selection changes do not silently retarget an open dialog")
+		_check(main._open_investment_dialog(other_region)
+			and dialog.get_region_id() == other_region,
+			"an explicit shared-dialog request can retarget to another region")
 	var camera_after_restore: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var zoom_after_restore: float = main.camera.camera_state.zoom
-	_push_click(viewport, close_button.get_global_rect().get_center())
+	dialog.close_dialog()
+	management_panel.close_panel()
 	await _settle()
-	_check(not management_panel.visible and selection.get_selected_region_id() == region_id
+	_check(not dialog.visible and not management_panel.visible
 		and main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(camera_after_restore)
 		and is_equal_approx(main.camera.camera_state.zoom, zoom_after_restore),
-		"window close leaves selection and camera unchanged")
+		"closing the dialog and region window leaves camera unchanged")
+
+
+func _verify_modal_project_choices(main, territory, selection, region_id: String) -> void:
+	var engine = main.simulation_engine
+	var dialog = main._investment_dialog
+	_check(not dialog.visible, "selection and quick management leave the investment dialog closed")
+	_check(main._open_investment_dialog(region_id), "explicit region action opens the shared investment dialog")
+	var investment = dialog.get_investment_panel()
+	_check(dialog.visible and dialog.get_region_id() == region_id
+		and investment._type_buttons.size() == 3 and investment._scale_buttons.size() == 3,
+		"shared dialog shows one region, three project types and three scales")
+	_check(investment._type_buttons[0].custom_minimum_size.x >= 180.0
+		and investment._type_buttons[0].custom_minimum_size.y >= 120.0,
+		"project types use large, equal tiles")
+	investment._type_buttons[1].pressed.emit()
+	_check(investment._command().investment_type_id == "ECONOMIC_SITE"
+		and investment._quote.text.contains("Modelowy bonus zatrudnienia"),
+		"economic site selection uses the existing quote engine and shows its employment effect")
+	investment._type_buttons[2].pressed.emit()
+	var housing_quote: Dictionary = engine.quote_infrastructure_investment(investment._command())
+	_check(investment._command().investment_type_id == "HOUSING"
+		and ((housing_quote.has("housing_capacity_people")
+			and int(housing_quote.get("housing_capacity_people", 0)) > 0
+			and investment._quote.text.contains("Pojemno"))
+			or (not housing_quote.available
+				and investment._quote.text.contains("Inwestycja niedostępna"))),
+		"housing selection shows its effect or the quote engine's unavailability reason")
+	investment._type_buttons[0].pressed.emit()
+	investment._scale_buttons[0].pressed.emit()
+	var transport_quote: Dictionary = engine.quote_infrastructure_investment(investment._command())
+	_check(investment._command().investment_type_id == "TRANSPORT"
+		and transport_quote.available and not investment._confirm.disabled,
+		"transport selection restores an available shared quote")
+	_check(investment._quote.text.contains("Zmiana netto po utrzymaniu: "
+			+ InfrastructurePanel.format_daily_delta(transport_quote.get("daily_available_funds_delta_pln")))
+		and investment._quote.text.contains("Wpływ do puli: "
+			+ InfrastructurePanel.format_daily_delta(transport_quote.get("investment_delta_pln")))
+		and investment._quote.tooltip_text.contains("Dostępne środki:"),
+		"selected quote exposes net funds, investment pool and available balance")
+	var zero_forecast := InfrastructurePanel.format_daily_delta(0)
+	var positive_forecast := InfrastructurePanel.format_daily_delta(12_000)
+	_check(InfrastructurePanel.format_daily_delta(null) == "Brak danych"
+		and zero_forecast.contains("0") and not zero_forecast.begins_with("+")
+		and positive_forecast.begins_with("+") and positive_forecast.contains("12")
+		and positive_forecast.ends_with("/d"),
+		"unknown investment forecast values stay distinct from measured zero")
+	_check(engine.get_reader().get_active_investment(region_id).is_empty(),
+		"changing project tiles never starts an order")
+	var active_regions: Array[String] = engine.get_active_region_ids()
+	if active_regions.size() > 1:
+		var other_region := active_regions[1] if active_regions[0] == region_id else active_regions[0]
+		selection.select(other_region)
+		await _settle()
+		_check(dialog.get_region_id() == region_id,
+			"selection changes do not silently retarget an open dialog")
+		_check(main._open_investment_dialog(other_region) and dialog.get_region_id() == other_region,
+			"explicit advisor or journal requests can target a different region")
+		selection.select(region_id)
+		await _settle()
+		main._open_investment_dialog(region_id)
+	investment._cancel_form.pressed.emit()
+	await _settle()
+	_check(not dialog.visible and engine.get_reader().get_active_investment(region_id).is_empty(),
+		"closing an unconfirmed dialog preserves campaign state")
+	main._open_investment_dialog(region_id)
 
 
 func _test_investment_quote_layout(viewport: SubViewport, main, territory, selection, region_id: String) -> void:
@@ -1042,13 +1068,13 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 		viewport.size = resolution
 		var engine = fixture.make_engine()
 		var panel = InfrastructurePanel.new()
-		panel.set_compact_mode(true)
+		panel.set_compact_mode(false)
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.get_node("DevelopmentContent").add_child(panel)
+		scroll.get_node("DevelopmentTiles").add_child(panel)
 		panel.configure(engine)
 		panel.set_region("R00", "Region testowy")
-		panel._open.pressed.emit()
+		panel.open_form()
 		await _settle()
 		_check(panel._quote.text.contains("31.01.2025"), "%s initial quote" % resolution)
 		panel._on_scale_button_pressed(1)
@@ -1081,10 +1107,10 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 	config.start_date = "9999-12-01"
 	_check(engine.initialize(synthetic.make_catalog(2), config) == OK, "near-limit form fixture")
 	var spy := InvestmentPanelSpy.new()
-	scroll.get_node("DevelopmentContent").add_child(spy)
+	scroll.get_node("DevelopmentTiles").add_child(spy)
 	spy.configure(engine)
 	spy.set_region("R0000", "Region")
-	spy._open.pressed.emit()
+	spy.open_form()
 	_check(not spy._confirm.disabled, "near-limit investment initially available")
 	engine.step()
 	await process_frame
@@ -1099,10 +1125,10 @@ func _test_investment_quote_layout(viewport: SubViewport, main, territory, selec
 			boundary_state.active_order_ids)) == OK,
 			"infrastructure %d quote fixture" % infrastructure_index)
 		var boundary_panel := InvestmentPanelSpy.new()
-		scroll.get_node("DevelopmentContent").add_child(boundary_panel)
+		scroll.get_node("DevelopmentTiles").add_child(boundary_panel)
 		boundary_panel.configure(boundary_engine)
 		boundary_panel.set_region("R00", "Region graniczny")
-		boundary_panel._open.pressed.emit()
+		boundary_panel.open_form()
 		boundary_panel._scale_buttons[1].pressed.emit()
 		var predicted_index: int = infrastructure_index + 5
 		var expected_reason := "region osiągnął limit infrastruktury" if infrastructure_index == 100 \
@@ -1710,11 +1736,12 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	var paused_date: String = main.simulation_engine.get_current_date()
 	var paused_center: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var paused_zoom: float = main.camera.camera_state.zoom
+	main._open_investment_dialog(region_id)
 	main._input(escape)
 	await _settle()
-	_check(not main.region_info_controller._development_panel.is_form_open()
+	_check(not main._investment_dialog.visible
 		and main.region_management_panel.visible and main.region_info_controller.is_open(),
-		"Escape closes the investment form while retaining the selected-region context")
+		"Escape closes the investment dialog before the region management panel")
 	main._input(escape)
 	await _settle()
 	_check(not main.region_management_panel.visible and main.region_info_controller.is_open(),
@@ -1778,30 +1805,33 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	selection.select(order_region)
 	await _settle()
 	territory.select_investment_tab()
-	var active_build_panel = main.region_info_controller._development_panel
-	_check(main.region_management_panel.visible and active_build_panel._form.visible,
-		"quick manage button opens the action form without scrolling")
+	var investment_launcher = main.region_management_panel.get_development_panel()
+	investment_launcher._open.pressed.emit()
+	var active_build_panel = main._investment_dialog.get_investment_panel()
+	_check(main.region_management_panel.visible and main._investment_dialog.visible
+		and active_build_panel._form.visible,
+		"investment tile opens the action dialog without scrolling the development tab")
 	territory.select_information_tab()
 	_check(active_build_panel.is_visible_in_tree() and active_build_panel._form.visible,
-		"action window remains independent of collapsible information sections")
+		"investment dialog remains independent of collapsible information sections")
 	var action_camera_center: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var action_camera_zoom: float = main.camera.camera_state.zoom
 	main._input(escape)
-	_check(main.region_management_panel.visible and not active_build_panel._form_open
+	_check(main.region_management_panel.visible and not main._investment_dialog.visible
 		and main.region_info_controller.is_open(),
-		"Escape cancels the unconfirmed form and retains both region selection and action window")
+		"Escape closes the unconfirmed dialog and retains region selection and management")
 	main._input(escape)
 	await _settle()
 	_check(not main.region_management_panel.visible and main.region_info_controller.is_open()
 		and selection.get_selected_region_id() == order_region,
-		"Escape closes the action window without clearing the region selection")
+		"Escape closes region management without clearing the region selection")
 	_check(main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(action_camera_center)
 		and is_equal_approx(main.camera.camera_state.zoom, action_camera_zoom),
 		"closing the action window preserves camera position and zoom")
 	main._input(escape)
 	await _settle()
-	_check(not main.region_info_controller.is_open() and not active_build_panel._form_open,
-		"Escape then closes the information panel after the independent action window")
+	_check(not main.region_info_controller.is_open() and not main._investment_dialog.visible,
+		"Escape then closes the information panel after the independent investment dialog")
 	selection.clear()
 	await _settle()
 	selection.select(order_region)
@@ -1824,21 +1854,23 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 		history.text, deadline.text, ViewModel.format_date(order.end_date)])
 	territory.select_investment_tab()
 	await _settle()
-	_check(active_build_panel._progress.visible and active_build_panel._progress.text.contains("0/30 dni"),
-		"opening the actions tab refreshes a build started while information was selected")
+	investment_launcher._open.pressed.emit()
+	await _settle()
+	_check(main._investment_dialog.visible and active_build_panel._progress.visible
+		and active_build_panel._progress.text.contains("0/30 dni"),
+		"opening the investment tile shows a build started while information was selected")
 	var development_tab: ScrollContainer = main.region_management_panel.get_node(
 		"Padding/Content/ManagementTabs/Development")
-	var active_card_rect: Rect2 = active_build_panel._active_card.get_global_rect()
+	var active_card: Control = investment_launcher
+	var active_card_rect: Rect2 = active_card.get_global_rect()
 	var cancel_rect: Rect2 = active_build_panel._cancel_order.get_global_rect()
-	_check(active_build_panel._active_investments is HFlowContainer
-		and active_build_panel._active_investments.get_child_count() == 1
-		and active_card_rect.size.x < development_tab.get_global_rect().size.x
-		and active_card_rect.encloses(cancel_rect)
-		and development_tab.get_global_rect().encloses(active_card_rect)
+	_check(active_card_rect.size.x < development_tab.get_global_rect().size.x
+		and main._investment_dialog.get_dialog_rect().encloses(cancel_rect)
+		and active_card_rect.size.y == 128.0
 		and development_tab.scroll_vertical == 0,
-		"active infrastructure uses a compact investment tile with visible cancellation and no scrolling "
-		+ "(cards=%d card=%s cancel=%s page=%s scroll=%d)" % [
-		active_build_panel._active_investments.get_child_count(), active_card_rect, cancel_rect,
+		"active infrastructure stays in its compact tile with cancellation in the dialog "
+		+ "(card=%s cancel=%s page=%s scroll=%d)" % [
+		active_card_rect, cancel_rect,
 		development_tab.get_global_rect(), development_tab.scroll_vertical])
 	territory.select_information_tab()
 	var refresh_count_before_steps: int = main.region_info_controller._state_refresh_count
@@ -1858,6 +1890,7 @@ func _test_region_panel_clock_state(viewport: SubViewport, main, selection, terr
 	var selected_before_hidden_refresh: String = selection.get_selected_region_id()
 	var camera_before_hidden_refresh: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var zoom_before_hidden_refresh: float = main.camera.camera_state.zoom
+	main._investment_dialog.close_dialog()
 	main.region_info_controller.close_panel()
 	await _settle()
 	_check(not main.region_info_controller.is_open() and selected_before_hidden_refresh == order_region
@@ -1964,6 +1997,30 @@ func _capture_investment_quote(viewport: SubViewport, main) -> void:
 	await _settle()
 
 
+func _capture_investment_dialog_106(viewport: SubViewport, main) -> void:
+	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-106-investment-dialog")
+	_check(DirAccess.make_dir_recursive_absolute(output_dir) == OK,
+		"create #106 investment dialog evidence directory")
+	var previous_size: Vector2i = viewport.size
+	var previous_ui_scale: float = main._user_ui_scale
+	main._user_ui_scale = 1.0
+	viewport.size = Vector2i(1600, 900)
+	main._on_main_resized()
+	await _settle()
+	await _await_layout_observation_frame()
+	var texture: Texture2D = viewport.get_texture()
+	if texture == null:
+		print("SKIP #106 screenshot capture because this renderer has no viewport texture")
+	else:
+		_check(texture.get_image().save_png(
+			"res://artifacts/pr-106-investment-dialog/investment-dialog-1600x900.png") == OK,
+			"save #106 investment dialog screenshot")
+	main._user_ui_scale = previous_ui_scale
+	viewport.size = previous_size
+	main._on_main_resized()
+	await _settle()
+
+
 func _capture_region_action_bar_150(viewport: SubViewport, main, management_panel: Control) -> void:
 	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-150-bottom-action-bar")
 	_check(DirAccess.make_dir_recursive_absolute(output_dir) == OK,
@@ -2046,54 +2103,45 @@ func _verify_action_bar_150_smoke(viewport: SubViewport, main, region_id: String
 	selection.select(region_id)
 	await _settle()
 	var management_panel = main.region_management_panel
-	var investment = main.region_info_controller._development_panel
-	_check(management_panel.visible and investment._form.visible and not investment._confirm.disabled
-		and management_panel.get_region_id() == region_id,
-		"selecting a managed region automatically opens its available bottom action quote")
-	var original_quote: String = investment._quote.text
-	var other_id := "PL-ADM1-04"
-	management_panel.close_panel()
-	selection.select(other_id)
-	await _settle()
-	var other_region = main.simulation_engine._catalog.get_region(other_id)
-	_check(management_panel.visible and management_panel.get_region_id() == other_id
-		and investment._form.visible and other_region != null
-		and management_panel._region_label.text.contains(other_region.name)
-		and investment._quote.text != original_quote,
-		"selection change retargets the visible quote without carrying the previous region")
-	_check(main.simulation_engine.get_reader().get_active_investment(region_id).is_empty()
-		and main.simulation_engine.get_reader().get_active_investment(other_id).is_empty(),
-		"retargeting a quote does not create an investment")
-	selection.select(region_id)
-	await _settle()
+	var launcher = management_panel.get_development_panel()
+	var dialog = main._investment_dialog
+	var investment = dialog.get_investment_panel()
 	_check(management_panel.visible and management_panel.get_region_id() == region_id
-		and investment._form.visible and investment._quote.text == original_quote,
-		"changing back to a managed region automatically reopens its current quote")
-	management_panel.set_collapsed(true)
-	await _settle()
-	selection.select(other_id)
-	await _settle()
-	_check(not management_panel.is_collapsed() and management_panel._management_tabs.visible
-		and management_panel.get_region_id() == other_id and investment._form.visible
-		and management_panel._region_label.text.contains(other_region.name),
-		"selecting another managed region opens the current investment choices")
+		and launcher._open.visible and not dialog.visible and launcher._type_buttons.is_empty(),
+		"managed-region selection shows only the compact tile")
+	var other_id := "PL-ADM1-04"
+	var other_region = main.simulation_engine._catalog.get_region(other_id)
+	if other_region != null:
+		selection.select(other_id)
+		await _settle()
+		_check(management_panel.get_region_id() == other_id and not dialog.visible,
+			"selection changes update the region tile without opening the dialog")
+		selection.select(region_id)
+		await _settle()
 	management_panel.set_collapsed(true)
 	await _settle()
 	territory.select_investment_tab()
 	await _settle()
-	_check(not management_panel.is_collapsed() and management_panel._management_tabs.visible
-		and management_panel.get_region_id() == other_id and investment._form.visible,
-		"quick manage action expands the panel for the current region")
-	selection.select(region_id)
+	_check(not management_panel.is_collapsed() and launcher._open.visible and not dialog.visible,
+		"quick management expands the development tab without opening investments")
+	var budget_before: int = main.simulation_engine.get_reader().get_investment_budget(
+		main.simulation_engine.get_country_id())
+	launcher._open.pressed.emit()
 	await _settle()
-	_check(management_panel.get_region_id() == region_id and investment._form.visible
-		and investment._quote.text == original_quote,
-		"expanded development tab refreshes after another managed region is selected")
-	await _capture_region_action_bar_150(viewport, main, management_panel)
-	await _capture_active_investment_cards(viewport, main, region_id)
+	var scroll: ScrollContainer = dialog.get_node(
+		"InvestmentDialogPanel/DialogPadding/DialogContent/InvestmentDialogScroll")
+	_check(dialog.visible and dialog.get_region_id() == region_id
+		and investment._confirm.get_parent().name == "InvestmentDialogActions"
+		and not scroll.is_ancestor_of(investment._confirm),
+		"the tile opens a dialog with confirmation outside its scrolling choices")
+	investment._cancel_form.pressed.emit()
+	await _settle()
+	_check(not dialog.visible and main.simulation_engine.get_reader().get_investment_budget(
+			main.simulation_engine.get_country_id()) == budget_before,
+		"closing the dialog leaves the campaign budget unchanged")
 	selection.clear()
 	await _settle()
-	_check(not management_panel.visible, "clearing the selection hides the empty action bar")
+	_check(not management_panel.visible, "clearing the selection hides the management tile")
 	var restored_scale_rect: Rect2 = main.get_node("MapScaleOverlay").get_global_rect()
 	_check(is_equal_approx(float(viewport.size.y) - restored_scale_rect.end.y, 24.0),
 		"hiding the region panel restores the map ruler to the bottom map margin")

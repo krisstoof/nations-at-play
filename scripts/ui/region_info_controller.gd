@@ -19,6 +19,7 @@ var _selection_controller: SelectionController
 var _panel: RegionInfoPanelScript
 var _configured := false
 var _reader
+var _investment_engine
 var _development_panel
 var _management_panel
 var _state_refresh_count := 0
@@ -28,6 +29,8 @@ var _preserve_management_panel_target := false
 
 
 func configure_development(engine, management_panel = null) -> void:
+	_disconnect_investment_engine()
+	_investment_engine = engine
 	_management_panel = management_panel
 	if _management_panel != null:
 		_development_panel = _management_panel.get_development_panel()
@@ -37,11 +40,33 @@ func configure_development(engine, management_panel = null) -> void:
 		_development_panel = InfrastructurePanel.new()
 		_panel.get_node("Padding/Content/Sections/SectionList").add_child(_development_panel)
 		_development_panel.configure(engine)
-	engine.investment_started.connect(_on_investment_progressed)
-	engine.investment_progressed.connect(_on_investment_progressed)
-	engine.investment_completed.connect(_on_investment_progressed)
-	engine.investment_cancelled.connect(func(order: Dictionary, _report: Dictionary):
-		_on_investment_progressed(order))
+	if not engine.investment_started.is_connected(_on_investment_progressed):
+		engine.investment_started.connect(_on_investment_progressed)
+	if not engine.investment_progressed.is_connected(_on_investment_progressed):
+		engine.investment_progressed.connect(_on_investment_progressed)
+	if not engine.investment_completed.is_connected(_on_investment_progressed):
+		engine.investment_completed.connect(_on_investment_progressed)
+	if not engine.investment_cancelled.is_connected(_on_investment_cancelled):
+		engine.investment_cancelled.connect(_on_investment_cancelled)
+
+
+func _exit_tree() -> void:
+	_disconnect_investment_engine()
+
+
+func _disconnect_investment_engine() -> void:
+	if _investment_engine == null or not is_instance_valid(_investment_engine):
+		_investment_engine = null
+		return
+	if _investment_engine.investment_started.is_connected(_on_investment_progressed):
+		_investment_engine.investment_started.disconnect(_on_investment_progressed)
+	if _investment_engine.investment_progressed.is_connected(_on_investment_progressed):
+		_investment_engine.investment_progressed.disconnect(_on_investment_progressed)
+	if _investment_engine.investment_completed.is_connected(_on_investment_progressed):
+		_investment_engine.investment_completed.disconnect(_on_investment_progressed)
+	if _investment_engine.investment_cancelled.is_connected(_on_investment_cancelled):
+		_investment_engine.investment_cancelled.disconnect(_on_investment_cancelled)
+	_investment_engine = null
 
 
 func configure(catalog: WorldCatalog, selection_controller: SelectionController, panel: RegionInfoPanelScript,
@@ -209,6 +234,10 @@ func refresh_state(changed_ids: Array[String]) -> void:
 			if changed_region != null and changed_region.country_id == selected_country_id:
 				_queue_selected_state_refresh(selected)
 				return
+
+
+func _on_investment_cancelled(order: Dictionary, _report: Dictionary) -> void:
+	_on_investment_progressed(order)
 
 
 func _on_investment_progressed(order: Dictionary) -> void:

@@ -3,6 +3,7 @@ class_name RegionManagementPanel
 
 signal close_requested
 signal cancellation_requested(order_id: String)
+signal investment_dialog_requested(region_id: String, preferred_type_id: String, preferred_scale_id: String)
 signal collapse_changed
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
@@ -89,20 +90,47 @@ func _register_development_tab() -> void:
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.mouse_force_pass_scroll_events = false
-	var content := HBoxContainer.new()
-	content.name = "DevelopmentContent"
+	var content := HFlowContainer.new()
+	content.name = "DevelopmentTiles"
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("h_separation", 14)
+	content.add_theme_constant_override("v_separation", 14)
 	_development_panel = InfrastructurePanel.new()
-	_development_panel.name = "InfrastructureDevelopment"
+	_development_panel.name = "InvestmentTileCard"
 	_development_panel.set_compact_mode(true)
-	_development_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_development_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_development_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_development_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_development_panel.custom_minimum_size = Vector2(240, 128)
 	content.add_child(_development_panel)
 	page.add_child(content)
 	if register_tab(DEVELOPMENT_TAB_ID, "Rozwój", page):
-		_development_panel.cancellation_requested.connect(func(order_id: String):
-			cancellation_requested.emit(order_id))
+		_development_panel.investment_requested.connect(_on_development_investment_requested)
+		_development_panel.cancellation_requested.connect(_on_development_cancellation_requested)
+
+
+func _on_development_investment_requested(region_id: String) -> void:
+	investment_dialog_requested.emit(region_id, "", "")
+
+
+func _on_development_cancellation_requested(order_id: String) -> void:
+	cancellation_requested.emit(order_id)
+
+
+func _exit_tree() -> void:
+	if _development_panel != null and is_instance_valid(_development_panel):
+		if _development_panel.investment_requested.is_connected(_on_development_investment_requested):
+			_development_panel.investment_requested.disconnect(_on_development_investment_requested)
+		if _development_panel.cancellation_requested.is_connected(_on_development_cancellation_requested):
+			_development_panel.cancellation_requested.disconnect(_on_development_cancellation_requested)
+	if _management_tabs == null or not is_instance_valid(_management_tabs):
+		return
+	for tab_page in _registered_tabs.values():
+		if tab_page != null and is_instance_valid(tab_page) \
+				and tab_page.get_parent() == _management_tabs:
+			_management_tabs.remove_child(tab_page)
+			tab_page.free()
+	_registered_tabs.clear()
 
 
 func register_tab(tab_id: StringName, title: String, page: Control) -> bool:
@@ -127,8 +155,6 @@ func configure(engine) -> void:
 
 func set_region(region_id: String, region_name: String, can_manage: bool, force_refresh := true) -> void:
 	var changed := _region_id != region_id
-	var keep_form_open: bool = changed and visible and not _collapsed \
-		and _development_panel.is_form_open()
 	_region_id = region_id
 	_region_name = region_name
 	_can_manage = can_manage
@@ -139,8 +165,6 @@ func set_region(region_id: String, region_name: String, can_manage: bool, force_
 	elif force_refresh:
 		_development_panel.refresh()
 	_refresh_region_header()
-	if keep_form_open and can_manage:
-		_development_panel.open_form()
 	if not can_manage and visible:
 		close_panel()
 
@@ -188,7 +212,7 @@ func open_for_region(region_id: String, region_name: String) -> bool:
 	_development_panel.set_region(region_id, region_name)
 	_refresh_region_header()
 	show()
-	return _development_panel.open_form()
+	return true
 
 
 func close_form() -> bool:

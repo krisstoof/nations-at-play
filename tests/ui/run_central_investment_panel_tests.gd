@@ -374,9 +374,8 @@ func _run() -> void:
 		"type": "cancel_infrastructure_investment", "order_id": cancellation_order_id})
 	var budget_after_start: int = engine.get_investment_budget(country_id)
 	var cancellation_dialog = main._investment_cancellation_confirmation
-	var region_definition = engine._catalog.get_region(region_id)
-	main.region_management_panel.set_region(region_id, region_definition.name, true)
-	main.region_management_panel.get_development_panel()._cancel_order.pressed.emit()
+	main._open_investment_dialog(region_id)
+	main._investment_dialog.get_investment_panel()._cancel_order.pressed.emit()
 	await _settle()
 	_check(cancellation_dialog.visible and cancellation_dialog.get_pending_order_id() == cancellation_order_id,
 		"region action panel opens the same cancellation confirmation")
