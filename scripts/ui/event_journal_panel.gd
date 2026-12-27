@@ -9,6 +9,7 @@ const CancellationReport = preload("res://scripts/domain/world/investment_cancel
 
 signal show_region_requested(report: Dictionary)
 signal monthly_report_requested
+signal investment_requested(region_id: String, preferred_type_id: String, preferred_scale_id: String)
 
 var _header := Label.new()
 var _result_count := Label.new()
@@ -25,6 +26,7 @@ var _details := Label.new()
 var _table := GridContainer.new()
 var _impact := Label.new()
 var _show_region_button := Button.new()
+var _investment_button := Button.new()
 var _previous_page_button := Button.new()
 var _next_page_button := Button.new()
 var _page_status := Label.new()
@@ -460,6 +462,10 @@ func _build_content(column: VBoxContainer) -> void:
 	_show_region_button.text = "Pokaż region"
 	_show_region_button.pressed.connect(_show_region)
 	detail_column.add_child(_show_region_button)
+	_investment_button.name = "OpenInvestmentFromSignalButton"
+	_investment_button.text = "Sprawdź inwestycje"
+	_investment_button.pressed.connect(_open_signal_investment)
+	detail_column.add_child(_investment_button)
 	detail_scroll.add_child(detail_column)
 	var details_viewport := Control.new()
 	details_viewport.custom_minimum_size = Vector2(390, 280)
@@ -867,6 +873,7 @@ func _render_selected_report() -> void:
 func _render_report(entry: Dictionary) -> void:
 	if not is_visible_in_tree() or _rendered_event_id == str(entry.event_id):
 		return
+	_investment_button.hide()
 	if str(entry.get("event_type", "")) == ViewModel.EVENT_REGIONAL_PROBLEM:
 		_render_regional_problem(entry)
 		_rendered_event_id = str(entry.event_id)
@@ -973,6 +980,29 @@ func _render_regional_problem(entry: Dictionary) -> void:
 	_fill_table(rows)
 	_impact.text = str(entry.get("summary", entry.get("context", "")))
 	_show_region_button.disabled = not _can_navigate(entry)
+	var signal_type := str(entry.get("signal_type", ""))
+	var preferred_type := _recommended_type_for_signal(signal_type)
+	_investment_button.visible = not str(entry.get("region_id", "")).is_empty()
+	_investment_button.disabled = not _can_navigate(entry) \
+		or str(entry.get("evaluation_status", "confirmed")) == "unavailable"
+	if signal_type == "blocked_housing_capacity":
+		_investment_button.text = "Sprawdź mieszkalnictwo"
+		_investment_button.tooltip_text = "Brak wolnych miejsc jest potwierdzony. Projekt zwiększa pojemność, ale nie gwarantuje napływu; migracje rozliczają się co miesiąc."
+	elif signal_type == "infrastructure_gap":
+		_investment_button.text = "Sprawdź transport"
+		_investment_button.tooltip_text = "Sygnał pokazuje lukę infrastruktury. Wybór i wycena nie zlecają projektu."
+	elif signal_type == "negative_net_migration":
+		_investment_button.text = "Otwórz wybór inwestycji"
+		_investment_button.tooltip_text = "Ujemne saldo samo nie rozstrzyga przyczyny. Formularz pokaże dostępne typy i ograniczenia bez automatycznego zlecenia."
+	else:
+		_investment_button.text = "Brak działania regionalnego"
+		_investment_button.tooltip_text = "Sygnał dotyczy kraju lub nie wskazuje obsługiwanego działania regionalnego."
+	if str(entry.get("evaluation_status", "confirmed")) == "unavailable":
+		_investment_button.text = "Brak świeżych danych"
+		_investment_button.tooltip_text = "Nie ma bieżących danych do potwierdzenia działania. Zachowano ostatni znany pomiar."
+	if not _can_navigate(entry):
+		_investment_button.tooltip_text = "Region nie jest dostępny w tej kampanii."
+	_investment_button.set_meta("preferred_type_id", preferred_type)
 
 
 func _render_cancellation_report(entry: Dictionary, report: Dictionary) -> void:
@@ -1014,6 +1044,7 @@ func _render_empty_selection() -> void:
 		if not _view_model.get_entries().is_empty() else "Brak raportu do wyświetlenia."
 	_impact.text = ""
 	_show_region_button.disabled = true
+	_investment_button.hide()
 	_rendered_event_id = ""
 	for cell: Label in _table_cells:
 		cell.text = ""
@@ -1037,6 +1068,24 @@ func _show_region() -> void:
 		navigation_report = entry.report.duplicate(true)
 	navigation_report["event_type"] = entry.event_type
 	show_region_requested.emit(navigation_report)
+
+
+func _open_signal_investment() -> void:
+	var entry := _view_model.get_entry_by_event_id(_selected_event_id)
+	if entry.is_empty() or str(entry.get("event_type", "")) != ViewModel.EVENT_REGIONAL_PROBLEM \
+			or not _can_navigate(entry) or _investment_button.disabled:
+		return
+	investment_requested.emit(str(entry.region_id),
+		str(_investment_button.get_meta("preferred_type_id", "")), "")
+
+
+func _recommended_type_for_signal(signal_type: String) -> String:
+	match signal_type:
+		"blocked_housing_capacity":
+			return "HOUSING"
+		"infrastructure_gap":
+			return "TRANSPORT"
+	return ""
 
 
 func _find_event_index(entries: Array[Dictionary], event_id: String) -> int:

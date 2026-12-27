@@ -1712,6 +1712,9 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 	if before_economy.success and after_economy.success and before_economy.complete and after_economy.complete:
 		quote["economy_forecast_available"] = true
 		quote["employment_delta_people"] = after_economy.employed_people - before_economy.employed_people
+		quote["current_employed_people"] = before_economy.employed_people
+		quote["predicted_employed_people"] = after_economy.employed_people
+		quote["available_workforce_people"] = after_economy.get("available_workforce_people")
 		var investment_delta: int = after_economy.daily_investment_contribution_pln \
 			- before_economy.daily_investment_contribution_pln
 		quote.merge({"production_delta_pln": after_economy.daily_production_pln - before_economy.daily_production_pln,

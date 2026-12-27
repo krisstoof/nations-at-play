@@ -539,6 +539,21 @@ func _test_panel_and_main_integration() -> void:
 			and panel.get_advisor_scale() == "MEDIUM"
 			and _find_suggested_row(panel.get_rows()).get("region_id") != "TEST-00",
 			"changing priority and scale refreshes the same comparison table")
+		var advisor_launches: Array[Dictionary] = []
+		panel.investment_requested.connect(func(target_region_id: String,
+				preferred_type_id: String, preferred_scale_id: String) -> void:
+			advisor_launches.append({"region_id": target_region_id,
+				"type_id": preferred_type_id, "scale_id": preferred_scale_id}))
+		var advisor_investment_button: Button = panel.get_investment_button("TEST-02")
+		_check(advisor_investment_button != null and advisor_investment_button.text == "Inwestycje",
+			"each comparison row has a direct investment-dialog action")
+		if advisor_investment_button != null:
+			advisor_investment_button.pressed.emit()
+		_check(advisor_launches.size() == 1
+			and advisor_launches[0].get("region_id") == "TEST-02"
+			and advisor_launches[0].get("type_id") == "TRANSPORT"
+			and advisor_launches[0].get("scale_id") == "MEDIUM",
+			"the comparison action carries its region and selected transport quote to the shared dialog")
 		_check(display_data.reader.investment_budget == advisor_budget_before
 			and display_data.reader.infrastructure == advisor_infrastructure_before
 			and main.camera.camera_state.position.is_equal_approx(advisor_camera_position)

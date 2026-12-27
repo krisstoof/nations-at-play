@@ -2,6 +2,7 @@ extends PanelContainer
 class_name RegionComparisonPanel
 
 signal show_region_requested(region_id: String)
+signal investment_requested(region_id: String, preferred_type_id: String, preferred_scale_id: String)
 
 const ViewModel = preload("res://scripts/ui/region_comparison_view_model.gd")
 const Money = preload("res://scripts/ui/finance_format.gd")
@@ -33,6 +34,7 @@ var _catalog
 var _country_id := ""
 var _rows: Array[Dictionary] = []
 var _row_buttons: Dictionary = {}
+var _investment_buttons: Dictionary = {}
 var _advisor_labels_by_region: Dictionary = {}
 var _sort_buttons: Dictionary = {}
 var _sort_key := "population_people"
@@ -465,6 +467,7 @@ func _rebuild_rows() -> void:
 		_table.remove_child(child)
 		child.queue_free()
 	_row_buttons.clear()
+	_investment_buttons.clear()
 	_advisor_labels_by_region.clear()
 	var sorted := ViewModel.sort_rows(_rows, _sort_key, _ascending)
 	for row in sorted:
@@ -495,7 +498,7 @@ func _rebuild_rows() -> void:
 			COLUMN_WIDTHS.available_housing_people, HORIZONTAL_ALIGNMENT_RIGHT)
 		_add_plain_cell(cells, _format_people(row.get("last_month_net_migration"), " osób", true),
 			COLUMN_WIDTHS.last_month_net_migration, HORIZONTAL_ALIGNMENT_RIGHT)
-		_advisor_labels_by_region[region_id] = _add_advisor_cell(cells, row)
+		_advisor_labels_by_region[region_id] = _add_advisor_cell(cells, row, region_id)
 		_apply_row_status_style(button, row)
 		button.add_child(cells)
 		_table.add_child(button)
@@ -574,16 +577,42 @@ func _add_status_badge(parent: HBoxContainer, text: String, color: Color) -> voi
 	parent.add_child(label)
 
 
-func _add_advisor_cell(parent: HBoxContainer, row: Dictionary) -> Label:
+func _add_advisor_cell(parent: HBoxContainer, row: Dictionary, region_id: String) -> Label:
+	var advisor_cell := HBoxContainer.new()
+	advisor_cell.name = "AdvisorCell_" + region_id
+	advisor_cell.custom_minimum_size.x = COLUMN_WIDTHS.advisor
+	advisor_cell.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	advisor_cell.add_theme_constant_override("separation", 8)
+	advisor_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var label := Label.new()
-	label.custom_minimum_size.x = COLUMN_WIDTHS.advisor
-	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	label.custom_minimum_size.x = COLUMN_WIDTHS.advisor - 112.0
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_font_size_override("font_size", 11)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.text = _format_advisor_details(row)
-	parent.add_child(label)
+	advisor_cell.add_child(label)
+	var investment_button := Button.new()
+	investment_button.name = "OpenInvestmentDialogButton_" + region_id
+	investment_button.text = "Inwestycje"
+	investment_button.tooltip_text = "Doradca porównuje skutki transportu przy skali %s. Otwórz wspólny formularz. Zlecenie wymaga osobnego zatwierdzenia." % _scale_name(_advisor_scale)
+	investment_button.custom_minimum_size = Vector2(104, 46)
+	investment_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	investment_button.add_theme_font_size_override("font_size", 12)
+	investment_button.pressed.connect(func() -> void:
+		investment_requested.emit(region_id, "TRANSPORT", _advisor_scale))
+	advisor_cell.add_child(investment_button)
+	_investment_buttons[region_id] = investment_button
+	parent.add_child(advisor_cell)
 	return label
+
+
+func get_investment_button(region_id: String) -> Button:
+	return _investment_buttons.get(region_id) as Button
+
+
+func _scale_name(scale_id: String) -> String:
+	return {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}.get(scale_id, "Mała")
 
 
 func _row_tooltip_text(row: Dictionary) -> String:

@@ -16,7 +16,9 @@ const SelectionController = preload("res://scripts/map/region_selection_controll
 const MapRendererScript = preload("res://scripts/map/map_renderer.gd")
 const RegionInfoControllerScript = preload("res://scripts/ui/region_info_controller.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
+const RegionInfoViewModelScript = preload("res://scripts/ui/region_info_view_model.gd")
 const RegionManagementPanelScript = preload("res://scripts/ui/region_management_panel.gd")
+const InvestmentDialogScript = preload("res://scripts/ui/investment_dialog.gd")
 const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
 const MapModeSelectorScript = preload("res://scripts/ui/map_mode_selector.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
@@ -72,6 +74,7 @@ var _event_journal_panel: EventJournalPanel
 var _monthly_country_report_panel: MonthlyCountryReportPanel
 var _active_investment_panel: CentralInvestmentPanelScript
 var _investment_cancellation_confirmation: InvestmentCancellationConfirmation
+var _investment_dialog: InvestmentDialogScript
 var _region_comparison_panel: RegionComparisonPanelScript
 var _development_program_panel: DevelopmentProgramPanel
 var _pending_investment_reports: Array[Dictionary] = []
@@ -249,6 +252,12 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if region_info_controller.configure(data.get_catalog(), selection_controller, region_info_panel, data, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	region_info_controller.configure_development(simulation_engine, region_management_panel)
+	_investment_dialog = InvestmentDialogScript.new()
+	add_child(_investment_dialog)
+	_investment_dialog.configure(simulation_engine, data.get_catalog())
+	region_management_panel.investment_dialog_requested.connect(_open_investment_dialog)
+	_investment_dialog.get_investment_panel().cancellation_requested.connect(
+		func(order_id: String) -> void: _request_investment_cancellation(order_id))
 	_investment_cancellation_confirmation = InvestmentCancellationConfirmation.new()
 	_investment_cancellation_confirmation.name = "InvestmentCancellationConfirmation"
 	_investment_cancellation_confirmation.configure(simulation_engine)
@@ -287,6 +296,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_event_journal_panel.visibility_changed.connect(_queue_investment_notice_layout)
 	region_info_panel.investment_report_requested.connect(_open_investment_report)
 	_event_journal_panel.show_region_requested.connect(_show_investment_report_region)
+	_event_journal_panel.investment_requested.connect(_open_investment_dialog)
 	_event_journal_panel.monthly_report_requested.connect(_open_monthly_country_report)
 	_event_journal_panel.layout_in_viewport(size)
 	_monthly_country_report_panel = MonthlyCountryReportPanel.new()
@@ -316,6 +326,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	add_child(_region_comparison_panel)
 	_region_comparison_panel.visibility_changed.connect(_queue_investment_notice_layout)
 	_region_comparison_panel.show_region_requested.connect(_show_region_from_comparison)
+	_region_comparison_panel.investment_requested.connect(_open_investment_dialog)
 	_region_comparison_panel.layout_in_viewport(size)
 	_region_comparison_panel.configure(simulation_engine.get_reader(), data.get_catalog(), country_id)
 	$TopBar.region_comparison_requested.connect(_open_region_comparison_panel)
@@ -764,6 +775,8 @@ func _on_main_resized() -> void:
 		_region_comparison_panel.layout_in_viewport(size, ui_scale)
 	if _development_program_panel != null:
 		_development_program_panel.layout_in_viewport(size, ui_scale)
+	if _investment_dialog != null:
+		_investment_dialog.layout_in_viewport(size, ui_scale)
 
 
 func _ui_scale_factor() -> float:
@@ -1080,6 +1093,28 @@ func _open_active_investment_region(order_id: String, region_id: String) -> void
 		_monthly_country_report_panel.close_panel()
 	region_management_panel.set_region(region_id, region.name, true)
 	region_management_panel.open_for_region(region_id, region.name)
+
+
+func _open_investment_dialog(region_id: String, preferred_type_id: String = "",
+		preferred_scale_id: String = "") -> bool:
+	if _investment_dialog == null or simulation_engine == null or region_management_panel == null:
+		return false
+	var region = simulation_engine._catalog.get_region(region_id)
+	if region == null:
+		return false
+	var view_model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(
+		simulation_engine._catalog, region_id, simulation_engine.get_reader())
+	if not view_model.is_available or not view_model.can_manage_investment:
+		return false
+	for panel in [_event_journal_panel, _monthly_country_report_panel,
+			_active_investment_panel, _region_comparison_panel, _development_program_panel]:
+		if panel != null:
+			panel.close_panel()
+	$TopBar.close_finances()
+	region_management_panel.set_region(region_id, region.name, true)
+	region_management_panel.show()
+	return _investment_dialog.open_for_region(region_id, region.name,
+		preferred_type_id, preferred_scale_id)
 
 
 func _open_region_comparison_panel() -> void:
@@ -1634,6 +1669,14 @@ func _input(event: InputEvent) -> void:
 				_save_panel.handle_escape()
 				get_viewport().set_input_as_handled()
 			elif event.keycode in [KEY_F5, KEY_F9]:
+				get_viewport().set_input_as_handled()
+		return
+	if _investment_dialog != null and _investment_dialog.visible:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_ESCAPE:
+				_investment_dialog.close_dialog()
+				get_viewport().set_input_as_handled()
+			elif event.keycode in [KEY_J, KEY_F5, KEY_F9]:
 				get_viewport().set_input_as_handled()
 		return
 	if _shell_menu_open:
