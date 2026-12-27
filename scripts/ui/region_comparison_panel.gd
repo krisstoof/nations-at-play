@@ -248,8 +248,8 @@ func configure(reader, catalog, country_id: String) -> void:
 
 
 func open_panel() -> void:
-	if _data_dirty:
-		_rebuild_rows_from_reader()
+	_data_dirty = true
+	_rebuild_rows_from_reader()
 	show()
 
 

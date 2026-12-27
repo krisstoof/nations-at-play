@@ -1155,7 +1155,12 @@ func _open_region_comparison_panel() -> void:
 	if region_info_controller != null:
 		region_info_controller.close_management_panel()
 	$TopBar.close_finances()
+	var viewport_size := get_viewport().get_visible_rect().size
+	var ui_scale := _ui_scale_factor()
 	_region_comparison_panel.open_panel()
+	await get_tree().process_frame
+	if _region_comparison_panel.visible:
+		_region_comparison_panel.layout_in_viewport(viewport_size, ui_scale)
 
 
 func _toggle_development_program_panel() -> void:

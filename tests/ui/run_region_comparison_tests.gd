@@ -791,6 +791,32 @@ func _test_panel_and_main_integration() -> void:
 		panel.get_mode_option().select(1)
 		panel.get_mode_option().item_selected.emit(1)
 
+	var original_ui_scale: float = main._user_ui_scale
+	var refresh_before_open: int = panel.get_refresh_count()
+	main._user_ui_scale = 0.8
+	main._apply_ui_scale()
+	main.get_node("TopBar")._region_comparison_button.pressed.emit()
+	await _settle()
+	var opened_rect: Rect2 = panel.get_global_rect()
+	var opened_safe_top := 16.0
+	var opened_top_bar := main.get_node_or_null("TopBar") as Control
+	if is_instance_valid(opened_top_bar) and opened_top_bar.visible:
+		opened_safe_top = maxf(opened_safe_top, opened_top_bar.get_global_rect().end.y + 8.0)
+	var opened_safe_bottom := float(SIZES[0].y) - 16.0
+	var opened_scale_overlay := main.get_node_or_null("MapScaleOverlay") as Control
+	if is_instance_valid(opened_scale_overlay) and opened_scale_overlay.visible:
+		opened_safe_bottom = minf(opened_safe_bottom,
+			opened_scale_overlay.get_global_rect().position.y - 8.0)
+	_check(panel.visible and panel.get_refresh_count() == refresh_before_open + 1,
+		"opening recalculates advisor data without a resolution change")
+	_check(opened_rect.position.y >= opened_safe_top - 1.0
+		and opened_rect.end.y >= opened_safe_bottom - 1.0
+		and opened_rect.end.y <= opened_safe_bottom + 1.0,
+		"opening recalculates comparison height at the current UI scale without a resolution change")
+	panel.close_panel()
+	main._user_ui_scale = original_ui_scale
+	main._apply_ui_scale()
+	main._on_main_resized()
 	main.get_node("TopBar")._region_comparison_button.pressed.emit()
 	await _settle()
 	_check(panel.visible and panel.get_row_buttons().size() == 16,
@@ -845,6 +871,18 @@ func _test_panel_and_main_integration() -> void:
 		_check(refreshed_auto_row.get("advisor_project_type_id") == "TRANSPORT"
 			and refreshed_auto_row.get("advisor_scale") == "MEDIUM",
 			"visible automatic recommendations refresh their type and scale after regional need changes")
+		var refresh_before_reopen: int = panel.get_refresh_count()
+		panel.close_panel()
+		display_data.reader.regional_signals.assign([{
+			"signal_type": "blocked_housing_capacity", "scope": "region",
+			"region_id": "TEST-03", "evaluation_status": "confirmed", "metric_value": 0}])
+		main.get_node("TopBar")._region_comparison_button.pressed.emit()
+		await _settle()
+		var reopened_auto_row: Dictionary = _find_row(panel.get_rows(), "TEST-03")
+		_check(panel.visible and panel.get_refresh_count() == refresh_before_reopen + 1
+			and reopened_auto_row.get("advisor_project_type_id") == "HOUSING"
+			and reopened_auto_row.get("advisor_scale") == "SMALL",
+			"reopening re-reads changed regional need and refreshes the recommendation without a screen resize")
 		panel.get_mode_option().select(1)
 		panel.get_mode_option().item_selected.emit(1)
 		await _settle()
