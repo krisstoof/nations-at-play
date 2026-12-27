@@ -331,11 +331,18 @@ func _initialize() -> void:
 	check(report_restore.restore_save_state(report_save) == OK and report_restore.get_investment_completion_reports() == reports, "completed reports survive save and load")
 	var old_completion_save: Dictionary = report_save.duplicate(true)
 	for old_report in old_completion_save.investment_completion_reports:
-		old_report.erase("investment_type_id")
+		for key in ["investment_type_id", "employment_bonus_before_bps",
+				"employment_bonus_after_bps", "housing_capacity_before_people",
+				"housing_capacity_after_people", "attractiveness_before", "attractiveness_after",
+				"maintenance_schema_version", "maintenance_cost_before_pln",
+				"maintenance_cost_after_pln"]:
+			old_report.erase(key)
 	var old_completion_restore = fixture.make_engine()
 	check(old_completion_restore.restore_save_state(old_completion_save) == OK
-		and old_completion_restore.get_investment_completion_reports()[0].investment_type_id == "TRANSPORT",
-		"completion reports without a project type migrate explicitly to TRANSPORT")
+		and old_completion_restore.get_investment_completion_reports()[0].investment_type_id == "TRANSPORT"
+		and old_completion_restore.get_investment_completion_reports()[0].employment_bonus_before_bps == 0
+		and old_completion_restore.get_investment_completion_reports()[0].employment_bonus_after_bps == 0,
+		"M2.3 completion reports without project type or effect fields restore as transport with zero bonus")
 	var legacy_save: Dictionary = report_save.duplicate(true)
 	legacy_save.erase("investment_completion_reports")
 	var legacy_restore = fixture.make_engine()

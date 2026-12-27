@@ -18,8 +18,10 @@ static func calculate(population: Variant, infrastructure_index: int, config: Di
 			or available_workforce > population):
 		return {"success": false, "error": "invalid_workforce_capacity"}
 	var employment_rate_bps: int = settings.employment_rate_bps + employment_bonus_bps
-	var employed: int = int((population / Config.BASIS_POINTS) * employment_rate_bps \
-		+ (population % Config.BASIS_POINTS) * employment_rate_bps / Config.BASIS_POINTS)
+	var employed: int = population
+	if employment_rate_bps < Config.BASIS_POINTS:
+		employed = int((population / Config.BASIS_POINTS) * employment_rate_bps \
+			+ (population % Config.BASIS_POINTS) * employment_rate_bps / Config.BASIS_POINTS)
 	if available_workforce is int:
 		employed = mini(employed, available_workforce)
 	var productivity: int = Config.BASIS_POINTS \

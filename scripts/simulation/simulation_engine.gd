@@ -1254,7 +1254,8 @@ func _current_region_states() -> Dictionary:
 
 
 func _build_annual_region_snapshot(region_states: Dictionary,
-		economy_config: Dictionary = {}, infrastructure_overrides: Dictionary = {}) -> Dictionary:
+		economy_config: Dictionary = {}, infrastructure_overrides: Dictionary = {},
+		employment_bonus_overrides: Dictionary = {}) -> Dictionary:
 	var result := {}
 	var config := _economy_config if economy_config.is_empty() else economy_config
 	var ids: Array[String] = get_active_region_ids()
@@ -1265,11 +1266,13 @@ func _build_annual_region_snapshot(region_states: Dictionary,
 			continue
 		var population: Variant = state.population.total_population if state.population != null else null
 		var infrastructure: int = int(infrastructure_overrides.get(region_id, state.infrastructure_index))
+		var employment_bonus_bps: int = int(employment_bonus_overrides.get(
+			region_id, state.employment_bonus_bps))
 		var production_per_capita: Variant = null
 		var available_workforce: Variant = state.population.available_workforce \
 			if state.population != null and state.population.workforce_known else null
 		var economy := Economy.calculate(population, infrastructure, config,
-			state.employment_bonus_bps, available_workforce)
+			employment_bonus_bps, available_workforce)
 		if economy.get("success", false) and economy.get("complete", false) \
 				and population is int and population > 0 \
 				and economy.get("daily_production_pln") is int:
@@ -1283,7 +1286,7 @@ func _build_annual_region_snapshot(region_states: Dictionary,
 					production_per_capita = base_milli + fractional_milli
 		result[region_id] = {"population_people": population,
 			"infrastructure_index": infrastructure,
-			"employment_bonus_bps": state.employment_bonus_bps,
+			"employment_bonus_bps": employment_bonus_bps,
 			"model_production_per_capita_milli_pln_per_day": production_per_capita}
 	return result
 
@@ -2145,6 +2148,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 	for active_id in active_region_ids:
 		candidate_states[active_id] = _world.get_region_state(active_id)
 	var year_end_infrastructure_by_region := {}
+	var year_end_employment_bonus_by_region := {}
 	if previous.ends_with("-12-31"):
 		for active_id in active_region_ids:
 			var state: RegionState = candidate_states[active_id]
@@ -2153,6 +2157,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 				result["reason"] = "missing_year_end_region_state"
 				return result
 			year_end_infrastructure_by_region[active_id] = state.infrastructure_index
+			year_end_employment_bonus_by_region[active_id] = state.employment_bonus_bps
 	var next_orders := _orders.duplicate(true)
 	var candidate_demography: Dictionary = _demography_states.duplicate()
 	var order_region_ids := _orders.keys()
@@ -2387,10 +2392,12 @@ func execute_command(command: Dictionary) -> Dictionary:
 			candidate_regional_signal_changes.duplicate(true)
 		var closing_infrastructure_overrides: Dictionary = year_end_infrastructure_by_region \
 			if previous.ends_with("-12-31") else {}
+		var closing_employment_bonus_overrides: Dictionary = year_end_employment_bonus_by_region \
+			if previous.ends_with("-12-31") else {}
 		var annual_append := AnnualCountryReport.append_month(candidate_annual_accumulator,
 			candidate_last_month_summary,
 			_build_annual_region_snapshot(candidate_states, _economy_config,
-				closing_infrastructure_overrides))
+				closing_infrastructure_overrides, closing_employment_bonus_overrides))
 		if not annual_append.get("success", false):
 			result.error = ERR_INVALID_DATA
 			result["reason"] = annual_append.get("error", "annual_report_failed")

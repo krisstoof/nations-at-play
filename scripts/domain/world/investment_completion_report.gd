@@ -5,6 +5,7 @@ class_name InvestmentCompletionReport
 const ECONOMY_KEYS := ["daily_production_pln", "daily_tax_revenue_pln",
 	"daily_investment_contribution_pln"]
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const EconomyConfig = preload("res://scripts/simulation/economy_config.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const Attractiveness = preload("res://scripts/simulation/regional_attractiveness_calculator.gd")
 const REQUIRED_KEYS := ["report_id", "order_id", "region_id", "country_id", "investment_scale",
@@ -157,14 +158,16 @@ static func is_valid(value: Variant) -> bool:
 			or value.infrastructure_after < value.infrastructure_before or value.infrastructure_after > 100:
 		return false
 	var effect := InvestmentConfig.get_effect(type_id, value.investment_scale)
+	var employment_bonus_before: Variant = value.get("employment_bonus_before_bps", 0)
+	var employment_bonus_after: Variant = value.get("employment_bonus_after_bps", 0)
 	if effect.is_empty() \
 			or value.infrastructure_after - value.infrastructure_before \
 			!= int(effect.get("infrastructure_gain", 0)) \
-			or not value.get("employment_bonus_before_bps", 0) is int \
-			or not value.get("employment_bonus_after_bps", 0) is int \
-			or value.employment_bonus_before_bps < 0 \
-			or value.employment_bonus_after_bps > InvestmentConfig.MAX_EMPLOYMENT_BONUS_BPS \
-			or value.employment_bonus_after_bps - value.employment_bonus_before_bps \
+			or not employment_bonus_before is int \
+			or not employment_bonus_after is int \
+			or employment_bonus_before < 0 \
+			or employment_bonus_after > InvestmentConfig.MAX_EMPLOYMENT_BONUS_BPS \
+			or employment_bonus_after - employment_bonus_before \
 			!= int(effect.get("employment_bonus_bps", 0)):
 		return false
 	var housing_before: Variant = value.get("housing_capacity_before_people")
@@ -186,9 +189,9 @@ static func is_valid(value: Variant) -> bool:
 				or attractiveness_after < 0 or attractiveness_after > 100:
 			return false
 		var expected_attractiveness_before := Attractiveness.calculate(value.infrastructure_before,
-			value.get("employment_bonus_before_bps", 0))
+			employment_bonus_before)
 		var expected_attractiveness_after := Attractiveness.calculate(value.infrastructure_after,
-			value.get("employment_bonus_after_bps", 0))
+			employment_bonus_after)
 		if not expected_attractiveness_before.success or not expected_attractiveness_after.success \
 				or attractiveness_before != expected_attractiveness_before.attractiveness_score \
 				or attractiveness_after != expected_attractiveness_after.attractiveness_score:
@@ -224,7 +227,8 @@ static func is_valid(value: Variant) -> bool:
 						and values.employed_people > available_workforce)):
 				return false
 		if values.has("employment_rate_bps") and (not values.employment_rate_bps is int \
-				or values.employment_rate_bps < 0 or values.employment_rate_bps > 5_500):
+				or values.employment_rate_bps < 0 \
+				or values.employment_rate_bps > EconomyConfig.MAX_EFFECTIVE_EMPLOYMENT_RATE_BPS):
 			return false
 		if values.has("employment_bonus_bps") and (not values.employment_bonus_bps is int \
 				or values.employment_bonus_bps < 0 \
@@ -237,10 +241,10 @@ static func is_valid(value: Variant) -> bool:
 				or value.economy_after.get("infrastructure_index") != value.infrastructure_after:
 			return false
 		if value.economy_before.has("employment_bonus_bps") \
-				and value.economy_before.employment_bonus_bps != value.employment_bonus_before_bps:
+				and value.economy_before.employment_bonus_bps != employment_bonus_before:
 			return false
 		if value.economy_after.has("employment_bonus_bps") \
-				and value.economy_after.employment_bonus_bps != value.employment_bonus_after_bps:
+				and value.economy_after.employment_bonus_bps != employment_bonus_after:
 			return false
 	return true
 

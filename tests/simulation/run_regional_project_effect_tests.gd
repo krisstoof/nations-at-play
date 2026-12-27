@@ -211,6 +211,13 @@ func _run_project_type_effect_checks() -> void:
 		and economic_report.get("employment_bonus_before_bps") == 0
 		and economic_report.economy_after.employed_people > economic_report.economy_before.employed_people,
 		"economic site completion updates the employment model and report")
+	var high_rate_report: Dictionary = economic_report.duplicate(true)
+	high_rate_report.economy_before.employment_rate_bps = 10_000
+	high_rate_report.economy_after.employment_rate_bps = 10_100
+	high_rate_report.economy_before.employed_people = high_rate_report.population_people
+	high_rate_report.economy_after.employed_people = high_rate_report.population_people
+	_check(InvestmentReport.is_valid(high_rate_report),
+		"completion report accepts employment rates from the valid custom economy range")
 	_check(housing_report.get("housing_capacity_after_people")
 		== housing_report.get("housing_capacity_before_people") + 500
 		and housing_report.get("population_people") == _population[housing_id],

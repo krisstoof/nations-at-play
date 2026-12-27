@@ -47,6 +47,16 @@ func _initialize() -> void:
 	check(Calculator.calculate(1_000_000, 0).daily_production_pln == 78_750_000, "infrastructure 0")
 	check(Calculator.calculate(1_000_000, 50).daily_production_pln == 101_250_000, "infrastructure 50")
 	check(Calculator.calculate(1_000_000, 100).daily_production_pln == 123_750_000, "infrastructure 100")
+	var maximum_employment_config := Config.defaults()
+	maximum_employment_config.employment_rate_bps = Config.BASIS_POINTS
+	var over_one_hundred_percent := Calculator.calculate(1_000, 25,
+		maximum_employment_config, Config.MAX_EMPLOYMENT_BONUS_BPS)
+	var constrained_maximum_employment := Calculator.calculate(1_000, 25,
+		maximum_employment_config, Config.MAX_EMPLOYMENT_BONUS_BPS, 300)
+	check(over_one_hundred_percent.success and over_one_hundred_percent.employment_rate_bps == 11_000
+		and over_one_hundred_percent.employed_people == 1_000
+		and constrained_maximum_employment.employed_people == 300,
+		"employment is capped by population and known available workforce under the maximum valid rate")
 	check(Calculator.calculate(0, 25).complete and Calculator.calculate(0, 25).employed_people == 0,
 		"zero population is known zero")
 	check(not Calculator.calculate(null, 25).complete, "missing population remains incomplete")
