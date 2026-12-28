@@ -186,6 +186,8 @@ Dla dowodów stanu zegara uruchom `tests/ui/run_game_hud_tests.gd -- --clock-cap
 
 Metodę, pomiary panelu zamkniętego/otwartego, wyniki i ograniczenia pamięci opisuje [raport wydajności #28](MAP_PERFORMANCE_28.md). Profil graficzny `tests/map/profile_adm0_runtime.gd -- --suite=comparison-panel` wykonuje po trzy przebiegi każdej konfiguracji przy 1600×900 i 1920×1080. Mierzy klatki HUD, pamięć Godota i VRAM, czas kroku silnika oraz synchroniczne odświeżenie porównania. Zachowuje bieżący stan kampanii, resetując go przed każdym przebiegiem.
 
+`--suite=route` odtwarza punkty kamery z `artifacts/pr-28-map-performance/map-route.json`, w tym zapisane absolutne środki EPSG:3035 dla obu rozdzielczości. Zapisuje koszt przełączeń LOD, FPS, P95/P99, pamięć, czas ładowania i ustawienia próby; raport bazowy i ograniczenia są w `MAP_PERFORMANCE_28.md`.
+
 Zmiana arytmetyki dat ma regresję w `tests/domain/run_domain_tests.gd`; integracja terminów panelu jest w `tests/ui/run_region_comparison_tests.gd`. Testy LOD i widoczności granic są w `tests/map/run_map_lod_tests.gd`; uproszczenie geometrii walidują testy importerów GIS.
 
 ## Macierz kryteriów issue #112

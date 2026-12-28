@@ -1,0 +1,58 @@
+command: "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path . --script res://tests/simulation/benchmark_simulation_speed.gd
+exit_code: 0
+wall_seconds: 12.860
+
+Godot Engine v4.8.stable.steam.6b1d9928d - https://godotengine.org
+
+BENCHMARK NOTE: CPU timings are headless; FPS values are synthetic delta schedules, not rendered FPS.
+BENCHMARK EVENT_SCROLL_PHASE: after
+BENCH case=ordinary_day regions=16 runs=3 median_us=327 range_us=283..356
+BENCH case=month_end regions=16 runs=3 median_us=1835 range_us=1694..2176
+BENCH case=year_end regions=16 runs=3 median_us=2165 range_us=2112..3035
+BENCH case=ordinary_day regions=380 runs=3 median_us=5281 range_us=5228..5439
+BENCH case=month_end regions=380 runs=3 median_us=135750 range_us=130067..155586
+BENCH case=year_end regions=380 runs=3 median_us=148220 range_us=146443..190888
+BENCH case=ordinary_day regions=1000 runs=3 median_us=14417 range_us=14095..23624
+BENCH case=month_end regions=1000 runs=3 median_us=784547 range_us=777729..830105
+BENCH case=year_end regions=1000 runs=3 median_us=826770 range_us=822185..919027
+BENCH case=30_days regions=16 runs=3 median_us=12432 range_us=11881..12483
+BENCH case=90_days regions=16 runs=3 median_us=42037 range_us=41610..43934
+BENCH case=180_days regions=16 runs=3 median_us=87504 range_us=86937..89704
+BENCH case=365_days regions=16 runs=3 median_us=205645 range_us=181346..213924
+BENCH case=1_investment_completion_day regions=16 runs=3 median_us=473 range_us=468..487
+BENCH case=16_investment_completion_day regions=16 runs=3 median_us=2104 range_us=1948..2112
+BENCH case=event_scroll_two_reports regions=3 runs=3 median_us=3571 range_us=3279..3739
+BENCH event_frame_batch_max_ms=1.186 frame_budget_ms=5.000
+BENCH event_scroll_after projects=1 duration_days=30 runs=5 median_total_path_us=1846 median_clock_us=1778 median_frames=4 range_total_path_us=1812..1986
+BENCH event_scroll_after projects=4 duration_days=30 runs=5 median_total_path_us=5659 median_clock_us=5286 median_frames=4 range_total_path_us=5539..5895
+BENCH event_scroll_after projects=8 duration_days=30 runs=5 median_total_path_us=9885 median_clock_us=9186 median_frames=4 range_total_path_us=9800..10296
+BENCH event_scroll_after projects=16 duration_days=30 runs=5 median_total_path_us=17276 median_clock_us=16568 median_frames=5 range_total_path_us=16799..27448
+BENCH event_scroll_after projects=1 duration_days=90 runs=5 median_total_path_us=6060 median_clock_us=5619 median_frames=12 range_total_path_us=5699..6406
+BENCH event_scroll_after projects=4 duration_days=90 runs=5 median_total_path_us=16154 median_clock_us=15468 median_frames=12 range_total_path_us=15574..16819
+BENCH event_scroll_after projects=8 duration_days=90 runs=5 median_total_path_us=27687 median_clock_us=27135 median_frames=12 range_total_path_us=27250..29166
+BENCH event_scroll_after projects=16 duration_days=90 runs=5 median_total_path_us=50536 median_clock_us=49368 median_frames=13 range_total_path_us=47827..51989
+BENCH event_scroll_after projects=1 duration_days=180 runs=5 median_total_path_us=10083 median_clock_us=9252 median_frames=23 range_total_path_us=9814..10425
+BENCH event_scroll_after projects=4 duration_days=180 runs=5 median_total_path_us=33950 median_clock_us=30092 median_frames=23 range_total_path_us=30749..34637
+BENCH event_scroll_after projects=8 duration_days=180 runs=5 median_total_path_us=55659 median_clock_us=53953 median_frames=23 range_total_path_us=53474..58031
+BENCH event_scroll_after projects=16 duration_days=180 runs=5 median_total_path_us=107507 median_clock_us=100508 median_frames=25 range_total_path_us=101283..137975
+BENCH event_scroll_interrupt_after projects=16 duration_days=180 runs=5 median_reaction_us=262 range_us=255..296
+BENCH frame_profile nominal_fps=15 level=1 days_per_second=0.25 simulated_seconds=4 runs=3 days=1 median_frame_cpu_us=1.00 max_frame_cpu_us=162.00
+BENCH frame_profile nominal_fps=15 level=2 days_per_second=0.50 simulated_seconds=4 runs=3 days=2 median_frame_cpu_us=1.00 max_frame_cpu_us=165.00
+BENCH frame_profile nominal_fps=15 level=3 days_per_second=1.00 simulated_seconds=4 runs=3 days=4 median_frame_cpu_us=1.00 max_frame_cpu_us=127.00
+BENCH frame_profile nominal_fps=15 level=4 days_per_second=3.00 simulated_seconds=4 runs=3 days=12 median_frame_cpu_us=1.00 max_frame_cpu_us=152.00
+BENCH frame_profile nominal_fps=30 level=1 days_per_second=0.25 simulated_seconds=4 runs=3 days=1 median_frame_cpu_us=1.00 max_frame_cpu_us=155.00
+BENCH frame_profile nominal_fps=30 level=2 days_per_second=0.50 simulated_seconds=4 runs=3 days=2 median_frame_cpu_us=1.00 max_frame_cpu_us=138.00
+BENCH frame_profile nominal_fps=30 level=3 days_per_second=1.00 simulated_seconds=4 runs=3 days=4 median_frame_cpu_us=1.00 max_frame_cpu_us=193.00
+BENCH frame_profile nominal_fps=30 level=4 days_per_second=3.00 simulated_seconds=4 runs=3 days=12 median_frame_cpu_us=1.00 max_frame_cpu_us=147.00
+BENCH frame_profile nominal_fps=60 level=1 days_per_second=0.25 simulated_seconds=4 runs=3 days=1 median_frame_cpu_us=1.00 max_frame_cpu_us=151.00
+BENCH frame_profile nominal_fps=60 level=2 days_per_second=0.50 simulated_seconds=4 runs=3 days=2 median_frame_cpu_us=1.00 max_frame_cpu_us=134.00
+BENCH frame_profile nominal_fps=60 level=3 days_per_second=1.00 simulated_seconds=4 runs=3 days=4 median_frame_cpu_us=1.00 max_frame_cpu_us=167.00
+BENCH frame_profile nominal_fps=60 level=4 days_per_second=3.00 simulated_seconds=4 runs=3 days=12 median_frame_cpu_us=1.00 max_frame_cpu_us=187.00
+BENCH frame_profile nominal_fps=120 level=1 days_per_second=0.25 simulated_seconds=4 runs=3 days=1 median_frame_cpu_us=1.00 max_frame_cpu_us=138.00
+BENCH frame_profile nominal_fps=120 level=2 days_per_second=0.50 simulated_seconds=4 runs=3 days=2 median_frame_cpu_us=1.00 max_frame_cpu_us=143.00
+BENCH frame_profile nominal_fps=120 level=3 days_per_second=1.00 simulated_seconds=4 runs=3 days=4 median_frame_cpu_us=1.00 max_frame_cpu_us=152.00
+BENCH frame_profile nominal_fps=120 level=4 days_per_second=3.00 simulated_seconds=4 runs=3 days=12 median_frame_cpu_us=1.00 max_frame_cpu_us=191.00
+
+STDERR
+ERROR: Failed to open log file for writing: user://logs/godot.log
+   at: rotate_file (core/io/logger.cpp:164)

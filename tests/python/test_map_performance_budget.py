@@ -92,6 +92,37 @@ class MapPerformanceBudgetTests(unittest.TestCase):
         self.assertTrue(any("comparison_panel_state=open" in failure
                             for failure in result["failures"]))
 
+    def test_keeps_clock_and_measurement_settings_in_separate_groups(self):
+        baseline = [
+            row(simulation_clock_speed=1, duration_ms=8500, warmup_frames=180,
+                stabilization_frames=60, render_server_sample_interval_frames=10,
+                vsync_mode=1, render_driver="vulkan", view="poland", from_view="europe"),
+            row(simulation_clock_speed=4, duration_ms=8500, warmup_frames=180,
+                stabilization_frames=60, render_server_sample_interval_frames=10,
+                vsync_mode=1, render_driver="vulkan", view="poland", from_view="europe"),
+        ]
+        candidate = [dict(item) for item in baseline]
+
+        result = compare_profiles(baseline, candidate)
+
+        self.assertTrue(result["passed"])
+        self.assertEqual(len(result["groups"]), 2)
+        speeds = {group["dimensions"]["simulation_clock_speed"] for group in result["groups"]}
+        self.assertEqual(speeds, {1, 4})
+
+    def test_rejects_profiles_with_different_clock_or_route_settings(self):
+        baseline = row(simulation_clock_speed=4, duration_ms=8500,
+                       view="zalew_wislany", from_view="poland",
+                       camera_center_easting_m=4920000.0,
+                       camera_center_northing_m=3510000.0)
+        candidate = row(simulation_clock_speed=4, duration_ms=8500,
+                        view="zalew_wislany", from_view="poland",
+                        camera_center_easting_m=4920001.0,
+                        camera_center_northing_m=3510000.0)
+
+        with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
+            compare_profiles([baseline], [candidate])
+
     def test_loads_result_records_from_a_godot_console_log(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "profile.stdout"

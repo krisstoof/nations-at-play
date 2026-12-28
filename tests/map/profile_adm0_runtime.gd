@@ -4,6 +4,7 @@ const MainScene = preload("res://scenes/main.tscn")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const DEFAULT_DURATION_MS := 30000
 const WARMUP_FRAMES := 180
+const STABILIZATION_FRAMES := 60
 const CLOCK_SPEED_LEVEL := 1
 const RENDER_SERVER_SAMPLE_INTERVAL := 10
 
@@ -30,6 +31,9 @@ var _countries: Array[String] = ["DE", "FR", "PL", "ES", "IT", "UA"]
 var _engine_snapshot: Dictionary = {}
 var _clock_snapshot: Dictionary = {}
 var _last_panel_action_kind := ""
+var _map_load_ms := 0.0
+var _route_manifest: Dictionary = {}
+var _route_waypoints_by_id: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -59,6 +63,7 @@ func _run() -> void:
 		_main.queue_free()
 		quit(1)
 		return
+	_map_load_ms = float(Time.get_ticks_usec() - startup_started) / 1000.0
 	_camera = _main.get("camera")
 	_renderer = _main.get("renderer")
 	_label_layer = _main.get("map_label_layer")
@@ -97,7 +102,20 @@ func _run() -> void:
 				if str(id).begins_with("ADM0-"):
 					_countries.append(str(id).trim_prefix("ADM0-"))
 		_countries = _unique_strings(_countries)
+	if str(_settings.suite) == "route":
+		_route_manifest = _load_route_manifest(str(_settings.route_manifest))
+		if _route_manifest.is_empty():
+			_output.close()
+			_main.queue_free()
+			quit(1)
+			return
 	var cases := _build_cases(str(_settings.suite))
+	if cases.is_empty():
+		printerr("ADM0 profile suite produced no measurement cases")
+		_output.close()
+		_main.queue_free()
+		quit(1)
+		return
 	print("ADM0_PROFILE_CONFIG %s" % JSON.stringify({
 		"revision": _settings.revision,
 		"data": data_directory,
@@ -110,6 +128,8 @@ func _run() -> void:
 		"suite": _settings.suite,
 		"cases": cases.size(),
 		"warmup_frames": WARMUP_FRAMES,
+		"stabilization_frames": STABILIZATION_FRAMES,
+		"map_load_ms": _map_load_ms,
 		"startup_ms": float(Time.get_ticks_usec() - startup_started) / 1000.0,
 		"label_cache_build_ms": float(_label_layer.get("_country_placement_build_usec")) / 1000.0 \
 			if _label_layer != null else 0.0,
@@ -127,12 +147,30 @@ func _run() -> void:
 			await RenderingServer.frame_post_draw
 		print("ADM0_PROFILE_CASE %d/%d %s" % [case_index + 1, cases.size(),
 			JSON.stringify(test_case)])
-		await _reset_case(float(_settings.zoom), str(_settings.labels) != "off",
-			str(_settings.country_labels) != "off", str(_settings.geometry), str(_settings.game_time))
+		var route_metrics := {}
+		if str(_settings.suite) == "route":
+			var from_view_value: Variant = _route_waypoints_by_id.get(str(test_case.from_view), {})
+			var from_view: Dictionary = {}
+			if from_view_value is Dictionary:
+				from_view = from_view_value.duplicate(true)
+			from_view["camera_center_easting_m"] = test_case.get(
+				"from_camera_center_easting_m", from_view.get("projected_easting_m", 0.0))
+			from_view["camera_center_northing_m"] = test_case.get(
+				"from_camera_center_northing_m", from_view.get("projected_northing_m", 0.0))
+			await _reset_case(float(from_view.get("zoom", _settings.zoom)),
+				str(_settings.labels) != "off", str(_settings.country_labels) != "off",
+				str(_settings.geometry), "paused", from_view)
+			route_metrics = await _apply_route_transition(test_case)
+			if str(_settings.game_time) == "running":
+				_clock_set_paused(false)
+		else:
+			await _reset_case(float(_settings.zoom), str(_settings.labels) != "off",
+				str(_settings.country_labels) != "off", str(_settings.geometry), str(_settings.game_time))
 		var engine_for_case: Variant = _main.get("simulation_engine")
 		if engine_for_case != null and engine_for_case.has_method("reset_performance_diagnostics"):
 			engine_for_case.reset_performance_diagnostics()
 		var summary := await _measure_scenario(str(_settings.scenario), int(_settings.duration_ms))
+		summary.merge(route_metrics, true)
 		_output.store_line(JSON.stringify(summary))
 		_output.flush()
 		print("ADM0_PROFILE_RESULT %s" % JSON.stringify(summary))
@@ -166,6 +204,8 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		"game_time": "paused",
 		"clock_speed": CLOCK_SPEED_LEVEL,
 		"suite": "single",
+		"route_manifest": "res://artifacts/pr-28-map-performance/map-route.json",
+		"layer_state": "baseline",
 		"selection_probe": "off",
 		"panel_state": "closed",
 		"capture": "",
@@ -195,7 +235,65 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 	var zooms := [1.0, 1.2, 1.5, 2.0, 3.0]
 	var scenarios := ["static", "pan", "zoom", "select", "panels"]
 	var cases: Array[Dictionary] = []
-	if suite in ["core", "diagnostic"]:
+	if suite == "route":
+		var metadata: Dictionary = _main.get("_map_data").get_metadata()
+		if str(metadata.get("projected_crs", "")) != str(_route_manifest.get("projected_crs", "")):
+			printerr("Route CRS does not match loaded map data: manifest=",
+				_route_manifest.get("projected_crs"), " loaded=", metadata.get("projected_crs"))
+			return cases
+		for waypoint_value in _route_manifest.get("waypoints", []):
+			if waypoint_value is Dictionary:
+				_route_waypoints_by_id[str(waypoint_value.get("id", ""))] = waypoint_value
+		var settings: Dictionary = _route_manifest.get("measurement_settings", {})
+		var route_resolutions: Array = settings.get("widths_px", resolutions)
+		var repeats := int(settings.get("repeats_per_view_and_width", 3))
+		for repeat_index in range(1, repeats + 1):
+			for resolution_value in route_resolutions:
+				if not resolution_value is Array or resolution_value.size() != 2:
+					continue
+				var resolution := Vector2i(int(resolution_value[0]), int(resolution_value[1]))
+				for waypoint_value in _route_manifest.get("waypoints", []):
+					if not waypoint_value is Dictionary:
+						continue
+					var waypoint: Dictionary = waypoint_value
+					var predecessor: Dictionary = _route_waypoints_by_id.get(
+						str(waypoint.get("from_view", "")), {})
+					var saved_camera := _saved_route_camera(str(waypoint.get("id", "")),
+						resolution.x, resolution.y)
+					var saved_from_camera := _saved_route_camera(
+						str(waypoint.get("from_view", "")), resolution.x, resolution.y)
+					cases.append({"scenario": "route-static", "view": waypoint.get("id", ""),
+						"from_view": waypoint.get("from_view", ""),
+						"zoom": float(waypoint.get("zoom", 1.0)),
+						"projected_easting_m": float(waypoint.get("projected_easting_m", 0.0)),
+						"projected_northing_m": float(waypoint.get("projected_northing_m", 0.0)),
+						"camera_center_easting_m": float(saved_camera.get(
+							"projected_center_easting_m",
+							waypoint.get("projected_easting_m", 0.0))),
+						"camera_center_northing_m": float(saved_camera.get(
+							"projected_center_northing_m",
+							waypoint.get("projected_northing_m", 0.0))),
+						"from_camera_center_easting_m": float(saved_from_camera.get(
+							"projected_center_easting_m",
+							predecessor.get("projected_easting_m", 0.0))),
+						"from_camera_center_northing_m": float(saved_from_camera.get(
+							"projected_center_northing_m",
+							predecessor.get("projected_northing_m", 0.0))),
+						"camera_replay_source": "baseline_camera" if not saved_camera.is_empty()
+							else "waypoint_anchor",
+						"from_zoom": float(predecessor.get("zoom", 1.0)),
+						"width": resolution.x, "height": resolution.y,
+						"duration_ms": int(settings.get("duration_ms", _settings.duration_ms)),
+						"labels": str(settings.get("labels", "on")),
+						"country_labels": str(settings.get("country_labels", "on")),
+						"label_visuals": str(settings.get("label_visuals", "on")),
+						"geometry": str(settings.get("geometry", "runtime")),
+						"game_time": str(settings.get("game_time", "running")),
+						"clock_speed": int(settings.get("clock_speed", 4)),
+						"panel_state": str(settings.get("comparison_panel", "closed")),
+						"layer_state": str(settings.get("layer_state", "baseline")),
+						"repeat": repeat_index})
+	elif suite in ["core", "diagnostic"]:
 		for resolution in resolutions:
 			for zoom in zooms:
 				for scenario in scenarios:
@@ -264,7 +362,7 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 
 func _reset_case(zoom: float, labels_enabled: bool, country_labels_enabled: bool,
 		geometry_mode: String,
-		game_time: String) -> void:
+		game_time: String, view_anchor: Dictionary = {}) -> void:
 	_clock_set_paused(true)
 	var engine: Variant = _main.get("simulation_engine")
 	var runner: Variant = _main.get("simulation_runner")
@@ -273,6 +371,7 @@ func _reset_case(zoom: float, labels_enabled: bool, country_labels_enabled: bool
 		if runner != null:
 			var clock: Variant = runner.get("clock")
 			clock.restore_save_state(_clock_snapshot)
+	_clock_set_paused(true)
 	if _main.has_method("set"):
 		var selection_controller: Variant = _main.get("selection_controller")
 		if selection_controller != null:
@@ -280,8 +379,9 @@ func _reset_case(zoom: float, labels_enabled: bool, country_labels_enabled: bool
 		_close_panels()
 	var camera_state: Variant = _camera.get("camera_state")
 	var map_area_size: Vector2 = _camera.get("size")
-	var zoom_position: Vector2 = map_area_size * 0.5 \
-		- _motion_center * camera_state.base_scale * zoom
+	var map_center: Vector2 = _route_map_center(view_anchor) if not view_anchor.is_empty() \
+		else _motion_center
+	var zoom_position: Vector2 = map_area_size * 0.5 - map_center * camera_state.base_scale * zoom
 	_camera.restore_view(zoom_position, zoom)
 	if _renderer.has_method("set_lod_zoom"):
 		_renderer.set_lod_zoom(zoom)
@@ -299,12 +399,113 @@ func _reset_case(zoom: float, labels_enabled: bool, country_labels_enabled: bool
 		_clock_set_paused(false)
 	else:
 		_clock_set_paused(true)
-	for _frame in 60:
+	for _frame in STABILIZATION_FRAMES:
 		await RenderingServer.frame_post_draw
 	_install_label_timing(str(_settings.labels) != "off")
 	_frame_index = 0
 	_last_wheel_phase = -1
 	_pan_offset = Vector2.ZERO
+
+
+func _load_route_manifest(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		printerr("Route manifest does not exist: ", path)
+		return {}
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not parsed is Dictionary or not parsed.get("waypoints", []) is Array:
+		printerr("Route manifest is invalid: ", path)
+		return {}
+	var metadata: Dictionary = _main.get("_map_data").get_metadata()
+	if float(metadata.get("meters_per_map_unit", 0.0)) <= 0.0:
+		printerr("Loaded map data has no valid projected unit scale")
+		return {}
+	return parsed
+
+
+func _route_map_center(waypoint: Dictionary) -> Vector2:
+	var metadata: Dictionary = _main.get("_map_data").get_metadata()
+	var units_per_map_unit := float(metadata.get("meters_per_map_unit", 1000.0))
+	var origin_easting := float(metadata.get("origin_easting_m", 0.0))
+	var origin_northing := float(metadata.get("origin_northing_m", 0.0))
+	var center_easting := float(waypoint.get("camera_center_easting_m",
+		waypoint.get("projected_easting_m", origin_easting)))
+	var center_northing := float(waypoint.get("camera_center_northing_m",
+		waypoint.get("projected_northing_m", origin_northing)))
+	return Vector2((center_easting - origin_easting)
+		/ units_per_map_unit,
+		(origin_northing - center_northing)
+		/ units_per_map_unit)
+
+
+func _saved_route_camera(view_id: String, width: int, height: int) -> Dictionary:
+	var positions: Variant = _route_manifest.get("baseline_camera_positions_by_resolution", {})
+	if not positions is Dictionary:
+		return {}
+	var by_resolution: Variant = positions.get("%dx%d" % [width, height], {})
+	if not by_resolution is Dictionary:
+		return {}
+	var saved: Variant = by_resolution.get(view_id, {})
+	return saved if saved is Dictionary else {}
+
+
+func _apply_route_transition(test_case: Dictionary) -> Dictionary:
+	var from_view := str(test_case.from_view)
+	var target_view := str(test_case.view)
+	var target_zoom := float(test_case.zoom)
+	var renderer_lod_before := int(_renderer.call("get_active_adm2_lod")) \
+		if _renderer.has_method("get_active_adm2_lod") else -1
+	var country_view_before := bool(_renderer.call("is_country_view")) \
+		if _renderer.has_method("is_country_view") else false
+	var lod_started_usec := Time.get_ticks_usec()
+	if _renderer.has_method("set_lod_zoom"):
+		_renderer.set_lod_zoom(target_zoom)
+	var lod_transition_sync_ms := float(Time.get_ticks_usec() - lod_started_usec) / 1000.0
+	var target_map_center := _route_map_center(test_case)
+	var camera_state: Variant = _camera.get("camera_state")
+	var viewport_size: Vector2 = _camera.get("size")
+	var camera_position: Vector2 = viewport_size * 0.5 \
+		- target_map_center * camera_state.base_scale * target_zoom
+	var camera_started_usec := Time.get_ticks_usec()
+	var camera_restored: bool = _camera.restore_view(camera_position, target_zoom)
+	var camera_restore_sync_ms := float(Time.get_ticks_usec() - camera_started_usec) / 1000.0
+	var first_frame_started_usec := Time.get_ticks_usec()
+	await RenderingServer.frame_pre_draw
+	await RenderingServer.frame_post_draw
+	var first_frame_after_transition_ms := float(Time.get_ticks_usec() - first_frame_started_usec) / 1000.0
+	for _frame in range(maxi(STABILIZATION_FRAMES - 1, 0)):
+		await RenderingServer.frame_post_draw
+	var actual_center: Vector2 = camera_state.screen_to_map(camera_state.viewport_size * 0.5)
+	return {
+		"route_id": _route_manifest.get("route_id", ""),
+		"view": target_view,
+		"from_view": from_view,
+		"layer_state": test_case.get("layer_state", "baseline"),
+		"projected_easting_m": test_case.get("projected_easting_m", 0.0),
+		"projected_northing_m": test_case.get("projected_northing_m", 0.0),
+		"camera_replay_source": test_case.get("camera_replay_source", "waypoint_anchor"),
+		"camera_center_easting_m": test_case.get("camera_center_easting_m", 0.0),
+		"camera_center_northing_m": test_case.get("camera_center_northing_m", 0.0),
+		"requested_map_center_x": target_map_center.x,
+		"requested_map_center_y": target_map_center.y,
+		"actual_map_center_x": actual_center.x,
+		"actual_map_center_y": actual_center.y,
+		"camera_position_x": camera_state.position.x,
+		"camera_position_y": camera_state.position.y,
+		"camera_viewport_width": camera_state.viewport_size.x,
+		"camera_viewport_height": camera_state.viewport_size.y,
+		"camera_base_scale": camera_state.base_scale,
+		"camera_restore_succeeded": camera_restored,
+		"lod_level_before": renderer_lod_before,
+		"lod_level_after": int(_renderer.call("get_active_adm2_lod")) \
+			if _renderer.has_method("get_active_adm2_lod") else -1,
+		"country_view_before": country_view_before,
+		"country_view_after": bool(_renderer.call("is_country_view")) \
+			if _renderer.has_method("is_country_view") else false,
+		"lod_transition_sync_ms": lod_transition_sync_ms,
+		"camera_restore_sync_ms": camera_restore_sync_ms,
+		"first_frame_after_transition_ms": first_frame_after_transition_ms,
+		"stabilization_frames_after_transition": STABILIZATION_FRAMES,
+	}
 
 
 func _remove_country_labels() -> void:
@@ -716,11 +917,24 @@ func _build_summary(scenario: String, duration_ms: int,
 		"revision": _settings.revision,
 		"repeat": int(_settings.get("repeat", 1)),
 		"scenario": scenario,
+		"suite": _settings.suite,
+		"view": _settings.get("view", ""),
+		"from_view": _settings.get("from_view", ""),
+		"layer_state": _settings.get("layer_state", "baseline"),
 		"zoom": float(_settings.zoom),
 		"width": int(_settings.width),
 		"height": int(_settings.height),
+		"window_size_px": DisplayServer.window_get_size(),
+		"root_viewport_size_px": root.get_viewport().size,
+		"camera_viewport_size_px": _camera.get("camera_state").viewport_size,
 		"window_focused": DisplayServer.window_is_focused(),
 		"duration_ms": duration_ms,
+		"warmup_frames": WARMUP_FRAMES,
+		"stabilization_frames": STABILIZATION_FRAMES,
+		"render_server_sample_interval_frames": RENDER_SERVER_SAMPLE_INTERVAL,
+		"vsync_mode": DisplayServer.window_get_vsync_mode(),
+		"render_driver": RenderingServer.get_current_rendering_driver_name(),
+		"map_load_ms": _map_load_ms,
 		"frames": wall.size(),
 		"game_time": _settings.game_time,
 		"simulation_clock_paused": clock.is_paused() if clock != null else true,
@@ -808,6 +1022,11 @@ func _build_summary(scenario: String, duration_ms: int,
 		"simulation_steps": _simulation_step_total() - simulation_steps_before,
 		"simulation_step_mean_ms": float(simulation_diagnostics.get("mean_step_usec", 0.0)) / 1000.0,
 		"simulation_step_max_ms": float(simulation_diagnostics.get("max_step_usec", 0)) / 1000.0,
+		"simulation_step_ui_inclusive_mean_ms": float(
+			simulation_diagnostics.get("mean_step_usec", 0.0)) / 1000.0,
+		"simulation_step_ui_inclusive_max_ms": float(
+			simulation_diagnostics.get("max_step_usec", 0)) / 1000.0,
+		"simulation_step_measurement_scope": "engine_step_with_synchronous_signal_listeners",
 		"active_process_nodes": layer_processing.active_process_nodes,
 		"hidden_process_nodes": layer_processing.hidden_process_nodes,
 		"active_process_paths": layer_processing.active_process_paths,
