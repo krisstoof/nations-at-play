@@ -894,7 +894,7 @@ func _test_panel_and_main_integration() -> void:
 				real_recommendations.append([automatic_row.get("region_name"), automatic_row.get("advisor_project_type_id"), automatic_row.get("advisor_scale"), automatic_row.get("advisor_problem_text")])
 		print("REAL_SCENARIO date=%s start=%s closed=%s recommendations=%s" % [reader.get_current_date(), main.simulation_engine.get_start_date(), JSON.stringify(reader.get_last_month_summary().get("end_date", "")), JSON.stringify(real_recommendations)])
 		await _test_real_polish_completion_and_fast_clock(main, reader, catalog, country_id)
-	_check(is_instance_valid(panel) and is_instance_valid(main.get_node("TopBar")._region_comparison_button),
+	_check(is_instance_valid(panel) and is_instance_valid(main.get_node("TopBar").get_navigation_item_button(201)),
 		"comparison panel is accessible from the campaign HUD")
 	var display_data: Dictionary = {}
 	if real:
@@ -930,7 +930,7 @@ func _test_panel_and_main_integration() -> void:
 	var refresh_before_open: int = panel.get_refresh_count()
 	main._user_ui_scale = 0.8
 	main._apply_ui_scale()
-	main.get_node("TopBar")._region_comparison_button.pressed.emit()
+	main.get_node("TopBar").get_navigation_item_button(201).pressed.emit()
 	await _settle()
 	var opened_rect: Rect2 = panel.get_global_rect()
 	var opened_safe_top := 16.0
@@ -952,7 +952,7 @@ func _test_panel_and_main_integration() -> void:
 	main._user_ui_scale = original_ui_scale
 	main._apply_ui_scale()
 	main._on_main_resized()
-	main.get_node("TopBar")._region_comparison_button.pressed.emit()
+	main.get_node("TopBar").get_navigation_item_button(201).pressed.emit()
 	await _settle()
 	_check(panel.visible and panel.get_row_buttons().size() == 16,
 		"opening the HUD action shows all 16 comparison rows")
@@ -1047,7 +1047,7 @@ func _test_panel_and_main_integration() -> void:
 		display_data.reader.housing["TEST-03"]["housing_capacity_people"] = display_data.reader.populations["TEST-03"]
 		display_data.reader.regional_signals.assign([{"signal_type": "blocked_housing_capacity",
 			"scope": "region", "region_id": "TEST-03", "evaluation_status": "confirmed", "metric_value": 0}])
-		main.get_node("TopBar")._region_comparison_button.pressed.emit()
+		main.get_node("TopBar").get_navigation_item_button(201).pressed.emit()
 		await _settle()
 		var reopened_auto_row: Dictionary = _find_row(panel.get_rows(), "TEST-03")
 		_check(panel.visible and panel.get_refresh_count() == refresh_before_reopen + 1
@@ -1063,7 +1063,7 @@ func _test_panel_and_main_integration() -> void:
 		display_data.reader.current_date = "2025-03-22"
 		main.simulation_engine.date_changed.emit("2025-03-22")
 		await _settle()
-		main.get_node("TopBar")._region_comparison_button.pressed.emit()
+		main.get_node("TopBar").get_navigation_item_button(201).pressed.emit()
 		await _settle()
 		_check(panel._reader_input_signature == date_reopen_signature
 			and _all_quote_dates_match(panel.get_rows(), "2025-03-22")
@@ -1364,7 +1364,7 @@ func _test_panel_and_main_integration() -> void:
 		_check(panel.is_data_dirty() and refresh_data.reader.read_count == 0
 			and panel.get_refresh_count() == hidden_refresh_count,
 			"hidden month-close, investment, date, economy and region updates only mark the ranking stale")
-		main.get_node("TopBar")._region_comparison_button.pressed.emit()
+		main.get_node("TopBar").get_navigation_item_button(201).pressed.emit()
 		await _settle()
 		var sorted_ids := _visible_row_ids(panel)
 		_check(not panel.is_data_dirty() and panel.get_refresh_count() == hidden_refresh_count + 1
@@ -1430,7 +1430,7 @@ func _test_panel_and_main_integration() -> void:
 		_check(panel.is_data_dirty() and panel.get_refresh_count() == second_hidden_count
 			and refresh_data.reader.read_count == second_hidden_read_count,
 			"closing the table prevents later changes from reading or rebuilding it")
-		main.get_node("TopBar")._region_comparison_button.pressed.emit()
+		main.get_node("TopBar").get_navigation_item_button(201).pressed.emit()
 		await _settle()
 		_check(panel.get_refresh_count() == second_hidden_count + 1
 			and _find_row(panel.get_rows(), "TEST-02").population_people == 1
@@ -1444,7 +1444,7 @@ func _test_panel_and_main_integration() -> void:
 	var region_id: String = active_ids[0]
 	var before_view: Dictionary = main._capture_view_state()
 	var before_scale: float = main.camera.get_effective_scale()
-	main.get_node("TopBar")._region_comparison_button.pressed.emit()
+	main.get_node("TopBar").get_navigation_item_button(201).pressed.emit()
 	await _settle()
 	var row_button: Button = panel.get_row_button(region_id)
 	_check(is_instance_valid(row_button), "active region has a clickable comparison row")
@@ -1469,7 +1469,7 @@ func _test_panel_and_main_integration() -> void:
 		"closing region details preserves the camera view after comparison navigation")
 	var same_region_view: Dictionary = main._capture_view_state()
 	var same_region_scale: float = main.camera.get_effective_scale()
-	main.get_node("TopBar")._region_comparison_button.pressed.emit()
+	main.get_node("TopBar").get_navigation_item_button(201).pressed.emit()
 	await _settle()
 	row_button = panel.get_row_button(region_id)
 	if is_instance_valid(row_button):
@@ -1699,7 +1699,7 @@ func _test_camera_navigation_and_resize(main, panel, viewport: SubViewport, regi
 				"manual pan is applied at zoom %.1fx" % target_zoom)
 		var before_selection_center: Vector2 = main.camera.screen_to_map(camera_state.viewport_size * 0.5)
 		var before_selection_scale: float = main.camera.get_effective_scale()
-		top._region_comparison_button.pressed.emit()
+		top.get_navigation_item_button(201).pressed.emit()
 		await _settle()
 		var row_button: Button = panel.get_row_button(region_id)
 		if is_instance_valid(row_button):
@@ -1726,7 +1726,7 @@ func _test_camera_navigation_and_resize(main, panel, viewport: SubViewport, regi
 			"resolution change preserves map center and relative zoom at %.1fx" % target_zoom)
 		var before_reopen_position: Vector2 = camera_state.position
 		var before_reopen_scale: float = main.camera.get_effective_scale()
-		top._region_comparison_button.pressed.emit()
+		top.get_navigation_item_button(201).pressed.emit()
 		await _settle()
 		_check(panel.visible and camera_state.position.is_equal_approx(before_reopen_position)
 			and is_equal_approx(main.camera.get_effective_scale(), before_reopen_scale),

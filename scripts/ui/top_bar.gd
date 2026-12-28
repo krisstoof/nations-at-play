@@ -19,16 +19,20 @@ const BRAND_LABEL_MIN_WIDTH := 1400.0
 const COUNTRY_LABEL_MIN_WIDTH := 1320.0
 const EVENT_STATUS_MIN_VIEWPORT_WIDTH := 1400.0
 const EVENT_BRAND_COLLAPSE_WIDTH := 1800.0
+const NAV_ITEM_DEVELOPMENT_PROGRAM := 101
+const NAV_ITEM_POLITICAL_ASSESSMENT := 102
+const NAV_ITEM_REGION_COMPARISON := 201
+const NAV_ITEM_ACTIVE_INVESTMENTS := 202
+const NAV_ITEM_EVENT_JOURNAL := 301
 
 var _country := Label.new()
 var _brand_title := Label.new()
 var _date := Label.new()
 var _finance_button := Button.new()
-var _event_journal_button := Button.new()
-var _active_investments_button := Button.new()
-var _region_comparison_button := Button.new()
-var _development_program_button := Button.new()
-var _political_assessment_button := Button.new()
+var _navigation_menu_button := Button.new()
+var _navigation_menu := PanelContainer.new()
+var _navigation_content := VBoxContainer.new()
+var _navigation_items: Dictionary = {}
 var _game_menu := Button.new()
 var _finance_panel := PopupPanel.new()
 var _finance_values: Array[Label] = []
@@ -58,7 +62,7 @@ var _event_status_timer := Timer.new()
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 1)
+	row.add_theme_constant_override("separation", 6)
 	add_child(row)
 	var globe := TextureRect.new()
 	globe.texture = preload("res://assets/ui/globe.svg")
@@ -70,41 +74,22 @@ func _ready() -> void:
 	row.add_child(_brand_title)
 	_country.theme_type_variation = &"Secondary"
 	row.add_child(_country)
-	var game_menu := _game_menu
-	game_menu.text = "Menu"
-	game_menu.add_theme_font_size_override("font_size", 14)
-	game_menu.tooltip_text = "Menu kampanii"
-	game_menu.pressed.connect(func() -> void: game_menu_requested.emit())
-	row.add_child(game_menu)
-	_event_journal_button.text = "Dziennik"
-	_event_journal_button.add_theme_font_size_override("font_size", 14)
-	_event_journal_button.tooltip_text = "Dziennik zdarzeń (J)"
-	_event_journal_button.pressed.connect(func() -> void: event_journal_requested.emit())
-	row.add_child(_event_journal_button)
-	_active_investments_button.text = "Inwestycje (0)"
-	_active_investments_button.add_theme_font_size_override("font_size", 14)
-	_active_investments_button.tooltip_text = "Pokaż aktywne inwestycje kraju"
-	_active_investments_button.pressed.connect(func() -> void: active_investments_requested.emit())
-	row.add_child(_active_investments_button)
-	_region_comparison_button.text = "Regiony"
-	_region_comparison_button.add_theme_font_size_override("font_size", 14)
-	_region_comparison_button.tooltip_text = "Porównaj i sortuj wskaźniki 16 województw"
-	_region_comparison_button.pressed.connect(func() -> void: region_comparison_requested.emit())
-	row.add_child(_region_comparison_button)
-	_development_program_button.text = "Cel"
-	_development_program_button.custom_minimum_size.x = 48
-	_development_program_button.add_theme_font_size_override("font_size", 14)
-	_development_program_button.tooltip_text = "Opcjonalny program rozwoju kraju"
-	_development_program_button.pressed.connect(func() -> void:
-		development_program_requested.emit())
-	row.add_child(_development_program_button)
-	_political_assessment_button.text = "Polityka"
-	_political_assessment_button.custom_minimum_size.x = 76
-	_political_assessment_button.add_theme_font_size_override("font_size", 14)
-	_political_assessment_button.tooltip_text = "Poparcie grup, ocena rządu, zaufanie i stabilność"
-	_political_assessment_button.pressed.connect(func() -> void:
-		political_assessment_requested.emit())
-	row.add_child(_political_assessment_button)
+	_navigation_menu_button.text = "Panele"
+	_navigation_menu_button.toggle_mode = true
+	_navigation_menu_button.add_theme_font_size_override("font_size", 15)
+	_navigation_menu_button.icon = preload("res://assets/ui/navigation.svg")
+	_navigation_menu_button.tooltip_text = "Panele kraju, regionów i raportów"
+	_navigation_menu.name = "NavigationMenu"
+	_navigation_menu.z_index = 40
+	_navigation_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	_navigation_menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_navigation_content.add_theme_constant_override("separation", 3)
+	_navigation_content.custom_minimum_size.x = 316
+	_navigation_menu.add_child(_navigation_content)
+	_build_navigation_menu()
+	_navigation_menu.hide()
+	_navigation_menu_button.pressed.connect(_toggle_navigation_menu)
+	row.add_child(_navigation_menu_button)
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -150,6 +135,7 @@ func _ready() -> void:
 	)
 	row.add_child(_faster)
 	_event_button.text = "Do wydarzenia"
+	_event_button.toggle_mode = true
 	_event_button.pressed.connect(func() -> void:
 		if _enabled:
 			event_requested.emit()
@@ -164,6 +150,15 @@ func _ready() -> void:
 	_finance_button.custom_minimum_size = Vector2(310, 46)
 	_finance_button.pressed.connect(_toggle_finance_panel)
 	row.add_child(_finance_button)
+	var game_menu := _game_menu
+	game_menu.text = "Menu gry"
+	game_menu.custom_minimum_size.x = 92
+	game_menu.add_theme_font_size_override("font_size", 14)
+	game_menu.tooltip_text = "Menu gry, zapisy i ustawienia kampanii"
+	game_menu.icon = preload("res://assets/ui/game_menu.svg")
+	game_menu.pressed.connect(func() -> void: game_menu_requested.emit())
+	row.add_child(game_menu)
+	_navigation_menu_button.add_child(_navigation_menu)
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 2)
 	columns.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -223,8 +218,6 @@ func _update_responsive_layout() -> void:
 	var collapse_brand_for_event := _event_status.visible and viewport_width < EVENT_BRAND_COLLAPSE_WIDTH
 	_brand_title.visible = viewport_width >= BRAND_LABEL_MIN_WIDTH and not collapse_brand_for_event
 	_country.visible = viewport_width >= COUNTRY_LABEL_MIN_WIDTH
-	_political_assessment_button.custom_minimum_size.x = 64.0 \
-		if viewport_width < COUNTRY_LABEL_MIN_WIDTH else 76.0
 
 
 func set_country(country_name: String) -> void:
@@ -233,14 +226,28 @@ func set_country(country_name: String) -> void:
 
 func set_active_investment_count(count: int) -> void:
 	var safe_count := maxi(0, count)
-	_active_investments_button.text = "Inwestycje (%d)" % safe_count
-	_active_investments_button.tooltip_text = "Pokaż aktywne inwestycje kraju · %d projektów" % safe_count
+	_navigation_menu_button.text = "Panele (%d)" % safe_count if safe_count > 0 else "Panele"
+	_navigation_menu_button.tooltip_text = "Panele kraju, regionów i raportów"
+	var investment_item := get_navigation_item_button(NAV_ITEM_ACTIVE_INVESTMENTS)
+	if investment_item != null:
+		var project_count := _count_word(safe_count, "aktywny projekt", "aktywne projekty", "aktywnych projektów")
+		var count_text := "Inwestycje · %d %s" % [safe_count, project_count] \
+			if safe_count > 0 else "Inwestycje · brak aktywnych projektów"
+		investment_item.text = count_text
+		investment_item.tooltip_text = "Przejrzyj %d aktywnych inwestycji" % safe_count \
+			if safe_count > 0 else "Otwórz listę inwestycji kraju"
+		_navigation_menu_button.tooltip_text = "Panele kraju, regionów i raportów · %d %s" % [
+			safe_count, _count_word(safe_count, "aktywna inwestycja", "aktywne inwestycje",
+				"aktywnych inwestycji")] if safe_count > 0 else "Panele kraju, regionów i raportów"
 
 
 func set_development_program(program: Dictionary) -> void:
-	_development_program_button.text = "Cel"
+	var program_item := get_navigation_item_button(NAV_ITEM_DEVELOPMENT_PROGRAM)
+	if program_item == null:
+		return
 	if program.is_empty():
-		_development_program_button.tooltip_text = "Opcjonalny program rozwoju kraju"
+		program_item.text = "Cele rozwoju"
+		program_item.tooltip_text = "Opcjonalny program rozwoju kraju"
 		return
 	var status := "w toku"
 	match program.get("status", ""):
@@ -252,14 +259,133 @@ func set_development_program(program: Dictionary) -> void:
 			status = "anulowany"
 	var title := DevelopmentProgram.template_name(str(program.get("type", "")))
 	var progress: float = float(program.get("progress_basis_points", 0)) / 100.0
-	_development_program_button.tooltip_text = "%s · %s · %.2f%%" % [title, status, progress]
+	program_item.text = "Cele rozwoju · %s" % status
+	program_item.tooltip_text = "%s · %s · %.2f%%" % [title, status, progress]
 
 
 func set_political_assessment(assessment: Dictionary) -> void:
 	var metrics: Dictionary = assessment.get("metrics", {})
 	var approval: Dictionary = metrics.get("government_approval", {})
 	var score: float = float(approval.get("score", 50.0))
-	_political_assessment_button.tooltip_text = "Ocena rządu %.1f/100 pkt · demonstracyjna skala testowa" % score
+	var assessment_item := get_navigation_item_button(NAV_ITEM_POLITICAL_ASSESSMENT)
+	if assessment_item != null:
+		assessment_item.tooltip_text = \
+			"Ocena rządu %.1f/100 pkt · poparcie grup, zaufanie i stabilność" % score
+
+
+func _build_navigation_menu() -> void:
+	_add_navigation_heading("PAŃSTWO")
+	_add_navigation_item("res://assets/ui/globe.svg", "Cele rozwoju",
+		NAV_ITEM_DEVELOPMENT_PROGRAM, "Program rozwoju kraju")
+	_add_navigation_item("res://assets/ui/government.svg", "Ocena polityki",
+		NAV_ITEM_POLITICAL_ASSESSMENT, "Poparcie grup, ocena rządu, zaufanie i stabilność")
+	_add_navigation_item("res://assets/ui/investment.svg", "Inwestycje · brak aktywnych projektów",
+		NAV_ITEM_ACTIVE_INVESTMENTS, "Aktywne projekty w kraju")
+	_add_navigation_heading("REGIONY")
+	_add_navigation_item("res://assets/ui/administrative.svg", "Porównanie regionów",
+		NAV_ITEM_REGION_COMPARISON, "Porównaj wskaźniki województw")
+	_add_navigation_heading("RAPORTY")
+	_add_navigation_item("res://assets/ui/journal.svg", "Dziennik i raporty",
+		NAV_ITEM_EVENT_JOURNAL, "Historia zdarzeń i raporty inwestycji (J)")
+
+
+func _add_navigation_heading(label_text: String) -> void:
+	var heading := Label.new()
+	heading.text = label_text
+	heading.theme_type_variation = &"Heading"
+	heading.add_theme_font_size_override("font_size", 12)
+	heading.custom_minimum_size = Vector2(300, 22)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_navigation_content.add_child(heading)
+
+
+func _add_navigation_item(icon_path: String, label: String, item_id: int,
+		tooltip: String) -> void:
+	var item := Button.new()
+	item.name = "NavigationItem%d" % item_id
+	item.text = label
+	item.icon = load(icon_path)
+	item.tooltip_text = tooltip
+	item.custom_minimum_size = Vector2(300, 40)
+	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	item.add_theme_font_size_override("font_size", 15)
+	item.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	item.pressed.connect(_on_navigation_menu_item_pressed.bind(item_id))
+	_navigation_content.add_child(item)
+	_navigation_items[item_id] = item
+
+
+func get_navigation_item_button(item_id: int) -> Button:
+	return _navigation_items.get(item_id) as Button
+
+
+func _sync_journal_navigation_badge() -> void:
+	var journal_item := get_navigation_item_button(NAV_ITEM_EVENT_JOURNAL)
+	if journal_item == null:
+		return
+	journal_item.text = "Dziennik i raporty"
+	journal_item.tooltip_text = "Historia zdarzeń i raporty inwestycji (J)"
+	if not _event_available:
+		return
+	var count := int(_event_target.get("order_count", 0))
+	if count > 0:
+		journal_item.text = "Dziennik i raporty · %d" % count
+		journal_item.tooltip_text = "Nadchodzące zakończenia aktywnych inwestycji: %d · %s" % [
+			count, DateFormat.format_date(str(_event_target.get("target_date", "")))]
+	else:
+		journal_item.text = "Dziennik i raporty · wydarzenie"
+		journal_item.tooltip_text = "Dostępne jest nadchodzące wydarzenie inwestycyjne"
+
+
+func _on_navigation_menu_item_pressed(item_id: int) -> void:
+	close_navigation_menu()
+	match item_id:
+		NAV_ITEM_DEVELOPMENT_PROGRAM:
+			development_program_requested.emit()
+		NAV_ITEM_POLITICAL_ASSESSMENT:
+			political_assessment_requested.emit()
+		NAV_ITEM_REGION_COMPARISON:
+			region_comparison_requested.emit()
+		NAV_ITEM_ACTIVE_INVESTMENTS:
+			active_investments_requested.emit()
+		NAV_ITEM_EVENT_JOURNAL:
+			event_journal_requested.emit()
+
+
+func close_navigation_menu() -> bool:
+	if not _navigation_menu.visible:
+		return false
+	_navigation_menu.hide()
+	_navigation_menu_button.set_pressed_no_signal(false)
+	return true
+
+
+func _toggle_navigation_menu() -> void:
+	if close_navigation_menu():
+		return
+	close_finances()
+	_layout_navigation_menu()
+	_navigation_menu.show()
+	_navigation_menu_button.set_pressed_no_signal(true)
+
+
+func _layout_navigation_menu() -> void:
+	_navigation_menu.size = _navigation_menu.get_combined_minimum_size()
+	var menu_top := _navigation_menu_button.size.y + 4.0
+	_navigation_menu.offset_left = 0.0
+	_navigation_menu.offset_top = menu_top
+	_navigation_menu.offset_right = _navigation_menu.size.x
+	_navigation_menu.offset_bottom = menu_top + _navigation_menu.size.y
+
+
+func navigation_menu_is_open() -> bool:
+	return _navigation_menu.visible
+
+
+func navigation_menu_contains_point(point: Vector2) -> bool:
+	return _navigation_menu.visible and (_navigation_menu.get_global_rect().has_point(point)
+		or _navigation_menu_button.get_global_rect().has_point(point))
 
 
 func configure_finances(reader, country_id: String) -> void:
@@ -437,9 +563,9 @@ func _refresh_finances() -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if _finance_panel.visible and event is InputEventKey and event.pressed \
-			and not event.echo and event.keycode == KEY_ESCAPE:
-		close_finances()
+	if not event is InputEventKey or not event.pressed or event.echo or event.keycode != KEY_ESCAPE:
+		return
+	if close_navigation_menu() or close_finances():
 		get_viewport().set_input_as_handled()
 
 
@@ -484,6 +610,7 @@ func set_event_target(target: Dictionary, region_name: String = "") -> void:
 	_event_target = target.duplicate(true)
 	_event_region_name = region_name
 	_event_available = bool(target.get("available", false))
+	_sync_journal_navigation_badge()
 	_sync_event_button()
 
 
@@ -496,6 +623,7 @@ func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String
 		_event_target = target.duplicate(true)
 		_event_region_name = region_name
 		_event_available = bool(target.get("available", false))
+		_sync_journal_navigation_badge()
 		_sync_event_button()
 		_event_status.text = _event_scroll_status(target)
 		_event_status.tooltip_text = _event_description(target, region_name)
@@ -605,6 +733,8 @@ func _speed_shortcut_label(speed: int) -> String:
 
 func _sync_event_button() -> void:
 	_event_button.disabled = not _enabled or not (_event_available or _event_active)
+	_event_button.button_pressed = _event_active
+	_event_button.theme_type_variation = &"SelectedButton" if _event_active else &"Button"
 	if _event_active:
 		_event_button.text = "Zatrzymaj"
 		_event_button.tooltip_text = "Zatrzymaj przewijanie do wydarzenia (E lub Escape): %s" % \

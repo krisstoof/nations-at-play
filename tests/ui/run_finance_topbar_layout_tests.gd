@@ -57,17 +57,25 @@ func _run() -> void:
 	top.set_paused(true)
 	_check(top._finance_button.custom_minimum_size.x > 310.0, "long finance values expand button")
 	_check(top._finance_button.custom_minimum_size.y == 46.0, "finance button preserves its minimum height")
-	_check(top._event_journal_button.visible and top._event_journal_button.text == "Dziennik",
-		"empty event journal remains available in the TopBar")
+	_check(top._navigation_menu_button.visible and top.get_navigation_item_button(301) != null,
+		"event journal remains available in the navigation menu")
+	top.set_active_investment_count(2)
+	var investment_item: Button = top.get_navigation_item_button(202)
+	_check(top._navigation_menu_button.text == "Panele (2)"
+		and investment_item.text.contains("2 aktywne"),
+		"active investments show a count in the navigation menu")
 	for size in SIZES:
 		viewport.size = size
 		await _settle()
 		top.set_speed(3)
-		_check(top._region_comparison_button.visible,
-			"region comparison remains available at %s" % size)
-		_check(top._development_program_button.visible
-			and viewport.get_visible_rect().encloses(top._development_program_button.get_global_rect()),
-			"development program action remains available inside the HUD at %s" % size)
+		_check(top.get_navigation_item_button(201) != null,
+			"region comparison remains available from the navigation menu at %s" % size)
+		_check(top.get_navigation_item_button(101) != null
+			and viewport.get_visible_rect().encloses(top._navigation_menu_button.get_global_rect()),
+			"development program action remains available from Panele at %s" % size)
+		_check(viewport.get_visible_rect().encloses(top._game_menu.get_global_rect())
+			and not top._navigation_menu_button.get_global_rect().intersects(top._game_menu.get_global_rect()),
+			"game menu remains in the upper-right without colliding at %s" % size)
 		_check(top._brand_title.visible == (size.x >= 1400.0),
 			"brand title adapts to available width at %s" % size)
 		var button_rect: Rect2 = top._finance_button.get_global_rect()
