@@ -17,7 +17,7 @@ def cross(points):
     return a[:, 0]*b[:, 1] - a[:, 1]*b[:, 0]
 
 
-def verify_coverage(polygon, triangles):
+def verify_coverage(polygon, triangles, area_epsilon=AREA_EPS):
     """Check the indexed reconstruction, not just GEOS's initial output."""
     require(len(triangles) and np.isfinite(triangles).all(), "Missing or non-finite triangles")
     require((cross(triangles) > 0).all(), "Degenerate or reversed triangle")
@@ -28,7 +28,7 @@ def verify_coverage(polygon, triangles):
     require(len(union.interiors) == len(polygon.interiors), "Lost or extra hole")
     delta = max(union.symmetric_difference(polygon).area,
                 abs(math.fsum(sh.area(faces)) - polygon.area))
-    require(delta <= AREA_EPS, f"Coverage deviation {delta} km²")
+    require(delta <= area_epsilon, f"Coverage deviation {delta} km²")
     return delta
 
 
@@ -70,7 +70,7 @@ def pack_batches(points, indices):
     return np.concatenate(ordered), batches, max_error, unsafe, collapsed
 
 
-def component(part, index, key):
+def component(part, index, key, area_epsilon=AREA_EPS):
     polygon = validate(key, sh.Polygon(part["exterior"], part["holes"]))
     started = perf_counter()
     faces = sh.get_parts(sh.constrained_delaunay_triangles(polygon))
@@ -92,7 +92,7 @@ def component(part, index, key):
     require((cross(points[indices]) > 0).all(), f"{key}: degenerate face")
     indices, batches, error, unsafe, collapsed = pack_batches(points, indices)
     require(indices.size % 3 == 0 and indices.min() >= 0 and indices.max() < len(points), "Index range")
-    delta = verify_coverage(polygon, points[indices])
+    delta = verify_coverage(polygon, points[indices], area_epsilon)
     mesh = dict(component_index=index, vertices=points.ravel().tolist(),
                 indices=indices.ravel().tolist(), batches=batches)
     stats = dict(components=1, holes=len(polygon.interiors), input_positions=sh.get_num_coordinates(polygon).item(),

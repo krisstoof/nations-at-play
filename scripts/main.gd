@@ -7,6 +7,7 @@ signal user_preference_changed(section: String, key: String, value: Variant)
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
+const MapContextData = preload("res://scripts/data/map_context_data_loader.gd")
 const MapLabelData = preload("res://scripts/data/map_label_data_loader.gd")
 const UserPreferencesScript = preload("res://scripts/settings/user_preferences.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
@@ -41,6 +42,7 @@ const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.j
 const REGION_SAFE_MARGIN := 40.0
 const CAMERA_LAYOUT_MARGIN := 24.0
 const COUNTRY_LABEL_MAX_AREA_M2 := 4.0e12
+const COUNTRY_OVERVIEW_LABEL_IDS := ["RU", "FR", "ES", "DE", "PL", "IT", "GB", "UA", "SE", "NO"]
 
 @onready var renderer: MapRendererScript = $MapArea/MapRoot
 @onready var status: PanelContainer = $StatusOverlay
@@ -57,6 +59,8 @@ var map_change_overlay: MapChangeOverlay
 var simulation_engine: SimulationEngine
 var simulation_runner: SimulationRunner
 var data_directory := DEFAULT_DATA_DIRECTORY
+var _map_data: MapData
+var _adm2_warning_displayed := ""
 var _data_initialized := false
 var _map_projected_crs := ""
 var _user_preferences: Dictionary = UserPreferencesScript.default_settings()
@@ -146,6 +150,13 @@ func _ready() -> void:
 		_failed(meshes.get_last_error())
 		campaign_initialization_finished.emit(false)
 		return
+	var context_data: MapContextData
+	if FileAccess.file_exists(data_directory.path_join("map_context_meshes.json")):
+		context_data = MapContextData.new()
+		if context_data.load_from_directory(data_directory, data) != OK:
+			_failed(context_data.get_last_error())
+			campaign_initialization_finished.emit(false)
+			return
 	var label_data := MapLabelData.new()
 	var label_definitions: Array[Dictionary] = []
 	var label_warning_reason := ""
@@ -157,7 +168,7 @@ func _ready() -> void:
 	else:
 		label_warning_reason = "Brak pliku map_labels.json."
 	var loaded := Time.get_ticks_msec()
-	var setup_error := setup_from_data(data, meshes, label_definitions)
+	var setup_error := setup_from_data(data, meshes, label_definitions, context_data)
 	if setup_error != OK:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
 		campaign_initialization_finished.emit(false)
@@ -176,9 +187,12 @@ func _ready() -> void:
 
 ## Initializes the existing main scene from already validated data. Keeping the
 ## injection point explicit allows scene-level tests to use synthetic datasets.
-func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[Dictionary] = []) -> Error:
+func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[Dictionary] = [],
+		context_data: MapContextData = null) -> Error:
 	if _data_initialized or data == null or meshes == null:
 		return ERR_INVALID_PARAMETER
+	_map_data = data
+	_adm2_warning_displayed = data.get_adm2_warning()
 	var ids := data.get_region_ids()
 	if ids.is_empty():
 		return ERR_INVALID_DATA
@@ -197,9 +211,9 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine = SimulationEngine.new()
 	if simulation_engine.initialize(data.get_catalog(), config) != OK:
 		return ERR_INVALID_DATA
-	if renderer.build(data, meshes) != OK:
+	if renderer.build(data, meshes, context_data) != OK:
 		return ERR_INVALID_DATA
-	if not camera.configure(renderer, renderer.get_map_bounds()):
+	if not camera.configure(renderer, renderer.get_map_bounds(), renderer.get_camera_bounds()):
 		return ERR_INVALID_DATA
 	camera.view_changed.connect(_on_camera_view_changed)
 	camera.set_fit_rect(get_camera_fit_rect())
@@ -561,6 +575,12 @@ func _on_camera_view_changed(effective_scale: float) -> void:
 	if renderer != null and camera != null and camera.camera_state != null:
 		var zoom := camera.camera_state.zoom
 		var country_view_changed := renderer.set_lod_zoom(zoom)
+		var adm2_warning := _map_data.get_adm2_warning() if _map_data != null else ""
+		if not adm2_warning.is_empty() and adm2_warning != _adm2_warning_displayed:
+			_adm2_warning_displayed = adm2_warning
+			var message := "Nie wczytano części szczegółów granic powiatów: %s." % adm2_warning
+			push_warning(message)
+			status.show_warning("Ograniczone szczegóły powiatów", message)
 		if country_view_changed:
 			var country_view := renderer.is_country_view()
 			if map_label_layer != null:
@@ -580,7 +600,12 @@ func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
 	var existing_country_labels := {}
 	for definition in result:
 		if definition.get("kind", "") == "country":
-			existing_country_labels[str(definition.get("country_id", ""))] = true
+			var country_id := str(definition.get("country_id", ""))
+			existing_country_labels[country_id] = true
+			if COUNTRY_OVERVIEW_LABEL_IDS.has(country_id):
+				definition["overview_label"] = true
+				definition["font_size"] = maxi(14,
+					_country_label_font_size(int(definition.get("priority", 50))))
 	for region_id in map_renderer.get_region_ids():
 		var region = data.get_catalog().get_region(region_id)
 		if region == null or region.admin_level != 0 or existing_country_labels.has(region.country_id):
@@ -590,9 +615,12 @@ func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
 		if not anchor is Vector2 or not anchor.is_finite():
 			continue
 		var priority := _country_label_priority(data.get_projected_area_m2(region_id))
+		var overview_label := COUNTRY_OVERVIEW_LABEL_IDS.has(region.country_id)
 		result.append({"id": region.country_id + ":country", "kind": "country",
 			"country_id": region.country_id, "region_id": "", "map_position": [anchor.x, anchor.y],
-			"priority": priority, "font_size": _country_label_font_size(priority)})
+			"priority": priority, "font_size": maxi(14, _country_label_font_size(priority)) \
+				if overview_label else _country_label_font_size(priority),
+			"overview_label": overview_label})
 		existing_country_labels[region.country_id] = true
 	return result
 

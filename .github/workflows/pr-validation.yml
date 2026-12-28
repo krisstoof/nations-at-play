@@ -9,6 +9,7 @@ on:
       - .github/workflows/pr-validation.yml
       - data/manifests/prg-pl-2025.json
       - data/manifests/natural-earth-europe-5.1.1.json
+      - data/manifests/natural-earth-context-5.1.1.json
       - tools/gis/export_europe_capitals.py
       - tools/gis/requirements.txt
   workflow_dispatch:
@@ -52,12 +53,30 @@ jobs:
       - name: Install GIS dependencies
         if: steps.scope.outputs.docs != 'true'
         run: python -m pip install -r tools/gis/requirements.txt
+      - name: Read verified map archive digests
+        if: steps.scope.outputs.docs != 'true'
+        id: source
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+          prg = json.loads(Path('data/manifests/prg-pl-2025.json').read_text(encoding='utf-8'))
+          natural_earth = json.loads(Path('data/manifests/natural-earth-context-5.1.1.json').read_text(encoding='utf-8'))
+          print(f"prg_sha={prg['sha256']}")
+          print(f"natural_earth_sha={natural_earth['sha256']}")
+          PY
+      # Main run 50300133337 cached the same archives before the metadata edits.
+      # Importers verify the restored bytes against the current SHA-256 pins.
       - name: Cache PRG source
         if: steps.scope.outputs.docs != 'true'
         uses: actions/cache@v5
         with:
           path: data/raw/prg-pl-2025.zip
-          key: prg-v1-${{ hashFiles('data/manifests/prg-pl-2025.json') }}
+          key: prg-sha256-v1-${{ steps.source.outputs.prg_sha }}
+          restore-keys: |
+            prg-v1-${{ hashFiles('data/manifests/prg-pl-2025.json') }}
+            prg-v1-1943573ddde7f3347ad921defc1959f875bab4bbf411130c0e3fff94d8297fc0
       - name: Cache Natural Earth sources
         if: steps.scope.outputs.docs != 'true'
         uses: actions/cache@v5
@@ -65,11 +84,14 @@ jobs:
           path: |
             data/raw/ne_10m_admin_0_countries.zip
             data/raw/ne_10m_populated_places.zip
-          key: ne-v1-${{ hashFiles('data/manifests/natural-earth-europe-5.1.1.json', 'tools/gis/export_europe_capitals.py') }}
+          key: ne-v1-${{ steps.source.outputs.natural_earth_sha }}-${{ hashFiles('tools/gis/export_europe_capitals.py') }}
+          restore-keys: |
+            ne-v1-${{ hashFiles('data/manifests/natural-earth-europe-5.1.1.json', 'tools/gis/export_europe_capitals.py') }}
+            ne-v1-2c79b158ca5a570b3da490ee4566cc90540586e77edcba8ca66125bd9d3dbc40
       - name: Build verified Poland and Europe game map
         if: steps.scope.outputs.docs != 'true'
         run: |
-          python tools/gis/import_prg.py --download --adm1-only
+          python tools/gis/import_prg.py --download --terc-archive data/sources/terc-2025.zip
           countries=data/raw/ne_10m_admin_0_countries.zip
           places=data/raw/ne_10m_populated_places.zip
           if [[ -f "$countries" ]]; then
@@ -126,5 +148,5 @@ jobs:
           cd "$RUNNER_TEMP"
           godot --headless --main-pack "$RUNNER_TEMP/NationsAtPlay.pck" \
             --script "$GITHUB_WORKSPACE/tests/exported_pck_probe.gd" 2>&1 | tee "$RUNNER_TEMP/pck-probe.log"
-          grep -Fx 'PCK VERIFY: PASS EPSG:3035 | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible' "$RUNNER_TEMP/pck-probe.log"
+          grep -Fx 'PCK VERIFY: PASS EPSG:3035 | context visible | ADM2 LOD1+2 available | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible' "$RUNNER_TEMP/pck-probe.log"
           if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$RUNNER_TEMP/pck-probe.log"; then exit 1; fi

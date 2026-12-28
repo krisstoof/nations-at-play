@@ -2,6 +2,8 @@ extends SceneTree
 
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const Renderer = preload("res://scripts/map/map_renderer.gd")
+const ContextData = preload("res://scripts/data/map_context_data_loader.gd")
+const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const View = preload("res://scripts/map/region_map_view.gd")
 const DATA = "res://data/generated/prg-pl-2025"
 
@@ -130,19 +132,68 @@ func synthetic(f: Fixture, renderer: Renderer) -> bool:
 
 
 func integration(f: Fixture, renderer: Renderer) -> bool:
-	if f.data.load_from_directory(_real_data_path()) != OK \
-			or f.meshes.load_from_directory(_real_data_path(), f.data) != OK:
+	var data_path := _real_data_path()
+	if f.data.load_from_directory(data_path) != OK \
+			or f.meshes.load_from_directory(data_path, f.data) != OK:
 		printerr(f.data.get_last_error(), f.meshes.get_last_error())
 		return false
-	if renderer.build(f.data, f.meshes) != OK:
+	var context: ContextData
+	if FileAccess.file_exists(data_path.path_join("map_context_meshes.json")):
+		context = ContextData.new()
+		check(context.load_from_directory(data_path, f.data) == OK,
+			"offline context mesh matches active-map provenance: " + context.get_last_error())
+	if renderer.build(f.data, f.meshes, context) != OK:
 		return false
 	check(f.data.has_adm2(), "real ADM2 package loads: " + f.data.get_adm2_warning())
-	check(renderer.get_adm2_segment_count(1) > 0 and renderer.get_adm2_segment_count(2) > 0,
-		"real internal border buffers exist for both LODs")
+	check(renderer.get_adm2_segment_count(1) == 0 and renderer.get_adm2_segment_count(2) == 0
+		and not f.data.is_adm2_lod_loaded(1) and not f.data.is_adm2_lod_loaded(2),
+		"real internal border LODs remain unloaded after map construction")
 	var parts := 0
 	var surfaces := 0
 	var indices := 0
 	check(f.meshes.get_region_ids() == f.data.get_region_ids(), "same IDs")
+	var is_europe_composite: bool = f.data.get_metadata().get("composite_dataset_id", "") \
+		== "prg-pl-2025+natural-earth-europe-5.1.1"
+	if is_europe_composite:
+		check(context != null and renderer.has_context_land(),
+			"fresh Europe package builds a separate neutral context layer")
+		check(renderer.get_camera_bounds().size.x > renderer.get_map_bounds().size.x
+			and renderer.get_camera_bounds().size.y > renderer.get_map_bounds().size.y,
+			"camera extent expands without changing active-map bounds")
+		check(renderer.get_context_mesh_count() > 0 and renderer.get_context_mesh_count() <= 200
+			and renderer.get_context_triangle_count() > 0,
+			"context triangles batch into spatially culled meshes")
+		var context_bounds_values: Array = context.get_metadata().get("context_bounds_map_units", [])
+		var context_bounds := Rect2(Vector2(context_bounds_values[0], context_bounds_values[1]),
+			Vector2(context_bounds_values[2], context_bounds_values[3]))
+		var wide_camera := CameraState.new()
+		wide_camera.configure(f.data.get_map_bounds(), Vector2(3440, 1440),
+			CameraState.FIT_MARGIN, renderer.get_camera_bounds())
+		wide_camera.set_fit_rect(Rect2(Vector2(320, 0), Vector2(2740, 1440)))
+		check(context_bounds.encloses(wide_camera.get_visible_map_rect()),
+			"context covers the wide-screen camera view with side panels open")
+		var clip_boundary: Array = f.data.get_metadata().get(
+			"country_geometry_clip_boundary_map_units", [])
+		var clipping_segments := {}
+		for point_index in range(clip_boundary.size() - 1):
+			clipping_segments[_test_segment_key(Vector2(clip_boundary[point_index][0],
+				clip_boundary[point_index][1]), Vector2(clip_boundary[point_index + 1][0],
+				clip_boundary[point_index + 1][1]))] = true
+		var country_border_layer: Node = renderer.get("_country_border_layer")
+		var rendered_country_edges: Node = country_border_layer.get_node("CountryBorders")
+		var synthetic_clip_edge_count := 0
+		for border_mesh_instance in rendered_country_edges.get_children():
+			var edge_vertices: PackedVector2Array = border_mesh_instance.mesh.surface_get_arrays(0)[
+				Mesh.ARRAY_VERTEX]
+			for edge_index in range(0, edge_vertices.size(), 2):
+				if clipping_segments.has(_test_segment_key(edge_vertices[edge_index],
+						edge_vertices[edge_index + 1])):
+					synthetic_clip_edge_count += 1
+		check(not clipping_segments.is_empty() and synthetic_clip_edge_count == 0,
+			"country outlines omit all border segments on the active-geometry clip edge")
+		print("Context render meshes: %d, vertices: %d, triangles: %d" % [
+			renderer.get_context_mesh_count(), renderer.get_context_vertex_count(),
+			renderer.get_context_triangle_count()])
 	for id in f.meshes.get_region_ids():
 		var view := renderer.get_region(id)
 		check(view != null and view.get_region_id() == id, id)
@@ -150,10 +201,23 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 		for fill in view.get_children():
 			surfaces += fill.mesh.get_surface_count()
 			indices += fill.mesh.surface_get_array_index_len(0)
-	check(f.meshes.get_region_ids().size() == 16 and parts == 18, "complete map")
-	check(indices == 1243629 and surfaces < 1000, "all indices, bounded nodes")
+	if is_europe_composite:
+		check(f.data.get_region_ids().size() == 66 and parts >= 66, "complete Europe composite map")
+		check(renderer.get_region_ids().size() == 66 and not renderer.get_region_ids().has("CONTEXT"),
+			"context land adds no selectable region ID")
+		check(indices > 0 and surfaces < 1000, "Europe mesh indices, bounded nodes")
+	else:
+		check(f.meshes.get_region_ids().size() == 16 and parts == 18, "complete Poland map")
+		check(indices == 1243629 and surfaces < 1000, "Poland mesh indices, bounded nodes")
 	var preserved_view := renderer.get_region("PL-ADM1-02")
 	var preserved_mesh: Mesh = preserved_view.get_child(0).mesh
+	renderer.set_lod_zoom(4.0)
+	check(renderer.get_active_adm2_lod() == 1 and renderer.get_adm2_segment_count(1) > 0
+		and renderer.get_adm2_segment_count(2) == 0 and f.data.is_adm2_lod_loaded(1)
+		and not f.data.is_adm2_lod_loaded(2), "LOD1 details load at the first detailed zoom")
+	renderer.set_lod_zoom(8.0)
+	check(renderer.get_active_adm2_lod() == 2 and renderer.get_adm2_segment_count(2) > 0
+		and f.data.is_adm2_lod_loaded(2), "LOD2 details load only at the closer zoom")
 	renderer.set_lod_zoom(16.0)
 	check(renderer.get_active_adm2_lod() == 2 and renderer.get_region("PL-ADM1-02") == preserved_view
 		and preserved_view.get_child(0).mesh == preserved_mesh,
@@ -162,3 +226,14 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 	check(renderer.get_active_adm2_lod() == 0, "real direct return to LOD0")
 	print("Fill surfaces: ", surfaces, " triangles: ", indices / 3)
 	return true
+
+
+func _test_segment_key(start: Vector2, end: Vector2) -> String:
+	var first := "%d,%d" % [roundi(start.x * 1000.0), roundi(start.y * 1000.0)]
+	var second := "%d,%d" % [roundi(end.x * 1000.0), roundi(end.y * 1000.0)]
+	var first_values := first.split(",")
+	var second_values := second.split(",")
+	var first_before := int(first_values[0]) < int(second_values[0]) \
+		or int(first_values[0]) == int(second_values[0]) \
+		and int(first_values[1]) <= int(second_values[1])
+	return "%s|%s" % [first, second] if first_before else "%s|%s" % [second, first]

@@ -2,6 +2,7 @@ extends SceneTree
 
 const Loader = preload("res://scripts/data/map_data_loader.gd")
 const Adm2Loader = preload("res://scripts/data/adm2_data_loader.gd")
+const Adm2BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
@@ -25,6 +26,7 @@ func _initialize() -> void:
 	_test_loader_clears_buffers_after_rejection()
 	_test_json_string_field_types()
 	_test_atomic_rejection()
+	_test_layer_loads_only_active_lod()
 	_test_adm1_only_compatibility()
 	_cleanup()
 	print("ADM2 data tests: %d passed, %d failed" % [passed, failed])
@@ -145,19 +147,20 @@ func _test_loader_clears_buffers_after_rejection() -> void:
 	var adm2_loader := Adm2Loader.new()
 	var status: Error = adm2_loader.load_into_catalog(directory, map_loader.get_metadata(),
 		_new_adm1_catalog(), [0.0, 0.0, 6.0, 4.0])
-	check(status == OK and not adm2_loader.get_vertices(1).is_empty()
-		and not adm2_loader.get_lod_metadata(2).is_empty(),
-		"valid ADM2 load populates both LOD buffers and metadata")
+	check(status == OK and not adm2_loader.is_lod_loaded(1) and not adm2_loader.is_lod_loaded(2),
+		"valid ADM2 load registers its catalog without eagerly parsing either LOD")
 	_write("adm2_borders_lod2.json", [])
+	check(adm2_loader.get_vertices(2).is_empty() and not adm2_loader.get_last_error().is_empty(),
+		"invalid JSON root is reported when its LOD is first requested")
+	check(adm2_loader.get_vertices(1).size() == 2 and adm2_loader.is_lod_loaded(1)
+		and not adm2_loader.is_lod_loaded(2),
+		"a failed LOD does not prevent the other detail level from loading")
+	_write_adm2()
 	status = adm2_loader.load_into_catalog(directory, map_loader.get_metadata(),
 		_new_adm1_catalog(), [0.0, 0.0, 6.0, 4.0])
-	check(status == ERR_INVALID_DATA and not adm2_loader.get_last_error().is_empty(),
-		"invalid JSON root rejects a previously loaded package with a reason")
-	check(adm2_loader.get_vertices(1).is_empty() and adm2_loader.get_vertices(2).is_empty()
-		and adm2_loader.get_lod_metadata(1).is_empty()
-		and adm2_loader.get_lod_metadata(2).is_empty(),
-		"rejected ADM2 package clears all previously loaded LOD data")
-	_write_adm2()
+	check(status == OK and adm2_loader.get_last_error().is_empty()
+		and not adm2_loader.is_lod_loaded(1) and not adm2_loader.is_lod_loaded(2),
+		"reloading a valid package clears old LOD errors and buffers")
 
 
 func _test_json_string_field_types() -> void:
@@ -184,25 +187,32 @@ func _test_json_string_field_types() -> void:
 			var status: Error = package_loader.load_into_catalog(directory, map_loader.get_metadata(),
 				catalog, [0.0, 0.0, 6.0, 4.0])
 			var case_name := "%s.%s=%s" % [file_name, field, type_string(typeof(invalid_value))]
-			check(map_status == OK, case_name + " keeps the ADM1 data loader successful")
-			check(status == ERR_INVALID_DATA and not package_loader.get_last_error().is_empty(),
-				case_name + " is rejected with a concrete reason")
-			check(not map_loader.get_adm2_warning().is_empty()
-				and map_loader.get_catalog().get_region_ids_at_level("PL", 1) == [ID]
-				and map_loader.get_catalog().get_region_ids_at_level("PL", 2).is_empty(),
-				case_name + " leaves the application data loader usable with ADM1")
-			check(catalog.get_region_ids_at_level("PL", 1) == [ID]
-				and catalog.get_region_ids_at_level("PL", 2).is_empty(),
-				case_name + " preserves ADM1 and registers no ADM2")
-			check(package_loader.get_vertices(1).is_empty()
-				and package_loader.get_lod_metadata(1).is_empty(),
-				case_name + " leaves no partial LOD buffer or metadata")
-	_write_adm2()
+			var is_lod_product := file_name.begins_with("adm2_borders_")
+			if is_lod_product:
+				var lod := 1 if file_name.contains("lod1") else 2
+				check(map_status == OK and status == OK and not package_loader.is_lod_loaded(lod),
+					case_name + " keeps the catalog available and defers LOD validation")
+				check(package_loader.get_vertices(lod).is_empty()
+					and not package_loader.get_last_error().is_empty(),
+					case_name + " is rejected with a concrete reason when requested")
+				check(catalog.get_region_ids_at_level("PL", 1) == [ID]
+					and catalog.get_region_ids_at_level("PL", 2).size() == 2,
+					case_name + " preserves the complete ADM1 and ADM2 hierarchy")
+			else:
+				check(map_status == OK and status == ERR_INVALID_DATA
+					and not package_loader.get_last_error().is_empty(),
+					case_name + " rejects invalid catalog metadata with a reason")
+				check(catalog.get_region_ids_at_level("PL", 1) == [ID]
+					and catalog.get_region_ids_at_level("PL", 2).is_empty(),
+					case_name + " preserves ADM1 and registers no ADM2")
+		_write_adm2()
 
 
 func _test_valid_hierarchy() -> void:
 	var loader := _new_loader()
-	check(loader.has_adm2(), "complete optional ADM2 products load: " + loader.get_adm2_warning())
+	check(loader.has_adm2(), "complete optional ADM2 catalog loads: " + loader.get_adm2_warning())
+	check(not loader.is_adm2_lod_loaded(1) and not loader.is_adm2_lod_loaded(2),
+		"both boundary detail files stay unloaded at startup")
 	var catalog = loader.get_catalog()
 	var ids: Array[String] = catalog.get_region_ids_at_level("PL", 2)
 	check(ids == ["PL-ADM2-0201", "PL-ADM2-0265"], "zero-preserving ADM2 TERYT codes")
@@ -212,8 +222,10 @@ func _test_valid_hierarchy() -> void:
 		check(catalog.get_region("PL-ADM2-0201").administrative_unit_type == "land_county"
 			and catalog.get_region("PL-ADM2-0265").administrative_unit_type == "city_with_county_rights",
 			"county unit types from TERC")
-	check(loader.get_adm2_lod_vertices(1).size() == 2 and loader.get_adm2_lod_vertices(2).size() == 4,
-		"LOD buffers validated and held separately")
+	check(loader.get_adm2_lod_vertices(1).size() == 2 and loader.is_adm2_lod_loaded(1)
+		and not loader.is_adm2_lod_loaded(2), "LOD1 loads independently on first access")
+	check(loader.get_adm2_lod_vertices(2).size() == 4 and loader.is_adm2_lod_loaded(2),
+		"LOD2 loads only when requested")
 	check(catalog.get_region_ids_at_level("PL", 1) == [ID], "ADM1 filter excludes ADM2")
 
 
@@ -224,12 +236,38 @@ func _test_atomic_rejection() -> void:
 	product.vertices[0] = 100.0
 	_write("adm2_borders_lod2.json", product)
 	var loader := _new_loader()
-	check(not loader.has_adm2(), "corrupt LOD rejects the entire optional package")
-	check(loader.get_catalog().get_region_ids_at_level("PL", 2).is_empty(),
-		"failed ADM2 package registers no partial regions")
-	check(not loader.get_adm2_warning().is_empty(),
-		"corrupt ADM2 includes a readable reason: " + loader.get_adm2_warning())
+	check(loader.has_adm2() and loader.get_catalog().get_region_ids_at_level("PL", 2).size() == 2,
+		"invalid optional LOD does not discard the validated ADM2 catalog")
+	var layer := Adm2BorderLayer.new()
+	check(layer.build(loader) == OK, "border layer builds without loading either LOD")
+	layer.set_active_lod(2)
+	check(layer.get_active_lod() == 0 and layer.get_segment_count(2) == 0
+		and not loader.get_adm2_warning().is_empty(),
+		"corrupt requested LOD falls back with a readable warning: " + loader.get_adm2_warning())
+	layer.set_active_lod(1)
+	check(layer.get_active_lod() == 1 and layer.get_segment_count(1) == 1,
+		"valid LOD remains available after the other LOD fails")
+	layer.free()
 	_write_adm2()
+
+
+func _test_layer_loads_only_active_lod() -> void:
+	_write_adm2()
+	var loader := _new_loader()
+	var layer := Adm2BorderLayer.new()
+	check(layer.build(loader) == OK and not loader.is_adm2_lod_loaded(1)
+		and not loader.is_adm2_lod_loaded(2), "border layer construction does not parse detail files")
+	layer.set_active_lod(1)
+	check(layer.get_active_lod() == 1 and loader.is_adm2_lod_loaded(1)
+		and not loader.is_adm2_lod_loaded(2) and layer.get_segment_count(1) == 1,
+		"first active detail level loads and builds alone")
+	layer.set_active_lod(2)
+	check(layer.get_active_lod() == 2 and loader.is_adm2_lod_loaded(2)
+		and layer.get_segment_count(2) == 2, "closer detail level loads on demand")
+	layer.set_active_lod(0)
+	check(layer.get_active_lod() == 0 and not layer.is_lod_visible(1)
+		and not layer.is_lod_visible(2), "return to overview hides cached detailed borders")
+	layer.free()
 
 
 func _test_adm1_only_compatibility() -> void:

@@ -5,7 +5,9 @@ from io import BytesIO, StringIO
 from pathlib import Path, PureWindowsPath
 import re
 import tempfile
+from time import sleep
 import unicodedata
+from urllib.error import URLError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -14,6 +16,8 @@ import shapefile
 from shapely.geometry import shape
 
 from tools.gis.geometry_validation import require, validate
+
+DOWNLOAD_ATTEMPTS = 3
 
 
 def digest(path):
@@ -40,15 +44,26 @@ def acquire(path, manifest, download):
     size = manifest["size_bytes"]
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
         target = Path(temp) / "download.zip"
-        with urlopen(manifest["source_url"], timeout=300) as response, target.open("wb") as stream:
-            require(response.status == 200 and response.url.startswith("https://"), "HTTP error")
-            while chunk := response.read(1024 * 1024):
-                stream.write(chunk)
-                require(stream.tell() <= size, "Download exceeds expected size")
-                if stream.tell() % (16 * 1024 * 1024) == 0:
-                    print(f"Downloaded {stream.tell()} / {size} bytes", flush=True)
-        verify(target, manifest)
-        target.rename(path)
+        for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+            try:
+                target.unlink(missing_ok=True)
+                with urlopen(manifest["source_url"], timeout=300) as response, target.open("wb") as stream:
+                    require(response.status == 200 and response.url.startswith("https://"), "HTTP error")
+                    while chunk := response.read(1024 * 1024):
+                        stream.write(chunk)
+                        require(stream.tell() <= size, "Download exceeds expected size")
+                        if stream.tell() % (16 * 1024 * 1024) == 0:
+                            print(f"Downloaded {stream.tell()} / {size} bytes", flush=True)
+                verify(target, manifest)
+                target.rename(path)
+                return
+            except (URLError, TimeoutError, OSError) as error:
+                if attempt == DOWNLOAD_ATTEMPTS:
+                    raise
+                delay = 2 ** (attempt - 1)
+                print(f"PRG download attempt {attempt}/{DOWNLOAD_ATTEMPTS} failed: {error}; retrying in {delay}s",
+                      flush=True)
+                sleep(delay)
 
 
 def registry(path):

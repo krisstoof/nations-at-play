@@ -8,9 +8,9 @@ Widok kraju korzysta z istniejących geometrii ADM0, katalogu nazw, wypełnień 
 
 Domyślna scena ładuje `data/generated/europe-game-5.1.1-prg-2025/`. Zachowuje sześć pól pochodzenia PRG, a dodatkowe `composite_dataset_id`, `country_source_dataset_id` i `country_source_archive_sha256` opisują źródło granic ADM0. Katalog `countries` zawiera Polskę i państwa Natural Earth; rekordy zagraniczne są geometriami `admin_level: 0` typu `country`, a nie sztucznymi podziałami ADM1. Nie mają przypisanych danych populacji. Szesnaście `PL-ADM1-*` pozostaje jedynymi aktywnymi regionami scenariusza.
 
-W composite `map_geometry.json` i `map_meshes.json` używają EPSG:3035 oraz wspólnego origin/scale dla Polski i Europy. Zasięg mapy to `[0, 0, width, height]` w kilometrach od lewego górnego rogu europejskiego prostokąta. `region_catalog.json` wiąże każdy obrys ADM0 z jego nazwą i kodem Natural Earth. Polska Natural Earth nie jest renderowana: 16 województw pochodzi z PRG. Ponieważ granice źródeł nie pokrywają się dokładnie, ląd z poligonu Polski Natural Earth poza unią PRG przypisywany jest do przyległego kraju Natural Earth. Import zapisuje audyt szczelin i nakładania; woda pozostaje poza geometrią lądową. Oryginały obu źródeł nie są modyfikowane. Powiatowe line LOD i kotwice etykiet, gdy istnieją, mają ten sam EPSG/origin/scale.
+W composite `map_geometry.json` i `map_meshes.json` używają EPSG:3035 oraz wspólnego origin/scale dla Polski i Europy. `map_bounds` opisuje wyłącznie geometrię aktywnych regionów. Osobny `map_context_meshes.json` zawiera uproszczone wypełnienie lądów wokół Europy i bounds kamery, ale nie zawiera identyfikatorów regionów. Renderer rysuje kontekst pod aktywnymi krajami; hit-test, katalog, symulacja i zapisy czytają wyłącznie istniejące regiony. Bounds kamery liczą się z `camera_bounds_map_units`, a `map_bounds` pozostaje bez zmian. `region_catalog.json` wiąże każdy obrys ADM0 z jego nazwą i kodem Natural Earth. Polska Natural Earth nie jest renderowana: 16 województw pochodzi z PRG. Ponieważ granice źródeł nie pokrywają się dokładnie, ląd z poligonu Polski Natural Earth poza unią PRG przypisywany jest do przyległego kraju Natural Earth. Import zapisuje audyt szczelin i nakładania; woda pozostaje poza geometrią lądową. Oryginały obu źródeł nie są modyfikowane. Powiatowe line LOD i kotwice etykiet, gdy istnieją, mają ten sam EPSG/origin/scale.
 
-Oryginalny `boundaries.geojson` PRG oraz `source/natural-earth/geometry/*.json` pozostają w źródłowych układach współrzędnych. Zmiana widocznego zasięgu nie usuwa terytoriów zamorskich ze źródła. `country_spatial_index.json` przechowuje prostokąty ADM0 w lokalnym układzie mapy; runtime buduje z nich indeks kandydatów do hit-testu. Mesh krajów jest generowany z europejskiego produktu LOD1, a nie z pełnych, geograficznych plików źródłowych.
+Oryginalny `boundaries.geojson` PRG oraz `source/natural-earth/geometry/*.json` pozostają w źródłowych układach współrzędnych. `country_spatial_index.json` przechowuje prostokąty ADM0 w lokalnym układzie mapy; runtime buduje z nich indeks kandydatów do hit-testu. Mesh krajów jest generowany z europejskiego produktu LOD1, a mesh kontekstu z globalnego archiwum Natural Earth. Kamera dopasowuje szerszy zasięg kontekstu do dostępnego obszaru mapy, także po otwarciu panelu informacji.
 
 ## Źródło i przepływ
 
@@ -84,13 +84,13 @@ Katalog ma 380 rekordów i zachowuje kod jako czteroznakowy tekst. `administrati
 
 ## TERC 2025 i generowanie produktów
 
-GUS udostępnia historyczne rejestry TERC użytkownikom indywidualnym przez [portal eTERYT — Pobieranie](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pobieranie.aspx). Wybierz pełny rejestr TERC i datę 01.01.2025, pobierz ZIP i sprawdź jego SHA-256. Dla archiwum używanego do PRG 2025 skrót to `a09fe2ffcf31824e9d3831d7dcdfd2d214302e39602ed5583a329cd67a2fc182`. Portal wymaga ręcznego wyboru historycznego wydania i nie udostępnia stabilnego bezpośredniego URL, dlatego pobranie TERC nie jest częścią `--download`.
+GUS udostępnia historyczne rejestry TERC użytkownikom indywidualnym przez [portal eTERYT — Pobieranie](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pobieranie.aspx). Zweryfikowany ZIP dla stanu 01.01.2025 znajduje się w `data/sources/terc-2025.zip`; manifest PRG podaje jego ścieżkę, nazwę pliku wewnątrz ZIP i SHA-256 `a09fe2ffcf31824e9d3831d7dcdfd2d214302e39602ed5583a329cd67a2fc182`. Portal wymaga ręcznego wyboru historycznego wydania i nie udostępnia stabilnego bezpośredniego URL, dlatego ta kopia pozwala odtwarzać ADM2 bez dodatkowego pobierania.
 
-Umieść ZIP jako `data/raw/terc` lub wskaż inną ścieżkę argumentem `--terc-archive`:
+Importer używa kopii z repozytorium lub innej zweryfikowanej ścieżki podanej przez `--terc-archive`:
 
 ```powershell
-Get-FileHash data/raw/terc -Algorithm SHA256
-python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive data/raw/terc
+Get-FileHash data/sources/terc-2025.zip -Algorithm SHA256
+python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive data/sources/terc-2025.zip
 ```
 
 Mapę ADM1 można wygenerować bez TERC i bez produktów powiatowych przez `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --adm1-only` (albo `--download --adm1-only`). To zachowuje granice 16 województw i pozostałe podstawowe produkty mapy.

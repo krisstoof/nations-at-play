@@ -4,6 +4,16 @@ Scena [main.tscn](../../scenes/main.tscn) pokazuje wypełnienia 16 województw, 
 
 W composite Europe pakiecie te same produkty pokazują również 50 granic ADM0. W widoku kraju wypełnienia województw Polski używają wspólnego koloru kraju, a renderowane granice województw i powiatów są ukryte. Przełączanie widoku nie zmienia źródeł, geometrii ani zestawu 16 aktywnych regionów symulacji.
 
+## Kontekst geograficzny i zasięg kamery
+
+`map_geometry.json` nadal zawiera wyłącznie aktywne geometrie, a `map_bounds` pozostaje ich prostokątem. `MapContextDataLoader` wczytuje osobny `map_context_meshes.json`, sprawdza jego Natural Earth manifest, SHA-256 źródła i zgodność geometrii aktywnej, CRS, originu oraz skali. `ContextLandLayer` tworzy wyłącznie neutralne siatki lądów pod istniejącymi regionami. Nie rejestruje ID, nie trafia do `RegionHitTester` i nie uczestniczy w zmianach symulacji ani zapisach.
+
+Trójkąty kontekstu obejmują bufor 6000 km w pełnym zakresie długości geograficznej i są grupowane według kafla 2048 jednostek mapy. Każdy kafel ma lokalny origin i jedną indeksowaną siatkę, co łączy tysiące wysp w ograniczoną liczbę wywołań rysowania, zachowując culling przestrzenny przy większym zoomie.
+
+`map_geometry.json` przechowuje obwód aktywnego zasięgu przycięcia. `CountryBorderLayer` pomija jego odcinki, aby krawędzie ograniczające aktywną Europę nie wyglądały jak prawdziwe granice państw. Zaznaczenie kraju korzysta z przygotowanej siatki granic po tym samym filtrze.
+
+`MapCameraState.map_bounds` zachowuje zakres geometrii aktywnej. `camera_bounds` steruje panoramowaniem i minimalnym zoomem. Minimalny zoom jest stosunkiem skali dopasowania kontekstu do bazowej skali aktywnej mapy; po zmianie `fit_rect` przelicza się ponownie, więc panel informacji jest uwzględniony. Bazowa skala regionów i progi LOD pozostają związane z aktywnym zakresem. Widok kontekstu jest generowany offline z Natural Earth 5.1.1 w EPSG:3035 i używa tego samego originu, skali oraz osi Y co mapa gry.
+
 ## Budowanie siatek offline
 
 [Importer](../../tools/gis/import_prg.py) po walidacji geograficznej przekazuje odczytany map_geometry.json i SHA-256 jego bajtów do [mesh_builder.py](../../tools/gis/mesh_builder.py). Każdy Polygon, również każdą część MultiPolygon, przetwarza osobno z jej własnymi otworami. [Triangulacja Delaunaya z ograniczeniami](https://shapely.readthedocs.io/en/stable/reference/shapely.constrained_delaunay_triangles.html) respektuje krawędzie pierścieni, w tym wklęsłości i otwory. Nie łączy rozłącznych części. Brak wsparcia tej operacji lub walidacji pokrycia kończy import błędem.

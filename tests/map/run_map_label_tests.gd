@@ -342,6 +342,7 @@ func _test_main_scene_integration() -> void:
 		check(not main.map_label_layer._map_space_layer.visible,
 			"map-space labels follow the label layer visibility state")
 		main.map_label_layer.show()
+		await _test_overview_country_zoom_transitions(main)
 		main.camera.zoom_at(main.camera.size * 0.5, 4.0)
 		while main.camera.camera_state.is_animating():
 			await process_frame
@@ -438,6 +439,87 @@ func _test_main_scene_integration() -> void:
 	test_viewport.queue_free()
 	await process_frame
 	fixture.cleanup()
+
+
+func _test_overview_country_zoom_transitions(main: Control) -> void:
+	var label_layer: MapLabelLayer = main.map_label_layer
+	var country_label_id := "T:country"
+	var definition: Dictionary = label_layer._definitions_by_id[country_label_id].duplicate(true)
+	definition["overview_label"] = true
+	var camera_state = main.camera.camera_state
+	var placements := label_layer._build_country_map_placements(definition,
+		label_layer._labels[country_label_id], camera_state.base_scale * camera_state.min_zoom,
+		label_layer._country_map_placement_max_effective_scale)
+	var has_overview_positions := false
+	var has_standard_positions := false
+	for candidates in placements.values():
+		for placement in candidates:
+			if bool(placement.get("overview_only", false)):
+				has_overview_positions = true
+			else:
+				has_standard_positions = true
+	check(has_overview_positions and has_standard_positions,
+		"overview country definitions retain detailed placements and add overview variants")
+	var detail_map_center := Vector2.ZERO
+	for candidates in placements.values():
+		for placement in candidates:
+			if not bool(placement.get("overview_only", false)) \
+					and float(placement.minimum_effective_scale) <= camera_state.base_scale * 8.0:
+				detail_map_center = placement.map_center
+				break
+		if detail_map_center != Vector2.ZERO:
+			break
+	check(detail_map_center != Vector2.ZERO,
+		"synthetic country has a standard placement available in detailed zoom")
+	label_layer._country_map_placements[country_label_id] = placements
+	var map_center: Vector2 = main.renderer.get_map_bounds().get_center()
+	var fit_center: Vector2 = camera_state.fit_rect.get_center()
+	var zooms: Array[float] = [camera_state.min_zoom, 1.65, 8.0, camera_state.min_zoom]
+	for zoom_index in range(zooms.size()):
+		var zoom := zooms[zoom_index]
+		var current_state = main.camera.camera_state
+		var view_center := detail_map_center if zoom > Style.COUNTRY_EXIT_ZOOM else map_center
+		var position: Vector2 = fit_center - view_center * current_state.base_scale * zoom
+		var layout_count := label_layer._layout_refresh_count
+		main.camera.restore_view(position, zoom)
+		if zoom_index == 0:
+			label_layer.refresh_layout()
+			check(label_layer.get_visible_label_ids().has(country_label_id),
+				"overview country label is visible at maximum zoom-out")
+			continue
+		check(not label_layer._relayout_timer.is_stopped(),
+			"country zoom transition schedules one delayed layout at %.2fx" % zoom)
+		if zoom > Style.COUNTRY_EXIT_ZOOM:
+			check(label_layer.get_visible_label_ids().has(country_label_id)
+				and _cached_country_entry_has_standard_position(label_layer, country_label_id, zoom),
+				"cached country position switches to a standard placement at %.2fx" % zoom)
+		await create_timer(0.18).timeout
+		check(label_layer._layout_refresh_count == layout_count + 1,
+			"country zoom transition completes one delayed layout at %.2fx" % zoom)
+		check(label_layer.get_visible_label_ids().has(country_label_id),
+			"country label remains visible after delayed layout at %.2fx" % zoom)
+		if zoom > Style.COUNTRY_EXIT_ZOOM:
+			check(_cached_country_entry_has_standard_position(label_layer, country_label_id, zoom),
+				"detailed country cache uses a standard position at %.2fx" % zoom)
+
+
+func _cached_country_entry_has_standard_position(label_layer: MapLabelLayer,
+		country_label_id: String, zoom: float) -> bool:
+	var entry: Dictionary = label_layer._layout_cache.get(country_label_id, {})
+	if entry.is_empty() or not entry.has("map_center"):
+		return false
+	var font_size := int(entry.get("font_size", 0))
+	var center: Vector2 = entry.map_center
+	var candidates_by_font: Dictionary = entry.get("country_candidates_by_font", {})
+	var effective_scale := label_layer._camera.get_effective_scale()
+	var map_view := label_layer._camera.get_visible_map_rect()
+	for placement in candidates_by_font.get(font_size, []):
+		if bool(placement.get("overview_only", false)) \
+				or center.distance_squared_to(placement.get("map_center", Vector2.ZERO)) > 0.000001:
+			continue
+		if label_layer._country_placement_is_available(placement, zoom, effective_scale, map_view):
+			return true
+	return false
 
 
 func _test_main_scene_label_fallback(scenario: String) -> void:

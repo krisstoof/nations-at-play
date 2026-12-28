@@ -37,9 +37,9 @@ func _ready() -> void:
 	resized.connect(_on_resized)
 
 
-func configure(map_root: Node2D, bounds: Rect2) -> bool:
+func configure(map_root: Node2D, bounds: Rect2, visible_bounds: Rect2 = Rect2()) -> bool:
 	_map_root = map_root
-	_configured = camera_state.configure(bounds, size)
+	_configured = camera_state.configure(bounds, size, CameraState.FIT_MARGIN, visible_bounds)
 	set_process(camera_state.is_animating())
 	if _configured:
 		_apply_transform()

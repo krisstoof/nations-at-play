@@ -2,7 +2,9 @@ extends Node2D
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
+const MapContextData = preload("res://scripts/data/map_context_data_loader.gd")
 const RegionView = preload("res://scripts/map/region_map_view.gd")
+const ContextLandLayer = preload("res://scripts/map/context_land_layer.gd")
 const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
 const Adm2BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
@@ -21,11 +23,13 @@ const COUNTRY_PALETTE := [
 var _layer: Node2D
 var _views := {}
 var _bounds := Rect2()
+var _camera_bounds := Rect2()
 var _selection_overlay: SelectionOverlay
 var _selected_id := ""
 var _adm2_border_layer: Adm2BorderLayer
 var _country_border_layer: CountryBorderLayer
 var _administrative_borders: Node2D
+var _context_land_layer: ContextLandLayer
 var _country_fill_colors := {}
 var _region_country_ids := {}
 var _lod_state := MapLodState.new()
@@ -33,6 +37,30 @@ var _lod_state := MapLodState.new()
 
 func get_map_bounds() -> Rect2:
 	return _bounds
+
+
+func get_camera_bounds() -> Rect2:
+	return _camera_bounds
+
+
+func has_context_land() -> bool:
+	return _context_land_layer != null
+
+
+func is_context_land_visible() -> bool:
+	return _context_land_layer != null and _context_land_layer.is_visible_in_tree()
+
+
+func get_context_mesh_count() -> int:
+	return _context_land_layer.get_mesh_count() if _context_land_layer != null else 0
+
+
+func get_context_vertex_count() -> int:
+	return _context_land_layer.get_vertex_count() if _context_land_layer != null else 0
+
+
+func get_context_triangle_count() -> int:
+	return _context_land_layer.get_triangle_count() if _context_land_layer != null else 0
 
 
 func get_region(id: String) -> RegionView:
@@ -99,8 +127,8 @@ func set_selected_region(id: String, effective_scale: float, rings: Array[Packed
 			_country_border_layer.set_selected_country_id(country_id)
 			if _views.has(id):
 				(_views[id] as RegionView).set_selected(true)
-				_selection_overlay.visible = true
-				_selection_overlay.show_region(id, rings, effective_scale)
+				_selection_overlay.clear_selection()
+				_selection_overlay.visible = false
 			else:
 				_selection_overlay.visible = false
 				_selection_overlay.clear_selection()
@@ -128,8 +156,8 @@ func set_selected_region(id: String, effective_scale: float, rings: Array[Packed
 		_country_border_layer.set_selected_country_id(country_id)
 		if _views.has(_selected_id):
 			(_views[_selected_id] as RegionView).set_selected(true)
-			_selection_overlay.visible = true
-			_selection_overlay.show_region(_selected_id, rings, effective_scale)
+			_selection_overlay.clear_selection()
+			_selection_overlay.visible = false
 		else:
 			_selection_overlay.clear_selection()
 			_selection_overlay.visible = false
@@ -205,7 +233,8 @@ func _apply_selected_region_visibility() -> void:
 		_country_border_layer.set_selected_country_id(country_id)
 		if _views.has(_selected_id):
 			(_views[_selected_id] as RegionView).set_selected(true)
-			_selection_overlay.visible = true
+			_selection_overlay.clear_selection()
+			_selection_overlay.visible = false
 		else:
 			_selection_overlay.visible = false
 		return
@@ -239,10 +268,21 @@ func _country_id_from_selection(id: String) -> String:
 	return id.trim_prefix("ADM0-") if id.begins_with("ADM0-") else ""
 
 
-func build(data: MapData, meshes: MeshData) -> Error:
+func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> Error:
 	if data == null or meshes == null or not meshes.matches(data):
 		return ERR_INVALID_DATA
 	var pending := Node2D.new()
+	var pending_context: ContextLandLayer
+	if context != null:
+		if not context.get_camera_bounds().has_area() or context.get_components().is_empty():
+			pending.free()
+			return ERR_INVALID_DATA
+		pending_context = ContextLandLayer.new()
+		if pending_context.build(context.get_components()) != OK:
+			pending.free()
+			pending_context.free()
+			return ERR_CANT_CREATE
+		pending.add_child(pending_context)
 	var views := {}
 	var region_country_ids := {}
 	var pending_adm2: Adm2BorderLayer
@@ -307,7 +347,9 @@ func build(data: MapData, meshes: MeshData) -> Error:
 	_region_country_ids = region_country_ids
 	_country_fill_colors = country_colors
 	_bounds = data.get_map_bounds()
+	_camera_bounds = _bounds.merge(context.get_camera_bounds()) if context != null else _bounds
 	add_child(_layer)
+	_context_land_layer = pending_context
 	_adm2_border_layer = pending_adm2
 	_country_border_layer = pending_country_borders
 	_administrative_borders = borders

@@ -710,8 +710,11 @@ func _run() -> void:
 	# The offline fixture contains only one region whose bounds equal the whole map.
 	# Add surrounding map space so that panning can move this region out of view.
 	var original_map_bounds: Rect2 = main.camera.camera_state.map_bounds
+	var original_camera_bounds: Rect2 = main.camera.camera_state.camera_bounds
 	if not real:
-		main.camera.camera_state.map_bounds = original_map_bounds.grow(20.0)
+		var expanded_bounds := original_map_bounds.grow(20.0)
+		main.camera.camera_state.map_bounds = expanded_bounds
+		main.camera.camera_state.camera_bounds = expanded_bounds
 	main.camera.zoom_at(main.camera.size / 2.0, 16.0)
 	main.camera._process(2.0)
 	var selected_bounds: Rect2 = main.selection_controller.get_selected_region_bounds()
@@ -732,6 +735,7 @@ func _run() -> void:
 	_check(not main._event_journal_panel.visible and main.region_info_controller.is_open()
 		and main.selection_controller.get_selected_region_id() == region_id, "Escape closes report while retaining region panel and selection")
 	main.camera.camera_state.map_bounds = original_map_bounds
+	main.camera.camera_state.camera_bounds = original_camera_bounds
 	main.camera.reset_view()
 	for i in 3:
 		var long_notice := Label.new()

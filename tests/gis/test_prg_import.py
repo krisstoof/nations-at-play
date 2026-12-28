@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from urllib.error import URLError
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -75,6 +76,22 @@ class ImportTests(unittest.TestCase):
                     acquire(target, manifest, True)
             self.assertEqual(fetch.call_count, 2)
             self.assertEqual(target.read_bytes(), content)
+
+    def test_download_retries_transient_connection_timeout(self):
+        with ZipFile(self.file, "w") as archive:
+            archive.writestr("safe", "test")
+        content = self.file.read_bytes()
+        manifest = dict(source_url="https://example.invalid", size_bytes=len(content), sha256=digest(self.file))
+        target = self.path / "retried.zip"
+        response = BytesIO(content)
+        response.url = manifest["source_url"]
+        response.status = 200
+        with patch("tools.gis.prg_source.urlopen", side_effect=[URLError("timed out"), response]) as fetch, \
+                patch("tools.gis.prg_source.sleep") as wait:
+            acquire(target, manifest, True)
+        self.assertEqual(fetch.call_count, 2)
+        wait.assert_called_once_with(1)
+        self.assertEqual(target.read_bytes(), content)
 
     def test_hash(self):
         self.file.write_bytes(b"fixture")

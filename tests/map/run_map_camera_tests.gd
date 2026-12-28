@@ -27,6 +27,7 @@ func _initialize() -> void:
 	await process_frame
 	fit_tests()
 	fit_rect_and_min_zoom_pan_tests()
+	visible_extent_tests()
 	zoom_tests()
 	pan_tests()
 	coordinate_tests()
@@ -100,6 +101,36 @@ func fit_rect_and_min_zoom_pan_tests() -> void:
 				map_rect = Rect2(state.map_to_screen(bounds.position), bounds.size * state.get_effective_scale())
 				check(map_rect.intersection(usable).has_area(),
 					"all map edges remain reachable at %s / panel %.0f / zoom %.0fx" % [viewport_size, info_panel_width, level])
+
+
+func visible_extent_tests() -> void:
+	var active_bounds := Rect2(100, 50, 400, 200)
+	var visible_bounds := Rect2(-300, -100, 1100, 700)
+	var viewport := Vector2(1280, 720)
+	var camera := CameraState.new()
+	check(camera.configure(active_bounds, viewport, CameraState.FIT_MARGIN, visible_bounds),
+		"camera accepts visible context bounds separately from active map bounds")
+	check(camera.map_bounds == active_bounds and camera.camera_bounds == visible_bounds,
+		"active geometry bounds remain unchanged while camera bounds include context")
+	check(camera.min_zoom < 1.0 and camera.min_zoom > 0.0
+		and is_equal_approx(camera.zoom, camera.min_zoom),
+		"minimum zoom fits the expanded visible map")
+	var context_rect := Rect2(camera.map_to_screen(visible_bounds.position),
+		visible_bounds.size * camera.get_effective_scale())
+	check(context_rect.position.x >= 24.0 - 0.01 and context_rect.position.y >= 24.0 - 0.01
+		and context_rect.end.x <= viewport.x - 24.0 + 0.01
+		and context_rect.end.y <= viewport.y - 24.0 + 0.01,
+		"zoomed-out context fits inside the unobstructed viewport")
+	var panel_fit := Rect2(280, 0, viewport.x - 280 - 360, viewport.y)
+	check(camera.set_fit_rect(panel_fit), "context camera accounts for the open side panels")
+	camera.reset_view()
+	context_rect = Rect2(camera.map_to_screen(visible_bounds.position),
+		visible_bounds.size * camera.get_effective_scale())
+	check(context_rect.position.x >= panel_fit.position.x + 24.0 - 0.01
+		and context_rect.end.x <= panel_fit.end.x - 24.0 + 0.01
+		and context_rect.position.y >= 24.0 - 0.01
+		and context_rect.end.y <= viewport.y - 24.0 + 0.01,
+		"minimum zoom recomputes for the panel-reduced map area")
 
 
 func zoom_tests() -> void:

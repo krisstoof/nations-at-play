@@ -5,6 +5,7 @@ class_name MapCameraState
 ## points use MapArea-local logical pixels, before any viewport/canvas transform.
 
 const MIN_ZOOM := 1.0
+const ABSOLUTE_MIN_ZOOM := 0.1
 const MAX_ZOOM := 24.0
 const ZOOM_STEP := 1.30
 const ZOOM_RESPONSE := 12.0
@@ -12,6 +13,7 @@ const FIT_MARGIN := 24.0
 const ZOOM_EPSILON := 0.0005
 
 var map_bounds := Rect2()
+var camera_bounds := Rect2()
 var viewport_size := Vector2.ZERO
 var fit_rect := Rect2()
 var base_scale := 0.0
@@ -29,10 +31,13 @@ var _zoom_anchor_screen := Vector2.ZERO
 var _has_zoom_anchor := false
 
 
-func configure(bounds: Rect2, area_size: Vector2, margin: float = FIT_MARGIN) -> bool:
+func configure(bounds: Rect2, area_size: Vector2, margin: float = FIT_MARGIN,
+		visible_bounds: Rect2 = Rect2()) -> bool:
 	if not bounds.has_area() or not bounds.position.is_finite() or not bounds.size.is_finite():
 		return false
 	map_bounds = bounds
+	camera_bounds = visible_bounds if visible_bounds.has_area() \
+		and visible_bounds.position.is_finite() and visible_bounds.size.is_finite() else bounds
 	fit_margin = maxf(margin, 0.0)
 	pan_margin = fit_margin
 	if not _valid_size(area_size):
@@ -42,6 +47,7 @@ func configure(bounds: Rect2, area_size: Vector2, margin: float = FIT_MARGIN) ->
 	viewport_size = area_size
 	fit_rect = Rect2(Vector2.ZERO, area_size)
 	base_scale = _fit_scale()
+	_update_min_zoom()
 	if base_scale <= 0.0:
 		return true
 	reset_view()
@@ -75,6 +81,7 @@ func set_fit_rect(rect: Rect2, preserve_view := false) -> bool:
 	if next_base_scale <= 0.0:
 		return false
 	base_scale = next_base_scale
+	_update_min_zoom()
 	if preserve_view:
 		# A narrower fit area can otherwise force the preserved scale past max_zoom
 		# and make selection of a region zoom the map out. Keep both animation scales
@@ -83,10 +90,12 @@ func set_fit_rect(rect: Rect2, preserve_view := false) -> bool:
 		var smallest_preserved_scale: float = minf(previous_scale, previous_target_scale)
 		base_scale = clampf(base_scale, largest_preserved_scale / max_zoom,
 			smallest_preserved_scale / min_zoom)
+		_update_min_zoom()
 		zoom = clampf(previous_scale / base_scale, min_zoom, max_zoom)
 		target_zoom = clampf(previous_target_scale / base_scale, min_zoom, max_zoom)
 		position = viewport_size * 0.5 - center_map * get_effective_scale()
 	else:
+		zoom = clampf(zoom, min_zoom, max_zoom)
 		target_zoom = zoom
 		position = viewport_size * 0.5 - center_map * get_effective_scale()
 		_clamp_position()
@@ -115,6 +124,7 @@ func set_viewport_size(size: Vector2) -> bool:
 		viewport_size = size
 		fit_rect = next_fit_rect
 		base_scale = next_base_scale
+		_update_min_zoom()
 		zoom = clampf(zoom, min_zoom, max_zoom)
 		target_zoom = zoom
 		position = _centered_position(get_effective_scale())
@@ -125,6 +135,7 @@ func set_viewport_size(size: Vector2) -> bool:
 		viewport_size = size
 		fit_rect = next_fit_rect
 		base_scale = next_base_scale
+		_update_min_zoom()
 		zoom = min_zoom
 		target_zoom = min_zoom
 		position = _centered_position(get_effective_scale())
@@ -136,6 +147,8 @@ func set_viewport_size(size: Vector2) -> bool:
 	viewport_size = size
 	fit_rect = next_fit_rect
 	base_scale = next_base_scale
+	_update_min_zoom()
+	zoom = clampf(zoom, min_zoom, max_zoom)
 	target_zoom = zoom
 	position = viewport_size * 0.5 - center_map * get_effective_scale()
 	_has_zoom_anchor = false
@@ -331,7 +344,7 @@ func is_animating() -> bool:
 
 
 func _ready_for_view() -> bool:
-	return base_scale > 0.0 and _valid_size(viewport_size) and map_bounds.has_area()
+	return base_scale > 0.0 and _valid_size(viewport_size) and map_bounds.has_area() and camera_bounds.has_area()
 
 
 func _valid_size(size: Vector2) -> bool:
@@ -343,16 +356,31 @@ func _fit_scale() -> float:
 
 
 func _fit_scale_for(size: Vector2, rect: Rect2 = Rect2()) -> float:
+	return _fit_scale_for_bounds(map_bounds, size, rect)
+
+
+func _fit_scale_for_bounds(bounds: Rect2, size: Vector2, rect: Rect2 = Rect2()) -> float:
 	var fit_size := rect.size if rect.has_area() else (fit_rect.size if fit_rect.has_area() else size)
 	var space := fit_size - Vector2.ONE * fit_margin * 2.0
-	if space.x <= 0.0 or space.y <= 0.0:
+	if space.x <= 0.0 or space.y <= 0.0 or not bounds.has_area():
 		return 0.0
-	return minf(space.x / map_bounds.size.x, space.y / map_bounds.size.y)
+	return minf(space.x / bounds.size.x, space.y / bounds.size.y)
+
+
+func _update_min_zoom() -> void:
+	if base_scale <= 0.0 or not camera_bounds.has_area():
+		min_zoom = MIN_ZOOM
+		return
+	var visible_fit_scale := _fit_scale_for_bounds(camera_bounds, viewport_size, fit_rect)
+	if visible_fit_scale <= 0.0:
+		min_zoom = MIN_ZOOM
+		return
+	min_zoom = clampf(visible_fit_scale / base_scale, ABSOLUTE_MIN_ZOOM, MIN_ZOOM)
 
 
 func _centered_position(scale: float) -> Vector2:
 	var center := fit_rect.get_center() if fit_rect.has_area() else viewport_size * 0.5
-	return center - map_bounds.get_center() * scale
+	return center - camera_bounds.get_center() * scale
 
 
 func _apply_zoom_anchor() -> void:
@@ -366,10 +394,10 @@ func _clamp_position() -> void:
 	var scale := get_effective_scale()
 	if scale <= 0.0:
 		return
-	position.x = _clamp_axis(position.x, map_bounds.position.x * scale,
-		map_bounds.end.x * scale, fit_rect.position.x, fit_rect.end.x)
-	position.y = _clamp_axis(position.y, map_bounds.position.y * scale,
-		map_bounds.end.y * scale, fit_rect.position.y, fit_rect.end.y)
+	position.x = _clamp_axis(position.x, camera_bounds.position.x * scale,
+		camera_bounds.end.x * scale, fit_rect.position.x, fit_rect.end.x)
+	position.y = _clamp_axis(position.y, camera_bounds.position.y * scale,
+		camera_bounds.end.y * scale, fit_rect.position.y, fit_rect.end.y)
 
 
 func _clamp_axis(offset: float, map_start: float, map_end: float,
