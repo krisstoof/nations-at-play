@@ -179,11 +179,7 @@ func refresh_layout(_scale: float = 0.0) -> void:
 				var variant_size := _measure_text(kind, label.text, variant_font_size)
 				var country_candidates: Array[Dictionary] = []
 				for placement in _country_map_placements.get(id, {}).get(variant_font_size, []):
-					if bool(placement.get("overview_only", false)) \
-							and zoom > Style.COUNTRY_EXIT_ZOOM:
-						continue
-					if effective_scale + 0.000001 < float(placement.minimum_effective_scale) \
-							or not map_view.has_point(placement.map_center):
+					if not _country_placement_is_available(placement, zoom, effective_scale, map_view):
 						continue
 					var placement_center: Vector2 = _camera.map_to_screen(placement.map_center)
 					country_candidates.append({
@@ -367,10 +363,13 @@ func _apply_cached_positions(zoom: float) -> void:
 					and effective_scale + 0.000001 >= float(
 						entry.get("minimum_country_effective_scale", 0.0))
 				if label_visible:
+					label_visible = _cached_country_position_is_available(entry, zoom,
+						effective_scale, map_view)
+				if label_visible:
 					label_visible = not _rect_collides(rect, occupied, 1.5)
 			if not label_visible:
 				var placement := _find_cached_country_placement(entry, effective_scale,
-					camera_position, map_view, occupied)
+					camera_position, map_view, occupied, zoom)
 				if not placement.is_empty():
 					var placement_center: Vector2 = placement.map_center
 					var placement_size: Vector2 = placement.rect_size
@@ -404,13 +403,12 @@ func _apply_cached_positions(zoom: float) -> void:
 
 
 func _find_cached_country_placement(entry: Dictionary, effective_scale: float,
-		camera_position: Vector2, map_view: Rect2, occupied: Array[Rect2]) -> Dictionary:
+		camera_position: Vector2, map_view: Rect2, occupied: Array[Rect2], zoom: float) -> Dictionary:
 	var candidates_by_font: Dictionary = entry.get("country_candidates_by_font", {})
 	var font_sizes: Array = entry.get("country_font_sizes", [])
 	for font_size in font_sizes:
 		for placement in candidates_by_font.get(font_size, []):
-			if effective_scale + 0.000001 < float(placement.minimum_effective_scale) \
-					or not map_view.has_point(placement.map_center):
+			if not _country_placement_is_available(placement, zoom, effective_scale, map_view):
 				continue
 			var rect_size: Vector2 = placement.rect_size
 			var screen_center: Vector2 = camera_position + placement.map_center * effective_scale
@@ -420,6 +418,28 @@ func _find_cached_country_placement(entry: Dictionary, effective_scale: float,
 				continue
 			return placement
 	return {}
+
+
+func _country_placement_is_available(placement: Dictionary, zoom: float,
+		effective_scale: float, map_view: Rect2) -> bool:
+	if bool(placement.get("overview_only", false)) and zoom > Style.COUNTRY_EXIT_ZOOM:
+		return false
+	return effective_scale + 0.000001 >= float(placement.get("minimum_effective_scale", 0.0)) \
+		and map_view.has_point(placement.get("map_center", Vector2.ZERO))
+
+
+func _cached_country_position_is_available(entry: Dictionary, zoom: float,
+		effective_scale: float, map_view: Rect2) -> bool:
+	if not entry.has("map_center"):
+		return false
+	var center: Vector2 = entry.map_center
+	var font_size := int(entry.get("font_size", 0))
+	var candidates_by_font: Dictionary = entry.get("country_candidates_by_font", {})
+	for placement in candidates_by_font.get(font_size, []):
+		if center.distance_squared_to(placement.get("map_center", Vector2.ZERO)) <= 0.000001 \
+				and _country_placement_is_available(placement, zoom, effective_scale, map_view):
+			return true
+	return false
 
 
 func _label_should_be_visible(definition: Dictionary, zoom: float) -> bool:
@@ -703,6 +723,7 @@ func _build_country_map_placements(definition: Dictionary, label: Label,
 			"maximum_scale": maximum_scale},
 	]
 	var font_sizes := _country_placement_font_sizes(definition)
+	var overview_by_font := {}
 	if bool(definition.get("overview_label", false)):
 		var overview_size := _measure_text("country", label.text, int(font_sizes[0]))
 		var overview_centers := _overview_country_centers(country_id, anchor,
@@ -714,12 +735,14 @@ func _build_country_map_placements(definition: Dictionary, label: Label,
 				candidates.append({"map_center": map_center, "rect_size": screen_size,
 					"font_size": font_size, "minimum_effective_scale": 0.0,
 					"overview_only": true})
-			placements_by_font[font_size] = candidates
-		return placements_by_font
+			overview_by_font[font_size] = candidates
 	if _hit_tester.get_single_country_region_id(country_id).is_empty():
 		for font_size in font_sizes:
-			placements_by_font[font_size] = _find_country_map_placements(country_id, anchor,
-				_measure_text("country", label.text, font_size), font_size, placement_zooms)
+			var candidates: Array[Dictionary] = []
+			candidates.append_array(overview_by_font.get(font_size, []))
+			candidates.append_array(_find_country_map_placements(country_id, anchor,
+				_measure_text("country", label.text, font_size), font_size, placement_zooms))
+			placements_by_font[font_size] = candidates
 		return placements_by_font
 
 	# Both reference sizes supply candidate centers. Scale each certified
@@ -739,7 +762,10 @@ func _build_country_map_placements(definition: Dictionary, label: Label,
 			if not by_center.has(center) or minimum < float(by_center[center].minimum_effective_scale):
 				by_center[center] = {"map_center": center, "rect_size": screen_size,
 					"font_size": font_size, "minimum_effective_scale": minimum}
-		placements_by_font[font_size] = by_center.values()
+		var candidates: Array[Dictionary] = []
+		candidates.append_array(overview_by_font.get(font_size, []))
+		candidates.append_array(by_center.values())
+		placements_by_font[font_size] = candidates
 	return placements_by_font
 
 
