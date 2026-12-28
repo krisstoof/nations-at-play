@@ -9,6 +9,7 @@ from tools.gis.geometry_validation import require, validate
 
 AREA_EPS = 1e-7  # 0.1 projected m²
 POSITION_EPS = 0.00005  # 5 cm at the scale of the Polish map
+MIN_FACE_AREA = 1e-11  # 0.00001 m²; smaller faces are below useful render precision
 
 
 def cross(points):
@@ -24,16 +25,22 @@ def verify_coverage(polygon, triangles, area_epsilon=AREA_EPS):
     faces = sh.polygons(triangles)
     require(sh.is_valid(faces).all() and sh.coverage_is_valid(faces), "Overlap or unmatched edges")
     union = sh.coverage_union_all(faces)
-    require(union.is_valid and union.geom_type == "Polygon", "Invalid component union")
-    require(len(union.interiors) == len(polygon.interiors), "Lost or extra hole")
+    parts = sh.get_parts(union)
+    require(union.is_valid and len(parts) and
+            (sh.get_type_id(parts) == sh.GeometryType.POLYGON).all(), "Invalid component union")
     delta = max(union.symmetric_difference(polygon).area,
                 abs(math.fsum(sh.area(faces)) - polygon.area))
+    # Removing a sub-resolution face can split a component or open a tiny hole;
+    # the symmetric-difference check keeps that loss inside the existing budget.
     require(delta <= area_epsilon, f"Coverage deviation {delta} km²")
     return delta
 
 
 def pack_batches(points, indices):
     """Use one origin for the bulk, then rebase only faces unsafe in float32."""
+    face_areas = cross(points[indices]) * 0.5
+    indices = indices[face_areas >= MIN_FACE_AREA]
+    require(len(indices), "No faces remain after removing sub-resolution triangles")
     pending = indices
     batches, ordered = [], []
     origin = np.zeros(2)
@@ -64,7 +71,11 @@ def pack_batches(points, indices):
         remaining = pending[~ok]
         if len(remaining):
             center = points[remaining[0]].mean(axis=0).astype(np.float32).astype(float)
-            require(ok.any() or not np.array_equal(origin, center), "Cannot preserve float32 triangles")
+            if not ok.any() and np.array_equal(origin, center):
+                remainder_area = math.fsum((cross(points[pending]) * 0.5).tolist())
+                require(ordered and remainder_area <= AREA_EPS,
+                        f"Cannot preserve float32 triangles; unrendered area {remainder_area} km²")
+                break
             origin = center
         pending = remaining
     return np.concatenate(ordered), batches, max_error, unsafe, collapsed

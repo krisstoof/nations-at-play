@@ -168,6 +168,61 @@ class CompositeEuropeMapTests(unittest.TestCase):
             hits = [key for key, geometry in by_id.items() if geometry.covers(sh.Point(x, y))]
             self.assertEqual(hits, [expected], (x, y, hits))
 
+    def test_polish_coast_land_and_water_use_the_pinned_bdot10k_surface(self):
+        metadata = json.loads((self.directory / "composite_map_metadata.json").read_text(encoding="utf-8"))
+        mask = metadata["surface_water_mask"]
+        manifest_path = self.directory / "source/bdot10k/manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(mask["dataset_id"], "bdot10k-ot-ptwp-a")
+        self.assertEqual(mask["source_archive_sha256"], manifest["sha256"])
+        self.assertEqual(mask["source_crs"], "EPSG:2180")
+        self.assertEqual(mask["projected_crs"], self.geometry["projected_crs"])
+        self.assertEqual(mask["administrative_regions"], ["PL-ADM1-22", "PL-ADM1-28"])
+        self.assertEqual(mask["extent_lon_lat"], [18.0, 54.0, 20.2, 55.0])
+        self.assertEqual(mask["simplification_tolerance_m"], 1.0)
+        self.assertEqual(mask["minimum_rendered_feature_area_m2"], 10_000.0)
+        self.assertGreater(mask["water_area_m2"], 0)
+        self.assertGreater(mask["source_features_in_clip_extent"], 0)
+        self.assertGreater(mask["retained_water_features"], 0)
+
+        by_id = {row["region_id"]: polygonal(row) for row in self.geometry["regions"]}
+        rows_by_id = {row["region_id"]: row for row in self.geometry["regions"]}
+        polish = {key: geometry for key, geometry in by_id.items() if key.startswith("PL-ADM1-")}
+        for region_id in mask["administrative_regions"]:
+            self.assertGreater(rows_by_id[region_id]["projected_area_m2"],
+                               by_id[region_id].area * 1_000_000,
+                               "administrative area remains unchanged while rendered water is removed")
+        to_map = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True).transform
+
+        def point_in_map(longitude, latitude):
+            easting, northing = to_map(longitude, latitude)
+            return Point((easting - self.geometry["origin_easting_m"]) / 1000,
+                         (self.geometry["origin_northing_m"] - northing) / 1000)
+
+        water_points = {
+            "Vistula Lagoon": (19.4833, 54.3167),
+            "Puck Bay": (18.62, 54.65),
+            "Vistula Spit canal": (19.63, 54.36),
+        }
+        for label, coordinates in water_points.items():
+            point = point_in_map(*coordinates)
+            hits = [region_id for region_id, geometry in polish.items() if geometry.covers(point)]
+            self.assertEqual(hits, [], f"{label} stays open water for rendering and hit tests")
+
+        land_points = {
+            "Władysławowo": (18.406, 54.79, "PL-ADM1-22"),
+            "Jastarnia": (18.6714, 54.7014, "PL-ADM1-22"),
+            "Hel tip": (18.801, 54.608, "PL-ADM1-22"),
+            "Krynica Morska": (19.4444, 54.3825, "PL-ADM1-22"),
+        }
+        for label, (longitude, latitude, expected_region) in land_points.items():
+            point = point_in_map(longitude, latitude)
+            hits = [region_id for region_id, geometry in polish.items() if geometry.covers(point)]
+            self.assertEqual(hits, [expected_region], f"{label} remains a selectable land point")
+        self.assertTrue(any(polygon.interiors for geometry in polish.values()
+                            for polygon in sh.get_parts(geometry)),
+                        "water subtraction preserves interior holes in region geometry")
+
 
 if __name__ == "__main__":
     unittest.main()

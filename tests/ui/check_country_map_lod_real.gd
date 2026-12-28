@@ -6,10 +6,14 @@ const MapLabelStyle = preload("res://scripts/map/map_label_style.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
 const DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
-const CAPTURE_DIRECTORY := "res://artifacts/pr-147-country-labels"
+const CAPTURE_DIRECTORY := "res://artifacts/pr-151-coastal-map"
 
 var passed := 0
 var failed := 0
+var data_directory := DATA_DIRECTORY
+var capture_directory := CAPTURE_DIRECTORY
+var coastal_baseline := false
+var coastal_only := false
 
 
 func _initialize() -> void:
@@ -17,9 +21,20 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--map-data-dir="):
+			data_directory = argument.trim_prefix("--map-data-dir=")
+		elif argument == "--coast-baseline":
+			coastal_baseline = true
+		elif argument == "--coast-only":
+			coastal_only = true
+	if coastal_baseline:
+		capture_directory = CAPTURE_DIRECTORY.path_join("before")
+	else:
+		capture_directory = CAPTURE_DIRECTORY.path_join("after")
 	var headless := DisplayServer.get_name() == "headless"
 	if not headless:
-		var capture_path := ProjectSettings.globalize_path(CAPTURE_DIRECTORY)
+		var capture_path := ProjectSettings.globalize_path(capture_directory)
 		check(DirAccess.make_dir_recursive_absolute(capture_path) == OK,
 			"country LOD evidence directory is ready")
 	var test_viewport := SubViewport.new()
@@ -29,12 +44,22 @@ func _run() -> void:
 		if headless else SubViewport.UPDATE_ALWAYS
 	root.add_child(test_viewport)
 	var main: Control = MainScene.instantiate()
-	main.data_directory = DATA_DIRECTORY
+	main.data_directory = data_directory
 	test_viewport.add_child(main)
 	for _frame in 5:
 		await process_frame
 	check(main._data_initialized, "verified European composite data initialize the main scene")
 	if not main._data_initialized:
+		main.queue_free()
+		test_viewport.queue_free()
+		await process_frame
+		_finish()
+		return
+	if coastal_only:
+		for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+			test_viewport.size = size
+			await process_frame
+			await _test_polish_coastal_hit_testing(main, test_viewport, size)
 		main.queue_free()
 		test_viewport.queue_free()
 		await process_frame
@@ -50,6 +75,9 @@ func _run() -> void:
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		check(main.map_label_layer._country_map_placement_build_count == placement_builds,
 			"changing to %dx%d reuses the map-space country cache" % [size.x, size.y])
+		await _test_polish_coastal_hit_testing(main, test_viewport, size)
+		main.selection_controller.get_selection_state().clear()
+		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		_test_country_overview(main, size)
 		await _capture_country_name_comparison(main, test_viewport, size)
 		await _test_country_label_zoom_sweep(main, size)
@@ -602,8 +630,33 @@ func _capture(viewport: SubViewport, name: String) -> void:
 	if image == null or image.is_empty():
 		check(false, "capture has rendered pixels: " + name)
 		return
-	var path := ProjectSettings.globalize_path(CAPTURE_DIRECTORY.path_join(name))
+	var path := ProjectSettings.globalize_path(capture_directory.path_join(name))
 	check(image.save_png(path) == OK, "save rendered map capture: " + name)
+
+
+func _test_polish_coastal_hit_testing(main: Control, viewport: SubViewport, size: Vector2i) -> void:
+	var hit_tester = main.selection_controller.get_hit_tester()
+	var lagoon := Vector2(3143.8912, 2428.9382)
+	var canal := Vector2(3152.6920, 2422.8978)
+	var hel_tip := Vector2(3095.8779, 2402.3353)
+	var lagoon_hit: String = hit_tester.find_region(lagoon)
+	var canal_hit: String = hit_tester.find_region(canal)
+	if coastal_baseline:
+		check(lagoon_hit == "PL-ADM1-28" and canal_hit == "PL-ADM1-28",
+			"before the BDOT10k mask, the Lagoon and canal points reproduce the PRG land misclassification")
+	else:
+		check(lagoon_hit.is_empty() and canal_hit.is_empty(),
+			"the Vistula Lagoon and canal water points do not hit a land region")
+	check(hit_tester.find_region(hel_tip) == "PL-ADM1-22",
+		"the Hel tip remains a selectable Pomorskie land point")
+	await _set_view(main, lagoon, 8.0)
+	await _capture(viewport, "vistula-lagoon-%dx%d.png" % [size.x, size.y])
+	await _set_view(main, hel_tip, 8.0)
+	await _capture(viewport, "hel-%dx%d.png" % [size.x, size.y])
+	main.camera.click_requested.emit(main.camera.map_to_screen(hel_tip))
+	await process_frame
+	check(main.selection_controller.get_selected_region_id() == "PL-ADM1-22",
+		"clicking on the Hel coast selects its matching province")
 
 
 func _finish() -> void:

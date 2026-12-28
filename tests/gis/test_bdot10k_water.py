@@ -1,0 +1,52 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import shapely as sh
+from pyproj import CRS, Transformer
+from shapely.geometry import box
+
+from tools.gis.build_europe_game_map import read_surface_water
+
+
+class Bdot10kWaterTests(unittest.TestCase):
+    def test_geoparquet_water_is_reprojected_and_clipped_to_polish_land_extent(self):
+        source_crs = CRS.from_epsg(4326)
+        to_map = Transformer.from_crs(source_crs, "EPSG:3035", always_xy=True).transform
+        land = sh.transform(box(-0.2, -0.2, 0.2, 0.2), to_map, interleaved=False)
+        source_water = box(-0.1, -0.1, 0.1, 0.1)
+        outside_water = box(10, 10, 11, 11)
+        metadata = {
+            "version": "1.0.0",
+            "primary_column": "geometry",
+            "columns": {
+                "geometry": {
+                    "encoding": "WKB",
+                    "geometry_types": ["Polygon"],
+                    "crs": source_crs.to_json(),
+                }
+            },
+        }
+        schema = pa.schema([pa.field("TERYT", pa.string()), pa.field("geometry", pa.binary())],
+                           metadata={b"geo": json.dumps(metadata).encode("utf-8")})
+        table = pa.Table.from_arrays([
+            pa.array(["2201", "0403"], type=pa.string()),
+            pa.array([sh.to_wkb(source_water), sh.to_wkb(outside_water)], type=pa.binary()),
+        ], schema=schema)
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "water.parquet"
+            pq.write_table(table, path)
+            water, provenance = read_surface_water(path, land, "EPSG:3035", ("22",))
+
+        expected = sh.transform(source_water, to_map, interleaved=False).intersection(land)
+        self.assertAlmostEqual(water.symmetric_difference(expected).area, 0, delta=1e-3)
+        self.assertEqual(provenance["source_crs"], "EPSG:4326")
+        self.assertEqual(provenance["source_features_in_clip_extent"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
