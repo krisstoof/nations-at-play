@@ -182,6 +182,12 @@ Wszystkie runner-y `run_*_tests.gd` są częścią podstawowego zestawu; istniej
 
 Dla dowodów stanu zegara uruchom `tests/ui/run_game_hud_tests.gd -- --clock-capture`. Test porównuje pauzę i bieg przy tym samym poziomie 4 (3 dni/s) oraz zapisuje oba stany przy 1600×900 i 1920×1080 w `artifacts/pr-149-clock-state/`.
 
+## Profil wydajności mapy (#28)
+
+Metodę, pomiary panelu zamkniętego/otwartego, wyniki i ograniczenia pamięci opisuje [raport wydajności #28](MAP_PERFORMANCE_28.md). Profil graficzny `tests/map/profile_adm0_runtime.gd -- --suite=comparison-panel` wykonuje po trzy przebiegi każdej konfiguracji przy 1600×900 i 1920×1080. Mierzy klatki HUD, pamięć Godota i VRAM, czas kroku silnika oraz synchroniczne odświeżenie porównania. Zachowuje bieżący stan kampanii, resetując go przed każdym przebiegiem.
+
+Zmiana arytmetyki dat ma regresję w `tests/domain/run_domain_tests.gd`; integracja terminów panelu jest w `tests/ui/run_region_comparison_tests.gd`. Testy LOD i widoczności granic są w `tests/map/run_map_lod_tests.gd`; uproszczenie geometrii walidują testy importerów GIS.
+
 ## Macierz kryteriów issue #112
 
 | Kryterium | Pokrywające testy | Ograniczenie |

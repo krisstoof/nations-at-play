@@ -12,6 +12,20 @@ from typing import Any
 FPS_DROP_LIMIT = 0.05
 FRAME_TIME_INCREASE_LIMIT = 0.05
 STUTTER_THRESHOLD_MS = 50.0
+PROFILE_CASE_DIMENSIONS = (
+    "width",
+    "height",
+    "scenario",
+    "zoom",
+    "geometry_mode",
+    "labels",
+    "country_labels",
+    "label_visuals",
+    "game_time",
+    "comparison_panel_state",
+    "view",
+    "layer_state",
+)
 
 
 def load_profile_rows(path: str | Path) -> list[dict[str, Any]]:
@@ -29,6 +43,14 @@ def load_profile_rows(path: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
+def mean_action_ms(rows: list[dict[str, Any]], action_kind: str) -> float | None:
+    values = [float(timing["mean_ms"])
+              for row in rows
+              if isinstance((timing := row.get("panel_action_timings", {}).get(action_kind)), dict)
+              and "mean_ms" in timing]
+    return mean(values) if values else None
+
+
 def compare_profiles(
     baseline: list[dict[str, Any]],
     candidate: list[dict[str, Any]],
@@ -36,10 +58,10 @@ def compare_profiles(
     fps_drop_limit: float = FPS_DROP_LIMIT,
     frame_time_increase_limit: float = FRAME_TIME_INCREASE_LIMIT,
 ) -> dict[str, Any]:
-    def grouped(rows: list[dict[str, Any]]) -> dict[tuple[int, int, str], list[dict[str, Any]]]:
-        result: dict[tuple[int, int, str], list[dict[str, Any]]] = {}
+    def grouped(rows: list[dict[str, Any]]) -> dict[tuple[str, ...], list[dict[str, Any]]]:
+        result: dict[tuple[str, ...], list[dict[str, Any]]] = {}
         for row in rows:
-            key = (int(row["width"]), int(row["height"]), str(row["scenario"]))
+            key = tuple(json.dumps(row.get(dimension), sort_keys=True) for dimension in PROFILE_CASE_DIMENSIONS)
             result.setdefault(key, []).append(row)
         return result
 
@@ -48,14 +70,18 @@ def compare_profiles(
     if set(base_groups) != set(candidate_groups):
         missing = sorted(set(base_groups) - set(candidate_groups))
         unexpected = sorted(set(candidate_groups) - set(base_groups))
-        raise ValueError(f"Profile scenarios differ. Missing {missing}, unexpected {unexpected}")
+        raise ValueError(f"Profile scenarios/configurations differ. Missing {missing}, unexpected {unexpected}")
 
     summaries: list[dict[str, Any]] = []
     failures: list[str] = []
-    for width, height, scenario in sorted(base_groups):
-        key = (width, height, scenario)
+    for key in sorted(base_groups):
         base = base_groups[key]
         current = candidate_groups[key]
+        sample = base[0]
+        width = int(sample["width"])
+        height = int(sample["height"])
+        scenario = str(sample["scenario"])
+        dimensions = {name: sample[name] for name in PROFILE_CASE_DIMENSIONS if name in sample}
         if len(base) != len(current):
             raise ValueError(f"Repeat counts differ for {width}x{height} {scenario}")
         base_fps = mean(float(row["mean_fps"]) for row in base)
@@ -75,7 +101,9 @@ def compare_profiles(
         p95_delta = (current_p95 / base_p95) - 1.0 if base_p95 > 0 else 0.0
         p99_delta = (current_p99 / base_p99) - 1.0 if base_p99 > 0 else 0.0
         max_delta = (current_max / base_max) - 1.0 if base_max > 0 else 0.0
-        name = f"{width}x{height} {scenario}"
+        details = " ".join(f"{field}={value}" for field, value in dimensions.items()
+                           if field not in {"width", "height", "scenario"})
+        name = f"{width}x{height} {scenario}" + (f" {details}" if details else "")
         if fps_delta < -fps_drop_limit:
             failures.append(f"{name} mean FPS fell by {-fps_delta:.1%}, over {fps_drop_limit:.0%}")
         if low_delta < -fps_drop_limit:
@@ -91,6 +119,7 @@ def compare_profiles(
             "width": width,
             "height": height,
             "scenario": scenario,
+            "dimensions": dimensions,
             "repeats": len(base),
             "baseline_mean_fps": base_fps,
             "candidate_mean_fps": current_fps,
@@ -115,6 +144,16 @@ def compare_profiles(
             "candidate_render_cpu_ms_mean": mean(float(row["render_cpu_ms_mean"]) for row in current),
             "baseline_label_callback_ms_mean": mean(float(row["label_callback_ms_mean"]) for row in base),
             "candidate_label_callback_ms_mean": mean(float(row["label_callback_ms_mean"]) for row in current),
+            "baseline_simulation_step_ms_mean": mean(float(row.get("simulation_step_mean_ms", 0.0))
+                                                       for row in base),
+            "candidate_simulation_step_ms_mean": mean(float(row.get("simulation_step_mean_ms", 0.0))
+                                                        for row in current),
+            "baseline_simulation_step_ms_max": max(float(row.get("simulation_step_max_ms", 0.0))
+                                                     for row in base),
+            "candidate_simulation_step_ms_max": max(float(row.get("simulation_step_max_ms", 0.0))
+                                                      for row in current),
+            "baseline_comparison_refresh_ms_mean": mean_action_ms(base, "comparison_open_refresh"),
+            "candidate_comparison_refresh_ms_mean": mean_action_ms(current, "comparison_open_refresh"),
             "simulation_steps": sum(int(row["simulation_steps"]) for row in current),
         })
     return {"passed": not failures, "groups": summaries, "failures": failures}
@@ -131,8 +170,9 @@ def main() -> int:
         parser.error(str(error))
     print("Map performance budget: PASS" if result["passed"] else "Map performance budget: FAIL")
     for row in result["groups"]:
-        print(
-            f"{row['width']}x{row['height']} {row['scenario']} "
+        details = " ".join(f"{field}={value}" for field, value in row["dimensions"].items()
+                           if field not in {"width", "height", "scenario"})
+        metrics = (
             f"FPS {row['baseline_mean_fps']:.1f} -> {row['candidate_mean_fps']:.1f} "
             f"({row['mean_fps_delta_pct']:+.1f}%), "
             f"1% low {row['baseline_1_percent_low_fps']:.1f} -> {row['candidate_1_percent_low_fps']:.1f}, "
@@ -140,6 +180,20 @@ def main() -> int:
             f"P99 {row['baseline_p99_ms']:.2f} -> {row['candidate_p99_ms']:.2f} ms, "
             f"max {row['baseline_max_ms']:.2f} -> {row['candidate_max_ms']:.2f} ms, "
             f">50 ms {row['baseline_frames_over_50_ms']} -> {row['candidate_frames_over_50_ms']}"
+        )
+        metrics += (
+            f", simulation step {row['baseline_simulation_step_ms_mean']:.3f} -> "
+            f"{row['candidate_simulation_step_ms_mean']:.3f} ms mean, "
+            f"{row['baseline_simulation_step_ms_max']:.3f} -> "
+            f"{row['candidate_simulation_step_ms_max']:.3f} ms max"
+        )
+        refresh_before = row["baseline_comparison_refresh_ms_mean"]
+        refresh_after = row["candidate_comparison_refresh_ms_mean"]
+        if refresh_before is not None or refresh_after is not None:
+            metrics += f", comparison refresh {refresh_before or 0.0:.2f} -> {refresh_after or 0.0:.2f} ms"
+        print(
+            f"{row['width']}x{row['height']} {row['scenario']} "
+            + (f"{details} " if details else "") + metrics
         )
     for failure in result["failures"]:
         print(f"FAIL: {failure}")

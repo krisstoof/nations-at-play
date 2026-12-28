@@ -61,10 +61,36 @@ class MapPerformanceBudgetTests(unittest.TestCase):
         self.assertTrue(any("over 50 ms" in item for item in result["failures"]))
 
     def test_rejects_different_scenarios_or_repeat_counts(self):
-        with self.assertRaisesRegex(ValueError, "scenarios differ"):
+        with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
             compare_profiles([row()], [row(scenario="pan")])
         with self.assertRaisesRegex(ValueError, "Repeat counts differ"):
             compare_profiles([row(), row()], [row()])
+
+    def test_keeps_open_and_closed_panel_profiles_in_separate_groups(self):
+        baseline = [
+            row(comparison_panel_state="closed"),
+            row(comparison_panel_state="open", panel_action_timings={
+                "comparison_open_refresh": {"mean_ms": 37.0},
+            }),
+        ]
+        candidate = [
+            row(comparison_panel_state="closed"),
+            row(comparison_panel_state="open", mean_fps=94.0, panel_action_timings={
+                "comparison_open_refresh": {"mean_ms": 2.0},
+            }),
+        ]
+
+        result = compare_profiles(baseline, candidate)
+
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["groups"]), 2)
+        open_group = next(group for group in result["groups"]
+                          if group["dimensions"]["comparison_panel_state"] == "open")
+        self.assertAlmostEqual(open_group["mean_fps_delta_pct"], -6.0)
+        self.assertEqual(open_group["baseline_comparison_refresh_ms_mean"], 37.0)
+        self.assertEqual(open_group["candidate_comparison_refresh_ms_mean"], 2.0)
+        self.assertTrue(any("comparison_panel_state=open" in failure
+                            for failure in result["failures"]))
 
     def test_loads_result_records_from_a_godot_console_log(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -8,7 +8,6 @@ const ViewModel = preload("res://scripts/ui/region_comparison_view_model.gd")
 const Money = preload("res://scripts/ui/finance_format.gd")
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
-const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 const SCALE_OPTIONS := ["SMALL", "MEDIUM", "LARGE"]
@@ -315,11 +314,9 @@ func _refresh_quote_end_date(quote: Dictionary, current_date: String) -> bool:
 	var duration: Variant = quote.get("duration_days")
 	if not duration is int or duration < 1:
 		return false
-	var end_date := current_date
-	for _day in duration:
-		end_date = Calendar.next_day(end_date)
-		if end_date.is_empty():
-			return false
+	var end_date := DomainDate.add_days(current_date, duration)
+	if end_date.is_empty():
+		return false
 	if quote.get("end_date", "") == end_date:
 		return false
 	quote["end_date"] = end_date

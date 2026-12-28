@@ -11,6 +11,7 @@ var _main: Node
 var _camera: Node
 var _renderer: Node
 var _label_layer: Node
+var _comparison_panel: Node
 var _output: FileAccess
 var _settings := {}
 var _frame_index := 0
@@ -61,6 +62,7 @@ func _run() -> void:
 	_camera = _main.get("camera")
 	_renderer = _main.get("renderer")
 	_label_layer = _main.get("map_label_layer")
+	_comparison_panel = _main.get("_region_comparison_panel")
 	if _camera == null or _renderer == null:
 		printerr("ADM0 runtime profile could not find the camera or renderer")
 		_main.queue_free()
@@ -112,7 +114,8 @@ func _run() -> void:
 		"label_cache_build_ms": float(_label_layer.get("_country_placement_build_usec")) / 1000.0 \
 			if _label_layer != null else 0.0,
 		"label_geometry_checks": int(_label_layer.get("_geometry_check_count")) if _label_layer != null else 0,
-		"vsync_mode": DisplayServer.window_get_vsync_mode()
+		"vsync_mode": DisplayServer.window_get_vsync_mode(),
+		"window_focused": DisplayServer.window_is_focused()
 	}))
 	for case_index in cases.size():
 		var test_case: Dictionary = cases[case_index]
@@ -164,6 +167,7 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		"clock_speed": CLOCK_SPEED_LEVEL,
 		"suite": "single",
 		"selection_probe": "off",
+		"panel_state": "closed",
 		"capture": "",
 	}
 	for argument in arguments:
@@ -237,6 +241,22 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 					"duration_ms": _settings.duration_ms, "labels": "on",
 					"geometry": "runtime", "game_time": _settings.game_time,
 					"repeat": repeat_index})
+	elif suite == "comparison-panel":
+		for repeat_index in range(1, 4):
+			for resolution in resolutions:
+				for panel_state in ["closed", "open"]:
+					cases.append({"scenario": "static", "zoom": 1.5,
+						"width": resolution.x, "height": resolution.y,
+						"duration_ms": _settings.duration_ms, "labels": "on",
+						"geometry": "runtime", "game_time": "running",
+						"clock_speed": 4, "panel_state": panel_state,
+						"repeat": repeat_index})
+				cases.append({"scenario": "comparison-refresh", "zoom": 1.5,
+					"width": resolution.x, "height": resolution.y,
+					"duration_ms": _settings.duration_ms, "labels": "on",
+					"geometry": "runtime", "game_time": "running",
+					"clock_speed": 4, "panel_state": "closed",
+					"repeat": repeat_index})
 	else:
 		printerr("Unknown ADM0 profile suite: ", suite)
 	return cases
@@ -265,6 +285,8 @@ func _reset_case(zoom: float, labels_enabled: bool, country_labels_enabled: bool
 	_camera.restore_view(zoom_position, zoom)
 	if _renderer.has_method("set_lod_zoom"):
 		_renderer.set_lod_zoom(zoom)
+	if str(_settings.get("panel_state", "closed")) == "open" and _comparison_panel != null:
+		_comparison_panel.open_panel()
 	_set_geometry_mode(geometry_mode, zoom)
 	_set_label_mode(labels_enabled)
 	if labels_enabled and not country_labels_enabled:
@@ -338,6 +360,8 @@ func _measure_scenario(scenario: String, duration_ms: int) -> Dictionary:
 	var overlay_builds_before := _selection_overlay_build_count
 	var overlay_vertices_before := _selection_overlay_vertex_count
 	var overlay_largest_build_before := _selection_overlay_new_vertices_max
+	var comparison_refreshes_before := int(_comparison_panel.get_refresh_count()) \
+		if _comparison_panel != null else 0
 	_label_callback_samples.clear()
 	_scenario_action_samples.clear()
 	var started_usec := Time.get_ticks_usec()
@@ -359,6 +383,9 @@ func _measure_scenario(scenario: String, duration_ms: int) -> Dictionary:
 			panel_action_samples[_last_panel_action_kind].append(
 				float(Time.get_ticks_usec() - scenario_action_started_usec) / 1000.0)
 		if scenario in ["select", "panels"] and Time.get_ticks_msec() - last_action_msec >= 500:
+			last_action_msec = Time.get_ticks_msec()
+			ui_actions += 1
+		elif scenario == "comparison-refresh" and Time.get_ticks_msec() - last_action_msec >= 2500:
 			last_action_msec = Time.get_ticks_msec()
 			ui_actions += 1
 		_scenario_action_samples.append(float(Time.get_ticks_usec() - scenario_action_started_usec) / 1000.0)
@@ -415,7 +442,7 @@ func _measure_scenario(scenario: String, duration_ms: int) -> Dictionary:
 			ui_actions, label_solves_before, label_updates_before, simulation_steps_before,
 			process_monitor_ms, engine_fps,
 			ui_counters_before, _scenario_action_samples, pipeline_compiles_before,
-			main_loop_gap_ms, render_phase_ms)
+			main_loop_gap_ms, render_phase_ms, comparison_refreshes_before)
 	var panel_action_timings := {}
 	for action_kind in panel_action_samples:
 		var samples: Array[float] = []
@@ -474,6 +501,8 @@ func _drive_scenario(scenario: String, elapsed_seconds: float,
 		_select_country(ui_actions)
 	elif scenario == "panels" and Time.get_ticks_msec() - last_action_msec >= 500:
 		_cycle_panels(ui_actions)
+	elif scenario == "comparison-refresh" and Time.get_ticks_msec() - last_action_msec >= 2500:
+		_toggle_comparison_panel()
 	_frame_index += 1
 
 
@@ -553,6 +582,17 @@ func _cycle_panels(action_index: int) -> void:
 			_close_panels()
 
 
+func _toggle_comparison_panel() -> void:
+	if _comparison_panel == null:
+		return
+	if _comparison_panel.is_visible_in_tree():
+		_last_panel_action_kind = "comparison_close"
+		_comparison_panel.close_panel()
+	else:
+		_last_panel_action_kind = "comparison_open_refresh"
+		_comparison_panel.open_panel()
+
+
 func _close_panels() -> void:
 	var selection_controller: Variant = _main.get("selection_controller")
 	if selection_controller != null:
@@ -563,6 +603,8 @@ func _close_panels() -> void:
 	var active_panel: Variant = _main.get("_active_investment_panel")
 	if active_panel != null and active_panel.visible and active_panel.has_method("close_panel"):
 		active_panel.close_panel()
+	if _comparison_panel != null and _comparison_panel.is_visible_in_tree():
+		_comparison_panel.close_panel()
 	var journal: Variant = _main.get("_event_journal_panel")
 	if journal != null and journal.visible and journal.has_method("close_panel"):
 		journal.close_panel()
@@ -658,7 +700,8 @@ func _build_summary(scenario: String, duration_ms: int,
 		simulation_steps_before: int, process_monitor: Array[float],
 		engine_fps: Array[float], ui_counters_before: Dictionary,
 		scenario_action: Array[float], pipeline_compiles_before: Dictionary,
-		main_loop_gap: Array[float], render_phase: Array[float]) -> Dictionary:
+		main_loop_gap: Array[float], render_phase: Array[float],
+		comparison_refreshes_before: int) -> Dictionary:
 	var viewport_rid: RID = root.get_viewport_rid()
 	var geometry := _geometry_counts()
 	var layer_processing := _layer_processing_counts()
@@ -676,6 +719,7 @@ func _build_summary(scenario: String, duration_ms: int,
 		"zoom": float(_settings.zoom),
 		"width": int(_settings.width),
 		"height": int(_settings.height),
+		"window_focused": DisplayServer.window_is_focused(),
 		"duration_ms": duration_ms,
 		"frames": wall.size(),
 		"game_time": _settings.game_time,
@@ -687,6 +731,12 @@ func _build_summary(scenario: String, duration_ms: int,
 		"country_labels": _settings.country_labels,
 		"label_visuals": _settings.label_visuals,
 		"geometry_mode": _settings.geometry,
+		"comparison_panel_state": _settings.get("panel_state", "closed"),
+		"comparison_panel_visible": _comparison_panel != null and _comparison_panel.is_visible_in_tree(),
+		"comparison_panel_refresh_count_delta": int(_comparison_panel.get_refresh_count()) \
+			- comparison_refreshes_before if _comparison_panel != null else 0,
+		"comparison_panel_rows": _comparison_panel.get_rows().size() \
+			if _comparison_panel != null else 0,
 		"mean_fps": _fps_from_mean(wall),
 		"one_percent_low_fps": _fps_from_percentile(wall, 99.0),
 		"wall_frame_ms_mean": _mean(wall),
@@ -850,7 +900,8 @@ func _ui_refresh_counters() -> Dictionary:
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
 		var node: Node = stack.pop_back()
-		for property_name in ["_ui_update_count", "_layout_refresh_count", "_row_update_count"]:
+		for property_name in ["_ui_update_count", "_layout_refresh_count", "_row_update_count",
+				"_refresh_count"]:
 			var value := _counter_value(node, property_name)
 			if value > 0:
 				var key: String = str(node.get_path()) + ":" + str(property_name)
