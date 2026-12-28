@@ -3,8 +3,8 @@
 > **Jak korzystać z GDD w repozytorium**
 > Rozdział 03 zawiera 150 decyzji projektowych. Rozdziały 04, 06 i 08 opisują stan po PR #49, ówczesną kolejność prac i pierwotne zadanie #20. Zapis i odczyt są już w `main`. Bieżące etapy opisuje [roadmapa](ROADMAP.md), a kolejność wydań i kryteria odbioru określa [plan #52](https://github.com/krisstoof/nations-at-play/issues/52).
 
-**Dokument projektu gry · wydanie 1.1 · 21 grudnia 2026**
-Projekt jednoosobowej strategii geopolitycznej na PC. Podstawa wydania to 150 odpowiedzi właściciela w dziesięciu etapach i przegląd repozytorium po PR #49. Wersja 1.1 aktualizuje decyzje o roli gracza i warunku porażki zgodnie z koncepcją kadencji.
+**Dokument projektu gry · wydanie 1.2 · 28 grudnia 2026**
+Projekt jednoosobowej strategii geopolitycznej na PC. Podstawa wydania to 150 odpowiedzi właściciela w dziesięciu etapach i przegląd repozytorium po PR #49. Wersja 1.1 aktualizuje decyzje o roli gracza i warunku porażki zgodnie z koncepcją kadencji. Wersja 1.2 precyzuje wybór państwa, zasięg świata i niezależność symulacji od kamery.
 
 > „Po pierwszych 30 minutach mam wciąż ochotę zobaczyć rezultaty kolejnych decyzji. Gra wciąga.”
 
@@ -59,7 +59,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 
 1. Inspiracje obejmują zarządzanie państwem i ekspansję z Europa Universalis, gospodarkę i społeczeństwo z Victoria 3, geopolitykę z Power & Revolution i reformy z Democracy 4.
 2. W kampanii gracz kieruje partią sprawującą władzę i podejmuje decyzje szefa rządu. W sandboxie prowadzi państwo. Osobne role głowy państwa i szefa rządu pozostają opcją dalszego rozwoju.
-3. Start w istniejącym państwie.
+3. Docelowo gracz może objąć rządy w dowolnym istniejącym państwie świata. Wybiera je na mapie lub z listy. Przed zatwierdzeniem widzi dostępne tryby. Podgląd innego kraju w trakcie kampanii nie zmienia państwa gracza.
 4. Realia współczesne.
 5. Kampania bez limitu lat.
 6. Realizm 4/5. Zaawansowana symulacja z uzasadnionymi uproszczeniami.
@@ -78,9 +78,9 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 1. Rola i związane z nią warunki przegranej są wybierane przed kampanią.
 2. W docelowej grze inwestycja może ruszyć na kredyt z późniejszymi konsekwencjami.
 3. Pierwsze rozszerzenie geograficzne po Polsce obejmuje Europę na poziomie państw.
-4. Docelowo glob przechodzi przy zbliżeniu w płaską mapę.
+4. Docelowo cały świat jest dostępny offline. Glob przechodzi przy zbliżeniu w płaską mapę z zachowaniem środka widoku, zaznaczenia i aktywnej warstwy. Szczegóły widocznego obszaru gra doczytuje niezależnie od wybranego państwa.
 5. W Polsce najniższy poziom bezpośredniego zarządzania to powiat.
-6. Zachowujemy lokalne szczeble i nazwy administracyjne poszczególnych państw.
+6. Zachowujemy lokalne szczeble i nazwy administracyjne poszczególnych państw. Brak odpowiednika powiatu nie wyklucza rządzenia krajem. Odróżniamy brak szczebla, brak danych i wartość zero.
 7. Miasto jest punktem orientacyjnym, węzłem przewozów, ośrodkiem pracy i usług, ma własny budżet i zabudowę mogącą przekraczać granice.
 8. Gracz zatwierdza trasę proponowaną między wybranymi miastami albo deleguje osiągnięcie celu podróży.
 9. Priorytetowe warstwy to gęstość zaludnienia, bezrobocie i produkcja regionalna.
@@ -212,7 +212,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 9. Delegowany rozwój regionu uwzględnia zysk producentów, koszt publiczny i usługi publiczne. Wagi pozostają otwarte.
 10. Resort edukacji sam przesuwa środki w swoim budżecie, jeśli brakuje pieniędzy na nauczycieli.
 11. Wydarzenia wynikają z warunków i działań. Brak niezależnych losowań kryzysów.
-12. Odległe państwa mogą upraszczać procesy lokalne przy zachowaniu handlu, umów i demografii.
+12. Wszystkie państwa pozostają aktywne. Symulacja może upraszczać procesy lokalne przy zachowaniu handlu, umów i demografii. Ruch kamery, poziom szczegółowości mapy i zwalnianie geometrii nie zmieniają przebiegu świata.
 13. Wyjaśnienie decyzji zawiera główną przyczynę, argumenty za i przeciw oraz możliwe zmiany oferty.
 14. Powtórzenie gry po wczytaniu może dać inne decyzje i zdarzenia na zasadzie doprecyzowanej w 10.1.
 15. Po 20 latach bez gracza oczekujemy zwykle rozpoznawalnego, stabilnego świata z kilkoma ośrodkami siły.
@@ -246,6 +246,8 @@ Przegląd statyczny [main po PR #49](https://github.com/krisstoof/nations-at-pla
 - Priorytet P0 ma [#20](https://github.com/krisstoof/nations-at-play/issues/20). Proponowana kolejność zakłada, że zapis może już dziś przenosić mutowalną populację. Jeżeli w międzyczasie wdrożono #19, należy objąć zapisem także jego rzeczywiste pola.
 
 ## 05 · Architektura i reguły spójności
+
+**[Mapa świata i wybór państwa](architecture/WORLD_MAP.md).** W M3 na mapie Europy weryfikujemy wybrzeża (#151), relief, hydrografię, lasy, nazwy, obiekty orientacyjne i ustawienia (#191–#195). To warstwy wizualne. Granice prawne, linię brzegową i stan kontroli przechowujemy osobno. Katalog, pakiety offline i doczytywanie (#205–#208) sprawdzamy w pilotażu sześciu państw. Pełny zakres globalny odbieramy w M11.
 
 **Kierunek techniczny.** Godot 4 i istniejący renderer. Typowany GDScript. Widok wysyła intencję przez polecenie, silnik sprawdza warunki, przygotowuje zmiany i zatwierdza je razem. Widok odczytuje kopię wyniku. Nie przechowujemy równoległego stanu budżetu w interfejsie.
 
@@ -307,6 +309,8 @@ Proponowane scenariusze do wdrożenia. Liczby są danymi testowymi. Oznaczenie T
 | T13 · Start | Wybierz gotową partię, potem stwórz własną i porównaj elektoraty. Zmień kraj przed zatwierdzeniem. | Brak obcych profili i celów. Po zatwierdzeniu dwóch obietnic ich mierniki są niezależne. |
 | T14 · Wybory | Porównaj poprawę sytuacji mimo braków w programie i spadek zadowolenia mimo jego wykonania. Wczytaj grę tuż przed wyborami. | Możliwe odpowiednio reelekcja i porażka. Raport pokazuje przyczyny. Wynik przy tych samych decyzjach jest powtarzalny na każdej prędkości. |
 | T15 · Ciągłość | Rozpocznij drugą kadencję, odczytaj zapis po przegranej i przekrocz datę wyborów w starym zapisie. | Po wygranej świat trwa z nowym programem. Po porażce pozostaje podsumowanie bez dalszych rozkazów. Sandbox trwa. |
+| T16 · Wybór państwa | W M11 uruchom kampanię każdego państwa z datowanego wykazu. Sprawdź mapę i listę, lokalny profil, decyzję, zmianę czasu i odczyt. | Każdy kraj umożliwia objęcie rządów. Mikropaństwo i kraj bez ADM2 zachowują własne dane. Raport ujawnia wszystkie luki. |
+| T17 · Kamera i świat | Powtórz rozgrywkę z tym samym ziarnem i rozkazami. Zmieniaj kontynenty, przejdź z globu do 2D i z powrotem. Wczytaj zapis wykonany w trakcie doczytywania. | W tych samych krokach stan świata zgadza się z próbą bez ruchu kamery. Zmiana projekcji zachowuje zaznaczenie i warstwę. Nie ma podwójnych rozliczeń. |
 
 ## 08 · Instrukcja dla Codexa do pierwszego zadania
 

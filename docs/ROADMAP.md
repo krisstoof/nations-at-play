@@ -3,7 +3,7 @@
 [GDD](GDD.md) opisuje decyzje projektowe. [Plan wydań #52](https://github.com/krisstoof/nations-at-play/issues/52) określa kolejność prac i terminy przeglądów. Wersje są celami roboczymi. Odbiór wymaga raportu z SHA, wersją silnika, scenariuszem, wynikami, ograniczeniami i zgodnością zapisów.
 
 ## Założenia
-Celem jest geopolityczna strategia na **prawdziwej Ziemi w administracyjnym widoku 2D**. Mieszkańcy i siły zbrojne reprezentowani są liczbami, a rozkazy wykonują systemy symulacji i autonomiczne instytucje / dowódcy.
+Celem jest geopolityczna strategia na **prawdziwej Ziemi z wyborem dowolnego państwa**. Docelowo gracz przechodzi z globu do administracyjnego widoku 2D. Mieszkańcy i siły zbrojne reprezentowani są liczbami, a rozkazy wykonują systemy symulacji i autonomiczne instytucje / dowódcy.
 
 ### Reguły produktu
 - Gracz podejmuje decyzje na poziomie regionów, a nie pojedynczych osób.
@@ -82,7 +82,7 @@ Plan #52 z 26.12.2026 pozostawia #112 i #162 do odbioru mimo formalnego zamknię
 
 | Wersja | Zadania | Co sprawdzamy |
 |---|---|---|
-| v0.2.0-alpha.1 | [#22](https://github.com/krisstoof/nations-at-play/issues/22) i [#28](https://github.com/krisstoof/nations-at-play/issues/28) | Gracz wybiera europejskie państwo nawet przy braku ADM1. Zoom odsłania dostępne poziomy. Import zachowuje lokalne identyfikatory i daty granic. Mierzymy czas kroku, FPS i RAM dla Polski i Europy. |
+| v0.2.0-alpha.1 | [#22](https://github.com/krisstoof/nations-at-play/issues/22) i [#28](https://github.com/krisstoof/nations-at-play/issues/28) | Gracz wskazuje europejskie państwo do podglądu nawet przy braku ADM1. Zoom odsłania dostępne poziomy. Import zachowuje lokalne identyfikatory i daty granic. Mierzymy czas kroku, FPS i RAM dla Polski i Europy. |
 | v0.2.0-alpha.2 | [#23](https://github.com/krisstoof/nations-at-play/issues/23), [#24](https://github.com/krisstoof/nations-at-play/issues/24), [#25](https://github.com/krisstoof/nations-at-play/issues/25) | Zmiana kontroli zachowuje granice źródłowe. Gracz widzi skutki decyzji wewnętrznej i odpowiedź na ofertę dyplomatyczną. |
 | v0.2.0 | [#26](https://github.com/krisstoof/nations-at-play/issues/26), [#27](https://github.com/krisstoof/nations-at-play/issues/27), [#28](https://github.com/krisstoof/nations-at-play/issues/28) i odbiór [#54](https://github.com/krisstoof/nations-at-play/issues/54) | AI podejmuje decyzję, dowódca realizuje delegowany cel, a kontrola i zobowiązania przetrwają zapis. Porównujemy wyniki na tej samej konfiguracji. |
 
@@ -90,9 +90,17 @@ Pierwszy import obejmuje Europę. Pełne kryteria [#22](https://github.com/kriss
 
 W #24 rozróżniamy zadowolenie, ocenę rządu, zaufanie i stabilność. Sprawdzamy przeciwstawne reakcje dwóch grup. Przed #54 integrujemy też trzy typy projektów [#104](https://github.com/krisstoof/nations-at-play/issues/104) → [#105](https://github.com/krisstoof/nations-at-play/issues/105) → [#106](https://github.com/krisstoof/nations-at-play/issues/106) i odbiór Polski [#112](https://github.com/krisstoof/nations-at-play/issues/112).
 
+### Mapa Europy i przygotowanie do skali świata
+
+Po [#22](https://github.com/krisstoof/nations-at-play/issues/22) i pomiarach z PR [#204](https://github.com/krisstoof/nations-at-play/pull/204) prowadzimy dwie ścieżki. [Plan mapy świata](architecture/WORLD_MAP.md) opisuje skalę, pomiary i granice zakresu.
+
+- **Wygląd.** [#151](https://github.com/krisstoof/nations-at-play/issues/151) Hel i Mierzeja Wiślana → [#191](https://github.com/krisstoof/nations-at-play/issues/191) rzeźba terenu → [#192](https://github.com/krisstoof/nations-at-play/issues/192) wody → [#193](https://github.com/krisstoof/nations-at-play/issues/193) lasy i nazwy → [#194](https://github.com/krisstoof/nations-at-play/issues/194) obiekty orientacyjne → [#195](https://github.com/krisstoof/nations-at-play/issues/195) ustawienia i integracja. W M3 dekoracje nie zmieniają symulacji.
+- **Dane offline.** [#205](https://github.com/krisstoof/nations-at-play/issues/205) katalog państw → [#206](https://github.com/krisstoof/nations-at-play/issues/206) binarne fragmenty geometrii → [#207](https://github.com/krisstoof/nations-at-play/issues/207) doczytywanie w tle i limit pamięci. Po [#205](https://github.com/krisstoof/nations-at-play/issues/205) zaczynamy próbki do [#208](https://github.com/krisstoof/nations-at-play/issues/208) dla Polski, Niemiec, Japonii, USA, Indonezji i Monako. Po [#207](https://github.com/krisstoof/nations-at-play/issues/207) kończymy pomiary. Pilotaż nie włącza dodatkowych kampanii w wydaniu europejskim.
+- **Odbiór.** [#28](https://github.com/krisstoof/nations-at-play/issues/28) mierzy koszty kolejnych warstw i przejść. [#54](https://github.com/krisstoof/nations-at-play/issues/54) sprawdza Europę, zgodność zapisów i raport skalowania. Cel 3–5 GB geografii offline i pułap planistyczny 8 GB dotyczą świata. M3 dostarcza prognozę z zakresem niepewności.
+
 ## M3.1 — Pierwsza kadencja · v0.2.1
 
-Po #54 sprawdzamy na Polsce, czy program wyborczy zmienia decyzje gracza. Kampania polityczna będzie domyślna w obsługiwanych scenariuszach. Sandbox zachowa dobrowolne cele i zgodność ze starszymi zapisami.
+Po #54 sprawdzamy na Polsce, czy program wyborczy zmienia decyzje gracza. Konfigurator #128 wykorzystuje katalog #205. Mapa i przeszukiwalna lista prowadzą do tego samego państwa i pokazują dostępne tryby. Kampania polityczna będzie domyślna w obsługiwanych scenariuszach. Sandbox zachowa dobrowolne cele i zgodność ze starszymi zapisami.
 
 - [ ] [#128](https://github.com/krisstoof/nations-at-play/issues/128) · P0 · Konfigurator nowej kampanii i wybór państwa
 - [ ] [#129](https://github.com/krisstoof/nations-at-play/issues/129) · P0 · Model fikcyjnych partii i poparcia w kraju
@@ -133,7 +141,7 @@ Po zbilansowaniu zasobów i towarów ([#55](https://github.com/krisstoof/nations
 
 ## M9 — AI państw · v0.8.0
 
-**Odbiór [#65](https://github.com/krisstoof/nations-at-play/issues/65).** W 20-letniej symulacji bez ingerencji gracza analizujemy roczne plany państw, ciągłość strategii i reakcje na zagrożenia. Po wyborach sprawdzamy zmianę priorytetów partii rządzących przy zachowaniu umów państwa. Wynik kampanii musi dać się wyjaśnić na podstawie decyzji i dostępnych informacji.
+**Odbiór [#65](https://github.com/krisstoof/nations-at-play/issues/65).** W 20-letniej symulacji bez ingerencji gracza analizujemy roczne plany państw, ciągłość strategii i reakcje na zagrożenia. Po wyborach sprawdzamy zmianę priorytetów partii rządzących przy zachowaniu umów państwa. Wynik kampanii musi dać się wyjaśnić na podstawie decyzji i dostępnych informacji. Porównujemy stan świata przy identycznym ziarnie i rozkazach dla różnych tras kamery (część symulacyjna T17).
 
 ## M10 — Interfejs i historia kampanii · v0.9.0
 
@@ -141,7 +149,7 @@ Po zbilansowaniu zasobów i towarów ([#55](https://github.com/krisstoof/nations
 
 ## M11 — Świat i glob · v0.10.0-beta.1
 
-**Odbiór [#67](https://github.com/krisstoof/nations-at-play/issues/67).** Gracz przechodzi z globu do mapy 2D i wybiera region. Weryfikujemy zasięg, wydajność, lokalne nazewnictwo, daty i licencje źródeł. Brak danych pozostaje odróżnialny od zera.
+**Odbiór [#67](https://github.com/krisstoof/nations-at-play/issues/67).** Gracz może objąć rządy w każdym państwie świata. Z mapy lub listy przechodzi do lokalnej kampanii. Weryfikujemy start, decyzję i odczyt dla całego wykazu krajów (T16). Powtarzamy pilotaż #208 i test #65 na globalnej paczce offline, w tym przejścia glob ↔ 2D i zmianę kontynentu (T17). Prognozę rozmiaru zastępujemy pomiarem. Weryfikujemy zasięg, wydajność, lokalne nazewnictwo, daty i licencje źródeł. Brak danych pozostaje odróżnialny od zera.
 
 ## M12 — Kandydat do premiery · v1.0.0-rc.1 → v1.0.0
 
