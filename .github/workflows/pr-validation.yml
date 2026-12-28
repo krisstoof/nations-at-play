@@ -66,6 +66,8 @@ jobs:
           print(f"prg_sha={prg['sha256']}")
           print(f"natural_earth_sha={natural_earth['sha256']}")
           PY
+      # Main run 50300133337 cached the same archives before the metadata edits.
+      # Importers verify the restored bytes against the current SHA-256 pins.
       - name: Cache PRG source
         if: steps.scope.outputs.docs != 'true'
         uses: actions/cache@v5
@@ -74,6 +76,7 @@ jobs:
           key: prg-sha256-v1-${{ steps.source.outputs.prg_sha }}
           restore-keys: |
             prg-v1-${{ hashFiles('data/manifests/prg-pl-2025.json') }}
+            prg-v1-1943573ddde7f3347ad921defc1959f875bab4bbf411130c0e3fff94d8297fc0
       - name: Cache Natural Earth sources
         if: steps.scope.outputs.docs != 'true'
         uses: actions/cache@v5
@@ -84,6 +87,7 @@ jobs:
           key: ne-v1-${{ steps.source.outputs.natural_earth_sha }}-${{ hashFiles('tools/gis/export_europe_capitals.py') }}
           restore-keys: |
             ne-v1-${{ hashFiles('data/manifests/natural-earth-europe-5.1.1.json', 'tools/gis/export_europe_capitals.py') }}
+            ne-v1-2c79b158ca5a570b3da490ee4566cc90540586e77edcba8ca66125bd9d3dbc40
       - name: Build verified Poland and Europe game map
         if: steps.scope.outputs.docs != 'true'
         run: |
