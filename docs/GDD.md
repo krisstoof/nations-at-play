@@ -1,10 +1,10 @@
 # Nations at Play
 
 > **Jak korzystać z GDD w repozytorium**
-> Rozdział 03 zawiera 150 decyzji projektowych. Rozdziały 04, 06 i 08 opisują stan po PR #49, ówczesną kolejność prac i pierwotne zadanie #20. Zapis i odczyt są już w `main`. Bieżące etapy opisuje [roadmapa](ROADMAP.md), a kolejność wydań i kryteria odbioru określa [plan #52](https://github.com/krisstoof/nations-at-play/issues/52).
+> Rozdział 03 rozwija 150 bazowych decyzji projektowych. Rozdziały 04, 06 i 08 opisują stan po PR #49, ówczesną kolejność prac i pierwotne zadanie #20. Zapis i odczyt są już w `main`. Bieżące etapy opisuje [roadmapa](ROADMAP.md), a kolejność wydań i kryteria odbioru określa [plan #52](https://github.com/krisstoof/nations-at-play/issues/52).
 
-**Dokument projektu gry · wydanie 1.2 · 28 grudnia 2026**
-Projekt jednoosobowej strategii geopolitycznej na PC. Podstawa wydania to 150 odpowiedzi właściciela w dziesięciu etapach i przegląd repozytorium po PR #49. Wersja 1.1 aktualizuje decyzje o roli gracza i warunku porażki zgodnie z koncepcją kadencji. Wersja 1.2 precyzuje wybór państwa, zasięg świata i niezależność symulacji od kamery.
+**Dokument projektu gry · wydanie 1.3 · 28 grudnia 2026**
+Projekt jednoosobowej strategii geopolitycznej na PC. Podstawa wydania to 150 odpowiedzi właściciela w dziesięciu etapach i przegląd repozytorium po PR #49. Wersja 1.1 aktualizuje decyzje o roli gracza i warunku porażki zgodnie z koncepcją kadencji. Wersja 1.2 precyzuje wybór państwa, zasięg świata i niezależność symulacji od kamery. Wersja 1.3 określa zasady rządzenia w różnych państwach i zakres delegacji.
 
 > „Po pierwszych 30 minutach mam wciąż ochotę zobaczyć rezultaty kolejnych decyzji. Gra wciąga.”
 
@@ -12,9 +12,15 @@ Projekt jednoosobowej strategii geopolitycznej na PC. Podstawa wydania to 150 od
 
 **Jak wyglądałby kraj pod moimi rządami?** Gracz wybiera współczesne państwo, rozpoznaje problem na mapie, zleca działanie i obserwuje jego skutki. Przy następnej decyzji ma już własną historię sukcesów, kosztów i niedotrzymanych obietnic.
 
-### Kampania polityczna · od M3.1
+### Wspólne zasady dla każdego państwa
 
-1. **Obejmij władzę.** Wybierz państwo i jedną z jego fikcyjnych partii lub załóż własną. Nadaj jej nazwę, kolor i symbol. Określ poglądy gospodarcze i społeczne, rolę państwa oraz stosunek do polityki zagranicznej, migracji i ekologii. Porównaj elektoraty. Gra pokazuje, które poglądy już wpływają na symulację.
+**Najpierw wybierasz kraj. Partię wybierasz tylko w systemie partyjnym.** W systemie wielopartyjnym wybierasz jedną z dostępnych partii lub tworzysz własną, jeśli kraj na to pozwala. W jednopartyjnym potwierdzasz jedyną dostępną partię. Bez systemu partyjnego przechodzisz od razu do priorytetów rządu. Wyborów i długości kadencji nie wyprowadzamy z liczby partii.
+
+Gracz ustala cel i granice działania. Administracja prowadzi sprawy rutynowe, a symulacja rozlicza skutki. Koszt, czas, korzyść i istotne ryzyko widać przed decyzją. Wpływ na grupy oraz szczegółowe wyliczenia są dostępne na żądanie. [Zasady rządzenia](architecture/COUNTRY_GOVERNANCE.md) opisują profile krajów, wyjątki i kryteria prostoty obsługi.
+
+### Pierwsza kampania polityczna · Polska w M3.1
+
+1. **Wybierz partię.** Po wskazaniu Polski wybierz jedną z fikcyjnych partii lub załóż własną. Nadaj jej nazwę, kolor i symbol. Określ poglądy gospodarcze i społeczne, rolę państwa oraz stosunek do polityki zagranicznej, migracji i ekologii. Porównaj elektoraty. Gra pokazuje, które poglądy już wpływają na symulację.
 2. **Wybierz program.** Zestaw kilka mierzalnych obietnic. Sprawdź sytuację wyjściową, obszar, jednostkę, cel i termin. Po zatwierdzeniu programu obejmujesz rządy bez wyborów wstępnych. Anulowanie inwestycji nie usuwa publicznego zobowiązania.
 3. **Rządź i reaguj.** Na przykład po wzroście kosztów utrzymania zdecyduj, czy rozwijać najuboższe regiony kosztem obiecanego bilansu. Raport pokazuje zmianę warunków życia i postęp każdej obietnicy, także częściowy. Sondaż pozwala sprawdzić, które grupy zmieniły zdanie i dlaczego.
 4. **Sprawdź wynik wyborów.** Możesz zachować władzę mimo niedotrzymania części obietnic lub stracić ją mimo realizacji programu. O wyniku decydują preferencje wyborców. Po reelekcji wybierasz kolejny program tej samej partii. Brak kolejnej kadencji kończy kampanię i otwiera podsumowanie rządów.
@@ -58,17 +64,17 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 ### 1. Wizja i tożsamość
 
 1. Inspiracje obejmują zarządzanie państwem i ekspansję z Europa Universalis, gospodarkę i społeczeństwo z Victoria 3, geopolitykę z Power & Revolution i reformy z Democracy 4.
-2. W kampanii gracz kieruje partią sprawującą władzę i podejmuje decyzje szefa rządu. W sandboxie prowadzi państwo. Osobne role głowy państwa i szefa rządu pozostają opcją dalszego rozwoju.
+2. W kampanii gracz sprawuje władzę zgodnie z kompetencjami urzędu. W systemie partyjnym kieruje też wybraną partią. W sandboxie prowadzi państwo mimo zmian władz.
 3. Docelowo gracz może objąć rządy w dowolnym istniejącym państwie świata. Wybiera je na mapie lub z listy. Przed zatwierdzeniem widzi dostępne tryby. Podgląd innego kraju w trakcie kampanii nie zmienia państwa gracza.
 4. Realia współczesne.
 5. Kampania bez limitu lat.
-6. Realizm 4/5. Zaawansowana symulacja z uzasadnionymi uproszczeniami.
+6. Realizm 4/5. Zachowujemy rzeczywiste ograniczenia i następstwa decyzji. Rutynowe wykonanie można delegować także dla wielu regionów naraz.
 7. Gracz ma swobodę inicjowania decyzji. Obowiązują wybrane później reguły finansowania i zatwierdzania.
 8. Można ustalać budżet resortu, program krajowy, zadanie regionalne i połączenie miast oraz delegować pracę. Ręczne rysowanie trasy wymaga uzgodnienia z 2.8.
 9. Najważniejsze są potęga gospodarcza, sprawne państwo i obserwowanie skutków decyzji.
 10. Państwa realizują własne interesy, powstają i upadają.
-11. Kampania polityczna z programem na każdą kadencję. Sandbox zachowuje opcjonalne cele gracza i cele sytuacyjne.
-12. W kampanii politycznej utrata władzy kończy grę. Pozostałe możliwe warunki porażki zależne od roli (utrata całego terytorium, bankructwo, rozpad) wymagają osobnego projektu.
+11. Kampania rozlicza program lub priorytety rządu. W systemach kadencyjnych każda kadencja ma swój program. Sandbox zachowuje opcjonalne cele gracza i cele sytuacyjne.
+12. W kampanii politycznej definitywna utrata możliwości dalszego rządzenia kończy grę. Gracz poznaje lokalną regułę przed startem i przyczynę po rozstrzygnięciu. Pozostałe możliwe warunki porażki zależne od roli (utrata całego terytorium, bankructwo, rozpad) wymagają osobnego projektu.
 13. Czas ciągły z aktywną pauzą i regulacją prędkości.
 14. Odbiorcy to miłośnicy ekonomii, realistycznych symulatorów i geopolityki.
 15. Gracz sprawdza, jak wyglądałby świat pod jego rządami.
@@ -147,14 +153,14 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 
 ### 6. Polityka i administracja
 
-1. Rozpoczęcie finansowanej z budżetu kopalni wymaga większości w rządzie.
+1. W polskim scenariuszu rozpoczęcie finansowanej z budżetu kopalni wymaga większości w rządzie.
 2. Samorząd może postawić wiążące warunki.
-3. W pierwszej kadencji gracz wykonuje obowiązki szefa rządu z ramienia wybranej lub utworzonej partii.
-4. Państwa stosują wspólne reguły z lokalnymi nazwami urzędów.
-5. Gracz wybiera zmianę ustawową i ogląda wynik głosowania.
-6. Partie są fikcyjne, o profilach odpowiadających krajowi. Własną partię obowiązują te same zasady obliczania poparcia.
+3. W Polsce gracz sprawuje funkcję szefa rządu z ramienia wybranej lub utworzonej partii. W kraju bez systemu partyjnego obejmuje urząd bez wyboru partii.
+4. Wspólna symulacja korzysta z lokalnych reguł kompetencji, autonomii i odpowiedzialności. Ten sam typ decyzji może wymagać zgody różnych organów.
+5. Gracz proponuje zmianę, widzi wymaganą procedurę i jej wynik, w tym głosowanie, jeśli jest wymagane.
+6. W systemie partyjnym działają fikcyjne partie o profilach odpowiadających krajowi. Kreator wymaga uprawnienia do założenia partii. Nowe i istniejące partie podlegają tym samym regułom.
 7. Negocjacje koalicyjne obejmują ministerstwa, reformy, limity wydatków i zadłużenia oraz inwestycje regionalne.
-8. W M3.1 wynik zależy od krajowego poparcia partii. Od M6 o dalszym sprawowaniu władzy decyduje możliwość utworzenia rządu po podziale mandatów i negocjacjach.
+8. W Polsce M3.1 rozstrzyga krajowe poparcie partii, a od M6 możliwość utworzenia rządu po podziale mandatów i negocjacjach. W pozostałych profilach obowiązuje właściwa procedura utrzymania władzy.
 9. Na preferencje wpływają warunki życia, usługi publiczne, zgodność poglądów z programem oraz zaufanie związane z realizacją obietnic. Sam procent wykonania programu nie gwarantuje reelekcji.
 10. Zadania otrzymują resorty bez symulacji osób na stanowiskach.
 11. Tempo pracy urzędu zależy od liczby spraw na pracownika.
@@ -175,7 +181,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 8. Państwo odpowiada na ofertę także kontrofertą.
 9. O akceptacji decydują korzyść gospodarcza, bezpieczeństwo i zależność od importu.
 10. Organizacje są fikcyjne i odpowiadają realiom scenariusza.
-11. Wieloletnie umowy obciążające budżet zatwierdza większość w rządzie.
+11. W polskim scenariuszu wieloletnie umowy obciążające budżet zatwierdza większość w rządzie. W innych profilach zgodę wydaje właściwy organ.
 12. Nowy rząd może wyjść z umowy według jej warunków.
 13. Sankcje zmieniają sprzedaż, zyski, braki, dostawców, trasy, koszty, zatrudnienie, reakcje wyborców obu stron i relacje z państwami trzecimi.
 14. Pokojowe rozwiązania to negocjacje graniczne, mediacja, arbitraż i podział dochodów z zasobów.
@@ -185,7 +191,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 
 1. Mapa pokazuje obszar walk i faktyczną kontrolę regionów.
 2. Partnerowi bez sojuszu można odmówić bez zerwania handlu, mediować, pomóc humanitarnie, przyjąć uchodźców, udzielić finansowania lub materiałów, wprowadzić sankcje albo negocjować sojusz.
-3. Parlament zatwierdza udział w wojnie po stronie sojusznika.
+3. W polskim scenariuszu parlament zatwierdza udział w wojnie po stronie sojusznika. Dla innych profili wymagana zgoda wynika z reguł kraju.
 4. Atak na państwo gracza zatrzymuje czas do wyboru ogólnego celu.
 5. Po zatwierdzeniu powiatów gracz określa łączną liczbę osób, administracja rozdziela powołania.
 6. Prognoza mobilizacji obejmuje zatrudnienie branżowe, produkcję, usługi, koszt, czas, reakcje społeczne i umowy eksportowe.
@@ -204,8 +210,8 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 1. W scenariuszu obrony pełny sukces wymaga zarówno przywrócenia kontroli, jak i rozejmu.
 2. Dowódcy wracają do rządu, gdy prognozowany koszt przekroczy jego limit.
 3. Państwo ponownie ocenia zagrożoną umowę przez pryzmat zysków, bezpieczeństwa i zależności od dostaw.
-4. Rządy różnią się programem, umową koalicyjną i skłonnością do ryzyka.
-5. Po wyborach pozostaje strategia państwa, zmieniają się bieżące priorytety.
+4. Rządy różnią się priorytetami, skłonnością do ryzyka i ewentualną umową koalicyjną.
+5. Po zmianie rządu pozostaje strategia państwa, zmieniają się bieżące priorytety.
 6. AI ma te same raporty i szacunki co gracz w porównywalnej sytuacji.
 7. Wyższa trudność oznacza lepsze planowanie przy identycznych zasadach gospodarki.
 8. Plan rozwoju gospodarczego podlega ocenie przy każdym budżecie rocznym.
@@ -232,7 +238,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 11. Zwykły komunikat pojawia się na chwilę przy krawędzi mapy i pozostaje w dzienniku.
 12. Podgląd wybranej daty zamraża symulację do powrotu do teraźniejszości.
 13. Skróty klawiaturowe są konfigurowalne.
-14. Wznowienie kampanii pokazuje krótkie podsumowanie ostatnich decyzji i ich efektów.
+14. Przy wznowieniu gracz widzi skutki ostatnich decyzji i wyjątki wymagające reakcji. Może przejść od skrótu do konsekwencji dla grup i pełnych wyliczeń.
 15. Po pół godzinie gracz chce poznać rezultaty następnych decyzji.
 16. W M2.3 gracz może dobrowolnie prowadzić jeden program rozwoju przez 24 miesiące: wzrost modelowej dziennej produkcji kraju o 10%, rozwój trzech najsłabszych regionów o maksymalnie 10 punktów infrastruktury albo sześć kolejnych pełnych miesięcy z nieujemnym wynikiem netto. Wynik jest miernikiem kampanii; jego osiągnięcie ani wygaśnięcie nie zmienia budżetu i nie zatrzymuje czasu.
 
@@ -255,11 +261,11 @@ Przegląd statyczny [main po PR #49](https://github.com/krisstoof/nations-at-pla
 |---|---|---|
 | Geografia | Stabilny identyfikator łączy geometrię, hierarchię i zmienny stan. Właściciel i podmiot kontrolujący to osobne pola. | Zmiana kontroli pozostawia źródłowy wielokąt bez zmian. |
 | Demografia | Stan końcowy = początkowy + urodzenia − zgony + napływ − odpływ. Transfery policzyć na wspólnym stanie wejściowym. | Dojazd do pracy nie jest przeprowadzką. Nie sumować aktywnego rodzica z jego dziećmi. |
-| Finanse | Całkowite PLN i punkty bazowe. Saldo zamknięcia = otwarcie + wpływy + zwroty − koszty projektów − zapłacone utrzymanie. Odróżnić stan środków od wyniku okresu. | Wydatku zaakceptowanego w pauzie nie księgować drugi raz po wznowieniu; niedobór utrzymania nie staje się długiem. |
+| Finanse | W polskim prototypie całkowite PLN i punkty bazowe. Saldo zamknięcia = otwarcie + wpływy + zwroty − koszty projektów − zapłacone utrzymanie. Odróżnić stan środków od wyniku okresu. | Wydatku zaakceptowanego w pauzie nie księgować drugi raz po wznowieniu; niedobór utrzymania nie staje się długiem. |
 | Produkcja | Zapas końcowy = zapas początkowy + produkcja − sprzedaż − zużycie. Zysk producenta liczony od sprzedaży po kosztach. | Niesprzedany zapas nie tworzy przychodu. Brak trasy wyklucza odbiorcę. |
-| Kadencja | Po zamknięciu okresu oceń obietnice względem zapisanych baz i terminów, następnie zadowolenie, zaufanie, ocenę rządu i preferencje partii. Stabilność pozostaje osobną miarą. | W dniu wyborów zatrzymaj czas, rozlicz wynik raz i zachowaj go po odczycie. Sondaż jest datowaną obserwacją. |
-| Ciągłość rządów | Zapisz tryb, kraj, profil i ID partii, daty i numer kadencji, cele, preferencje, historię i etap rozliczenia. | Nowy program ma własne bazy. Poprzedni raport, finanse, inwestycje, umowy i zaufanie przetrwają zmianę kadencji. |
-| Polityka | Przepis wymaga głosowania właściwego organu. Resort ma limit, samorząd dysponuje własnym budżetem. | Wynik finansowy i wykonanie obietnicy pozostają osobne. |
+| Okres rządów | Rozlicz cele, warunki życia, zaufanie i ocenę rządu. Preferencje partii tylko tam, gdzie dotyczą scenariusza. | Przeprowadź lokalną procedurę raz. Brak wyborów nie tworzy terminu zastępczego. |
+| Ciągłość rządów | Zapisz tryb, kraj, wersję profilu, urząd, cele, delegacje, historię i stan rozstrzygnięcia. Partia i kalendarz wyborczy są warunkowe. | Nowy program ma własne bazy. Poprzedni raport, finanse, inwestycje, umowy i zaufanie przetrwają zmianę rządu. |
+| Polityka | Zmiana musi przejść procedurę właściwą dla kraju i rodzaju decyzji. Resort ma limit, samorząd dysponuje własnym budżetem. | Wynik finansowy i wykonanie obietnicy pozostają osobne. |
 | AI | Odfiltrować niedozwolone działania, ocenić dostępne opcje, zapisać powód wyboru. Tylko remis dopuszcza losowanie. | Przy jednoznacznym maksimum ponowne wczytanie nie zmienia decyzji. |
 | Historia | Propozycja na później obejmuje okresowe migawki agregatów i dziennik zmian między nimi. | Podgląd nie wykonuje kroków i nie nadpisuje stanu bieżącego. |
 
@@ -273,7 +279,7 @@ Przegląd statyczny [main po PR #49](https://github.com/krisstoof/nations-at-pla
 
 ## 06 · Kolejność wdrażania
 
-**Aktualny plan kampanii.** M2.3 dostarcza mierniki, M3 reakcje grup, a M3.1 pierwsze wybory. M4 rozwija obietnice gospodarcze, M5 elektorat, M6 ordynacje i koalicje. Szczegóły w [roadmapie](ROADMAP.md).
+**Aktualny plan kampanii.** M2.3 dostarcza mierniki, M3 reakcje grup, a M3.1 pierwsze wybory. M4 rozwija obietnice gospodarcze, M5 elektorat, M6 kompetencje, delegację, lokalne reguły władzy oraz ordynacje i koalicje w odpowiednich profilach. Szczegóły w [roadmapie](ROADMAP.md).
 
 ### Historyczny plan po PR #49
 
@@ -306,11 +312,15 @@ Proponowane scenariusze do wdrożenia. Liczby są danymi testowymi. Oznaczenie T
 | T10 · Obrona | Przywróć kontrolę bez rozejmu, następnie zawrzyj rozejm. Przekrocz prognozowany limit kosztów. | Sukces dopiero po obu warunkach. Przekroczenie limitu wymaga decyzji rządu. |
 | T11 · AI | Odtwórz wybór z ocenami 9, 9, 7 oraz 9, 8, 7. | Pierwszy dopuszcza tylko dwie najlepsze opcje, drugi tylko pierwszą. Kontrolowane ziarno odtwarza test. |
 | T12 · Świat | Uruchom serię 20-letnich prób bez ingerencji. Zapisz koncentrację produkcji, liczbę niezależnych państw, okresy konfliktów i ciągłość handlu. | Wyjaśnij ścieżkę każdej dominacji. Powtarzający się chaos wymaga przeglądu reguł. Rzadki uzasadniony wynik nie wywołuje automatycznego resetu. |
-| T13 · Start | Wybierz gotową partię, potem stwórz własną i porównaj elektoraty. Zmień kraj przed zatwierdzeniem. | Brak obcych profili i celów. Po zatwierdzeniu dwóch obietnic ich mierniki są niezależne. |
+| T13 · Start w Polsce | Wybierz gotową partię, potem stwórz własną i porównaj elektoraty. Zmień kraj przed zatwierdzeniem. | Brak obcych profili i celów. Po zatwierdzeniu dwóch obietnic ich mierniki są niezależne. |
 | T14 · Wybory | Porównaj poprawę sytuacji mimo braków w programie i spadek zadowolenia mimo jego wykonania. Wczytaj grę tuż przed wyborami. | Możliwe odpowiednio reelekcja i porażka. Raport pokazuje przyczyny. Wynik przy tych samych decyzjach jest powtarzalny na każdej prędkości. |
 | T15 · Ciągłość | Rozpocznij drugą kadencję, odczytaj zapis po przegranej i przekrocz datę wyborów w starym zapisie. | Po wygranej świat trwa z nowym programem. Po porażce pozostaje podsumowanie bez dalszych rozkazów. Sandbox trwa. |
 | T16 · Wybór państwa | W M11 uruchom kampanię każdego państwa z datowanego wykazu. Sprawdź mapę i listę, lokalny profil, decyzję, zmianę czasu i odczyt. | Każdy kraj umożliwia objęcie rządów. Mikropaństwo i kraj bez ADM2 zachowują własne dane. Raport ujawnia wszystkie luki. |
 | T17 · Kamera i świat | Powtórz rozgrywkę z tym samym ziarnem i rozkazami. Zmieniaj kontynenty, przejdź z globu do 2D i z powrotem. Wczytaj zapis wykonany w trakcie doczytywania. | W tych samych krokach stan świata zgadza się z próbą bez ruchu kamery. Zmiana projekcji zachowuje zaznaczenie i warstwę. Nie ma podwójnych rozliczeń. |
+| T18 · Start według profilu | Zmień kraj na wielopartyjny, jednopartyjny i bezpartyjny, a potem na niekompletny. Sprawdź cofanie i odczyt rozpoczętej kampanii. | Wybór, potwierdzenie, pominięcie lub jawny brak danych. Brak odziedziczonej partii, celu i daty wyborów. |
+| T19 · Utrata władzy | Porównaj tę samą reformę w dwóch procedurach. Sprawdź również wybory bezpartyjne i zmianę władz bez wyborów. | Odrzucenie ustawy nie jest porażką kampanii. Dopiero ostateczna utrata urzędu kończy kampanię gracza. Odczyt nie powtarza skutku. |
+| T20 · Delegacja | Zleć ten sam cel w jednej i wielu jednostkach przy wystarczających zasobach. Powtórz z przekroczeniem limitu. | Jedno zatwierdzenie planu bez potwierdzania każdego regionu. Wspólna przeszkoda daje jeden komunikat, bez podwójnych wydatków. |
+| T21 · Czytelność | Porównaj decyzję podjętą ze skrótu z tą samą decyzją po sprawdzeniu skutków i wyliczeń. | Zgodne wyceny i skutki. Widać koszt, termin i ryzyko. Szczegóły są opcjonalne, wynik można odnaleźć w historii. |
 
 ## 08 · Instrukcja dla Codexa do pierwszego zadania
 

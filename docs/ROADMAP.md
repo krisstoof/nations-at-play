@@ -6,6 +6,7 @@
 Celem jest geopolityczna strategia na **prawdziwej Ziemi z wyborem dowolnego państwa**. Docelowo gracz przechodzi z globu do administracyjnego widoku 2D. Mieszkańcy i siły zbrojne reprezentowani są liczbami, a rozkazy wykonują systemy symulacji i autonomiczne instytucje / dowódcy.
 
 ### Reguły produktu
+- [Wspólne zasady rządzenia](architecture/COUNTRY_GOVERNANCE.md) obowiązują gracza i AI. Wybór partii dotyczy tylko systemu partyjnego. Reguła utraty władzy, kompetencje i cykl wyborczy zależą od profilu kraju.
 - Gracz podejmuje decyzje na poziomie regionów, a nie pojedynczych osób.
 - Wysoka czytelność mapy, szybkie przesuwanie i płynne przełączanie poziomów szczegółowości.
 - Faktyczna geografia oraz podział administracyjny jako **stan początkowy**; data odniesienia danych musi być jawna.
@@ -74,9 +75,9 @@ Uwaga właściciela: ranking w obecnym stanie gry nie zwiększa grywalności ani
 - [x] [#111](https://github.com/krisstoof/nations-at-play/issues/111) · P1 · Roczny raport państwa
 - [x] [#150](https://github.com/krisstoof/nations-at-play/issues/150) · P2 · Dolny panel zarządzania regionem, PR [#173](https://github.com/krisstoof/nations-at-play/pull/173)
 - [ ] [#112](https://github.com/krisstoof/nations-at-play/issues/112) · P0 · Odbiór grywalności Polski; automatyczne dowody w raporcie, ręczne kryterium sesji 30 min niezaliczone
-- [ ] [#180](https://github.com/krisstoof/nations-at-play/issues/180) · P1 · Napraw pionowe przewijanie tabeli regionów
+- [x] [#180](https://github.com/krisstoof/nations-at-play/issues/180) · P1 · Napraw pionowe przewijanie tabeli regionów
 
-Plan #52 z 26.12.2026 pozostawia #112 i #162 do odbioru mimo formalnego zamknięcia obu zgłoszeń na GitHubie. Ankieta #112: sesja 15–29 min, grywalność 3/10, brak chęci rozpoczęcia kolejnej kampanii; próg 30 minut nie został osiągnięty. Doradca z #171 działa, lecz ankieta nie potwierdza porównania dwóch priorytetów ani wyjaśnienia kompromisu. Szczegółowe dowody automatyczne i jawne luki ręczne są w [raporcie odbioru Polski](testing/PLAYABILITY_POLAND_112.md) oraz [baseline.json](../artifacts/pr-112-playability/baseline.json); test doradcy: [run_region_comparison_tests.gd](../tests/ui/run_region_comparison_tests.gd). Dla #174 zachowujemy bazowe wartości A w baseline bez zmian domyślnych parametrów.
+Wydanie [v0.1.3](https://github.com/krisstoof/nations-at-play/releases/tag/v0.1.3) jest dostępne. Otwarte pola przy #112 i #162 oznaczają braki w próbach z graczem. Oba zgłoszenia zamknięto na GitHubie. Ankieta #112: sesja 15–29 min, grywalność 3/10, brak chęci rozpoczęcia kolejnej kampanii; próg 30 minut nie został osiągnięty. Doradca z #171 działa, lecz ankieta nie potwierdza porównania dwóch priorytetów ani wyjaśnienia kompromisu. Szczegółowe dowody automatyczne i jawne luki ręczne są w [raporcie odbioru Polski](testing/PLAYABILITY_POLAND_112.md) oraz [baseline.json](../artifacts/pr-112-playability/baseline.json); test doradcy: [run_region_comparison_tests.gd](../tests/ui/run_region_comparison_tests.gd). Dla #174 zachowujemy bazowe wartości A w baseline bez zmian domyślnych parametrów.
 
 ## M3 — Europa i kampania wielopaństwowa · v0.2.0
 
@@ -90,6 +91,12 @@ Pierwszy import obejmuje Europę. Pełne kryteria [#22](https://github.com/kriss
 
 W #24 rozróżniamy zadowolenie, ocenę rządu, zaufanie i stabilność. Sprawdzamy przeciwstawne reakcje dwóch grup. Przed #54 integrujemy też trzy typy projektów [#104](https://github.com/krisstoof/nations-at-play/issues/104) → [#105](https://github.com/krisstoof/nations-at-play/issues/105) → [#106](https://github.com/krisstoof/nations-at-play/issues/106) i odbiór Polski [#112](https://github.com/krisstoof/nations-at-play/issues/112).
 
+### Decyzje i administracja
+
+- **M3.** [#210](https://github.com/krisstoof/nations-at-play/issues/210) upraszcza widok wyceny i udostępnia skutki oraz wyliczenia na żądanie. T21 łączymy z #183, #176 i #54. W #26 wykonawca przestrzega limitu. W #205 brak systemu partyjnego odróżniamy od braku danych.
+- **M6.** [#211](https://github.com/krisstoof/nations-at-play/issues/211) obsługuje lokalne procedury i utratę władzy (T19). [#212](https://github.com/krisstoof/nations-at-play/issues/212) porównuje delegowanie tego samego celu w małym i dużym kraju (T20). Oba zadania wchodzą do odbioru #62.
+- **M9–M12.** #65 sprawdza te same reguły w AI. #66 mierzy obowiązkowe czynności oddzielnie od zaglądania w szczegóły. #67 potwierdza pełną kampanię dla każdego kraju. #68 obejmuje T01–T21.
+
 ### Mapa Europy i przygotowanie do skali świata
 
 Po [#22](https://github.com/krisstoof/nations-at-play/issues/22) i pomiarach z PR [#204](https://github.com/krisstoof/nations-at-play/pull/204) prowadzimy dwie ścieżki. [Plan mapy świata](architecture/WORLD_MAP.md) opisuje skalę, pomiary i granice zakresu.
@@ -100,7 +107,7 @@ Po [#22](https://github.com/krisstoof/nations-at-play/issues/22) i pomiarach z P
 
 ## M3.1 — Pierwsza kadencja · v0.2.1
 
-Po #54 sprawdzamy na Polsce, czy program wyborczy zmienia decyzje gracza. Konfigurator #128 wykorzystuje katalog #205. Mapa i przeszukiwalna lista prowadzą do tego samego państwa i pokazują dostępne tryby. Kampania polityczna będzie domyślna w obsługiwanych scenariuszach. Sandbox zachowa dobrowolne cele i zgodność ze starszymi zapisami.
+Po #54 sprawdzamy na Polsce, czy program wyborczy zmienia decyzje gracza. Konfigurator #128 wykorzystuje katalog #205. W T18 po wyborze państwa i trybu gracz wybiera partię, potwierdza jedyną dostępną albo przechodzi bez partii do programu. Kreator zależy od uprawnień. Poza Polską na tym etapie wystarczają profile testowe. Mapa i przeszukiwalna lista prowadzą do tego samego państwa i pokazują dostępne tryby. Kampania polityczna będzie domyślna w obsługiwanych scenariuszach. Sandbox zachowa dobrowolne cele i zgodność ze starszymi zapisami.
 
 - [ ] [#128](https://github.com/krisstoof/nations-at-play/issues/128) · P0 · Konfigurator nowej kampanii i wybór państwa
 - [ ] [#129](https://github.com/krisstoof/nations-at-play/issues/129) · P0 · Model fikcyjnych partii i poparcia w kraju
@@ -115,7 +122,7 @@ Po #54 sprawdzamy na Polsce, czy program wyborczy zmienia decyzje gracza. Konfig
 - [ ] [#138](https://github.com/krisstoof/nations-at-play/issues/138) · P1 · Podsumowanie rządów i historia kadencji
 - [ ] [#139](https://github.com/krisstoof/nations-at-play/issues/139) · P0 · Odbiór „Pierwszej kadencji” w Polsce
 
-**Odbiór przed M4.** W próbach T13–T15 porównujemy wygraną mimo częściowego wykonania programu i porażkę mimo spełnienia obietnic. Powtarzamy głosowanie po odczycie, sprawdzamy drugą kadencję oraz zakończenie kampanii. W osobnej sesji gracz wyjaśnia wynik i ocenia, czy chce grać dalej.
+**Odbiór przed M4.** W próbach T13–T15 porównujemy wygraną mimo częściowego wykonania programu i porażkę mimo spełnienia obietnic. Powtarzamy głosowanie po odczycie, sprawdzamy drugą kadencję oraz zakończenie kampanii. W T18 powtarzamy konfigurację na profilach z wieloma partiami, jedną partią, bez partii oraz z niepełnymi danymi. W osobnej sesji gracz wyjaśnia wynik i ocenia, czy chce grać dalej.
 
 ## M4 — Produkcja i finanse · v0.3.0
 
@@ -129,7 +136,7 @@ Po zbilansowaniu zasobów i towarów ([#55](https://github.com/krisstoof/nations
 
 ## M6 — Rząd i administracja · v0.5.0
 
-**Odbiór [#62](https://github.com/krisstoof/nations-at-play/issues/62).** Rozwijamy wybory z M3.1 o ordynacje, progi, mandaty, opozycję, koalicje, wotum nieufności i wybory przedterminowe. O dalszej grze decyduje możliwość utworzenia rządu. Gracz negocjuje koalicję i przeprowadza reformę szkolnictwa. Można prześledzić głosowanie, finansowanie oraz realizację obietnic.
+**Odbiór [#62](https://github.com/krisstoof/nations-at-play/issues/62).** Rozwijamy wybory z M3.1 o ordynacje, progi, mandaty, opozycję, koalicje, wotum nieufności i wybory przedterminowe. W polskim scenariuszu o dalszej grze decyduje możliwość utworzenia rządu. Inne profile stosują własne warunki utrzymania władzy. Gracz negocjuje koalicję i przeprowadza reformę szkolnictwa. Można prześledzić głosowanie, finansowanie oraz realizację obietnic.
 
 ## M7 — Handel i dyplomacja · v0.6.0
 
@@ -141,7 +148,7 @@ Po zbilansowaniu zasobów i towarów ([#55](https://github.com/krisstoof/nations
 
 ## M9 — AI państw · v0.8.0
 
-**Odbiór [#65](https://github.com/krisstoof/nations-at-play/issues/65).** W 20-letniej symulacji bez ingerencji gracza analizujemy roczne plany państw, ciągłość strategii i reakcje na zagrożenia. Po wyborach sprawdzamy zmianę priorytetów partii rządzących przy zachowaniu umów państwa. Wynik kampanii musi dać się wyjaśnić na podstawie decyzji i dostępnych informacji. Porównujemy stan świata przy identycznym ziarnie i rozkazach dla różnych tras kamery (część symulacyjna T17).
+**Odbiór [#65](https://github.com/krisstoof/nations-at-play/issues/65).** W 20-letniej symulacji bez ingerencji gracza analizujemy roczne plany państw, ciągłość strategii i reakcje na zagrożenia. Po zmianie władzy sprawdzamy zmianę priorytetów rządzących przy zachowaniu umów państwa. Wynik kampanii musi dać się wyjaśnić na podstawie decyzji i dostępnych informacji. Porównujemy stan świata przy identycznym ziarnie i rozkazach dla różnych tras kamery (część symulacyjna T17).
 
 ## M10 — Interfejs i historia kampanii · v0.9.0
 
@@ -149,11 +156,11 @@ Po zbilansowaniu zasobów i towarów ([#55](https://github.com/krisstoof/nations
 
 ## M11 — Świat i glob · v0.10.0-beta.1
 
-**Odbiór [#67](https://github.com/krisstoof/nations-at-play/issues/67).** Gracz może objąć rządy w każdym państwie świata. Z mapy lub listy przechodzi do lokalnej kampanii. Weryfikujemy start, decyzję i odczyt dla całego wykazu krajów (T16). Powtarzamy pilotaż #208 i test #65 na globalnej paczce offline, w tym przejścia glob ↔ 2D i zmianę kontynentu (T17). Prognozę rozmiaru zastępujemy pomiarem. Weryfikujemy zasięg, wydajność, lokalne nazewnictwo, daty i licencje źródeł. Brak danych pozostaje odróżnialny od zera.
+**Odbiór [#67](https://github.com/krisstoof/nations-at-play/issues/67).** Gracz może objąć rządy w każdym państwie świata. Z mapy lub listy przechodzi do lokalnej kampanii. Dla każdego państwa sprawdzamy rozpoczęcie kampanii politycznej, decyzję, upływ czasu, zapis i odczyt (T16). Sprawdzamy też zgodność wyboru partii oraz zasad utrzymania władzy z profilem (T18–T19). Powtarzamy pilotaż #208 i test #65 na globalnej paczce offline, w tym przejścia glob ↔ 2D i zmianę kontynentu (T17). Prognozę rozmiaru zastępujemy pomiarem. Weryfikujemy zasięg, wydajność, lokalne nazewnictwo, daty i licencje źródeł. Brak danych pozostaje odróżnialny od zera.
 
 ## M12 — Kandydat do premiery · v1.0.0-rc.1 → v1.0.0
 
-**Odbiór [#68](https://github.com/krisstoof/nations-at-play/issues/68).** Porównujemy wydanie ze 150 decyzjami GDD. Dokumentujemy odroczenia i ryzyka, sprawdzamy role, cele, warunki przegranej, kampanię swobodną, zapis i paczkę Windows. Po regresji i rozliczeniu błędów blokujących właściciel podejmuje osobną decyzję o publikacji.
+**Odbiór [#68](https://github.com/krisstoof/nations-at-play/issues/68).** Porównujemy wydanie ze 150 bazowymi decyzjami GDD i późniejszymi uzupełnieniami. Dokumentujemy odroczenia i ryzyka, sprawdzamy role, cele, warunki przegranej, kampanię swobodną, zapis i paczkę Windows. Po regresji i rozliczeniu błędów blokujących właściciel podejmuje osobną decyzję o publikacji.
 
 ## Zasoby / ryzyka
 - Nierówna jakość i szczegółowość granic między państwami, różne daty danych.
