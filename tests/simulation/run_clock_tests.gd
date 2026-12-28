@@ -8,6 +8,7 @@ const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
+const MAX_CLOCK_CATCH_UP_BATCHES := 8
 var failures := 0
 
 
@@ -130,10 +131,8 @@ func _initialize() -> void:
 				check(timed.get_step_index() <= allowed_steps,
 					"%d FPS speed %d never advances before its fractional day" % [fps, speed])
 			var expected_days := roundi(rate * 4.0)
-			while timed.get_step_index() < expected_days:
-				fps_clock.advance(0.0)
-			check(timed.get_step_index() == expected_days,
-				"%d FPS speed %d completes four-second day total" % [fps, speed])
+			_drain_clock_to_steps(fps_clock, timed, expected_days,
+				"%d FPS speed %d four-second total" % [fps, speed])
 	var long_engine = make_engine()
 	var long_clock := Clock.new()
 	long_clock.configure(long_engine)
@@ -157,9 +156,8 @@ func _initialize() -> void:
 		duration_engine.year_closed.connect(func(year): periods.append(str(year)))
 		for i in fps * 60:
 			duration_clock.advance(1.0 / fps)
-		while duration_engine.get_step_index() < 180:
-			duration_clock.advance(0.0)
-		check(duration_engine.get_step_index() == 180, "60 seconds at %d FPS and 3 days/s" % fps)
+		_drain_clock_to_steps(duration_clock, duration_engine, 180,
+			"60 seconds at %d FPS and 3 days/s" % fps)
 		var date_reference = make_engine("2025-12-30")
 		for i in 180:
 			date_reference.step()
@@ -205,11 +203,9 @@ func _initialize() -> void:
 		speed_clock.set_speed(speed)
 		speed_clock.set_paused(false)
 		var expected_days := roundi(SpeedConfig.days_per_second(speed) * 4.0)
-		var completed_days := 0
-		completed_days += speed_clock.advance(4.0).steps
-		while completed_days < expected_days:
-			completed_days += speed_clock.advance(0.0).steps
-		check(timed.get_step_index() == expected_days, "speed level %d" % speed)
+		var initial_advance: Dictionary = speed_clock.advance(4.0)
+		check(initial_advance.success, "speed level %d initial four-second advance" % speed)
+		_drain_clock_to_steps(speed_clock, timed, expected_days, "speed level %d" % speed)
 	var year = make_engine()
 	for i in 365:
 		year.step()
@@ -259,3 +255,18 @@ func _initialize() -> void:
 		print("BENCH 16 regions %d steps: %d us; calendar: %d us" % [count, Time.get_ticks_usec() - started, calendar_elapsed])
 	print("Clock tests: %d failures" % failures)
 	quit(1 if failures else 0)
+
+
+func _drain_clock_to_steps(clock, engine, expected_days: int, context: String) -> void:
+	for _batch in MAX_CLOCK_CATCH_UP_BATCHES:
+		var current_days: int = engine.get_step_index()
+		if current_days >= expected_days:
+			break
+		var result: Dictionary = clock.advance(0.0)
+		var advanced_days: int = engine.get_step_index() - current_days
+		if not result.get("success", false) or advanced_days <= 0:
+			check(false, "%s catch-up made no progress before day %d" % [context, expected_days])
+			return
+	check(engine.get_step_index() == expected_days,
+		"%s reaches exactly %d days within %d bounded catch-up batches" % [
+			context, expected_days, MAX_CLOCK_CATCH_UP_BATCHES])

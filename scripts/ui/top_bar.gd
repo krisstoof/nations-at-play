@@ -52,6 +52,7 @@ var _event_active := false
 var _event_available := false
 var _event_target: Dictionary = {}
 var _event_region_name := ""
+var _event_status_is_notice := false
 var _event_status_timer := Timer.new()
 
 
@@ -214,8 +215,11 @@ func _update_responsive_layout() -> void:
 	if get_viewport() == null:
 		return
 	var viewport_width: float = get_viewport_rect().size.x
+	var narrow_notice := _event_status_is_notice and viewport_width < EVENT_STATUS_MIN_VIEWPORT_WIDTH
+	_event_status.custom_minimum_size.x = 168.0 if narrow_notice else 220.0
 	_event_status.visible = not _event_status.text.is_empty() \
-		and viewport_width >= EVENT_STATUS_MIN_VIEWPORT_WIDTH
+		and (viewport_width >= EVENT_STATUS_MIN_VIEWPORT_WIDTH or narrow_notice)
+	_event_button.visible = not narrow_notice
 	var collapse_brand_for_event := _event_status.visible and viewport_width < EVENT_BRAND_COLLAPSE_WIDTH
 	_brand_title.visible = viewport_width >= BRAND_LABEL_MIN_WIDTH and not collapse_brand_for_event
 	_country.visible = viewport_width >= COUNTRY_LABEL_MIN_WIDTH
@@ -487,6 +491,7 @@ func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String
 		message: String = "") -> void:
 	_event_active = active
 	if active:
+		_event_status_is_notice = false
 		_event_status_timer.stop()
 		_event_target = target.duplicate(true)
 		_event_region_name = region_name
@@ -499,6 +504,7 @@ func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String
 		return
 	_sync_event_button()
 	if not message.is_empty():
+		_event_status_is_notice = true
 		_event_status.text = message
 		_event_status.tooltip_text = message
 		_event_status.visible = get_viewport_rect().size.x >= EVENT_STATUS_MIN_VIEWPORT_WIDTH
@@ -512,6 +518,7 @@ func set_event_scroll(active: bool, target: Dictionary = {}, region_name: String
 
 func clear_event_status() -> void:
 	_event_status_timer.stop()
+	_event_status_is_notice = false
 	_event_status.text = ""
 	_event_status.tooltip_text = ""
 	_event_status.hide()
@@ -520,6 +527,7 @@ func clear_event_status() -> void:
 
 func _hide_event_status() -> void:
 	if not _event_active and is_instance_valid(_event_status):
+		_event_status_is_notice = false
 		_event_status.hide()
 		_event_status.text = ""
 		_event_status.tooltip_text = ""

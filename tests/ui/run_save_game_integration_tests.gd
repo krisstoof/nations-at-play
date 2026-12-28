@@ -207,6 +207,23 @@ func _run() -> void:
 		and viewport.get_visible_rect().encloses(top._speed_label.get_global_rect())
 	_check(narrow_layout_ok,
 		"narrow TopBar keeps the stop and speed controls visible and moves event details to the tooltip")
+	var completion_message := "2 raporty · 31.01.2025"
+	top.set_event_scroll(false, {}, "", completion_message)
+	runner._refresh_event_target(true)
+	_check(top._event_status.visible and top._event_status.text.contains("2 raporty")
+		and top._event_status.tooltip_text == completion_message and not top._event_button.visible
+		and viewport.get_visible_rect().encloses(top._event_status.get_global_rect())
+		and viewport.get_visible_rect().encloses(top._speed_label.get_global_rect()),
+		"completion notice remains visible at 1280x720 after investment target refresh")
+	var interruption_message := "Przewijanie zatrzymano."
+	top.set_event_scroll(false, {}, "", interruption_message)
+	runner._refresh_event_target(true)
+	_check(top._event_status.visible and top._event_status.text == interruption_message
+		and top._event_status.tooltip_text == interruption_message and not top._event_button.visible
+		and viewport.get_visible_rect().encloses(top._event_status.get_global_rect())
+		and viewport.get_visible_rect().encloses(top._speed_label.get_global_rect()),
+		"interruption notice remains visible at 1280x720 after investment target refresh")
+	top.clear_event_status()
 	top.set_event_scroll(false)
 	runner.synchronize_after_load()
 	await process_frame
