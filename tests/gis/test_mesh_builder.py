@@ -127,6 +127,29 @@ class MeshTests(unittest.TestCase):
         self.assertNotEqual(mesh["regions"][0]["components"][0]["batches"][0]["origin"], [0, 0])
         self.assertLess(stats["max_displacement_m"], 0.05)
 
+    def test_sub_resolution_face_is_removed_within_coverage_budget(self):
+        points = np.array([
+            [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0],
+            [2.0, 0.0], [2.000000000001, 0.0], [2.0, 0.000000000001],
+        ])
+        packed_indices, _batches, _error, _unsafe, _collapsed = mb.pack_batches(
+            points, np.array([[0, 1, 2], [0, 2, 3], [4, 5, 6]], dtype=np.int64))
+        self.assertEqual(packed_indices.size, 6)
+
+    def test_sub_resolution_bridge_can_split_component_within_coverage_budget(self):
+        half_width = 5e-12
+        dumbbell = [
+            (0, 0), (0, 1), (1, 1), (1, 0.5 + half_width),
+            (2, 0.5 + half_width), (2, 1), (3, 1), (3, 0),
+            (2, 0), (2, 0.5 - half_width), (1, 0.5 - half_width),
+            (1, 0), (0, 0),
+        ]
+        data, stats = generate(part(dumbbell))
+        faces = decode(data["regions"][0]["components"][0])
+        union = sh.union_all(sh.polygons(faces))
+        self.assertEqual(union.geom_type, "MultiPolygon")
+        self.assertLess(stats["max_deviation_m2"], 0.1)
+
     def test_failed_mesh_preserves_previous(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "dataset"

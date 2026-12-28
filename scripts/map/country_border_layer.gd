@@ -22,25 +22,39 @@ func build(data: MapData) -> Error:
 				return ERR_INVALID_DATA
 			clip_boundary.append(Vector2(float(point[0]), float(point[1])))
 	var regions: Array[Dictionary] = []
+	var outlines := data.get_polish_outlines()
 	for region_id in data.get_region_ids():
 		var definition = data.get_catalog().get_region(region_id)
+		if not outlines.is_empty() and region_id.begins_with("PL-ADM1-"):
+			continue
 		var geometry: Dictionary = data.get_region_geometry(region_id)
 		if definition == null or not geometry.get("polygons") is Array:
 			return ERR_INVALID_DATA
 		regions.append({"region_id": region_id, "country_id": definition.country_id,
 			"polygons": geometry.polygons})
-	return build_from_regions(regions, clip_boundary)
+	return build_from_regions(regions, clip_boundary, outlines)
 
 
-func build_from_regions(regions: Array[Dictionary], clip_boundary: PackedVector2Array = PackedVector2Array()) -> Error:
+func build_from_regions(regions: Array[Dictionary],
+		clip_boundary: PackedVector2Array = PackedVector2Array(), outlines: Dictionary = {}) -> Error:
 	var border_data := collect_country_border_data(regions, clip_boundary)
 	if border_data.is_empty():
 		return ERR_INVALID_DATA
 	var vertices: PackedVector2Array = border_data.vertices
+	var country_vertices: Dictionary = border_data.country_vertices
+	if not outlines.is_empty():
+		vertices.append_array(outlines.country)
+		country_vertices["PL"] = outlines.country
+		var polish_neighbors := {}
+		for country in outlines.neighbors:
+			polish_neighbors[country] = true
+			if not border_data.neighbors.has(country):
+				border_data.neighbors[country] = {}
+			border_data.neighbors[country]["PL"] = true
+		border_data.neighbors["PL"] = polish_neighbors
 	if vertices.size() < 2 or vertices.size() % 2 != 0:
 		return ERR_INVALID_DATA
 	var selection_meshes := {}
-	var country_vertices: Dictionary = border_data.country_vertices
 	for country_id in country_vertices:
 		var selection_mesh := _create_line_mesh(country_vertices[country_id])
 		if selection_mesh == null:
@@ -184,13 +198,9 @@ static func _add_ring(segments: Dictionary, ring: Array, region_id: String,
 			return false
 		if start == end:
 			continue
-		var start_key := _point_key(start)
-		var end_key := _point_key(end)
-		var ordered := [start_key, end_key] if _point_key_is_before(start_key, end_key) \
-			else [end_key, start_key]
-		if clip_segments.has("%s|%s" % [ordered[0], ordered[1]]):
+		var key := _segment_key(start, end)
+		if clip_segments.has(key):
 			continue
-		var key := "%s|%s" % [ordered[0], ordered[1]]
 		if not segments.has(key):
 			segments[key] = {"start": start, "end": end, "region_ids": {}, "country_ids": {}}
 		var entry: Dictionary = segments[key]
@@ -199,11 +209,12 @@ static func _add_ring(segments: Dictionary, ring: Array, region_id: String,
 	return true
 
 
-static func _segment_key(start: Vector2, end: Vector2) -> String:
-	var first := _point_key(start)
-	var second := _point_key(end)
-	return "%s|%s" % [first, second] if _point_key_is_before(first, second) \
-		else "%s|%s" % [second, first]
+static func _segment_key(start: Vector2, end: Vector2) -> Vector4i:
+	var first := Vector2i(roundi(start.x * 1000.0), roundi(start.y * 1000.0))
+	var second := Vector2i(roundi(end.x * 1000.0), roundi(end.y * 1000.0))
+	if second < first:
+		return Vector4i(second.x, second.y, first.x, first.y)
+	return Vector4i(first.x, first.y, second.x, second.y)
 
 
 static func _valid_point(value: Variant) -> bool:
@@ -211,17 +222,3 @@ static func _valid_point(value: Variant) -> bool:
 		and (value[0] is int or value[0] is float) \
 		and (value[1] is int or value[1] is float) \
 		and is_finite(float(value[0])) and is_finite(float(value[1]))
-
-
-static func _point_key(point: Vector2) -> String:
-	return "%d,%d" % [roundi(point.x * 1000.0), roundi(point.y * 1000.0)]
-
-
-static func _point_key_is_before(left: String, right: String) -> bool:
-	var left_values := left.split(",")
-	var right_values := right.split(",")
-	var left_x := int(left_values[0])
-	var right_x := int(right_values[0])
-	if left_x != right_x:
-		return left_x < right_x
-	return int(left_values[1]) <= int(right_values[1])

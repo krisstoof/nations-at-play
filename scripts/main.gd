@@ -222,8 +222,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		for id in data.get_region_ids():
 			if not id.begins_with("PL-ADM1-"):
 				continue
-			var box: Array = data.get_region_geometry(id).bbox
-			var region_rect := Rect2(Vector2(box[0], box[1]), Vector2(box[2] - box[0], box[3] - box[1]))
+			var region_rect := data.get_region_spatial_bounds(id)
 			poland_bounds = region_rect if not poland_bounds.has_area() else poland_bounds.merge(region_rect)
 		if poland_bounds.has_area():
 			_poland_map_bounds = poland_bounds

@@ -1,0 +1,1018 @@
+{
+	"captures": [
+		{
+			"active_lod": 0,
+			"actual_center_map_units": [
+				3161.80053710938,
+				2686.158203125
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1600x900/poland-zoom3x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 2001.9432106599,
+			"meters_per_pixel": 2001.9432106599,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4954153.0,
+				3251011.0
+			],
+			"requested_zoom": 3.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "poland",
+			"visible_extent_m": [
+				3203109.13705584,
+				1673624.52411168
+			],
+			"visible_extent_map_units": [
+				3203.10913705584,
+				1673.62452411168
+			],
+			"zoom_mode": "zoom3x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3103.44799804688,
+				2411.28100585938
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1600x900/gdansk_bay-zoom24x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 250.242901332487,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4895800.5,
+				3525888.5
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "gdansk_bay",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3132.263671875,
+				2425.93188476563
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1600x900/vistula_spit_canal-zoom24x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 250.242901332487,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4924616.0,
+				3511237.25
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "vistula_spit_canal",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3093.17626953125,
+				2396.8291015625
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1600x900/hel-zoom24x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 250.242901332487,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4885529.0,
+				3540340.0
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "hel",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3110.92822265625,
+				2428.05224609375
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1600x900/vistula_mouth-zoom24x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 250.242901332487,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4903280.5,
+				3509117.0
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "vistula_mouth",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 0,
+			"actual_center_map_units": [
+				3161.80053710938,
+				2686.158203125
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1920x1080/poland-zoom3x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 1668.28600888325,
+			"meters_per_pixel": 2001.9432106599,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4954153.0,
+				3251011.0
+			],
+			"requested_zoom": 3.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "poland",
+			"visible_extent_m": [
+				3203109.13705584,
+				1673624.52411168
+			],
+			"visible_extent_map_units": [
+				3203.10913705584,
+				1673.62452411168
+			],
+			"zoom_mode": "zoom3x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3103.44799804688,
+				2411.28100585938
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1920x1080/gdansk_bay-zoom24x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 208.535751110406,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4895800.5,
+				3525888.5
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "gdansk_bay",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3132.263671875,
+				2425.93188476563
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1920x1080/vistula_spit_canal-zoom24x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 208.535751110406,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4924616.0,
+				3511237.25
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "vistula_spit_canal",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3093.17626953125,
+				2396.8291015625
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1920x1080/hel-zoom24x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 208.535751110406,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4885529.0,
+				3540340.0
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "hel",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3110.92822265625,
+				2428.05224609375
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-151/1920x1080/vistula_mouth-zoom24x.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 208.535751110406,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "before-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4903280.5,
+				3509117.0
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "vistula_mouth",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 0,
+			"actual_center_map_units": [
+				3161.80053710938,
+				2686.158203125
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1600x900/poland-zoom3x.png",
+			"hydrography_segments": 5528,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 2001.9432106599,
+			"meters_per_pixel": 2001.9432106599,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4954153.0,
+				3251011.0
+			],
+			"requested_zoom": 3.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "poland",
+			"visible_extent_m": [
+				3203109.13705584,
+				1673624.52411168
+			],
+			"visible_extent_map_units": [
+				3203.10913705584,
+				1673.62452411168
+			],
+			"zoom_mode": "zoom3x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3103.44799804688,
+				2411.28100585938
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1600x900/gdansk_bay-zoom24x.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 250.242901332487,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4895800.5,
+				3525888.5
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "gdansk_bay",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3132.263671875,
+				2425.93188476563
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1600x900/vistula_spit_canal-zoom24x.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 250.242901332487,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4924616.0,
+				3511237.25
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "vistula_spit_canal",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3093.17626953125,
+				2396.8291015625
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1600x900/hel-zoom24x.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 250.242901332487,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4885529.0,
+				3540340.0
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "hel",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3110.92822265625,
+				2428.05224609375
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1600x900/vistula_mouth-zoom24x.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 250.242901332487,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4903280.5,
+				3509117.0
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "vistula_mouth",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3144.70092773438,
+				2418.248046875
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1600x900/vistula_spit_seam-trial-63m-per-px.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 63.0,
+			"meters_per_pixel": 63.0,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4937053.5,
+				3518921.5
+			],
+			"requested_zoom": 95.3306290790428,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "vistula_spit_seam",
+			"visible_extent_m": [
+				100800.0,
+				52668.0
+			],
+			"visible_extent_map_units": [
+				100.8,
+				52.668
+			],
+			"zoom_mode": "trial-63m-per-px"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3132.26391601563,
+				2425.93188476563
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1600x900/vistula_spit_canal-trial-63m-per-px.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 63.0,
+			"meters_per_pixel": 63.0,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4924616.0,
+				3511237.25
+			],
+			"requested_zoom": 95.3306290790428,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "vistula_spit_canal",
+			"visible_extent_m": [
+				100800.0,
+				52668.0
+			],
+			"visible_extent_map_units": [
+				100.8,
+				52.668
+			],
+			"zoom_mode": "trial-63m-per-px"
+		},
+		{
+			"active_lod": 0,
+			"actual_center_map_units": [
+				3161.80053710938,
+				2686.158203125
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1920x1080/poland-zoom3x.png",
+			"hydrography_segments": 5528,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 1668.28600888325,
+			"meters_per_pixel": 2001.9432106599,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4954153.0,
+				3251011.0
+			],
+			"requested_zoom": 3.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "poland",
+			"visible_extent_m": [
+				3203109.13705584,
+				1673624.52411168
+			],
+			"visible_extent_map_units": [
+				3203.10913705584,
+				1673.62452411168
+			],
+			"zoom_mode": "zoom3x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3103.44799804688,
+				2411.28100585938
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1920x1080/gdansk_bay-zoom24x.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 208.535751110406,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4895800.5,
+				3525888.5
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "gdansk_bay",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3132.263671875,
+				2425.93188476563
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1920x1080/vistula_spit_canal-zoom24x.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 208.535751110406,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4924616.0,
+				3511237.25
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "vistula_spit_canal",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3093.17626953125,
+				2396.8291015625
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1920x1080/hel-zoom24x.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 208.535751110406,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4885529.0,
+				3540340.0
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "hel",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3110.92822265625,
+				2428.05224609375
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1920x1080/vistula_mouth-zoom24x.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 208.535751110406,
+			"meters_per_pixel": 250.242901332487,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4903280.5,
+				3509117.0
+			],
+			"requested_zoom": 24.0,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "vistula_mouth",
+			"visible_extent_m": [
+				400388.64213198,
+				209203.065513959
+			],
+			"visible_extent_map_units": [
+				400.38864213198,
+				209.203065513959
+			],
+			"zoom_mode": "zoom24x"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3144.70092773438,
+				2418.248046875
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1920x1080/vistula_spit_seam-trial-63m-per-px.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 52.5,
+			"meters_per_pixel": 63.0,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4937053.5,
+				3518921.5
+			],
+			"requested_zoom": 95.3306290790428,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "vistula_spit_seam",
+			"visible_extent_m": [
+				100800.0,
+				52668.0
+			],
+			"visible_extent_map_units": [
+				100.8,
+				52.668
+			],
+			"zoom_mode": "trial-63m-per-px"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3132.26391601563,
+				2425.93188476563
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/after-151/1920x1080/vistula_spit_canal-trial-63m-per-px.png",
+			"hydrography_segments": 40208,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 52.5,
+			"meters_per_pixel": 63.0,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "after-151",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4924616.0,
+				3511237.25
+			],
+			"requested_zoom": 95.3306290790428,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "vistula_spit_canal",
+			"visible_extent_m": [
+				100800.0,
+				52668.0
+			],
+			"visible_extent_map_units": [
+				100.8,
+				52.668
+			],
+			"zoom_mode": "trial-63m-per-px"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3144.70092773438,
+				2418.248046875
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-seam-fix/1600x900/vistula_spit_seam-trial-63m-per-px.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 63.0,
+			"meters_per_pixel": 63.0,
+			"output_pixels_per_camera_pixel": 1.0,
+			"package": "before-seam-fix",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4937053.5,
+				3518921.5
+			],
+			"requested_zoom": 95.3306290790428,
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "vistula_spit_seam",
+			"visible_extent_m": [
+				100800.0,
+				52668.0
+			],
+			"visible_extent_map_units": [
+				100.8,
+				52.668
+			],
+			"zoom_mode": "trial-63m-per-px"
+		},
+		{
+			"active_lod": 2,
+			"actual_center_map_units": [
+				3144.70092773438,
+				2418.248046875
+			],
+			"camera_base_scale_px_per_map_unit": 0.166504889628441,
+			"camera_viewport_px": [
+				1600,
+				836
+			],
+			"capture": "artifacts/pr-151-coastal-evidence/before-seam-fix/1920x1080/vistula_spit_seam-trial-63m-per-px.png",
+			"hydrography_segments": 0,
+			"meters_per_map_unit": 1000.0,
+			"meters_per_output_pixel": 52.5,
+			"meters_per_pixel": 63.0,
+			"output_pixels_per_camera_pixel": 1.2,
+			"package": "before-seam-fix",
+			"production_max_zoom": 24.0,
+			"projected_center_epsg3035_m": [
+				4937053.5,
+				3518921.5
+			],
+			"requested_zoom": 95.3306290790428,
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "vistula_spit_seam",
+			"visible_extent_m": [
+				100800.0,
+				52668.0
+			],
+			"visible_extent_map_units": [
+				100.8,
+				52.668
+			],
+			"zoom_mode": "trial-63m-per-px"
+		}
+	]
+}

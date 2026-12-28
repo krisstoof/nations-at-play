@@ -33,10 +33,40 @@ func _verify() -> void:
 		_fail("composite dataset is missing from PCK")
 		return
 	for product in ["map_context_meshes.json", "source/natural-earth-context/manifest.json",
-			"adm2_region_catalog.json", "adm2_borders_lod1.json", "adm2_borders_lod2.json"]:
+			"adm2_region_catalog.json", "adm2_borders_lod1.json", "adm2_borders_lod2.json",
+			"composite_map_metadata.json", "source/bdot10k/manifest.json"]:
 		if not FileAccess.file_exists(directory.path_join(product)):
 			_fail("required map product is missing from PCK: " + product)
 			return
+	var bdot_file := FileAccess.open(directory.path_join("source/bdot10k/manifest.json"), FileAccess.READ)
+	var bdot_manifest: Variant = JSON.parse_string(bdot_file.get_as_text()) if bdot_file != null else null
+	if not bdot_manifest is Dictionary \
+			or bdot_manifest.get("dataset_id") != "bdot10k-ot-ptwp-a" \
+			or bdot_manifest.get("source_release") != "2026-12-23" \
+			or bdot_manifest.get("license") != "Free use for any purpose" \
+			or not str(bdot_manifest.get("attribution", "")).contains("BDOT10k"):
+		_fail("BDOT10k source, release, attribution or reuse terms are missing from PCK")
+		return
+	var composite_file := FileAccess.open(directory.path_join("composite_map_metadata.json"), FileAccess.READ)
+	var composite_metadata: Variant = JSON.parse_string(composite_file.get_as_text()) \
+		if composite_file != null else null
+	if not composite_metadata is Dictionary:
+		_fail("composite provenance metadata is missing or invalid in PCK")
+		return
+	var mask: Dictionary = composite_metadata.get("surface_water_mask", {})
+	var bdot_layer_found := false
+	for layer_value in composite_metadata.get("layers", []):
+		if not layer_value is Dictionary or layer_value.get("dataset_id") != "bdot10k-ot-ptwp-a":
+			continue
+		bdot_layer_found = layer_value.get("license") == bdot_manifest.get("license") \
+			and layer_value.get("manifest_path") == "source/bdot10k/manifest.json" \
+			and layer_value.get("source_release") == bdot_manifest.get("source_release")
+		break
+	if mask.get("dataset_id") != "bdot10k-ot-ptwp-a" \
+			or mask.get("source_archive_sha256") != bdot_manifest.get("sha256") \
+			or not bdot_layer_found:
+		_fail("BDOT10k mask provenance does not match the packaged source manifest")
+		return
 	var data := MapData.new()
 	if data.load_from_directory(directory, "") != OK:
 		_fail("dataset failed to load: " + data.get_last_error())
@@ -46,6 +76,9 @@ func _verify() -> void:
 		return
 	if data.get_region_ids().size() != 66:
 		_fail("expected 66 rendered regions")
+		return
+	if data.get_polish_outlines().is_empty():
+		_fail("Polish political and hydrography outlines are unavailable in PCK")
 		return
 	if not data.has_adm2() or data.get_adm2_lod_vertices(1).size() < 2 \
 			or data.get_adm2_lod_vertices(2).size() < 2:
@@ -84,7 +117,7 @@ func _verify() -> void:
 	if selection.get_selected_region_id() != "ADM0-DE":
 		_fail("Germany could not be selected")
 		return
-	print("PCK VERIFY: PASS EPSG:3035 | context visible | ADM2 LOD1+2 available | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible")
+	print("PCK VERIFY: PASS EPSG:3035 | context visible | ADM2 LOD1+2 available | BDOT10k source and license verified | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible")
 	main.queue_free()
 	quit(0)
 

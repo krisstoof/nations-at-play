@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "dataset_id": "bdot10k-ot-ptwp-a",
+  "source": "Główny Urząd Geodezji i Kartografii (GUGiK)",
+  "source_release": "2026-12-23",
+  "boundary_reference_date": null,
+  "geometry_snapshot_date": null,
+  "boundary_date_note": "Release date is the official GeoParquet file Last-Modified date; the source does not publish an exact geometry snapshot date.",
+  "download_url": "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GeoParquet/OT_PTWP_A.parquet",
+  "sha256": "0b9150db9a1832b1aa68fce2a44426dfb9e0b3612298f8ad484f8831578da142",
+  "source_format": "GeoParquet 1.0, WKB geometry",
+  "source_layer": "OT_PTWP_A",
+  "source_crs": "EPSG:2180",
+  "coastal_subset": {
+    "path": "data/sources/bdot10k/OT_PTWP_A-coastal-2026-12-23.parquet",
+    "sha256": "2cfc02206df65538b0021df65d0d4f528eebbb8a27afbd74f047856962c4df0a",
+    "feature_count": 58022,
+    "filter_extent_lon_lat": [17.5, 53.8, 20.5, 55.2],
+    "teryt_prefixes": ["22", "28"],
+    "geometry_policy": "Original source WKB geometries and EPSG:2180 coordinates retained; features outside the buffered coastal extent or the two administrative regions are omitted.",
+    "compression": "zstd"
+  },
+  "coastal_extent_lon_lat": [18.0, 54.0, 20.2, 55.0],
+  "administrative_regions": ["PL-ADM1-22", "PL-ADM1-28"],
+  "license": "Free use for any purpose",
+  "license_url": "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/",
+  "redistribution_scope": "GUGiK states BDOT10k data may be used for any purpose; this project retains attribution and the pinned source file hash.",
+  "attribution": "BDOT10k, Główny Urząd Geodezji i Kartografii"
+}

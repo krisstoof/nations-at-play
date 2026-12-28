@@ -10,6 +10,12 @@ Zasięg województw różni się od zasięgu kraju już w źródle. Pełne pokry
 
 [Warunki GUGiK](https://www.gov.pl/web/gugik/ponowne-wykorzystanie-informacji-sektora-publicznego) wymagają wskazania urzędu, czasu wytworzenia i pozyskania oraz informacji o przetworzeniu. Przy publikowaniu opracowań należy podać źródło zgodnie z [art. 40c ust. 3 Prawa geodezyjnego i kartograficznego](https://eli.gov.pl/api/acts/DU/2026/1389/text.pdf). Gdy ma to zastosowanie, należy również wskazać znanego twórcę.
 
+## Wody przy polskim wybrzeżu
+
+Źródło: **BDOT10k, Główny Urząd Geodezji i Kartografii (GUGiK)**, warstwa `OT_PTWP_A` w [GeoParquet](https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GeoParquet/OT_PTWP_A.parquet). Rejestr wskazuje wydanie pliku z 23.12.2026 na podstawie jego daty `Last-Modified`; źródło nie podaje dokładnej daty migawki geometrii. Używamy wyciągu z okna 18.0–20.2°E, 54.0–55.0°N. Zachowuje on WKB i EPSG:2180; manifest zapisuje pełny SHA-256 źródła, skrót wyciągu, warunki ponownego użycia i atrybucję.
+
+Projekt odejmuje od rysowanych powierzchni województw poligony wód BDOT10k o powierzchni co najmniej 1 ha, upraszcza ich krawędzie o 1 m z zachowaniem topologii i wyklucza je spod lądu kontekstowego. Geometria źródłowa PRG, powierzchnia administracyjna, identyfikatory i wybór regionów pozostają zachowane. GUGiK opisuje BDOT10k jako dane do dowolnego wykorzystania; zapisujemy atrybucję **„BDOT10k, Główny Urząd Geodezji i Kartografii”** i wskazujemy przetworzenie przez Nations at Play. Manifest wydania i weryfikowane skróty są w [`data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json`](data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json); kopia manifestu źródła znajduje się także w pakiecie gry pod `source/bdot10k/manifest.json`.
+
 ## Geografia Europy i lądy kontekstu
 
 Źródło danych: **Natural Earth**, [wydanie 5.1.1](https://www.naturalearthdata.com/), archiwum `ne_10m_admin_0_countries.zip`. Projekt wykorzystuje geometrię państw Europy oraz uproszczone lądy w otoczeniu Europy. Warstwa kontekstu jest różnicą lądów Natural Earth i aktywnej geometrii Europy; nie zawiera regionów ani danych symulacji. Geometrie są rzutowane z EPSG:4326 do EPSG:3035, a kontekst upraszczamy z tolerancją 12 km. Gra korzysta wyłącznie z wygenerowanych danych lokalnych; nie pobiera mapy w czasie działania. Dane Natural Earth są w domenie publicznej, a projekt zachowuje dobrowolną atrybucję: *Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.* [Warunki Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/).
