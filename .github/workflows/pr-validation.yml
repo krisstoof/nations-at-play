@@ -63,8 +63,10 @@ jobs:
           from pathlib import Path
           prg = json.loads(Path('data/manifests/prg-pl-2025.json').read_text(encoding='utf-8'))
           natural_earth = json.loads(Path('data/manifests/natural-earth-context-5.1.1.json').read_text(encoding='utf-8'))
+          bdot10k = json.loads(Path('data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json').read_text(encoding='utf-8'))
           print(f"prg_sha={prg['sha256']}")
           print(f"natural_earth_sha={natural_earth['sha256']}")
+          print(f"bdot10k_sha={bdot10k['sha256']}")
           PY
       # Main run 50300133337 cached the same archives before the metadata edits.
       # Importers verify the restored bytes against the current SHA-256 pins.
@@ -88,6 +90,12 @@ jobs:
           restore-keys: |
             ne-v1-${{ hashFiles('data/manifests/natural-earth-europe-5.1.1.json', 'tools/gis/export_europe_capitals.py') }}
             ne-v1-2c79b158ca5a570b3da490ee4566cc90540586e77edcba8ca66125bd9d3dbc40
+      - name: Cache BDOT10k water source
+        if: steps.scope.outputs.docs != 'true'
+        uses: actions/cache@v5
+        with:
+          path: data/raw/bdot10k/OT_PTWP_A.parquet
+          key: bdot10k-v1-${{ steps.source.outputs.bdot10k_sha }}
       - name: Build verified Poland and Europe game map
         if: steps.scope.outputs.docs != 'true'
         run: |
@@ -104,6 +112,7 @@ jobs:
           fi
           python tools/gis/export_europe_capitals.py "$places" --output "$RUNNER_TEMP/national_capitals.json"
           cmp "$RUNNER_TEMP/national_capitals.json" data/europe/national_capitals.json
+          python tools/gis/import_bdot10k_water.py --download
           python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
           echo "EUROPE_ARCHIVE=$GITHUB_WORKSPACE/data/raw/ne_10m_admin_0_countries.zip" >> "$GITHUB_ENV"
       - name: Cache Godot archives
