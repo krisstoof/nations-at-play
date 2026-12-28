@@ -525,10 +525,12 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
 
     output_regions = []
     mesh_regions = []
+    component_cleanup = {"omitted_component_count": 0, "omitted_area_m2": 0.0}
     for row in prg_map["regions"]:
         key = row["region_id"]
         geometry = local(display_prg_geometries[key])
-        output_regions.append(_geometry_row(key, geometry, prg_geometries[key].area))
+        output_regions.append(_geometry_row(
+            key, geometry, prg_geometries[key].area, component_cleanup=component_cleanup))
     countries = [dict(row, name=country_names_pl.get(row["id"], row["name"]))
                  for row in prg_catalog["countries"]]
     country_defs = {row["id"] for row in countries}
@@ -540,7 +542,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                               "source_code": source_row["iso_alpha3"]})
             country_defs.add(country_id)
         region_id = f"ADM0-{country_id}"
-        output_regions.append(_geometry_row(region_id, local(geometry)))
+        output_regions.append(_geometry_row(
+            region_id, local(geometry), component_cleanup=component_cleanup))
     catalog_regions = [row for row in prg_catalog["regions"]]
     for country_id in sorted(country_geometries):
         source_row = by_id[country_id]
@@ -673,6 +676,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         shutil.copy2(ROOT / "data/manifests/prg-pl-2025.json", prg_manifest_output)
         write(stage / "composite_map_metadata.json", {
             "schema_version": 1, "target_crs": TARGET_CRS, "meters_per_map_unit": SCALE,
+            "subresolution_mesh_components": component_cleanup,
             "prg_dataset_id": metadata["dataset_id"], "prg_source_crs": metadata["source_crs"],
             "natural_earth_dataset_id": EUROPE_DATASET,
             "natural_earth_source_crs": europe_meta["source_crs"],
@@ -741,7 +745,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             "countries": len(countries), "projected_crs": TARGET_CRS, "bounds": metadata["map_bounds"]}
 
 
-def _geometry_row(region_id: str, geometry, administrative_area_m2: float | None = None) -> dict:
+def _geometry_row(region_id: str, geometry, administrative_area_m2: float | None = None,
+                  component_cleanup: dict | None = None) -> dict:
     if not geometry.is_valid:
         original_area = geometry.area
         repaired = sh.make_valid(geometry)
@@ -758,6 +763,16 @@ def _geometry_row(region_id: str, geometry, administrative_area_m2: float | None
         require(abs(geometry.area - original_area) * SCALE * SCALE <= 1.0,
                 f"Topology repair changed more than 1 m² in {region_id}")
     require(geometry.is_valid and not geometry.is_empty, f"Invalid composite geometry {region_id}")
+    parts = [part for part in sh.get_parts(geometry)
+             if part.geom_type == "Polygon" and not part.is_empty and part.area > 0]
+    renderable_parts = [part for part in parts if part.area > mesh_builder.AREA_EPS]
+    omitted_parts = [part for part in parts if part.area <= mesh_builder.AREA_EPS]
+    require(renderable_parts,
+            f"Composite geometry {region_id} has no component above the mesh area budget")
+    if component_cleanup is not None:
+        component_cleanup["omitted_component_count"] += len(omitted_parts)
+        component_cleanup["omitted_area_m2"] += math.fsum(part.area for part in omitted_parts) * SCALE * SCALE
+    geometry = renderable_parts[0] if len(renderable_parts) == 1 else sh.MultiPolygon(renderable_parts)
     # Game coordinates have Y increasing south; clockwise exterior rings in
     # this map space keep the loader's RFC 7946 winding validation consistent.
     geometry = sh.orient_polygons(geometry, exterior_cw=True)

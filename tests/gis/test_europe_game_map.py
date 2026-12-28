@@ -7,7 +7,7 @@ from pathlib import Path
 import shapely as sh
 from pyproj import Transformer
 from shapely.geometry import Polygon, MultiPolygon, Point
-from tools.gis.build_europe_game_map import load_country_names
+from tools.gis.build_europe_game_map import _geometry_row, load_country_names
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,6 +40,20 @@ def context_mesh_geometry(product):
 
 
 class CompositeEuropeMapTests(unittest.TestCase):
+    def test_subresolution_components_are_removed_within_the_mesh_area_budget(self):
+        large = Polygon([(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)])
+        tiny = Polygon([(2, 0), (2, 0.0001), (2.0001, 0.0001), (2.0001, 0), (2, 0)])
+        cleanup = {"omitted_component_count": 0, "omitted_area_m2": 0.0}
+
+        row = _geometry_row("test-region", MultiPolygon([large, tiny]),
+                            administrative_area_m2=12_345, component_cleanup=cleanup)
+
+        self.assertEqual(len(row["polygons"]), 1)
+        self.assertEqual(row["source_geometry_type"], "Polygon")
+        self.assertEqual(row["projected_area_m2"], 12_345)
+        self.assertEqual(cleanup["omitted_component_count"], 1)
+        self.assertAlmostEqual(cleanup["omitted_area_m2"], 0.01)
+
     def test_polish_country_name_catalog_uses_stable_ids_and_keeps_native_names(self):
         names = load_country_names()
         expected = {"PL": "Polska", "DE": "Niemcy", "CZ": "Czechy",
