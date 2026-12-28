@@ -60,11 +60,11 @@ func _run() -> void:
 	var top_bar := TopBar.new()
 	root.add_child(top_bar)
 	await _settle()
-	_check(top_bar._political_assessment_button.visible
-		and top_bar._political_assessment_button.text == "Polityka",
+	_check(top_bar.get_navigation_item_button(102).visible
+		and top_bar.get_navigation_item_button(102).text == "Ocena polityki",
 		"political assessment is reachable from the first-session HUD")
 	top_bar.set_political_assessment(engine.get_internal_politics_state())
-	_check(top_bar._political_assessment_button.tooltip_text.contains("Ocena rządu"),
+	_check(top_bar.get_navigation_item_button(102).tooltip_text.contains("Ocena rządu"),
 		"HUD entry shows the live approval summary")
 	var panel := PoliticalAssessmentPanel.new()
 	root.add_child(panel)

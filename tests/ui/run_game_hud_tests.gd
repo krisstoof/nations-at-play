@@ -130,7 +130,9 @@ func _run() -> void:
 		"managed-region selection opens the contextual bottom panel automatically")
 	_check(top.is_visible_in_tree() and scale_overlay.is_visible_in_tree(),
 		"top bar and zoom ruler are visible over the selected map")
-	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().is_empty(),
+	_check(top._navigation_menu_button.visible
+		and top.get_navigation_item_button(301) != null
+		and main._event_journal_panel.get_reports().is_empty(),
 		"event journal remains available in a campaign with no completed projects")
 	_check(scale_overlay._ruler._meters_per_pixel > 0.0 and not scale_overlay._zoom.visible
 		and not scale_overlay._credits.visible and is_equal_approx(scale_overlay.modulate.a, 0.5),
@@ -143,9 +145,12 @@ func _run() -> void:
 		main.queue_free()
 		quit(0 if _errors == 0 else 1)
 		return
-	top._event_journal_button.pressed.emit()
+	top._toggle_navigation_menu()
 	await _settle()
-	_check(main._event_journal_panel.visible and main._event_journal_panel._empty_message.visible,
+	top._on_navigation_menu_item_pressed(301)
+	await _settle()
+	_check(not top.navigation_menu_is_open()
+		and main._event_journal_panel.visible and main._event_journal_panel._empty_message.visible,
 		"empty journal opens and explains where future events will appear")
 	_check(_effective_canvas_z(main._event_journal_panel) > _effective_canvas_z(outline),
 		"event journal renders above the selected-region outline")
@@ -469,7 +474,7 @@ func _run() -> void:
 			])
 	top._finance_panel.hide()
 	_check(main._investment_notice.visible, "completion notification")
-	_check(top._event_journal_button.visible and main._event_journal_panel.get_reports().size() == 1,
+	_check(top.get_navigation_item_button(301).visible and main._event_journal_panel.get_reports().size() == 1,
 		"completed investment has persistent report access after notification")
 	_check(main._event_journal_panel._list.get_item_count() == 1
 		and main._event_journal_panel._list.get_item_text(0).contains("Mała · Transport · +2 pkt infrastruktury"),
@@ -514,13 +519,13 @@ func _run() -> void:
 	old_campaign.erase("investment_completion_reports")
 	_check(main.simulation_engine.restore_save_state(old_campaign) == OK, "restore old save without reports")
 	main._restore_view_state({})
-	_check(main._event_journal_panel.get_reports().is_empty() and top._event_journal_button.visible
+	_check(main._event_journal_panel.get_reports().is_empty() and top.get_navigation_item_button(301).visible
 		and not main._event_journal_panel.visible
 		and main._event_journal_panel._details.text.contains("Brak raportu"),
 		"loading old campaign clears report UI")
 	_check(main.simulation_engine.restore_save_state(completed_campaign) == OK, "restore campaign with report")
 	main._restore_view_state({})
-	_check(main._event_journal_panel.get_reports().size() == 1 and top._event_journal_button.visible,
+	_check(main._event_journal_panel.get_reports().size() == 1 and top.get_navigation_item_button(301).visible,
 		"loading completed campaign replaces report history")
 	_check(main.simulation_engine.restore_save_state(before_completion) == OK, "switch back to active campaign")
 	main._restore_view_state({})
@@ -681,10 +686,10 @@ func _run() -> void:
 		and str(parallel_report_panel._investment_button.get_meta("preferred_type_id", "")).is_empty(),
 		"negative migration opens a neutral choice without assigning a cause")
 	parallel_report_panel.free()
-	top._event_journal_button.pressed.emit()
+	top.get_navigation_item_button(301).pressed.emit()
 	await _settle()
 	_check(main._event_journal_panel.visible and main._event_journal_panel._title.text.contains("Ukończono inwestycję"),
-		"persistent button reopens report after notification")
+		"Dziennik menu action reopens the report after notification")
 	main._event_journal_panel._show_region_button.pressed.emit()
 	_check(main.selection_controller.get_selected_region_id() == region_id,
 		"report can navigate to the correct selected region")
@@ -716,13 +721,13 @@ func _run() -> void:
 		main.camera.pan_by(Vector2(200000, 200000))
 		outside = not main.camera.get_visible_map_rect().intersects(selected_bounds)
 	_check(outside, "selected region moved completely outside camera")
-	top._event_journal_button.pressed.emit()
+	top.get_navigation_item_button(301).pressed.emit()
 	main._event_journal_panel._show_region_button.pressed.emit()
 	await _settle()
 	_check(main.camera.get_visible_map_rect().intersects(selected_bounds), "show region reveals already selected region")
 	_check(main.camera.map_to_screen(selected_bounds.get_center()).distance_to(main.camera.camera_state.fit_rect.get_center()) < 2.0,
 		"show region centers selected region within available camera area")
-	top._event_journal_button.pressed.emit()
+	top.get_navigation_item_button(301).pressed.emit()
 	main._input(escape)
 	_check(not main._event_journal_panel.visible and main.region_info_controller.is_open()
 		and main.selection_controller.get_selected_region_id() == region_id, "Escape closes report while retaining region panel and selection")
@@ -736,7 +741,7 @@ func _run() -> void:
 	for resolution: Vector2i in [Vector2i(1280, 720), Vector2i(1366, 768), Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		viewport.size = resolution
 		main._queue_investment_notice_layout()
-		top._event_journal_button.pressed.emit()
+		top.get_navigation_item_button(301).pressed.emit()
 		await _settle()
 		if resolution in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080)]:
 			await _capture_event_journal(viewport, "journal-%dx%d.png" % [resolution.x, resolution.y])
@@ -754,11 +759,12 @@ func _run() -> void:
 			var notice_path := "res://artifacts/pr-81-event-journal/notifications-%dx%d.png" % [resolution.x, resolution.y]
 			_check(viewport.get_texture().get_image().save_png(notice_path) == OK, "%s notices screenshot" % resolution)
 			main._event_journal_panel.show()
-		var report_rect: Rect2 = top._event_journal_button.get_global_rect()
-		_check(top.get_global_rect().encloses(report_rect), "reports button inside top bar %s" % resolution)
+		var navigation_rect: Rect2 = top._navigation_menu_button.get_global_rect()
+		_check(top.get_global_rect().encloses(navigation_rect), "navigation button inside top bar %s" % resolution)
 		for control in [top._game_menu, top._finance_button, top._date, top._pause,
 			top._step, top._slower, top._speed_label, top._faster]:
-			_check(not report_rect.intersects(control.get_global_rect()), "reports button does not overlap %s at %s" % [control.name, resolution])
+			_check(not navigation_rect.intersects(control.get_global_rect()),
+				"navigation button does not overlap %s at %s" % [control.name, resolution])
 			if not viewport.get_visible_rect().encloses(control.get_global_rect()):
 				print("OUT OF BOUNDS %s %s" % [control.name, str(control.get_global_rect())])
 			_check(viewport.get_visible_rect().encloses(control.get_global_rect()), "top bar control accessible at %s" % resolution)

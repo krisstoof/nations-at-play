@@ -515,7 +515,10 @@ func _run() -> void:
 		_check(extra_saves_written,
 			"isolated catalog has enough valid rows to scroll beneath the open region table")
 		var region_panel = main._region_comparison_panel
-		var region_button: Button = main.get_node("TopBar")._region_comparison_button
+		var top_bar: Control = main.get_node("TopBar")
+		_push_embedder_click(root, top_bar._navigation_menu_button.get_global_rect().get_center())
+		await _settle(3)
+		var region_button: Button = top_bar.get_navigation_item_button(201)
 		_push_embedder_click(root, region_button.get_global_rect().get_center())
 		await _settle(3)
 		_check(region_panel.visible,

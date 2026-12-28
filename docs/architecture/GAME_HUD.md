@@ -2,9 +2,13 @@
 
 Scena `main.tscn` składa mapę z kontrolkami `TopBar`, `MapModeSelector`, `RegionInfoPanel`, `MapScaleOverlay` i `StatusOverlay`. `themes/nations_at_play.tres` definiuje granatowe powierzchnie, złoty stan aktywny, przyciski z obrysem fokusu oraz warianty etykiet. Domyślna czcionka Godota obsługuje polskie znaki i działa offline. Nazwa gry ma 21 px, nazwa regionu 28 px, główny odczyt 24 px, podstawowy tekst 15 px, nagłówki sekcji i informacje pomocnicze 13 px. Ikony SVG w `assets/ui` należą do projektu.
 
-Górny pasek pobiera nazwę państwa z katalogu i datę z silnika symulacji. Data scenariusza jest niezależna od dat odniesienia danych. `SimulationRunner` włącza kontrolki po inicjalizacji i przekazuje intencje do [zegara](SIMULATION_CLOCK.md). Pasek zachowuje budżet państwa, Dziennik, Inwestycje, Menu, datę, ręczny krok i przewijanie do wydarzenia. Panel terytorium nadal korzysta z kontrolera selekcji i modelu prezentacji.
+Górny pasek pobiera nazwę państwa z katalogu i datę z silnika symulacji. Data scenariusza jest niezależna od dat odniesienia danych. `SimulationRunner` włącza kontrolki po inicjalizacji i przekazuje intencje do [zegara](SIMULATION_CLOCK.md). Pasek zachowuje budżet państwa, datę, ręczny krok, przewijanie do wydarzenia, przycisk Panele po lewej i Menu gry po prawej. Pozostałe panele otwiera menu Panele. Panel terytorium nadal korzysta z kontrolera selekcji i modelu prezentacji.
 
-## Układ HUD po #117
+## Nawigacja HUD po #182
+
+Przycisk **Panele** w lewej grupie górnego paska prowadzi do istniejących paneli państwa, regionów i raportów. Menu jest zakotwiczone bezpośrednio pod przyciskiem, zachowuje kompaktową szerokość, równe marginesy oraz wspólną szerokość nagłówków i wierszy. Zamyka się po wyborze, kliknięciu poza nim lub Escape. Kliknięcie poza menu jest obsłużone w `Main._input`, zanim zdarzenie może trafić do mapy. Licznik aktywnych inwestycji pozostaje widoczny przy przycisku i w menu. Dostępne zakończenia inwestycji oznaczają wiersz dziennika liczbą, a podpowiedź podaje datę. **Menu gry** pozostaje po prawej stronie. Porównanie sześciu rozmiarów i skal jest w [raporcie #182](../testing/HUD_NAVIGATION_182.md).
+
+## Układ HUD po #117, przed #182
 
 ```text
 ┌ tytuł · państwo · Menu · Dziennik · Inwestycje(n) ─── data · || · +1 dzień · − +2 + · wydarzenie · finanse ┐
@@ -31,7 +35,7 @@ Widoki testowe z 16 pozycjami: [1600×900](../../artifacts/pr-119-active-investm
 
 Potwierdzenie anulowania pokazuje koszt poniesiony, postęp, zwrot i koszt netto. Widoki okna: [1600×900](../../artifacts/pr-121-investment-cancellation/confirmation-1600x900.png) i [1920×1080](../../artifacts/pr-121-investment-cancellation/confirmation-1920x1080.png). Dane pochodzą z syntetycznego scenariusza testowego.
 
-Przycisk **Dziennik** w górnym pasku i klawisz J otwierają historię ukończonych i anulowanych inwestycji. Szczegóły listy, jej filtrów i zachowania fokusu opisuje [architektura dziennika](EVENT_JOURNAL.md). Escape zamyka najpierw aktualnie otwarte raporty lub listę inwestycji, a potem dziennik przed powrotem do menu gry. Skrót J jest pomijany, gdy fokus ma `LineEdit` lub `TextEdit`.
+Pozycja **Dziennik i raporty** w menu Panele oraz klawisz J otwierają historię ukończonych i anulowanych inwestycji. Szczegóły listy, jej filtrów i zachowania fokusu opisuje [architektura dziennika](EVENT_JOURNAL.md). Escape zamyka najpierw aktualnie otwarte raporty lub listę inwestycji, a potem dziennik przed powrotem do menu gry. Skrót J jest pomijany, gdy fokus ma `LineEdit` lub `TextEdit`.
 
 Menu gry otwierane przyciskiem „Menu” zawiera wznowienie oraz cztery sloty zapisu/odczytu. F5 zapisuje kampanię do szybkiego slotu, F9 otwiera potwierdzenie odczytu, a Escape zamyka kolejno potwierdzenie, okno zapisu, raport miesięczny, panel inwestycji, dziennik, finanse i szczegóły regionu, po czym otwiera menu. Przy otwartym menu zegar, klawisze sterowania czasem, przyciski TopBar i interakcje mapy są zablokowane. Escape przywraca wcześniejszy stan zegara tylko wtedy, gdy aplikacja nie utraciła fokusu; po wczytaniu gra pozostaje w pauzie. Gdy plik główny jest uszkodzony, UI pokazuje metadane backupu i prosi o potwierdzenie odzyskiwania. Zapisy i odświeżanie UI opisuje [architektura zapisów](SAVE_GAME.md).
 

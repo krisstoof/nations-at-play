@@ -247,7 +247,7 @@ func _run() -> void:
 		and main._pending_investment_reports.is_empty() and main._investment_report_batch_queued,
 		"loading the earlier save clears stale reports but preserves the outstanding callback flag")
 	_check(main._event_journal_panel.get_reports().is_empty()
-		and top._event_journal_button.visible and not main._event_journal_panel.visible
+		and top.get_navigation_item_button(301).visible and not main._event_journal_panel.visible
 		and changes._effects.is_empty() and changes._outlines.is_empty()
 		and not changes._effects.has(abandoned_report_id),
 		"loading before the deferred callback leaves no stale report UI or markers")
@@ -256,7 +256,7 @@ func _run() -> void:
 		and main._report_batch_count == report_batches_before_race
 		and main.simulation_engine.get_investment_completion_reports().is_empty()
 		and main._event_journal_panel.get_reports().is_empty()
-		and top._event_journal_button.visible
+		and top.get_navigation_item_button(301).visible
 		and changes._effects.is_empty() and changes._outlines.is_empty()
 		and not changes._effects.has(abandoned_report_id)
 		and get_nodes_in_group("investment_completion_notifications").is_empty(),
@@ -276,7 +276,7 @@ func _run() -> void:
 	_check(main._report_batch_count == report_batches_before_new_project + 1
 		and main.simulation_engine.get_investment_completion_reports().size() == 1
 		and main._event_journal_panel.get_reports().size() == 1
-		and top._event_journal_button.visible
+		and top.get_navigation_item_button(301).visible
 		and changes._effects.size() == 1 and changes._outlines.size() == 1
 		and get_nodes_in_group("investment_completion_notifications").size() == 1,
 		"the next investment produces exactly one report batch, marker and notice")
@@ -310,7 +310,7 @@ func _run() -> void:
 		"loading a different report history discards the pending completion")
 	_check(main._event_journal_panel.get_reports().size() == 1
 		and main._event_journal_panel.get_reports()[0].report_id == report_id
-		and top._event_journal_button.visible and not main._event_journal_panel.visible,
+		and top.get_navigation_item_button(301).visible and not main._event_journal_panel.visible,
 		"the HUD immediately reflects only the report history from the loaded save")
 	await process_frame
 	_check(not main._investment_report_batch_queued and main._pending_investment_reports.is_empty()
@@ -332,7 +332,7 @@ func _run() -> void:
 	panel.open_menu()
 	panel._slot_rows["slot_02"].load.pressed.emit()
 	panel._confirm.get_ok_button().pressed.emit()
-	_check(main._event_journal_panel.get_reports().is_empty() and main.get_node("TopBar")._event_journal_button.visible
+	_check(main._event_journal_panel.get_reports().is_empty() and main.get_node("TopBar").get_navigation_item_button(301).visible
 		and not main._event_journal_panel.visible
 		and main._event_journal_panel._selected_report_id.is_empty()
 		and main._event_journal_panel._search.text.is_empty()
@@ -345,7 +345,7 @@ func _run() -> void:
 	panel.open_menu()
 	panel._slot_rows["slot_03"].load.pressed.emit()
 	panel._confirm.get_ok_button().pressed.emit()
-	_check(main._event_journal_panel.get_reports().size() == 1 and main.get_node("TopBar")._event_journal_button.visible,
+	_check(main._event_journal_panel.get_reports().size() == 1 and main.get_node("TopBar").get_navigation_item_button(301).visible,
 		"actual load restores completed reports")
 	_check(changes._effects.is_empty(), "loading report history does not replay its map effect")
 	panel.open_menu()
@@ -372,7 +372,7 @@ func _run() -> void:
 	main.selection_controller.get_selection_state().select(region_id)
 	selector._animations.toggled.emit(false)
 	# Replay from history while the clock is paused and a different layer is active.
-	top._event_journal_button.pressed.emit()
+	top.get_navigation_item_button(301).pressed.emit()
 	main._event_journal_panel.select_report(report_id)
 	main._event_journal_panel._show_region_button.pressed.emit()
 	_check(changes._effects[report_id].marker.modulate.a == 1.0 and panel._clock.is_paused(),
@@ -391,8 +391,8 @@ func _run() -> void:
 	changes._update_effects(expiry)
 	_check(changes._effects.is_empty() and changes._outlines.is_empty()
 		and main.renderer.get_region(region_id).is_selected(), "expiry preserves the selected region")
-	_check(top._event_journal_button.visible, "expired marker remains accessible via report history")
-	top._event_journal_button.pressed.emit()
+	_check(top.get_navigation_item_button(301).visible, "expired marker remains accessible via report history")
+	top.get_navigation_item_button(301).pressed.emit()
 	main._event_journal_panel.select_report(report_id)
 	main._event_journal_panel.add_report(second_report)
 	main._event_journal_panel._show_region_button.pressed.emit()

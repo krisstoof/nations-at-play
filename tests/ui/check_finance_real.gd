@@ -30,7 +30,7 @@ func _run() -> void:
 			fail("investment"); return
 	await process_frame
 	var investment_panel = main._active_investment_panel
-	if investment_panel.get_active_count() != 2 or main.get_node("TopBar")._active_investments_button.text != "Inwestycje (2)":
+	if investment_panel.get_active_count() != 2 or not main.get_node("TopBar").get_navigation_item_button(202).text.contains("2 aktywne projekty"):
 		fail("central panel shows both active projects"); return
 	var active_orders: Array = engine.get_reader().get_active_investments("PL")
 	if active_orders.size() != 2 or active_orders[0].end_date != active_orders[1].end_date:
@@ -107,13 +107,13 @@ func _run() -> void:
 	await process_frame
 	if investment_panel.get_active_count() != 0 or not investment_panel._empty_message.visible \
 			or reports.size() != 2 or main._event_journal_panel.get_reports().size() != 2 \
-			or not main.get_node("TopBar")._event_journal_button.visible \
+			or not main.get_node("TopBar").get_navigation_item_button(301).visible \
 			or selection.get_selected_region_id() != ids[0] or not main.camera.camera_state.position.is_equal_approx(camera_before):
 		fail("concurrent reports or selection/camera"); return
 	investment_panel.close_panel()
 	await create_timer(4.2).timeout
 	for frame in 5: await process_frame
-	if main._investment_notice_scroll.visible or not main.get_node("TopBar")._event_journal_button.visible or main._event_journal_panel.get_reports().size() != 2:
+	if main._investment_notice_scroll.visible or not main.get_node("TopBar").get_navigation_item_button(301).visible or main._event_journal_panel.get_reports().size() != 2:
 		fail("reports remain available after notices expire"); return
 	var restored: Dictionary = main._save_service.restore("slot_01",engine,clock,main._save_compatibility)
 	if not restored.success:
@@ -141,7 +141,7 @@ func _run() -> void:
 		if not result.success:
 			fail("start 16-project speed regression at index %d" % index); return
 	await process_frame
-	if investment_panel.get_active_count() != 16 or main.get_node("TopBar")._active_investments_button.text != "Inwestycje (16)" \
+	if investment_panel.get_active_count() != 16 or not main.get_node("TopBar").get_navigation_item_button(202).text.contains("16 aktywnych projektów") \
 			or investment_panel._rows_container.get_child_count() != prior_row_count \
 			or investment_panel.get_row_creation_count() != prior_creation_count:
 		fail("closed panel updates only the count for 16 active projects"); return

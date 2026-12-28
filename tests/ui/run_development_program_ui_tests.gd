@@ -85,9 +85,9 @@ func _run() -> void:
 		return
 	var top: Control = main.get_node("TopBar")
 	var panel = main._development_program_panel
-	_check(panel != null and not panel.visible and top._development_program_button.visible,
+	_check(panel != null and not panel.visible and top.get_navigation_item_button(101).visible,
 		"development program opens from the HUD")
-	top._development_program_button.pressed.emit()
+	top.get_navigation_item_button(101).pressed.emit()
 	await _settle()
 	_check(panel.visible and panel._body.find_child(
 		"StartDevelopmentProgram_COUNTRY_PRODUCTION_GROWTH", true, false) != null
@@ -130,7 +130,7 @@ func _run() -> void:
 	for child in panel._body.get_children():
 		if child is Label and child.text.contains("Kolejne miesiące z wynikiem netto"):
 			monthly_goal_visible = true
-	_check(monthly_goal_visible and top._development_program_button.tooltip_text.contains("%"),
+	_check(monthly_goal_visible and top.get_navigation_item_button(101).tooltip_text.contains("%"),
 		"panel shows monthly progress and updates the HUD status")
 	var cancel_button: Button = panel._body.find_child("CancelDevelopmentProgram", true, false)
 	_check(cancel_button != null, "active program has an explicit cancel action")

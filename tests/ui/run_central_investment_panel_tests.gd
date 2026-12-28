@@ -78,13 +78,14 @@ func _run() -> void:
 
 	var panel = main._active_investment_panel
 	var top = main.get_node("TopBar")
-	_check(top._active_investments_button.visible and top._active_investments_button.text == "Inwestycje (0)",
-		"persistent HUD button starts with the active project count")
-	top._active_investments_button.pressed.emit()
+	_check(top.get_navigation_item_button(202).visible
+		and top.get_navigation_item_button(202).text.contains("brak aktywnych projektów"),
+		"investment menu row starts with a clear empty state")
+	top.get_navigation_item_button(202).pressed.emit()
 	_check(panel.visible and panel._empty_message.visible and panel.get_active_count() == 0,
 		"empty panel explains that there are no active investments")
-	top._active_investments_button.pressed.emit()
-	_check(not panel.visible, "HUD button toggles the central panel closed")
+	top.get_navigation_item_button(202).pressed.emit()
+	_check(not panel.visible, "investment menu action toggles the central panel closed")
 
 	var fake_reader := FakeReader.new()
 	var fake_catalog := FakeCatalog.new()
@@ -130,7 +131,8 @@ func _run() -> void:
 		expected_ids.append("project-%02d" % index)
 	_check(panel.get_active_count() == 16 and panel.get_displayed_order_ids() == expected_ids,
 		"sixteen active orders sort by deadline, visible region name and stable order ID")
-	_check(panel._rows_container.get_child_count() == 16 and top._active_investments_button.text == "Inwestycje (16)",
+	_check(panel._rows_container.get_child_count() == 16
+		and top.get_navigation_item_button(202).text.contains("16 aktywnych projektów"),
 		"all rows remain available through a scroll list and the HUD count updates")
 	var focus_row: Button = panel.get_row_button("investment-region-b")
 	focus_row.grab_focus()
@@ -167,7 +169,8 @@ func _run() -> void:
 	fake_reader.orders.pop_back()
 	panel.queue_reader_refresh()
 	await _settle()
-	_check(panel.get_active_count() == 15 and top._active_investments_button.text == "Inwestycje (15)"
+	_check(panel.get_active_count() == 15
+		and top.get_navigation_item_button(202).text.contains("15 aktywnych projektów")
 		and panel._rows_container.get_child_count() == closed_row_count
 		and panel.get_row_update_count() == closed_update_count
 		and panel.get_row_creation_count() == closed_row_creation_count,
@@ -216,7 +219,8 @@ func _run() -> void:
 	_check(started.success, "fixture accepts a standard infrastructure order")
 	await _settle()
 	var order_id := str(started.order.order_id)
-	_check(panel.get_active_count() == 1 and top._active_investments_button.text == "Inwestycje (1)",
+	_check(panel.get_active_count() == 1
+		and top.get_navigation_item_button(202).text.contains("1 aktywny projekt"),
 		"start event refreshes the reader-backed order list and count")
 	_check(panel._rows_container.get_child_count() == rows_before_start,
 		"a closed live panel keeps its existing row controls untouched")
@@ -297,7 +301,8 @@ func _run() -> void:
 	main._restore_view_state(restored_empty.view)
 	_check(main.region_management_panel.visible and main.region_management_panel.get_region_id() == region_id,
 		"loading a campaign with another selection preserves the open action target")
-	_check(panel.get_active_count() == 0 and top._active_investments_button.text == "Inwestycje (0)",
+	_check(panel.get_active_count() == 0
+		and top.get_navigation_item_button(202).text.contains("brak aktywnych projektów"),
 		"campaign replacement updates the count while leaving closed rows untouched")
 	panel.open_panel()
 	await _settle()

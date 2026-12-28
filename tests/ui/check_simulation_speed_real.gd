@@ -188,7 +188,7 @@ func _top_bar_fits(target_viewport: SubViewport, top: Control) -> bool:
 				control.name, str(control.get("text")), str(control.get_global_rect()),
 				str(control.get_combined_minimum_size()), str(control.custom_minimum_size)])
 		return false
-	var controls: Array[Control] = [top._game_menu, top._event_journal_button,
+	var controls: Array[Control] = [top._game_menu, top._navigation_menu_button,
 		top._date, top._pause, top._step, top._slower,
 		top._speed_label, top._faster, top._event_button, top._finance_button]
 	if top._event_status.visible:

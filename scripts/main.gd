@@ -1714,6 +1714,11 @@ func _on_game_saved() -> void:
 func _input(event: InputEvent) -> void:
 	if not _data_initialized:
 		return
+	if $TopBar.navigation_menu_is_open() and event is InputEventMouseButton and event.pressed:
+		if not $TopBar.navigation_menu_contains_point(event.position):
+			$TopBar.close_navigation_menu()
+			get_viewport().set_input_as_handled()
+			return
 	if _save_panel != null and _save_panel.visible:
 		if event is InputEventKey and event.pressed and not event.echo:
 			if event.keycode == KEY_ESCAPE:
@@ -1738,9 +1743,13 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_event_journal"):
 		if focus is LineEdit or focus is TextEdit:
 			return
+		$TopBar.close_navigation_menu()
 		_toggle_event_journal()
 		get_viewport().set_input_as_handled()
 		return
+	if not (focus is LineEdit or focus is TextEdit) and (_is_clock_shortcut(event)
+			or event.keycode in [KEY_F5, KEY_F9] or event.is_action_pressed("map_home")):
+		$TopBar.close_navigation_menu()
 	if event.keycode in [KEY_F5, KEY_F9] and (focus is LineEdit or focus is TextEdit):
 		return
 	if event.keycode == KEY_F5:
@@ -1758,6 +1767,9 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ESCAPE:
 		if _save_panel.handle_escape():
+			get_viewport().set_input_as_handled()
+			return
+		if $TopBar.close_navigation_menu():
 			get_viewport().set_input_as_handled()
 			return
 		if _region_comparison_panel != null and _region_comparison_panel.visible:
@@ -1802,6 +1814,16 @@ func _input(event: InputEvent) -> void:
 			return
 		_request_game_menu()
 		get_viewport().set_input_as_handled()
+
+
+func _is_clock_shortcut(event: InputEvent) -> bool:
+	for action_id in [
+		"time_pause", "time_step", "time_advance_event",
+		"time_speed_1", "time_speed_2", "time_speed_3", "time_speed_4", "time_speed_5",
+	]:
+		if event.is_action_pressed(action_id):
+			return true
+	return false
 
 
 func _notification(what: int) -> void:
