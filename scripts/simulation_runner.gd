@@ -164,6 +164,10 @@ func _input(event: InputEvent) -> void:
 		_step()
 	else:
 		return
+	# SimulationRunner consumes these shortcuts, so close the menu here as well
+	# as in Main to cover either _input callback order in the scene tree.
+	if _top_bar != null and _top_bar.has_method("close_navigation_menu"):
+		_top_bar.close_navigation_menu()
 	if viewport != null:
 		viewport.set_input_as_handled()
 

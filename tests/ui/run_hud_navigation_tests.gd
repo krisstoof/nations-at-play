@@ -36,6 +36,24 @@ func _push_click(viewport: Viewport, point: Vector2) -> void:
 		viewport.push_input(click, true)
 
 
+func _push_key(viewport: Viewport, keycode: Key) -> void:
+	var key_down := InputEventKey.new()
+	key_down.keycode = keycode
+	key_down.physical_keycode = keycode
+	key_down.pressed = true
+	viewport.push_input(key_down)
+	var key_up := InputEventKey.new()
+	key_up.keycode = keycode
+	key_up.physical_keycode = keycode
+	key_up.pressed = false
+	viewport.push_input(key_up)
+
+
+func _ensure_navigation_menu_open(top) -> void:
+	if not top.navigation_menu_is_open():
+		top._toggle_navigation_menu()
+
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var live_window := "--live" in args
@@ -183,10 +201,7 @@ func _run() -> void:
 	var center_before_escape: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
 	var zoom_before_escape: float = main.camera.camera_state.zoom
 	var was_paused: bool = main.simulation_runner.clock.is_paused()
-	var escape := InputEventKey.new()
-	escape.keycode = KEY_ESCAPE
-	escape.pressed = true
-	main._input(escape)
+	_push_key(viewport, KEY_ESCAPE)
 	await _settle()
 	_check(not top.navigation_menu_is_open() and not main._shell_menu_open,
 		"Escape dismisses the dropdown before it can open the game menu")
@@ -217,31 +232,51 @@ func _run() -> void:
 
 	top._toggle_navigation_menu()
 	await _settle()
-	var journal_key := InputEventKey.new()
-	journal_key.keycode = KEY_J
-	journal_key.physical_keycode = KEY_J
-	journal_key.pressed = true
-	main._input(journal_key)
+	_ensure_navigation_menu_open(top)
+	_push_key(viewport, KEY_J)
 	await _settle()
 	_check(not top.navigation_menu_is_open() and main._event_journal_panel.visible,
 		"J still opens the event journal from the navigation dropdown")
-	main._input(escape)
+	_push_key(viewport, KEY_ESCAPE)
 	await _settle()
 	_check(not main._event_journal_panel.visible and not main._shell_menu_open,
 		"Escape closes the journal through the existing modal order")
 
-	top._toggle_navigation_menu()
+	var runner = main.simulation_runner
+	main.set_process_input(false)
+	runner.clock.set_paused(true)
+	_ensure_navigation_menu_open(top)
 	await _settle()
-	var space := InputEventKey.new()
-	space.keycode = KEY_SPACE
-	space.physical_keycode = KEY_SPACE
-	space.pressed = true
-	main._input(space)
-	main.simulation_runner._input(space)
+	_push_key(viewport, KEY_SPACE)
 	await _settle()
-	_check(not top.navigation_menu_is_open() and not main.simulation_runner.clock.is_paused(),
-		"Space still resumes the clock and dismisses the navigation menu")
-	main.simulation_runner.clock.set_paused(true)
+	_check(not top.navigation_menu_is_open() and not runner.clock.is_paused(),
+		"SimulationRunner consumes Space, resumes the clock, and closes the navigation menu")
+	for pair in [[KEY_1, 1], [KEY_2, 2], [KEY_3, 3], [KEY_4, 4], [KEY_5, 4]]:
+		_ensure_navigation_menu_open(top)
+		await _settle()
+		_push_key(viewport, pair[0])
+		await _settle()
+		_check(not top.navigation_menu_is_open() and runner.clock.get_speed() == pair[1],
+			"SimulationRunner consumes speed shortcut %d and closes the navigation menu" % pair[0])
+
+	runner.clock.set_paused(true)
+	var step_before_n: int = main.simulation_engine.get_step_index()
+	_ensure_navigation_menu_open(top)
+	await _settle()
+	_push_key(viewport, KEY_N)
+	await _settle()
+	_check(not top.navigation_menu_is_open()
+		and main.simulation_engine.get_step_index() == step_before_n + 1,
+		"SimulationRunner consumes N, advances one day, and closes the navigation menu")
+	_ensure_navigation_menu_open(top)
+	await _settle()
+	_push_key(viewport, KEY_E)
+	await _settle()
+	_check(not top.navigation_menu_is_open() and not runner._event_active
+		and top._event_status.text.contains("Brak aktywnych inwestycji"),
+		"SimulationRunner consumes E and closes the navigation menu when no event is available")
+	main.set_process_input(true)
+	top.close_navigation_menu()
 
 	await _push_click(viewport, top._navigation_menu_button.get_global_rect().get_center())
 	await _settle()
@@ -251,7 +286,7 @@ func _run() -> void:
 	await _settle()
 	_check(not top.navigation_menu_is_open() and main._region_comparison_panel.visible,
 		"clicking a menu item closes the dropdown and opens the requested panel")
-	main._input(escape)
+	_push_key(viewport, KEY_ESCAPE)
 	await _settle()
 
 	main.simulation_runner.set_process(true)
