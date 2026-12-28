@@ -23,7 +23,7 @@ python tools/gis/import_europe.py --download
 python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1 --natural-earth-archive data/raw/ne_10m_admin_0_countries.zip
 ```
 
-For offline use, import each verified local archive first. The same SHA-256-pinned global Natural Earth archive supplies both European ADM0 geometry and the simplified, noninteractive context land. The composite builder verifies the archive against `data/manifests/natural-earth-context-5.1.1.json` and writes `map_context_meshes.json` alongside the active map products. If the official TERC 2025 archive is available, omit `--adm1-only` and provide `--terc-archive data/raw/terc`; the composite builder carries the existing county catalog and line LODs into EPSG:3035. Otherwise Polish ADM1 remains playable and county lines are unavailable. The composite builder writes `data/generated/europe-game-5.1.1-prg-2025/`, preserves source geometries and leaves save compatibility keys unchanged. Context data adds no region IDs or simulation state.
+For offline use, import each verified local archive first. The same SHA-256-pinned global Natural Earth archive supplies both European ADM0 geometry and the simplified, noninteractive context land. The composite builder verifies the archive against `data/manifests/natural-earth-context-5.1.1.json` and writes `map_context_meshes.json` alongside the active map products. The verified TERC 2025 ZIP is stored at `data/sources/terc-2025.zip`; the importer checks its SHA-256, internal filename and CRC before generating ADM2. The composite builder carries the county catalog and line LODs into EPSG:3035. The composite builder writes `data/generated/europe-game-5.1.1-prg-2025/`, preserves source geometries and leaves save compatibility keys unchanged. Context data adds no region IDs or simulation state.
 
 ## Przygotowanie
 
@@ -62,7 +62,7 @@ python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip
 
 ## TERC 2025 i import ADM1 bez powiatów
 
-Pełny import z powiatami wymaga oficjalnego archiwum TERC dla stanu na `2025-01-01`. GUS udostępnia historyczne pliki użytkownikom indywidualnym bez rejestracji na stronie [eTERYT — Pobieranie](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pobieranie.aspx). Wybierz rejestr TERC, pełny zakres danych i stan historyczny 01.01.2025, a następnie pobierz plik ZIP. Portal wymaga ręcznego wyboru wersji; obecnie nie ma stabilnego bezpośredniego URL do konkretnego archiwum, dlatego importer nie pobiera go sam.
+Pełny import z powiatami wymaga oficjalnego archiwum TERC dla stanu na `2025-01-01`. Zweryfikowany ZIP znajduje się w `data/sources/terc-2025.zip`, a jego ścieżka i SHA-256 są zapisane w `data/manifests/prg-pl-2025.json`. GUS udostępnia historyczne pliki użytkownikom indywidualnym bez rejestracji na stronie [eTERYT — Pobieranie](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pobieranie.aspx). Przy niezależnym odtworzeniu wybierz rejestr TERC, pełny zakres danych i stan historyczny 01.01.2025, a następnie pobierz plik ZIP. Portal wymaga ręcznego wyboru wersji; nie udostępnia stabilnego bezpośredniego URL do konkretnego archiwum.
 
 Zapisz pobrany ZIP jako `data/raw/terc` (lub podaj inną ścieżkę przez `--terc-archive`). Przed importem sprawdź SHA-256 PowerShellem:
 
@@ -73,7 +73,7 @@ Get-FileHash data/raw/terc -Algorithm SHA256
 Oczekiwany skrót dla TERC 2025-01-01 to `a09fe2ffcf31824e9d3831d7dcdfd2d214302e39602ed5583a329cd67a2fc182`; importer ponownie weryfikuje skrót, nazwę pliku wewnątrz ZIP i CRC. Pełny import:
 
 ```sh
-python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive data/raw/terc
+python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive data/sources/terc-2025.zip
 ```
 
 Brak TERC nie blokuje mapy województw. Aby wygenerować komplet bazowych danych ADM1 bez produktów ADM2, użyj:

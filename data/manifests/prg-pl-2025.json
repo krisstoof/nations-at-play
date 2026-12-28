@@ -24,6 +24,7 @@
   "terc": {
     "source_url": "https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pliki_pelne.aspx",
     "file": "TERC_Urzedowy_2025-01-01.csv",
+    "archive_path": "data/sources/terc-2025.zip",
     "archive_sha256": "a09fe2ffcf31824e9d3831d7dcdfd2d214302e39602ed5583a329cd67a2fc182"
   },
   "attribution": "Źródło danych: Główny Urząd Geodezji i Kartografii, Państwowy Rejestr Granic (PRG), stan podziału administracyjnego na 01.01.2025. Edycja 2025, pobrano 14.12.2026.",

@@ -84,13 +84,13 @@ Katalog ma 380 rekordów i zachowuje kod jako czteroznakowy tekst. `administrati
 
 ## TERC 2025 i generowanie produktów
 
-GUS udostępnia historyczne rejestry TERC użytkownikom indywidualnym przez [portal eTERYT — Pobieranie](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pobieranie.aspx). Wybierz pełny rejestr TERC i datę 01.01.2025, pobierz ZIP i sprawdź jego SHA-256. Dla archiwum używanego do PRG 2025 skrót to `a09fe2ffcf31824e9d3831d7dcdfd2d214302e39602ed5583a329cd67a2fc182`. Portal wymaga ręcznego wyboru historycznego wydania i nie udostępnia stabilnego bezpośredniego URL, dlatego pobranie TERC nie jest częścią `--download`.
+GUS udostępnia historyczne rejestry TERC użytkownikom indywidualnym przez [portal eTERYT — Pobieranie](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pobieranie.aspx). Zweryfikowany ZIP dla stanu 01.01.2025 znajduje się w `data/sources/terc-2025.zip`; manifest PRG podaje jego ścieżkę, nazwę pliku wewnątrz ZIP i SHA-256 `a09fe2ffcf31824e9d3831d7dcdfd2d214302e39602ed5583a329cd67a2fc182`. Portal wymaga ręcznego wyboru historycznego wydania i nie udostępnia stabilnego bezpośredniego URL, dlatego ta kopia pozwala odtwarzać ADM2 bez dodatkowego pobierania.
 
-Umieść ZIP jako `data/raw/terc` lub wskaż inną ścieżkę argumentem `--terc-archive`:
+Importer używa kopii z repozytorium lub innej zweryfikowanej ścieżki podanej przez `--terc-archive`:
 
 ```powershell
-Get-FileHash data/raw/terc -Algorithm SHA256
-python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive data/raw/terc
+Get-FileHash data/sources/terc-2025.zip -Algorithm SHA256
+python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive data/sources/terc-2025.zip
 ```
 
 Mapę ADM1 można wygenerować bez TERC i bez produktów powiatowych przez `python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --adm1-only` (albo `--download --adm1-only`). To zachowuje granice 16 województw i pozostałe podstawowe produkty mapy.

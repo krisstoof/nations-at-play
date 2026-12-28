@@ -3,12 +3,22 @@ import unittest
 from pathlib import Path
 
 from tools.gis.build_europe_game_map import load_boundary_layer_metadata
+from tools.gis.prg_source import read_terc_archive
 
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class EuropeBoundaryProvenanceTests(unittest.TestCase):
+    def test_pinned_terc_archive_is_valid_and_covers_all_counties(self):
+        prg = json.loads((ROOT / "data/manifests/prg-pl-2025.json").read_text(encoding="utf-8"))
+        archive = ROOT / prg["terc"]["archive_path"]
+        rows = read_terc_archive(archive, prg)
+        self.assertEqual(len(rows), 380)
+        self.assertEqual(sum(row["unit_type"] == "land_county" for row in rows.values()), 314)
+        self.assertEqual(sum(row["unit_type"] == "city_with_county_rights" for row in rows.values()), 66)
+        self.assertEqual(rows["1465"]["name"], "Warszawa")
+
     def test_source_manifests_record_date_license_and_redistribution(self):
         natural_earth = json.loads(
             (ROOT / "data/manifests/natural-earth-europe-5.1.1.json").read_text(encoding="utf-8"))

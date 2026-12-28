@@ -26,6 +26,9 @@ func _verify() -> void:
 	certificate_file.close()
 
 	var directory := "res://data/generated/europe-game-5.1.1-prg-2025"
+	if FileAccess.file_exists("res://data/sources/terc-2025.zip"):
+		_fail("build-only TERC archive is unexpectedly included in PCK")
+		return
 	if not FileAccess.file_exists(directory.path_join("region_catalog.json")):
 		_fail("composite dataset is missing from PCK")
 		return
