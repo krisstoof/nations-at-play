@@ -1,7 +1,11 @@
+import hashlib
 import json
+from io import BytesIO
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from urllib.error import URLError
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -10,9 +14,28 @@ from pyproj import CRS, Transformer
 from shapely.geometry import box
 
 from tools.gis.build_europe_game_map import read_surface_water
+from tools.gis.import_bdot10k_water import download
 
 
 class Bdot10kWaterTests(unittest.TestCase):
+    def test_download_retries_temporary_connection_failure_and_verifies_hash(self):
+        payload = b"verified BDOT10k test payload"
+        response = BytesIO(payload)
+        response.status = 200
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output = Path(temporary_directory) / "water.parquet"
+            with patch("tools.gis.import_bdot10k_water.urllib.request.urlopen",
+                       side_effect=[URLError("temporary timeout"), response]) as urlopen, \
+                    patch("tools.gis.import_bdot10k_water.time.sleep") as sleep:
+                actual = download("https://example.test/water.parquet", output,
+                                  hashlib.sha256(payload).hexdigest())
+            output_bytes = output.read_bytes()
+
+        self.assertEqual(actual, hashlib.sha256(payload).hexdigest())
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(output_bytes, payload)
+
     def test_geoparquet_water_is_reprojected_and_clipped_to_polish_land_extent(self):
         source_crs = CRS.from_epsg(4326)
         to_map = Transformer.from_crs(source_crs, "EPSG:3035", always_xy=True).transform
