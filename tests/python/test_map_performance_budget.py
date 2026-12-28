@@ -123,6 +123,45 @@ class MapPerformanceBudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
             compare_profiles([baseline], [candidate])
 
+    def test_groups_epsg3035_camera_centers_to_nearest_millimeter(self):
+        baseline = row(camera_center_easting_m=4920724.014,
+                       camera_center_northing_m=3509947.267,
+                       from_camera_center_easting_m=4954152.969,
+                       from_camera_center_northing_m=3251010.988)
+        replay = row(camera_center_easting_m=4920724.0144,
+                     camera_center_northing_m=3509947.2674,
+                     from_camera_center_easting_m=4954152.9694,
+                     from_camera_center_northing_m=3251010.9884)
+
+        result = compare_profiles([baseline], [replay])
+
+        self.assertTrue(result["passed"])
+        self.assertEqual(len(result["groups"]), 1)
+        self.assertEqual(result["groups"][0]["dimensions"]["camera_center_easting_m"], 4920724.014)
+        with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
+            compare_profiles([baseline], [row(**{
+                **replay,
+                "from_camera_center_northing_m": 3251010.989,
+            })])
+
+    def test_compares_baseline_with_actual_replayed_route_record(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        baseline_path = repo_root / "artifacts/pr-28-map-performance/map-route-baseline.jsonl"
+        replay_path = repo_root / "artifacts/pr-28-map-performance/map-route-cold-cache-1920.jsonl"
+        baseline_rows = load_profile_rows(baseline_path)
+        replay_rows = load_profile_rows(replay_path)
+        baseline = next(item for item in baseline_rows
+                        if item["view"] == "poland" and item["width"] == 1920
+                        and item["height"] == 1080 and item["repeat"] == 1)
+        replay = next(item for item in replay_rows if item["view"] == "poland")
+
+        self.assertIn("from_camera_center_easting_m", replay)
+        self.assertIn("from_camera_center_northing_m", replay)
+        result = compare_profiles([baseline], [replay])
+
+        self.assertTrue(result["passed"], result["failures"])
+        self.assertEqual(len(result["groups"]), 1)
+
     def test_loads_result_records_from_a_godot_console_log(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "profile.stdout"

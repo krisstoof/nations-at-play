@@ -109,3 +109,7 @@ Aktualny `benchmark_save_stall.gd` wykonano ponownie trzy razy headless przy 3 d
 ## Dalszy zakres pomiarów M3
 
 Bazowa trasa została zapisana dla porównań po #151. Po dostarczeniu #151 należy uruchomić ją ponownie z manifestu na nowej geometrii, a po #191–#195 porównać każdą dekoracyjną warstwę oraz komplet warstw włączony i wyłączony. Wtedy należy zbadać przejścia LOD, ruch wzdłuż brzegu i tryby mapy na tym samym SHA danych, rozdzielczościach i ustawieniach UI. #28 pozostaje otwarte do tych porównań; PR #204 używa `Refs #28`.
+
+Porównywarka grupuje środki kamery EPSG:3035 z precyzją 1 mm. Rekord trasy zapisuje współrzędne widoku docelowego i poprzedzającego przejście. Test automatyczny porównuje rekord bazowy Polski 1920×1080 z rzeczywistym rekordem Polski z dodatkowego przebiegu odtworzenia zimnego cache; nie wykonuje ponownie pełnej trasy.
+
+Optymalizacja pierwszego, zimnego ładowania LOD oraz próba 32/48 dużych inwestycji pozostają do dalszej realizacji w #28. Zapisany koszt pierwszego budowania cache pozostaje punktem odniesienia; kolejne pomiary powinny zachować te same ustawienia i uzupełnić ograniczony scenariusz inwestycji opisany wyżej.

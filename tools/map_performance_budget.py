@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from statistics import mean
 from typing import Any
@@ -12,6 +13,12 @@ from typing import Any
 FPS_DROP_LIMIT = 0.05
 FRAME_TIME_INCREASE_LIMIT = 0.05
 STUTTER_THRESHOLD_MS = 50.0
+PROFILE_COORDINATE_DIMENSIONS = frozenset((
+    "camera_center_easting_m",
+    "camera_center_northing_m",
+    "from_camera_center_easting_m",
+    "from_camera_center_northing_m",
+))
 PROFILE_CASE_DIMENSIONS = (
     "width",
     "height",
@@ -39,6 +46,24 @@ PROFILE_CASE_DIMENSIONS = (
     "from_camera_center_northing_m",
     "layer_state",
 )
+
+
+def _coordinate_millimeters(value: Any) -> int | None:
+    if value is None:
+        return None
+    return int((Decimal(str(value)) * 1000).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _group_dimension_value(name: str, value: Any) -> Any:
+    if name in PROFILE_COORDINATE_DIMENSIONS:
+        return _coordinate_millimeters(value)
+    return value
+
+
+def _display_dimension_value(name: str, value: Any) -> Any:
+    if name in PROFILE_COORDINATE_DIMENSIONS and value is not None:
+        return _coordinate_millimeters(value) / 1000.0
+    return value
 
 
 def load_profile_rows(path: str | Path) -> list[dict[str, Any]]:
@@ -74,7 +99,8 @@ def compare_profiles(
     def grouped(rows: list[dict[str, Any]]) -> dict[tuple[str, ...], list[dict[str, Any]]]:
         result: dict[tuple[str, ...], list[dict[str, Any]]] = {}
         for row in rows:
-            key = tuple(json.dumps(row.get(dimension), sort_keys=True) for dimension in PROFILE_CASE_DIMENSIONS)
+            key = tuple(json.dumps(_group_dimension_value(dimension, row.get(dimension)), sort_keys=True)
+                        for dimension in PROFILE_CASE_DIMENSIONS)
             result.setdefault(key, []).append(row)
         return result
 
@@ -94,7 +120,8 @@ def compare_profiles(
         width = int(sample["width"])
         height = int(sample["height"])
         scenario = str(sample["scenario"])
-        dimensions = {name: sample[name] for name in PROFILE_CASE_DIMENSIONS if name in sample}
+        dimensions = {name: _display_dimension_value(name, sample[name])
+                      for name in PROFILE_CASE_DIMENSIONS if name in sample}
         if len(base) != len(current):
             raise ValueError(f"Repeat counts differ for {width}x{height} {scenario}")
         base_fps = mean(float(row["mean_fps"]) for row in base)

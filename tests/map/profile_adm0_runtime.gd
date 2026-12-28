@@ -485,6 +485,8 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 		"camera_replay_source": test_case.get("camera_replay_source", "waypoint_anchor"),
 		"camera_center_easting_m": test_case.get("camera_center_easting_m", 0.0),
 		"camera_center_northing_m": test_case.get("camera_center_northing_m", 0.0),
+		"from_camera_center_easting_m": test_case.get("from_camera_center_easting_m", 0.0),
+		"from_camera_center_northing_m": test_case.get("from_camera_center_northing_m", 0.0),
 		"requested_map_center_x": target_map_center.x,
 		"requested_map_center_y": target_map_center.y,
 		"actual_map_center_x": actual_center.x,
