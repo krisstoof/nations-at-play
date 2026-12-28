@@ -47,6 +47,10 @@ func has_context_land() -> bool:
 	return _context_land_layer != null
 
 
+func is_context_land_visible() -> bool:
+	return _context_land_layer != null and _context_land_layer.is_visible_in_tree()
+
+
 func get_context_mesh_count() -> int:
 	return _context_land_layer.get_mesh_count() if _context_land_layer != null else 0
 
@@ -123,8 +127,8 @@ func set_selected_region(id: String, effective_scale: float, rings: Array[Packed
 			_country_border_layer.set_selected_country_id(country_id)
 			if _views.has(id):
 				(_views[id] as RegionView).set_selected(true)
-				_selection_overlay.visible = true
-				_selection_overlay.show_region(id, rings, effective_scale)
+				_selection_overlay.clear_selection()
+				_selection_overlay.visible = false
 			else:
 				_selection_overlay.visible = false
 				_selection_overlay.clear_selection()
@@ -152,8 +156,8 @@ func set_selected_region(id: String, effective_scale: float, rings: Array[Packed
 		_country_border_layer.set_selected_country_id(country_id)
 		if _views.has(_selected_id):
 			(_views[_selected_id] as RegionView).set_selected(true)
-			_selection_overlay.visible = true
-			_selection_overlay.show_region(_selected_id, rings, effective_scale)
+			_selection_overlay.clear_selection()
+			_selection_overlay.visible = false
 		else:
 			_selection_overlay.clear_selection()
 			_selection_overlay.visible = false
@@ -229,7 +233,8 @@ func _apply_selected_region_visibility() -> void:
 		_country_border_layer.set_selected_country_id(country_id)
 		if _views.has(_selected_id):
 			(_views[_selected_id] as RegionView).set_selected(true)
-			_selection_overlay.visible = true
+			_selection_overlay.clear_selection()
+			_selection_overlay.visible = false
 		else:
 			_selection_overlay.visible = false
 		return

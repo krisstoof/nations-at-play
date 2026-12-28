@@ -1,7 +1,7 @@
 extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
-const DEFAULT_DATA_DIRECTORY := "res://.godot/pr-203-context/final-map"
+const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const DEFAULT_OUTPUT_DIRECTORY := "res://artifacts/pr-203-europe-context"
 
 
@@ -73,6 +73,74 @@ func _run() -> void:
 			return
 		print("CONTEXT_CAPTURE PASS resolution=%s zoom=%.5f selected=%s panel_open=%s path=%s" % [
 			resolution, state.min_zoom, selection.get_selected_region_id(), info_controller.is_open(), file_path])
+		var labels: Node = main.get("map_label_layer")
+		if labels != null:
+			var country_labels: Array[String] = []
+			for label_id in labels.get_visible_label_ids():
+				if str(label_id).ends_with(":country"):
+					country_labels.append(str(label_id))
+			print("CONTEXT_COUNTRY_LABELS resolution=%s ids=%s" % [resolution, country_labels])
+			for required_country in ["DE", "ES", "FR", "GB", "IT", "NO", "PL", "RU", "SE", "UA"]:
+				if not country_labels.has(required_country + ":country"):
+					printerr("Maximum zoom-out is missing the ", required_country, " country label at ", resolution)
+					main.queue_free()
+					quit(1)
+					return
+			for first_index in country_labels.size():
+				var first_rect: Rect2 = labels.get_label_rect(country_labels[first_index])
+				for second_index in range(first_index + 1, country_labels.size()):
+					var second_rect: Rect2 = labels.get_label_rect(country_labels[second_index])
+					if first_rect.grow(1.5).intersects(second_rect.grow(1.5)):
+						printerr("Country labels overlap at ", resolution, ": ",
+							country_labels[first_index], " / ", country_labels[second_index])
+						main.queue_free()
+						quit(1)
+						return
+
+		if resolution == Vector2i(1920, 1080):
+			info_controller.close_panel()
+			camera.set_fit_rect(main.call("get_camera_fit_rect"))
+			state = camera.get_camera_state()
+			var center_position: Vector2 = state.fit_rect.get_center() \
+				- renderer.get_camera_bounds().get_center() * state.base_scale * state.min_zoom
+			camera.restore_view(center_position, state.min_zoom)
+			var poland_view = renderer.get_region("PL-ADM1-14")
+			var poland_bounds: Rect2 = main.get("_poland_map_bounds")
+			if poland_view == null or not poland_bounds.has_area():
+				printerr("Could not find the Poland geometry for the close-up capture")
+				main.queue_free()
+				quit(1)
+				return
+			camera.click_requested.emit(camera.map_to_screen(poland_view.get_interior_anchor()))
+			await RenderingServer.frame_post_draw
+			if selection.get_selected_region_id() != "ADM0-PL" or not info_controller.is_open():
+				printerr("Could not open the Poland panel for the close-up capture")
+				main.queue_free()
+				quit(1)
+				return
+			camera.set_fit_rect(main.call("get_camera_fit_rect"))
+			state = camera.get_camera_state()
+			var poland_zoom := clampf(5.0, state.min_zoom, state.max_zoom)
+			var poland_position: Vector2 = state.fit_rect.get_center() \
+				- poland_bounds.get_center() * state.base_scale * poland_zoom
+			if not camera.restore_view(poland_position, poland_zoom):
+				printerr("Camera rejected the Poland close-up")
+				main.queue_free()
+				quit(1)
+				return
+			for _frame in 6:
+				await RenderingServer.frame_post_draw
+			var poland_image := root.get_texture().get_image()
+			var poland_path := "%s/poland-closeup-%dx%d.png" % [output_directory,
+				resolution.x, resolution.y]
+			if poland_image.get_size() != resolution or poland_image.save_png(poland_path) != OK:
+				printerr("Could not save Poland close-up: ", poland_path)
+				main.queue_free()
+				quit(1)
+				return
+			print("POLAND_CAPTURE PASS resolution=%s zoom=%.2f selected=%s panel_open=%s path=%s" % [
+				resolution, poland_zoom, selection.get_selected_region_id(),
+				info_controller.is_open(), poland_path])
 		main.queue_free()
 		await RenderingServer.frame_post_draw
 	quit(0)

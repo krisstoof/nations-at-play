@@ -385,6 +385,11 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     def local(geometry):
         return sh.transform(geometry, lambda xy: (xy - [west, north]) / [SCALE, -SCALE])
 
+    # Keep the projected edge used to clip the active Europe geometry so the
+    # renderer can omit the synthetic country outlines that it created.
+    metadata["country_geometry_clip_boundary_map_units"] = [
+        [float(x), float(y)] for x, y in local(viewport_3035.boundary).coords]
+
     output_regions = []
     mesh_regions = []
     for row in prg_map["regions"]:

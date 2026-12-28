@@ -14,6 +14,13 @@ var _selected_country_id := ""
 func build(data: MapData) -> Error:
 	if data == null or data.get_catalog() == null:
 		return ERR_INVALID_PARAMETER
+	var clip_boundary := PackedVector2Array()
+	var raw_clip_boundary: Variant = data.get_metadata().get("country_geometry_clip_boundary_map_units", [])
+	if raw_clip_boundary is Array:
+		for point in raw_clip_boundary:
+			if not _valid_point(point):
+				return ERR_INVALID_DATA
+			clip_boundary.append(Vector2(float(point[0]), float(point[1])))
 	var regions: Array[Dictionary] = []
 	for region_id in data.get_region_ids():
 		var definition = data.get_catalog().get_region(region_id)
@@ -22,11 +29,11 @@ func build(data: MapData) -> Error:
 			return ERR_INVALID_DATA
 		regions.append({"region_id": region_id, "country_id": definition.country_id,
 			"polygons": geometry.polygons})
-	return build_from_regions(regions)
+	return build_from_regions(regions, clip_boundary)
 
 
-func build_from_regions(regions: Array[Dictionary]) -> Error:
-	var border_data := collect_country_border_data(regions)
+func build_from_regions(regions: Array[Dictionary], clip_boundary: PackedVector2Array = PackedVector2Array()) -> Error:
+	var border_data := collect_country_border_data(regions, clip_boundary)
 	if border_data.is_empty():
 		return ERR_INVALID_DATA
 	var vertices: PackedVector2Array = border_data.vertices
@@ -96,12 +103,20 @@ func set_selected_country_id(country_id: String) -> void:
 	_selection_mesh_instance.show()
 
 
-static func collect_country_border_vertices(regions: Array[Dictionary]) -> PackedVector2Array:
-	return collect_country_border_data(regions).get("vertices", PackedVector2Array())
+static func collect_country_border_vertices(regions: Array[Dictionary],
+		clip_boundary: PackedVector2Array = PackedVector2Array()) -> PackedVector2Array:
+	return collect_country_border_data(regions, clip_boundary).get("vertices", PackedVector2Array())
 
 
-static func collect_country_border_data(regions: Array[Dictionary]) -> Dictionary:
+static func collect_country_border_data(regions: Array[Dictionary],
+		clip_boundary: PackedVector2Array = PackedVector2Array()) -> Dictionary:
 	var segments := {}
+	var clip_segments := {}
+	for index in range(clip_boundary.size() - 1):
+		var first := clip_boundary[index]
+		var second := clip_boundary[index + 1]
+		if first != second:
+			clip_segments[_segment_key(first, second)] = true
 	for region in regions:
 		var region_id := str(region.get("region_id", ""))
 		var country_id := str(region.get("country_id", ""))
@@ -111,10 +126,10 @@ static func collect_country_border_data(regions: Array[Dictionary]) -> Dictionar
 			if not polygon is Dictionary or not polygon.get("exterior") is Array \
 					or not polygon.get("holes") is Array:
 				return {}
-			if not _add_ring(segments, polygon.exterior, region_id, country_id):
+			if not _add_ring(segments, polygon.exterior, region_id, country_id, clip_segments):
 				return {}
 			for hole in polygon.holes:
-				if not _add_ring(segments, hole, region_id, country_id):
+				if not _add_ring(segments, hole, region_id, country_id, clip_segments):
 					return {}
 	var vertices := PackedVector2Array()
 	var country_vertices := {}
@@ -155,7 +170,7 @@ static func _append_country_segment(country_vertices: Dictionary, country_id: St
 
 
 static func _add_ring(segments: Dictionary, ring: Array, region_id: String,
-		country_id: String) -> bool:
+		country_id: String, clip_segments: Dictionary = {}) -> bool:
 	if ring.size() < 4:
 		return false
 	for index in ring.size() - 1:
@@ -173,6 +188,8 @@ static func _add_ring(segments: Dictionary, ring: Array, region_id: String,
 		var end_key := _point_key(end)
 		var ordered := [start_key, end_key] if _point_key_is_before(start_key, end_key) \
 			else [end_key, start_key]
+		if clip_segments.has("%s|%s" % [ordered[0], ordered[1]]):
+			continue
 		var key := "%s|%s" % [ordered[0], ordered[1]]
 		if not segments.has(key):
 			segments[key] = {"start": start, "end": end, "region_ids": {}, "country_ids": {}}
@@ -180,6 +197,13 @@ static func _add_ring(segments: Dictionary, ring: Array, region_id: String,
 		entry.region_ids[region_id] = true
 		entry.country_ids[country_id] = true
 	return true
+
+
+static func _segment_key(start: Vector2, end: Vector2) -> String:
+	var first := _point_key(start)
+	var second := _point_key(end)
+	return "%s|%s" % [first, second] if _point_key_is_before(first, second) \
+		else "%s|%s" % [second, first]
 
 
 static func _valid_point(value: Variant) -> bool:

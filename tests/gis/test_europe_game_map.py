@@ -78,7 +78,7 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(context["meters_per_map_unit"], self.geometry["meters_per_map_unit"])
         self.assertEqual(context["origin_easting_m"], self.geometry["origin_easting_m"])
         self.assertEqual(context["origin_northing_m"], self.geometry["origin_northing_m"])
-        self.assertEqual(context["export_buffer_m"], 2_500_000)
+        self.assertEqual(context["export_buffer_m"], 6_000_000)
         self.assertLessEqual(context["max_mesh_coverage_deviation_m2"], 1.0)
         self.assertEqual(context["active_geometry_sha256"],
                          hashlib.sha256((self.directory / "map_geometry.json").read_bytes()).hexdigest())

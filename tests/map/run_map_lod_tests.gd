@@ -101,7 +101,9 @@ func _test_country_border_suppression() -> void:
 	]
 	var layer := CountryBorderLayer.new()
 	root.add_child(layer)
-	check(layer.build_from_regions(regions) == OK, "country borders build from existing region rings")
+	var clip_boundary := PackedVector2Array([Vector2(0, 0), Vector2(0, 1)])
+	check(layer.build_from_regions(regions, clip_boundary) == OK,
+		"country borders build from existing rings and active clipping metadata")
 	var neighbors: Dictionary = layer.get_country_neighbors()
 	check(neighbors.get("X", {}).has("Y") and neighbors.get("Y", {}).has("X"),
 		"country boundary data exposes symmetric adjacency for map colors")
@@ -123,12 +125,13 @@ func _test_country_border_suppression() -> void:
 	check(selection_border.mesh == x_selection_mesh and selection_border.visible,
 		"reselecting a country reuses its prepared mesh")
 	var mesh := (layer.get_node("CountryBorders").get_child(0) as MeshInstance2D).mesh
-	check(mesh != null and layer.get_segment_count() == 9,
-		"same-country ADM1 edges are removed and cross-country edges are deduplicated")
+	check(mesh != null and layer.get_segment_count() == 8,
+		"same-country edges and artificial clipped edges are removed; country edges are deduplicated")
 	if mesh != null:
 		var vertices: PackedVector2Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		var internal_border_count := 0
 		var country_border_count := 0
+		var clipped_edge_count := 0
 		for index in range(0, vertices.size(), 2):
 			var a := vertices[index]
 			var b := vertices[index + 1]
@@ -136,8 +139,10 @@ func _test_country_border_suppression() -> void:
 				internal_border_count += 1
 			if is_equal_approx(a.x, 2.0) and is_equal_approx(b.x, 2.0):
 				country_border_count += 1
-		check(internal_border_count == 0 and country_border_count == 1,
-			"overview keeps only the shared boundary between different countries")
+			if is_equal_approx(a.x, 0.0) and is_equal_approx(b.x, 0.0):
+				clipped_edge_count += 1
+		check(internal_border_count == 0 and country_border_count == 1 and clipped_edge_count == 0,
+			"overview keeps shared country borders but omits the active-map clipping edge")
 	layer.free()
 
 

@@ -179,6 +179,9 @@ func refresh_layout(_scale: float = 0.0) -> void:
 				var variant_size := _measure_text(kind, label.text, variant_font_size)
 				var country_candidates: Array[Dictionary] = []
 				for placement in _country_map_placements.get(id, {}).get(variant_font_size, []):
+					if bool(placement.get("overview_only", false)) \
+							and zoom > Style.COUNTRY_EXIT_ZOOM:
+						continue
 					if effective_scale + 0.000001 < float(placement.minimum_effective_scale) \
 							or not map_view.has_point(placement.map_center):
 						continue
@@ -700,6 +703,19 @@ func _build_country_map_placements(definition: Dictionary, label: Label,
 			"maximum_scale": maximum_scale},
 	]
 	var font_sizes := _country_placement_font_sizes(definition)
+	if bool(definition.get("overview_label", false)):
+		var overview_size := _measure_text("country", label.text, int(font_sizes[0]))
+		var overview_centers := _overview_country_centers(country_id, anchor,
+			overview_size, minimum_scale)
+		for font_size in font_sizes:
+			var screen_size := _measure_text("country", label.text, font_size)
+			var candidates: Array[Dictionary] = []
+			for map_center in overview_centers:
+				candidates.append({"map_center": map_center, "rect_size": screen_size,
+					"font_size": font_size, "minimum_effective_scale": 0.0,
+					"overview_only": true})
+			placements_by_font[font_size] = candidates
+		return placements_by_font
 	if _hit_tester.get_single_country_region_id(country_id).is_empty():
 		for font_size in font_sizes:
 			placements_by_font[font_size] = _find_country_map_placements(country_id, anchor,
@@ -725,6 +741,29 @@ func _build_country_map_placements(definition: Dictionary, label: Label,
 					"font_size": font_size, "minimum_effective_scale": minimum}
 		placements_by_font[font_size] = by_center.values()
 	return placements_by_font
+
+
+func _overview_country_centers(country_id: String, anchor: Vector2, screen_size: Vector2,
+		minimum_scale: float) -> Array[Vector2]:
+	var centers: Array[Vector2] = [anchor]
+	var bounds: Rect2 = _hit_tester.get_country_bounds(country_id)
+	var scale := maxf(minimum_scale, 0.000001)
+	if not bounds.has_area():
+		return centers
+	var step := (screen_size + Vector2(12.0, 10.0)) * 0.55 / scale
+	for row in range(-2, 3):
+		for column in range(-2, 3):
+			if row == 0 and column == 0:
+				continue
+			var candidate := anchor + Vector2(float(column) * step.x, float(row) * step.y)
+			if bounds.has_point(candidate) and _hit_tester.is_position_in_country(country_id, candidate) \
+					and not centers.has(candidate):
+				centers.append(candidate)
+	centers.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return a.distance_squared_to(anchor) < b.distance_squared_to(anchor))
+	if centers.size() > 9:
+		centers.resize(9)
+	return centers
 
 
 func _find_country_map_placements(country_id: String, anchor: Vector2, screen_size: Vector2,

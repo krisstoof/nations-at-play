@@ -1,7 +1,7 @@
 extends Node2D
 
 const LAND_COLOR := Color("667176")
-const CULL_TILE_SIZE := 1024.0
+const CULL_TILE_SIZE := 2048.0
 
 var _mesh_count := 0
 var _vertex_count := 0

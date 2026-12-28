@@ -14,9 +14,9 @@
   "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
   "redistribution_scope": "May be used, modified, and distributed in any manner, including commercial and electronic distribution. Attribution is not required; this project retains it.",
   "attribution": "Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.",
-  "inclusion": "All Natural Earth land projected within 2,500 km of the Europe camera extent; unioned and differenced against active Europe geometry.",
-  "source_search_window_lon_lat": [-125.0, -35.0, 155.0, 90.0],
+  "inclusion": "All Natural Earth land projected within 6,000 km of the Europe camera extent from the full longitude range; unioned and differenced against active Europe geometry.",
+  "source_search_window_lon_lat": [-180.0, -35.0, 180.0, 90.0],
   "camera_extent_polygon_lon_lat": [[-78.0, 55.0], [-78.0, 83.0], [-60.0, 86.0], [-25.0, 87.0], [25.0, 88.0], [65.0, 86.0], [100.0, 80.0], [100.0, 62.0], [90.0, 50.0], [78.0, 40.0], [58.0, 25.0], [40.0, 18.0], [20.0, 12.0], [0.0, 15.0], [-15.0, 18.0], [-32.0, 24.0], [-50.0, 35.0], [-70.0, 45.0]],
-  "export_buffer_m": 2500000.0,
+  "export_buffer_m": 6000000.0,
   "simplification_tolerance_m": 12000.0
 }

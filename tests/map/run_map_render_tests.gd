@@ -3,6 +3,7 @@ extends SceneTree
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const Renderer = preload("res://scripts/map/map_renderer.gd")
 const ContextData = preload("res://scripts/data/map_context_data_loader.gd")
+const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const View = preload("res://scripts/map/region_map_view.gd")
 const DATA = "res://data/generated/prg-pl-2025"
 
@@ -162,6 +163,34 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 		check(renderer.get_context_mesh_count() > 0 and renderer.get_context_mesh_count() <= 200
 			and renderer.get_context_triangle_count() > 0,
 			"context triangles batch into spatially culled meshes")
+		var context_bounds_values: Array = context.get_metadata().get("context_bounds_map_units", [])
+		var context_bounds := Rect2(Vector2(context_bounds_values[0], context_bounds_values[1]),
+			Vector2(context_bounds_values[2], context_bounds_values[3]))
+		var wide_camera := CameraState.new()
+		wide_camera.configure(f.data.get_map_bounds(), Vector2(3440, 1440),
+			CameraState.FIT_MARGIN, renderer.get_camera_bounds())
+		wide_camera.set_fit_rect(Rect2(Vector2(320, 0), Vector2(2740, 1440)))
+		check(context_bounds.encloses(wide_camera.get_visible_map_rect()),
+			"context covers the wide-screen camera view with side panels open")
+		var clip_boundary: Array = f.data.get_metadata().get(
+			"country_geometry_clip_boundary_map_units", [])
+		var clipping_segments := {}
+		for point_index in range(clip_boundary.size() - 1):
+			clipping_segments[_test_segment_key(Vector2(clip_boundary[point_index][0],
+				clip_boundary[point_index][1]), Vector2(clip_boundary[point_index + 1][0],
+				clip_boundary[point_index + 1][1]))] = true
+		var country_border_layer: Node = renderer.get("_country_border_layer")
+		var rendered_country_edges: Node = country_border_layer.get_node("CountryBorders")
+		var synthetic_clip_edge_count := 0
+		for border_mesh_instance in rendered_country_edges.get_children():
+			var edge_vertices: PackedVector2Array = border_mesh_instance.mesh.surface_get_arrays(0)[
+				Mesh.ARRAY_VERTEX]
+			for edge_index in range(0, edge_vertices.size(), 2):
+				if clipping_segments.has(_test_segment_key(edge_vertices[edge_index],
+						edge_vertices[edge_index + 1])):
+					synthetic_clip_edge_count += 1
+		check(not clipping_segments.is_empty() and synthetic_clip_edge_count == 0,
+			"country outlines omit all border segments on the active-geometry clip edge")
 		print("Context render meshes: %d, vertices: %d, triangles: %d" % [
 			renderer.get_context_mesh_count(), renderer.get_context_vertex_count(),
 			renderer.get_context_triangle_count()])
@@ -197,3 +226,14 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 	check(renderer.get_active_adm2_lod() == 0, "real direct return to LOD0")
 	print("Fill surfaces: ", surfaces, " triangles: ", indices / 3)
 	return true
+
+
+func _test_segment_key(start: Vector2, end: Vector2) -> String:
+	var first := "%d,%d" % [roundi(start.x * 1000.0), roundi(start.y * 1000.0)]
+	var second := "%d,%d" % [roundi(end.x * 1000.0), roundi(end.y * 1000.0)]
+	var first_values := first.split(",")
+	var second_values := second.split(",")
+	var first_before := int(first_values[0]) < int(second_values[0]) \
+		or int(first_values[0]) == int(second_values[0]) \
+		and int(first_values[1]) <= int(second_values[1])
+	return "%s|%s" % [first, second] if first_before else "%s|%s" % [second, first]

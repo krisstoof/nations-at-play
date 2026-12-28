@@ -42,6 +42,7 @@ const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.j
 const REGION_SAFE_MARGIN := 40.0
 const CAMERA_LAYOUT_MARGIN := 24.0
 const COUNTRY_LABEL_MAX_AREA_M2 := 4.0e12
+const COUNTRY_OVERVIEW_LABEL_IDS := ["RU", "FR", "ES", "DE", "PL", "IT", "GB", "UA", "SE", "NO"]
 
 @onready var renderer: MapRendererScript = $MapArea/MapRoot
 @onready var status: PanelContainer = $StatusOverlay
@@ -599,7 +600,12 @@ func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
 	var existing_country_labels := {}
 	for definition in result:
 		if definition.get("kind", "") == "country":
-			existing_country_labels[str(definition.get("country_id", ""))] = true
+			var country_id := str(definition.get("country_id", ""))
+			existing_country_labels[country_id] = true
+			if COUNTRY_OVERVIEW_LABEL_IDS.has(country_id):
+				definition["overview_label"] = true
+				definition["font_size"] = maxi(14,
+					_country_label_font_size(int(definition.get("priority", 50))))
 	for region_id in map_renderer.get_region_ids():
 		var region = data.get_catalog().get_region(region_id)
 		if region == null or region.admin_level != 0 or existing_country_labels.has(region.country_id):
@@ -609,9 +615,12 @@ func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
 		if not anchor is Vector2 or not anchor.is_finite():
 			continue
 		var priority := _country_label_priority(data.get_projected_area_m2(region_id))
+		var overview_label := COUNTRY_OVERVIEW_LABEL_IDS.has(region.country_id)
 		result.append({"id": region.country_id + ":country", "kind": "country",
 			"country_id": region.country_id, "region_id": "", "map_position": [anchor.x, anchor.y],
-			"priority": priority, "font_size": _country_label_font_size(priority)})
+			"priority": priority, "font_size": maxi(14, _country_label_font_size(priority)) \
+				if overview_label else _country_label_font_size(priority),
+			"overview_label": overview_label})
 		existing_country_labels[region.country_id] = true
 	return result
 
