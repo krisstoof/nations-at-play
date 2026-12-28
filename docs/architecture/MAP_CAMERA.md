@@ -2,7 +2,7 @@
 
 ## Architektura
 
-`MapCameraState` (`scripts/map/map_camera_state.gd`) jest bezstanową wobec sceny klasą `RefCounted`. Przechowuje zasięg mapy, rozmiar `MapArea`, bazową skalę dopasowania, bieżący i docelowy zoom, przesunięcie oraz parametry ograniczeń. Nie czyta wejścia, nie zna renderera ani drzewa sceny. Dzięki temu jej transformacje można testować headless.
+`MapCameraState` (`scripts/map/map_camera_state.gd`) jest bezstanową wobec sceny klasą `RefCounted`. Przechowuje aktywne `map_bounds`, szersze `camera_bounds`, rozmiar `MapArea`, bazową skalę dopasowania, bieżący i docelowy zoom, przesunięcie oraz parametry ograniczeń. Bazowa skala pozostaje związana z aktywną mapą, a widoczny bounds wyznacza panoramowanie i maksymalne oddalenie. Nie czyta wejścia, nie zna renderera ani drzewa sceny. Dzięki temu jej transformacje można testować headless.
 
 `MapCameraController` (`scripts/map/map_camera_controller.gd`) jest skryptem kontrolki `MapArea`. Odbiera gesty wyłącznie w tym obszarze, aktualizuje stan i ustawia pozycję oraz jednolitą skalę istniejącego `MapRoot`. Nie tworzy `Camera2D`. `MapRenderer` nadal jednorazowo buduje węzły i siatki regionów; interakcja zmienia wyłącznie transformację korzenia. Podczas zoomu i przesuwania nie są odczytywane pliki ani przebudowywane siatki.
 
@@ -31,7 +31,7 @@ map = (screen - position) / (base_scale * zoom)
 effective_scale = base_scale * zoom
 ```
 
-Bazowa skala wynosi `min((W - 2M) / bounds.width, (H - 2M) / bounds.height)`, gdzie `M` to margines dopasowania. Pozycja uwzględnia rzeczywisty początek prostokąta mapy, nie zakłada `(0, 0)`. Jedna skala zachowuje proporcje. Przy zoomie 1 mapa mieści się w całości i jest wycentrowana.
+Bazowa skala wynosi `min((W - 2M) / map_bounds.width, (H - 2M) / map_bounds.height)`, gdzie `M` to margines dopasowania. Pozycja uwzględnia rzeczywisty początek prostokąta kamery, nie zakłada `(0, 0)`. Jedna skala zachowuje proporcje. Dla mapy bez kontekstu minimalny zoom to 1; przy szerszym kontekście minimalny zoom maleje do skali, przy której `camera_bounds` mieszczą się w dostępnym obszarze.
 
 ## Zoom, przesuwanie i ograniczenia
 
@@ -39,7 +39,7 @@ Kółko przybliża/oddala pod kursorem. Stan zapisuje punkt mapy pod kursorem i 
 
 Prawy lub środkowy przycisk rozpoczyna przeciąganie. Pozycja mapy podąża o tę samą różnicę ekranową niezależnie od zoomu. Nie ma bezwładności. Start przeciągania zatrzymuje animację na aktualnym zoomie. Zwolnienie przycisku poza MapArea, opuszczenie obszaru, Escape albo utrata fokusu kończy przeciąganie. Home resetuje zoom, położenie, kotwicę i przeciąganie.
 
-Limity kamery w `MapCameraState` to MIN_ZOOM = 1, MAX_ZOOM = 24, ZOOM_STEP = 1.30, ZOOM_RESPONSE = 12, FIT_MARGIN = 24 i ZOOM_EPSILON = 0.0005. Każdy obrót kółka ustala zmianę zoomu o 30%, a kamera nadal płynnie interpoluje przez kolejne klatki. Ograniczenia przesuwania działają osobno dla obu osi. Przy minimalnym zoomie mapa mieści się w obszarze dopasowania, a przy większym zoomie część mapy pozostaje widoczna. Obliczenia korzystają tylko z prostokąta mapy i obszaru dopasowania.
+Limity kamery w `MapCameraState` to domyślny MIN_ZOOM = 1, absolutny dolny limit = 0.1, MAX_ZOOM = 24, ZOOM_STEP = 1.30, ZOOM_RESPONSE = 12, FIT_MARGIN = 24 i ZOOM_EPSILON = 0.0005. Dla pakietu Europy minimalny zoom jest wyznaczany z `camera_bounds` i bieżącego `fit_rect`, także po otwarciu panelu. Każdy obrót kółka ustala zmianę zoomu o 30%, a kamera nadal płynnie interpoluje przez kolejne klatki. Ograniczenia przesuwania działają osobno dla obu osi. Przy minimalnym zoomie widoczny zasięg mieści się w obszarze dopasowania, a przy większym zoomie część zasięgu pozostaje widoczna. Bazowa skala i progi LOD aktywnych regionów pozostają niezmienione.
 
 ## Zmiana rozmiaru
 
@@ -59,9 +59,9 @@ Weryfikują dopasowanie i proporcje, zoom oraz kotwicę, limity, przesuwanie, ko
 
 ## Camera fit area and UI transitions
 
-`MapCameraState.set_fit_rect(rect)` accepts a MapArea-local rectangle in which the full map should fit at zoom 1. The main view derives it from the visible left mode selector and the right edge before the information panel. The camera control keeps its full viewport size while an open panel reserves space inside the fit rectangle, so opening the panel does not force a control-tree resize. Home therefore fits the map between the visible panels.
+`MapCameraState.set_fit_rect(rect)` accepts a MapArea-local rectangle used to fit the visible camera bounds at the dynamic minimum zoom. The main view derives it from the visible left mode selector and the right edge before the information panel. The camera control keeps its full viewport size while an open panel reserves space inside the fit rectangle, so opening the panel does not force a control-tree resize. Home therefore fits the visible map between the panels.
 
-Pan limits use the same rectangle. At minimum zoom, the map can move through unused space while staying fully inside the fit area. At higher zoom levels, each axis keeps part of the map visible at its pan limits. These calculations use only the map and fit rectangles.
+Pan limits use the same rectangle. At minimum zoom, the context bounds can move through unused space while staying fully inside the fit area. At higher zoom levels, each axis keeps part of the visible map within its pan limits. These calculations use only the camera and fit rectangles.
 
 A mode change does not restore a selected point by itself. Before changing the selector layout, the controller records whether the clicked point is visible. After layout settles, it pans only if the new selector or legend actually covers that point. A new manual pan or zoom cancels pending mode correction. Resize preserves the current view center; a new selection or opening the information panel retains its own reveal behavior.
 

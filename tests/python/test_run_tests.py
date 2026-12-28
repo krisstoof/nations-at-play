@@ -189,6 +189,30 @@ class TestRunnerDiagnostics(unittest.TestCase):
 
 
 class TestRunnerPathsAndSkips(unittest.TestCase):
+    def test_map_data_directory_requires_complete_context_package(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            required = ("region_catalog.json", "map_geometry.json", "map_meshes.json",
+                        "map_context_meshes.json")
+            for name in required:
+                (directory / name).write_text("{}", encoding="utf-8")
+            self.assertEqual(run_tests.choose_map_data_directory(temporary), str(directory.resolve()))
+            (directory / "map_context_meshes.json").unlink()
+            with self.assertRaisesRegex(ValueError, "map_context_meshes.json"):
+                run_tests.choose_map_data_directory(temporary)
+
+    def test_map_data_environment_is_scoped_to_a_copy(self) -> None:
+        original = {"PATH": "path", "NATIONS_GAME_MAP_DIR": "old"}
+        updated = run_tests.environment_with_map_data(original, "C:/map-data")
+        self.assertEqual(original["NATIONS_GAME_MAP_DIR"], "old")
+        self.assertEqual(updated["NATIONS_GAME_MAP_DIR"], "C:/map-data")
+
+    def test_real_render_command_receives_external_package_arguments(self) -> None:
+        command = run_tests.godot_suite_command(
+            "godot", Path("project"), "tests/map/run_map_render_tests.gd",
+            Path("render.log"), "C:/map-data")
+        self.assertEqual(command[-3:], ["--", "--real", "--real-data=C:/map-data"])
+
     def test_project_copy_ignores_task_checkouts_and_preserves_project_tests(self) -> None:
         with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as destination:
             source_root = Path(source)

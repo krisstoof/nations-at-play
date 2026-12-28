@@ -2,6 +2,7 @@ extends SceneTree
 
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const Renderer = preload("res://scripts/map/map_renderer.gd")
+const ContextData = preload("res://scripts/data/map_context_data_loader.gd")
 const View = preload("res://scripts/map/region_map_view.gd")
 const DATA = "res://data/generated/prg-pl-2025"
 
@@ -130,11 +131,17 @@ func synthetic(f: Fixture, renderer: Renderer) -> bool:
 
 
 func integration(f: Fixture, renderer: Renderer) -> bool:
-	if f.data.load_from_directory(_real_data_path()) != OK \
-			or f.meshes.load_from_directory(_real_data_path(), f.data) != OK:
+	var data_path := _real_data_path()
+	if f.data.load_from_directory(data_path) != OK \
+			or f.meshes.load_from_directory(data_path, f.data) != OK:
 		printerr(f.data.get_last_error(), f.meshes.get_last_error())
 		return false
-	if renderer.build(f.data, f.meshes) != OK:
+	var context: ContextData
+	if FileAccess.file_exists(data_path.path_join("map_context_meshes.json")):
+		context = ContextData.new()
+		check(context.load_from_directory(data_path, f.data) == OK,
+			"offline context mesh matches active-map provenance: " + context.get_last_error())
+	if renderer.build(f.data, f.meshes, context) != OK:
 		return false
 	check(f.data.has_adm2(), "real ADM2 package loads: " + f.data.get_adm2_warning())
 	check(renderer.get_adm2_segment_count(1) == 0 and renderer.get_adm2_segment_count(2) == 0
@@ -146,6 +153,18 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 	check(f.meshes.get_region_ids() == f.data.get_region_ids(), "same IDs")
 	var is_europe_composite: bool = f.data.get_metadata().get("composite_dataset_id", "") \
 		== "prg-pl-2025+natural-earth-europe-5.1.1"
+	if is_europe_composite:
+		check(context != null and renderer.has_context_land(),
+			"fresh Europe package builds a separate neutral context layer")
+		check(renderer.get_camera_bounds().size.x > renderer.get_map_bounds().size.x
+			and renderer.get_camera_bounds().size.y > renderer.get_map_bounds().size.y,
+			"camera extent expands without changing active-map bounds")
+		check(renderer.get_context_mesh_count() > 0 and renderer.get_context_mesh_count() <= 200
+			and renderer.get_context_triangle_count() > 0,
+			"context triangles batch into spatially culled meshes")
+		print("Context render meshes: %d, vertices: %d, triangles: %d" % [
+			renderer.get_context_mesh_count(), renderer.get_context_vertex_count(),
+			renderer.get_context_triangle_count()])
 	for id in f.meshes.get_region_ids():
 		var view := renderer.get_region(id)
 		check(view != null and view.get_region_id() == id, id)
@@ -155,6 +174,8 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 			indices += fill.mesh.surface_get_array_index_len(0)
 	if is_europe_composite:
 		check(f.data.get_region_ids().size() == 66 and parts >= 66, "complete Europe composite map")
+		check(renderer.get_region_ids().size() == 66 and not renderer.get_region_ids().has("CONTEXT"),
+			"context land adds no selectable region ID")
 		check(indices > 0 and surfaces < 1000, "Europe mesh indices, bounded nodes")
 	else:
 		check(f.meshes.get_region_ids().size() == 16 and parts == 18, "complete Poland map")

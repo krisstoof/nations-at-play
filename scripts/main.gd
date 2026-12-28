@@ -7,6 +7,7 @@ signal user_preference_changed(section: String, key: String, value: Variant)
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
+const MapContextData = preload("res://scripts/data/map_context_data_loader.gd")
 const MapLabelData = preload("res://scripts/data/map_label_data_loader.gd")
 const UserPreferencesScript = preload("res://scripts/settings/user_preferences.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
@@ -148,6 +149,13 @@ func _ready() -> void:
 		_failed(meshes.get_last_error())
 		campaign_initialization_finished.emit(false)
 		return
+	var context_data: MapContextData
+	if FileAccess.file_exists(data_directory.path_join("map_context_meshes.json")):
+		context_data = MapContextData.new()
+		if context_data.load_from_directory(data_directory, data) != OK:
+			_failed(context_data.get_last_error())
+			campaign_initialization_finished.emit(false)
+			return
 	var label_data := MapLabelData.new()
 	var label_definitions: Array[Dictionary] = []
 	var label_warning_reason := ""
@@ -159,7 +167,7 @@ func _ready() -> void:
 	else:
 		label_warning_reason = "Brak pliku map_labels.json."
 	var loaded := Time.get_ticks_msec()
-	var setup_error := setup_from_data(data, meshes, label_definitions)
+	var setup_error := setup_from_data(data, meshes, label_definitions, context_data)
 	if setup_error != OK:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
 		campaign_initialization_finished.emit(false)
@@ -178,7 +186,8 @@ func _ready() -> void:
 
 ## Initializes the existing main scene from already validated data. Keeping the
 ## injection point explicit allows scene-level tests to use synthetic datasets.
-func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[Dictionary] = []) -> Error:
+func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[Dictionary] = [],
+		context_data: MapContextData = null) -> Error:
 	if _data_initialized or data == null or meshes == null:
 		return ERR_INVALID_PARAMETER
 	_map_data = data
@@ -201,9 +210,9 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine = SimulationEngine.new()
 	if simulation_engine.initialize(data.get_catalog(), config) != OK:
 		return ERR_INVALID_DATA
-	if renderer.build(data, meshes) != OK:
+	if renderer.build(data, meshes, context_data) != OK:
 		return ERR_INVALID_DATA
-	if not camera.configure(renderer, renderer.get_map_bounds()):
+	if not camera.configure(renderer, renderer.get_map_bounds(), renderer.get_camera_bounds()):
 		return ERR_INVALID_DATA
 	camera.view_changed.connect(_on_camera_view_changed)
 	camera.set_fit_rect(get_camera_fit_rect())

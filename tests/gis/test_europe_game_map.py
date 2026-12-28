@@ -1,10 +1,12 @@
+import hashlib
 import json
 import os
 import unittest
 from pathlib import Path
 
 import shapely as sh
-from shapely.geometry import Polygon, MultiPolygon
+from pyproj import Transformer
+from shapely.geometry import Polygon, MultiPolygon, Point
 from tools.gis.build_europe_game_map import load_country_names
 
 
@@ -14,6 +16,27 @@ ROOT = Path(__file__).resolve().parents[2]
 def polygonal(row):
     parts = [Polygon(part["exterior"], part["holes"]) for part in row["polygons"]]
     return parts[0] if row["source_geometry_type"] == "Polygon" else MultiPolygon(parts)
+
+
+def context_mesh_geometry(product):
+    triangles = []
+    for component in product["components"]:
+        vertices = component["vertices"]
+        start = 0
+        for batch in component["batches"]:
+            origin_x, origin_y = batch["origin"]
+            indexes = component["indices"][start:start + batch["index_count"]]
+            for offset in range(0, len(indexes), 3):
+                coordinates = [
+                    (vertices[2 * indexes[offset + i]] + origin_x,
+                     vertices[2 * indexes[offset + i] + 1] + origin_y)
+                    for i in range(3)
+                ]
+                triangles.append(Polygon(coordinates))
+            start += batch["index_count"]
+        if start != len(component["indices"]):
+            raise AssertionError("context mesh batches do not cover the component")
+    return sh.coverage_union_all(triangles)
 
 
 class CompositeEuropeMapTests(unittest.TestCase):
@@ -41,6 +64,46 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(self.geometry["meters_per_map_unit"], 1000)
         self.assertLess(self.geometry["map_bounds"][2], 7000)
         self.assertLess(self.geometry["map_bounds"][3], 6000)
+
+    def test_context_mesh_is_separate_verified_and_covers_neighboring_land(self):
+        context_path = self.directory / "map_context_meshes.json"
+        self.assertTrue(context_path.is_file(), "fresh composite package has the offline context mesh")
+        context = json.loads(context_path.read_text(encoding="utf-8"))
+        manifest_path = self.directory / "source/natural-earth-context/manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(context["dataset_id"], "natural-earth-context-land-5.1.1")
+        self.assertEqual(context["source_archive_sha256"], manifest["sha256"])
+        self.assertEqual(context["source_crs"], "EPSG:4326")
+        self.assertEqual(context["projected_crs"], self.geometry["projected_crs"])
+        self.assertEqual(context["meters_per_map_unit"], self.geometry["meters_per_map_unit"])
+        self.assertEqual(context["origin_easting_m"], self.geometry["origin_easting_m"])
+        self.assertEqual(context["origin_northing_m"], self.geometry["origin_northing_m"])
+        self.assertEqual(context["export_buffer_m"], 2_500_000)
+        self.assertLessEqual(context["max_mesh_coverage_deviation_m2"], 1.0)
+        self.assertEqual(context["active_geometry_sha256"],
+                         hashlib.sha256((self.directory / "map_geometry.json").read_bytes()).hexdigest())
+        self.assertGreater(context["camera_bounds_map_units"][2], self.geometry["map_bounds"][2])
+        self.assertGreater(context["camera_bounds_map_units"][3], self.geometry["map_bounds"][3])
+        self.assertNotIn("region_id", context)
+        self.assertTrue(context["components"])
+        self.assertTrue(all("region_id" not in component for component in context["components"]))
+        self.assertEqual(context["component_count"], len(context["components"]))
+        self.assertEqual(context["vertex_count"],
+                         sum(len(component["vertices"]) // 2 for component in context["components"]))
+        self.assertEqual(context["triangle_count"],
+                         sum(len(component["indices"]) // 3 for component in context["components"]))
+
+        context_land = context_mesh_geometry(context)
+        active = sh.union_all([polygonal(row) for row in self.geometry["regions"]])
+        self.assertLessEqual(context_land.intersection(active).area, 1e-4,
+                             "neutral context never overlaps active country or Polish geometry")
+        to_map = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True).transform
+        for label, longitude, latitude in (("Greenland", -40, 70), ("North Africa", 25, 25),
+                                           ("Anatolia", 35, 39), ("farther Russia", 80, 55)):
+            x, y = to_map(longitude, latitude)
+            point = Point((x - self.geometry["origin_easting_m"]) / 1000,
+                          (self.geometry["origin_northing_m"] - y) / 1000)
+            self.assertTrue(context_land.covers(point), f"context includes {label}")
 
     def test_poland_uses_only_prg_adm1_and_keeps_source_geometry(self):
         ids = {row["region_id"] for row in self.geometry["regions"]}

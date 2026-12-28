@@ -10,6 +10,10 @@ Zasięg województw różni się od zasięgu kraju już w źródle. Pełne pokry
 
 [Warunki GUGiK](https://www.gov.pl/web/gugik/ponowne-wykorzystanie-informacji-sektora-publicznego) wymagają wskazania urzędu, czasu wytworzenia i pozyskania oraz informacji o przetworzeniu. Przy publikowaniu opracowań należy podać źródło zgodnie z [art. 40c ust. 3 Prawa geodezyjnego i kartograficznego](https://eli.gov.pl/api/acts/DU/2026/1389/text.pdf). Gdy ma to zastosowanie, należy również wskazać znanego twórcę.
 
+## Geografia Europy i lądy kontekstu
+
+Źródło danych: **Natural Earth**, [wydanie 5.1.1](https://www.naturalearthdata.com/), archiwum `ne_10m_admin_0_countries.zip`. Projekt wykorzystuje geometrię państw Europy oraz uproszczone lądy w otoczeniu Europy. Warstwa kontekstu jest różnicą lądów Natural Earth i aktywnej geometrii Europy; nie zawiera regionów ani danych symulacji. Geometrie są rzutowane z EPSG:4326 do EPSG:3035, a kontekst upraszczamy z tolerancją 12 km. Gra korzysta wyłącznie z wygenerowanych danych lokalnych; nie pobiera mapy w czasie działania. Dane Natural Earth są w domenie publicznej, a projekt zachowuje dobrowolną atrybucję: *Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.* [Warunki Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/).
+
 ## Kody i nazwy województw
 
 Źródło danych: **Główny Urząd Statystyczny (GUS)**, [Krajowy Rejestr Urzędowy Podziału Terytorialnego Kraju TERYT](https://eteryt.stat.gov.pl/), system TERC, [pełny plik urzędowy](https://eteryt.stat.gov.pl/eTeryt/rejestr_teryt/udostepnianie_danych/baza_teryt/uzytkownicy_indywidualni/pobieranie/pliki_pelne.aspx) `TERC_Urzedowy_2025-01-01.csv`. Stan na **01.01.2025**, data pliku w archiwum 15.10.2025, pozyskano 14.12.2026.

@@ -20,10 +20,10 @@ The main game scene uses a reproducible composite dataset. Import PRG and Natura
 ```powershell
 python tools/gis/import_prg.py --download --adm1-only
 python tools/gis/import_europe.py --download
-python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
+python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1 --natural-earth-archive data/raw/ne_10m_admin_0_countries.zip
 ```
 
-For offline use, import each verified local archive first. If the official TERC 2025 archive is available, omit `--adm1-only` and provide `--terc-archive data/raw/terc`; the composite builder carries the existing county catalog and line LODs into EPSG:3035. Otherwise Polish ADM1 remains playable and county lines are unavailable. The composite builder writes `data/generated/europe-game-5.1.1-prg-2025/`, preserves source geometries, clips only rendered country shapes to the Europe viewport, and leaves save compatibility keys unchanged. It does not create campaign selection, diplomatic state or country simulations.
+For offline use, import each verified local archive first. The same SHA-256-pinned global Natural Earth archive supplies both European ADM0 geometry and the simplified, noninteractive context land. The composite builder verifies the archive against `data/manifests/natural-earth-context-5.1.1.json` and writes `map_context_meshes.json` alongside the active map products. If the official TERC 2025 archive is available, omit `--adm1-only` and provide `--terc-archive data/raw/terc`; the composite builder carries the existing county catalog and line LODs into EPSG:3035. Otherwise Polish ADM1 remains playable and county lines are unavailable. The composite builder writes `data/generated/europe-game-5.1.1-prg-2025/`, preserves source geometries and leaves save compatibility keys unchanged. Context data adds no region IDs or simulation state.
 
 ## Przygotowanie
 
@@ -105,6 +105,12 @@ python tools/gis/import_prg.py --archive data/raw/prg-pl-2025.zip --terc-archive
 Źródło 18 stolic można odświeżyć przez `python tools/gis/extract_prng_capitals.py docs/data/PRNG_CAPITALS.json --download`; zwykły import używa wersji zatwierdzonej i nie pobiera PRNG. Nie uruchamiaj dwóch publikacji do tego samego katalogu jednocześnie. Używaj katalogu przeznaczonego wyłącznie na wyniki. [Opis formatu i odtwarzania po awarii](../../docs/data/MAP_DATA_FORMAT.md) wyjaśnia ostrzeżenie o pokryciu A00 oraz kontrakt produktów ADM2.
 
 ## Testy
+
+Run the full validation against a freshly generated context package with `--map-data`. The external package is used only by map integration and GIS checks; synthetic suites keep their own fixtures.
+
+```powershell
+.venv\Scripts\python.exe tools/run_tests.py --godot 'C:\path\to\godot.exe' --include-generated --map-data .godot\pr-203-context\final-map
+```
 
 Testy syntetyczne nie wymagają danych ani sieci. Tryb `--real` wymaga pełnego wygenerowanego zestawu. Zastąp `godot` ścieżką do pliku wykonywalnego, jeśli nie ma go w PATH.
 

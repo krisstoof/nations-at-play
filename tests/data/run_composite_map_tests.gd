@@ -129,6 +129,12 @@ func _test_main_game_scene(directory: String) -> void:
 	_check(engine.get_active_region_ids().size() == 16,
 		"Polish simulation remains limited to 16 voivodeships")
 	_check(renderer.get_region_ids().size() == 66, "Europe is rendered in the main map renderer")
+	_check(renderer.has_context_land() and renderer.get_context_triangle_count() > 0,
+		"offline Natural Earth context renders outside the active Europe layer")
+	_check(camera.camera_state.map_bounds == renderer.get_map_bounds()
+		and camera.camera_state.camera_bounds == renderer.get_camera_bounds(),
+		"camera extent is separate from unchanged active-map bounds")
+	var closed_panel_min_zoom: float = camera.camera_state.min_zoom
 	var poland_bounds := Rect2()
 	for id in renderer.get_region_ids():
 		if not id.begins_with("PL-ADM1-"):
@@ -157,6 +163,28 @@ func _test_main_game_scene(directory: String) -> void:
 	_check(selection.get_selected_region_id() == "ADM0-DE",
 		"foreign country selection works in the live main scene")
 	_check(info_controller.is_open(), "foreign country opens the existing information panel")
+	state = camera.camera_state
+	var visible_bounds: Rect2 = renderer.get_camera_bounds()
+	var minimum_position: Vector2 = state.fit_rect.get_center() \
+		- visible_bounds.get_center() * state.base_scale * state.min_zoom
+	camera.restore_view(minimum_position, state.min_zoom)
+	var visible_rect := Rect2(camera.map_to_screen(visible_bounds.position),
+		visible_bounds.size * state.get_effective_scale())
+	_check(state.min_zoom > closed_panel_min_zoom
+		and visible_rect.position.x >= state.fit_rect.position.x + state.fit_margin - 0.1
+		and visible_rect.end.x <= state.fit_rect.end.x - state.fit_margin + 0.1
+		and visible_rect.position.y >= state.fit_rect.position.y + state.fit_margin - 0.1
+		and visible_rect.end.y <= state.fit_rect.end.y - state.fit_margin + 0.1,
+		"open region panel is included in maximum zoom-out fit")
+	var voivodeship = renderer.get_region("PL-ADM1-02")
+	var voivodeship_anchor: Vector2 = voivodeship.get_interior_anchor()
+	var voivodeship_position: Vector2 = state.fit_rect.get_center() \
+		- voivodeship_anchor * state.base_scale * 3.3
+	_check(camera.restore_view(voivodeship_position, 3.3),
+		"camera enters the existing ADM1 view threshold")
+	camera.click_requested.emit(camera.map_to_screen(voivodeship_anchor))
+	_check(selection.get_selected_region_id() == "PL-ADM1-02",
+		"Polish voivodeship remains selectable after opening the context and country panel")
 	main.queue_free()
 
 

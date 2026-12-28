@@ -36,6 +36,10 @@ BENCHMARKS = (
     "tests/simulation/benchmark_event_journal_time_filter.gd",
 )
 LARGE_SIMULATION_BENCHMARK = "tests/simulation/run_simulation_tests.gd"
+MAP_DATA_INTEGRATION_SUITES = {
+    "tests/data/run_composite_map_tests.gd",
+    "tests/map/run_map_render_tests.gd",
+}
 GODOT_CANDIDATES = ("godot", "godot4", "godot_console.exe", "godot.exe")
 ERROR_PATTERNS = (
     re.compile(r"SCRIPT ERROR|Parse Error|Division by zero", re.IGNORECASE),
@@ -172,6 +176,38 @@ def generated_data_available() -> bool:
         return True
     composite = ROOT / "data/generated/europe-game-5.1.1-prg-2025"
     return all((composite / name).is_file() for name in ("region_catalog.json", "map_geometry.json", "map_meshes.json"))
+
+
+def choose_map_data_directory(configured: str | None) -> str | None:
+    """Validate and return an absolute path for an external generated map package."""
+    if configured is None:
+        return None
+    directory = Path(configured).expanduser().resolve()
+    if not directory.is_dir():
+        raise FileNotFoundError(f"Map data directory not found: {configured}")
+    required = ("region_catalog.json", "map_geometry.json", "map_meshes.json", "map_context_meshes.json")
+    missing = [name for name in required if not (directory / name).is_file()]
+    if missing:
+        raise ValueError(f"Map data directory is missing required products: {', '.join(missing)}")
+    return str(directory)
+
+
+def environment_with_map_data(environment: dict[str, str], map_data_directory: str | None) -> dict[str, str]:
+    """Return a child environment that points map integration checks at one package."""
+    if map_data_directory is None:
+        return environment
+    result = environment.copy()
+    result["NATIONS_GAME_MAP_DIR"] = map_data_directory
+    return result
+
+
+def godot_suite_command(godot: str, project: Path, relative: str, log: Path,
+                        map_data_directory: str | None = None) -> list[str]:
+    command = [godot, "--headless", "--path", str(project), "--script",
+               f"res://{relative}", "--log-file", str(log)]
+    if relative == "tests/map/run_map_render_tests.gd" and map_data_directory is not None:
+        command.extend(["--", "--real", f"--real-data={map_data_directory}"])
+    return command
 
 
 def should_include_generated_data(real_tests: bool, copy_generated: bool, data_available: bool) -> bool:
@@ -345,10 +381,17 @@ def main() -> int:
     parser.add_argument("--real", action="store_true", help="Run optional checks against local generated PRG data")
     parser.add_argument("--include-generated", action="store_true",
                         help="Copy available generated map products without enabling optional real-data suites")
+    parser.add_argument("--map-data", metavar="DIR",
+                        help="Run map integration checks against this external generated package (including context meshes)")
     parser.add_argument("--benchmarks", action="store_true", help="Run slower simulation benchmarks")
     parser.add_argument("--suite", action="append", metavar="tests/.../run_NAME_tests.gd",
                         help="Run only selected Godot suites after import. Repeat for more suites.")
     args = parser.parse_args()
+    try:
+        map_data_directory = choose_map_data_directory(args.map_data)
+    except (FileNotFoundError, ValueError) as error:
+        print(f"FAIL {error}")
+        return 1
     suites = sorted(path.relative_to(ROOT).as_posix()
                     for path in (ROOT / "tests").rglob("run_*_tests.gd"))
     if args.suite:
@@ -434,16 +477,19 @@ def main() -> int:
                 smoke_log = temp_root / "godot-main-smoke.log"
                 _, ok = run_process("main-scene smoke (120 frames)", [godot, "--headless", "--path", str(project),
                     "--quit-after", "120", "--log-file", str(smoke_log)], project, smoke_log,
-                    env=godot_environment)
+                    env=environment_with_map_data(godot_environment, map_data_directory))
                 passed += int(ok)
                 failed += int(not ok)
 
             for relative in suites:
                 log = temp_root / (relative.replace("/", "_") + ".log")
                 tests_run += 1
-                _, ok = run_process(relative, [godot, "--headless", "--path", str(project),
-                    "--script", f"res://{relative}", "--log-file", str(log)], project, log,
-                    env=godot_environment)
+                suite_environment = godot_environment
+                if map_data_directory is not None and relative in MAP_DATA_INTEGRATION_SUITES:
+                    suite_environment = environment_with_map_data(godot_environment, map_data_directory)
+                _, ok = run_process(relative, godot_suite_command(
+                    godot, project, relative, log, map_data_directory), project, log,
+                    env=suite_environment)
                 passed += int(ok)
                 failed += int(not ok)
 
@@ -508,7 +554,8 @@ def main() -> int:
             log = temp_root / "python-gis.log"
             tests_run += 1
             _, ok = run_process("Python GIS unittest", [python, "-m", "unittest", "discover",
-                "-s", "tests/gis", "-v"], project, log, timeout=600)
+                "-s", "tests/gis", "-v"], project, log, timeout=600,
+                env=environment_with_map_data(os.environ.copy(), map_data_directory))
             passed += int(ok)
             failed += int(not ok)
 
