@@ -39,6 +39,53 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def boundary_layer_metadata(manifest: dict, layer_id: str, packaged_manifest_path: str) -> dict:
+    source_release = manifest.get("source_release", manifest.get("edition"))
+    source = manifest.get("source", manifest.get("provider"))
+    reference_date = manifest.get("boundary_reference_date", manifest.get("reference_date"))
+    terms_url = manifest.get("reuse_terms_url", "")
+    license_url = manifest.get("license_url", "")
+    require(isinstance(layer_id, str) and layer_id.strip(), "Missing boundary layer ID")
+    require(isinstance(manifest.get("dataset_id"), str) and manifest["dataset_id"].strip(),
+            "Missing boundary dataset ID")
+    require(isinstance(source_release, str) and source_release.strip(), "Missing boundary source release")
+    require(isinstance(source, str) and source.strip(), "Missing boundary source")
+    require(manifest.get("geometry_snapshot_date") is None
+            or isinstance(manifest.get("geometry_snapshot_date"), str),
+            "Invalid boundary geometry snapshot date")
+    require(reference_date is None or isinstance(reference_date, str), "Invalid boundary reference date")
+    require(isinstance(manifest.get("boundary_date_note"), str)
+            and manifest["boundary_date_note"].strip(), "Missing boundary date note")
+    require(isinstance(manifest.get("redistribution_scope"), str)
+            and manifest["redistribution_scope"].strip(), "Missing boundary redistribution scope")
+    require(manifest.get("license") is not None or isinstance(terms_url, str) and terms_url.strip(),
+            "Boundary layer needs a license or reuse-terms URL")
+    return {
+        "layer_id": layer_id,
+        "dataset_id": manifest["dataset_id"],
+        "source_release": source_release,
+        "source": source,
+        "source_url": manifest.get("download_url", manifest.get("source_url", "")),
+        "boundary_reference_date": reference_date,
+        "geometry_snapshot_date": manifest.get("geometry_snapshot_date"),
+        "boundary_date_note": manifest["boundary_date_note"],
+        "license": manifest.get("license"),
+        "license_url": license_url,
+        "reuse_terms_url": terms_url,
+        "redistribution_scope": manifest["redistribution_scope"],
+        "manifest_path": packaged_manifest_path,
+    }
+
+
+def load_boundary_layer_metadata() -> list[dict]:
+    return [
+        boundary_layer_metadata(read(ROOT / "data/manifests/natural-earth-europe-5.1.1.json"),
+                                "natural-earth-europe-adm0", "source/natural-earth/manifest.json"),
+        boundary_layer_metadata(read(ROOT / "data/manifests/prg-pl-2025.json"),
+                                "prg-pl-adm1", "source/prg/manifest.json"),
+    ]
+
+
 def load_country_names(path: Path = COUNTRY_NAMES_PL) -> dict[str, str]:
     data = read(path)
     require(data.get("schema_version") == 1 and data.get("language") == "pl"
@@ -199,6 +246,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
     metadata = {key: prg_map[key] for key in (
         "schema_version", "dataset_id", "source_crs", "source_archive_sha256",
         "administrative_reference_date", "geometry_snapshot_date")}
+    boundary_layers = load_boundary_layer_metadata()
     metadata.update({
         "projected_crs": TARGET_CRS,
         "meters_per_map_unit": SCALE,
@@ -343,11 +391,15 @@ def run(prg_dir: Path, europe_dir: Path, output: Path) -> dict:
         shutil.copytree(europe_dir / "geometry", stage / "source" / "natural-earth" / "geometry")
         shutil.copy2(ROOT / "data/manifests/natural-earth-europe-5.1.1.json",
                      stage / "source" / "natural-earth" / "manifest.json")
+        prg_manifest_output = stage / "source" / "prg" / "manifest.json"
+        prg_manifest_output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "data/manifests/prg-pl-2025.json", prg_manifest_output)
         write(stage / "composite_map_metadata.json", {
             "schema_version": 1, "target_crs": TARGET_CRS, "meters_per_map_unit": SCALE,
             "prg_dataset_id": metadata["dataset_id"], "prg_source_crs": metadata["source_crs"],
             "natural_earth_dataset_id": EUROPE_DATASET,
             "natural_earth_source_crs": europe_meta["source_crs"],
+            "layers": boundary_layers,
             "extent_bounds_epsg3035": [west, south, east, north],
             "viewport_extent_lon_lat": EUROPE_VIEWPORT_LON_LAT,
             "poland_source": "PRG ADM1 union", "foreign_geometry_policy": "Only NE PL discrepancies sharing a terrestrial boundary with exactly one immutable NE neighbor are assigned; coastline and tripoint discrepancies remain unassigned",

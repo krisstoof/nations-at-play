@@ -71,6 +71,10 @@ func get_population_error() -> String:
 
 
 func get_adm2_warning() -> String:
+	if _adm2_loader != null:
+		var lod_error := _adm2_loader.get_last_error()
+		if not lod_error.is_empty():
+			return lod_error
 	return _adm2_warning
 
 
@@ -80,6 +84,10 @@ func has_adm2() -> bool:
 
 func get_adm2_lod_vertices(lod: int) -> PackedVector2Array:
 	return _adm2_loader.get_vertices(lod) if _adm2_loader != null else PackedVector2Array()
+
+
+func is_adm2_lod_loaded(lod: int) -> bool:
+	return _adm2_loader.is_lod_loaded(lod) if _adm2_loader != null else false
 
 
 func get_adm2_lod_metadata(lod: int) -> Dictionary:

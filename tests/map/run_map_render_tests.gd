@@ -137,8 +137,9 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 	if renderer.build(f.data, f.meshes) != OK:
 		return false
 	check(f.data.has_adm2(), "real ADM2 package loads: " + f.data.get_adm2_warning())
-	check(renderer.get_adm2_segment_count(1) > 0 and renderer.get_adm2_segment_count(2) > 0,
-		"real internal border buffers exist for both LODs")
+	check(renderer.get_adm2_segment_count(1) == 0 and renderer.get_adm2_segment_count(2) == 0
+		and not f.data.is_adm2_lod_loaded(1) and not f.data.is_adm2_lod_loaded(2),
+		"real internal border LODs remain unloaded after map construction")
 	var parts := 0
 	var surfaces := 0
 	var indices := 0
@@ -154,6 +155,13 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 	check(indices == 1243629 and surfaces < 1000, "all indices, bounded nodes")
 	var preserved_view := renderer.get_region("PL-ADM1-02")
 	var preserved_mesh: Mesh = preserved_view.get_child(0).mesh
+	renderer.set_lod_zoom(4.0)
+	check(renderer.get_active_adm2_lod() == 1 and renderer.get_adm2_segment_count(1) > 0
+		and renderer.get_adm2_segment_count(2) == 0 and f.data.is_adm2_lod_loaded(1)
+		and not f.data.is_adm2_lod_loaded(2), "LOD1 details load at the first detailed zoom")
+	renderer.set_lod_zoom(8.0)
+	check(renderer.get_active_adm2_lod() == 2 and renderer.get_adm2_segment_count(2) > 0
+		and f.data.is_adm2_lod_loaded(2), "LOD2 details load only at the closer zoom")
 	renderer.set_lod_zoom(16.0)
 	check(renderer.get_active_adm2_lod() == 2 and renderer.get_region("PL-ADM1-02") == preserved_view
 		and preserved_view.get_child(0).mesh == preserved_mesh,

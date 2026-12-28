@@ -12,18 +12,32 @@ const POLAND_EXPECTED_TYPE_COUNTS := {"land_county": 314, "city_with_county_righ
 var _error := ""
 var _vertices := {}
 var _lod_metadata := {}
+var _lod_paths := {}
+var _lod_context := {}
+var _lod_errors := {}
 
 
 func get_last_error() -> String:
-	return _error
+	if not _error.is_empty():
+		return _error
+	for lod in [1, 2]:
+		if _lod_errors.has(lod):
+			return _lod_errors[lod]
+	return ""
 
 
 func get_vertices(lod: int) -> PackedVector2Array:
+	_ensure_lod_loaded(lod)
 	return _vertices.get(lod, PackedVector2Array()).duplicate()
 
 
 func get_lod_metadata(lod: int) -> Dictionary:
+	_ensure_lod_loaded(lod)
 	return _lod_metadata.get(lod, {}).duplicate(true)
+
+
+func is_lod_loaded(lod: int) -> bool:
+	return _vertices.has(lod)
 
 
 func _read_json(path: String) -> Variant:
@@ -44,8 +58,31 @@ func _read_json(path: String) -> Variant:
 func _reject(status: Error, reason: String) -> Error:
 	_vertices.clear()
 	_lod_metadata.clear()
+	_lod_paths.clear()
+	_lod_context.clear()
+	_lod_errors.clear()
 	_error = reason if not reason.is_empty() else "Odrzucono nieprawidłowy pakiet ADM2"
 	return status
+
+
+func _ensure_lod_loaded(lod: int) -> bool:
+	if _vertices.has(lod):
+		return true
+	if _lod_errors.has(lod) or not _lod_paths.has(lod) or not _lod_context.has(lod):
+		return false
+	_error = ""
+	var root: Variant = _read_json(_lod_paths[lod])
+	var context: Dictionary = _lod_context[lod]
+	if not root is Dictionary or not _load_lod(root, lod, _lod_paths[lod],
+			context.metadata, context.map_bounds, context.catalog_sha256, context.terc_sha256):
+		var lod_error := _error
+		if lod_error.is_empty():
+			lod_error = "Invalid ADM2 border product at LOD%d" % lod
+		_lod_errors[lod] = lod_error
+		_error = ""
+		return false
+	_error = ""
+	return true
 
 
 func _finite_number(value: Variant) -> bool:
@@ -289,6 +326,9 @@ func load_into_catalog(path: String, metadata: Dictionary, catalog: Variant,
 	_error = ""
 	_vertices.clear()
 	_lod_metadata.clear()
+	_lod_paths.clear()
+	_lod_context.clear()
+	_lod_errors.clear()
 	var catalog_path := path.path_join(CATALOG_FILE)
 	var lod_paths := {1: path.path_join(LOD_FILES[1]), 2: path.path_join(LOD_FILES[2])}
 	var any_file := FileAccess.file_exists(catalog_path)
@@ -315,15 +355,17 @@ func load_into_catalog(path: String, metadata: Dictionary, catalog: Variant,
 		return _reject(ERR_INVALID_DATA, "Nieprawidłowa liczba jednostek w katalogu ADM2")
 	for lod in LOD_FILES:
 		if not FileAccess.file_exists(lod_paths[lod]):
-			return _reject(ERR_INVALID_DATA, "Niekompletny pakiet ADM2: brak " + LOD_FILES[lod])
-		var root: Variant = _read_json(lod_paths[lod])
-		if not root is Dictionary:
-			return _reject(ERR_INVALID_DATA, _error)
-		if not _load_lod(root, lod, lod_paths[lod], metadata, map_bounds, catalog_bytes_hash,
-				catalog_root.terc_archive_sha256):
-			return _reject(ERR_INVALID_DATA, _error)
+			return _reject(ERR_INVALID_DATA, "Incomplete ADM2 package: missing " + LOD_FILES[lod])
 	var status: Error = catalog.add_regions(definitions)
 	if status != OK:
 		return _reject(status, "Nie można atomowo zarejestrować ADM2: " + error_string(status))
+	for lod in LOD_FILES:
+		_lod_paths[lod] = lod_paths[lod]
+		_lod_context[lod] = {
+			"metadata": metadata.duplicate(true),
+			"map_bounds": map_bounds.duplicate(),
+			"catalog_sha256": catalog_bytes_hash,
+			"terc_sha256": catalog_root.terc_archive_sha256,
+		}
 	_error = ""
 	return OK
