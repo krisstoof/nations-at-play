@@ -6,10 +6,11 @@ Gra strategiczna (grand strategy / symulator geopolityczny) rozgrywająca się n
 
 Gracz zarządza terytoriami, ludnością i instytucjami poprzez decyzje strategiczne. Nie kontroluje pojedynczych postaci ani żołnierzy: ludność jest reprezentowana jako **zagregowane dane liczbowe**, a administracja i dowódcy realizują zlecone cele w granicach swoich możliwości.
 
-> **Status:** prototyp M2. Pierwsza pętla rozgrywki obejmuje zegar, inwestycje, gospodarkę, migrację i wersjonowany zapis kampanii. Wartości balansu pozostają parametrami scenariusza.
+> **Stan projektu** · Wydano [v0.1.3](https://github.com/krisstoof/nations-at-play/releases/tag/v0.1.3). Trwają prace nad M3. Pierwsza pętla rozgrywki obejmuje zegar, inwestycje, gospodarkę, migrację i wersjonowany zapis kampanii. Wartości balansu pozostają parametrami scenariusza.
 
 ## Wizja
-- W planowanej [kampanii politycznej M3.1](https://github.com/krisstoof/nations-at-play/issues/139) wybierzesz kraj, gotową lub własną partię i program. Po zwycięstwie rozpoczniesz kolejną kadencję. Utrata władzy zakończy kampanię. Gra swobodna pozostanie dostępna.
+- Docelowo wybierzesz dowolne państwo świata. Partię wybierzesz tylko w systemie partyjnym. W kraju bez partii przejdziesz bezpośrednio do priorytetów rządu. [Zasady rządzenia](docs/architecture/COUNTRY_GOVERNANCE.md) określają zakres delegacji i warunki utraty władzy.
+- Pierwsza pełna [kampania polityczna M3.1](https://github.com/krisstoof/nations-at-play/issues/139) obejmie Polskę, wybór gotowej lub własnej partii i program. Utrata władzy zakończy kampanię polityczną. Gra swobodna pozwoli kontynuować po zmianie rządu.
 - Mapa 2D rzeczywistej Ziemi: państwa → regiony pierwszego poziomu → powiaty / jednostki lokalne (tam, gdzie dane są dostępne).
 - Płynny zoom i przesuwanie mapy; wybór obszaru i podgląd liczby mieszkańców oraz statystyk.
 - Warstwy tematyczne: administracyjna, ludność, gospodarka, infrastruktura, polityka, dyplomacja, wojna.
@@ -55,7 +56,7 @@ Decyzja o licencji autorskiego kodu gry pozostaje po stronie właściciela. Osob
 - [Godot, narzędzia GIS i wymagane informacje o oprogramowaniu](THIRD_PARTY_NOTICES.md)
 
 ## Plan
-Zobacz [docs/ROADMAP.md](docs/ROADMAP.md) oraz [GitHub Issues](../../issues) — zadania zawierają kryteria akceptacji.
+Zobacz [docs/ROADMAP.md](docs/ROADMAP.md) oraz [GitHub Issues](https://github.com/krisstoof/nations-at-play/issues) — zadania zawierają kryteria akceptacji.
 
 ## Uruchamianie
 Otwórz katalog repozytorium jako projekt w edytorze Godot 4 i uruchom scenę główną. Po wygenerowaniu pakietu kompozytowego scena startuje nad Polską, a ta sama mapa obejmuje sąsiednie państwa i całą Europę. Polska zachowuje 16 województw, warstwę ludności i symulację M2; granice państw pochodzą z Natural Earth i nie dodają niezweryfikowanej ludności. Działa offline. Bez wygenerowanych danych gra podaje polecenia importu.

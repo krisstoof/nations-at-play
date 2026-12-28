@@ -10,7 +10,9 @@ Gracz wybiera dowolne państwo świata i obejmuje w nim rządy. Po rozpoczęciu 
 |---|---|---|
 | M3 | Ogląda Europę, wybiera kraj do podglądu i rozwija dostępne szczeble administracji. | Katalog wskazuje osobno geometrię, dane symulacji i dostępne tryby. Pilotaż poza Europą pozostaje poza scenariuszem wydania. |
 | M3.1 | Wybiera kraj na mapie lub z przeszukiwalnej listy. Polska jest pierwszą pełną kampanią polityczną. | Obie drogi prowadzą do tego samego ID. Zmiana kraju usuwa niezgodne wybory partii i programu. Gracz poznaje przyczynę niedostępności trybu. |
-| M11 | Wybiera dowolne państwo, partię istniejącą lub własną i program. Może też wybrać grę swobodną. | Każdy kraj przechodzi test uruchomienia kampanii, decyzji, upływu czasu, zapisu i odczytu. Podgląd ani sam sandbox nie spełniają tego kryterium. |
+| M11 | Wybiera dowolne państwo i program. Krok partii pojawia się tylko w systemie partyjnym. Może też wybrać grę swobodną. | Każdy kraj przechodzi test uruchomienia kampanii, decyzji, upływu czasu, zapisu i odczytu. Podgląd ani sam sandbox nie spełniają tego kryterium. |
+
+W [profilu rządów](COUNTRY_GOVERNANCE.md) jedna partia oznacza potwierdzenie jedynej opcji, a potwierdzony brak systemu partyjnego pozwala przejść prosto do programu. Nieznany profil pozostaje luką w danych. Brak niższego szczebla administracji nie określa systemu politycznego.
 
 Katalog porównujemy z niezależnym, datowanym wykazem państw. Raport wymienia brakujące pozycje, terytoria zależne i spory oraz dokumentuje przyjętą klasyfikację. Nie wyznaczamy mianownika pokrycia wyłącznie na podstawie udanych importów.
 
