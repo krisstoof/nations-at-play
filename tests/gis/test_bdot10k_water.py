@@ -14,10 +14,19 @@ from pyproj import CRS, Transformer
 from shapely.geometry import box
 
 from tools.gis.build_europe_game_map import read_surface_water
-from tools.gis.import_bdot10k_water import download
+from tools.gis.import_bdot10k_water import download, verify_coastal_subset
 
 
 class Bdot10kWaterTests(unittest.TestCase):
+    def test_bundled_coastal_subset_matches_its_manifest(self):
+        root = Path(__file__).resolve().parents[2]
+        manifest_path = root / "data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        result = verify_coastal_subset(root / manifest["coastal_subset"]["path"], manifest)
+
+        self.assertEqual(result["feature_count"], manifest["coastal_subset"]["feature_count"])
+        self.assertEqual(result["sha256"], manifest["coastal_subset"]["sha256"])
+
     def test_download_retries_temporary_connection_failure_and_verifies_hash(self):
         payload = b"verified BDOT10k test payload"
         response = BytesIO(payload)

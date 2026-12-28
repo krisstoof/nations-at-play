@@ -104,7 +104,7 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
     columns_to_read = [column_name]
     if teryt_prefixes:
         columns_to_read.insert(0, "TERYT")
-    water_parts = []
+    water_features = []
     source_features_in_clip_extent = 0
     retained_water_features = 0
     for batch in parquet.iter_batches(columns=columns_to_read, row_groups=row_groups,
@@ -129,14 +129,10 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
         if not len(projected):
             continue
         retained_water_features += len(projected)
-        batch_union = sh.union_all(projected)
-        batch_water = sh.simplify(batch_union.intersection(clip_geometry),
-                                  COASTAL_WATER_SIMPLIFICATION_M, preserve_topology=True)
-        water_parts.extend(part for part in sh.get_parts(batch_water)
-                           if part.geom_type == "Polygon" and part.area > 0)
-    require(water_parts, "BDOT10k water layer has no polygons inside the Polish land extent")
-    water = sh.simplify(sh.union_all(water_parts), COASTAL_WATER_SIMPLIFICATION_M,
-                        preserve_topology=True)
+        water_features.extend(projected)
+    require(water_features, "BDOT10k water layer has no polygons inside the Polish land extent")
+    water = sh.simplify(sh.union_all(water_features).intersection(clip_geometry),
+                        COASTAL_WATER_SIMPLIFICATION_M, preserve_topology=True)
     require(water.is_valid and not water.is_empty, "Invalid clipped BDOT10k water geometry")
     return water, {
         "source_crs": source_crs.to_string(),
@@ -326,12 +322,18 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         context_archive: Path | None = None,
         coastal_water_archive: Path | None = None) -> dict:
     context_archive = context_archive or ROOT / "data/raw/ne_10m_admin_0_countries.zip"
-    coastal_water_archive = coastal_water_archive or ROOT / "data/raw/bdot10k/OT_PTWP_A.parquet"
     context_manifest = read(CONTEXT_MANIFEST)
     water_manifest = read(BDOT_WATER_MANIFEST)
+    if coastal_water_archive is None:
+        full_water_source = ROOT / "data/raw/bdot10k/OT_PTWP_A.parquet"
+        coastal_subset = ROOT / water_manifest["coastal_subset"]["path"]
+        coastal_water_archive = full_water_source if full_water_source.is_file() else coastal_subset
     water_sha256 = digest(coastal_water_archive)
-    require(water_sha256 == water_manifest.get("sha256"),
-            f"BDOT10k water SHA-256 mismatch: expected {water_manifest.get('sha256')}, got {water_sha256}")
+    subset_manifest = water_manifest.get("coastal_subset", {})
+    subset_sha256 = subset_manifest.get("sha256")
+    require(water_sha256 in {water_manifest.get("sha256"), subset_sha256},
+            "BDOT10k water SHA-256 does not match the pinned full source or coastal subset: "
+            f"got {water_sha256}")
     prg_map = read(prg_dir / "map_geometry.json")
     prg_catalog = read(prg_dir / "region_catalog.json")
     country_names_pl = load_country_names()
@@ -678,7 +680,11 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             "surface_water_mask": {
                 "dataset_id": water_manifest["dataset_id"],
                 "source_release": water_manifest["source_release"],
-                "source_archive_sha256": water_sha256,
+                "source_archive_sha256": water_manifest["sha256"],
+                "source_artifact_sha256": water_sha256,
+                "source_representation": (
+                    "coastal_subset" if water_sha256 == subset_sha256 else "official_full_source"
+                ),
                 "source_crs": water_statistics["source_crs"],
                 "projected_crs": water_statistics["target_crs"],
                 "administrative_regions": coastal_regions,
@@ -771,7 +777,8 @@ def main() -> int:
     parser.add_argument("--natural-earth-archive", type=Path,
                         default=ROOT / "data/raw/ne_10m_admin_0_countries.zip")
     parser.add_argument("--coastal-water-archive", type=Path,
-                        default=ROOT / "data/raw/bdot10k/OT_PTWP_A.parquet")
+                        help=("verified full BDOT10k source or the bundled coastal subset "
+                              "(default: full source if present, otherwise subset)"))
     parser.add_argument("--output-dir", type=Path, default=ROOT / "data/generated/europe-game-5.1.1-prg-2025")
     args = parser.parse_args()
     print(json.dumps(run(args.prg_dir, args.europe_dir, args.output_dir,

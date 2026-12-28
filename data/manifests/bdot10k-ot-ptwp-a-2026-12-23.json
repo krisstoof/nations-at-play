@@ -11,6 +11,15 @@
   "source_format": "GeoParquet 1.0, WKB geometry",
   "source_layer": "OT_PTWP_A",
   "source_crs": "EPSG:2180",
+  "coastal_subset": {
+    "path": "data/sources/bdot10k/OT_PTWP_A-coastal-2026-12-23.parquet",
+    "sha256": "2cfc02206df65538b0021df65d0d4f528eebbb8a27afbd74f047856962c4df0a",
+    "feature_count": 58022,
+    "filter_extent_lon_lat": [17.5, 53.8, 20.5, 55.2],
+    "teryt_prefixes": ["22", "28"],
+    "geometry_policy": "Original source WKB geometries and EPSG:2180 coordinates retained; features outside the buffered coastal extent or the two administrative regions are omitted.",
+    "compression": "zstd"
+  },
   "coastal_extent_lon_lat": [18.0, 54.0, 20.2, 55.0],
   "administrative_regions": ["PL-ADM1-22", "PL-ADM1-28"],
   "license": "Free use for any purpose",

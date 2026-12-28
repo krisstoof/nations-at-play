@@ -175,6 +175,9 @@ class CompositeEuropeMapTests(unittest.TestCase):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertEqual(mask["dataset_id"], "bdot10k-ot-ptwp-a")
         self.assertEqual(mask["source_archive_sha256"], manifest["sha256"])
+        self.assertIn(mask["source_representation"], ("official_full_source", "coastal_subset"))
+        self.assertIn(mask["source_artifact_sha256"],
+                      (manifest["sha256"], manifest["coastal_subset"]["sha256"]))
         self.assertEqual(mask["source_crs"], "EPSG:2180")
         self.assertEqual(mask["projected_crs"], self.geometry["projected_crs"])
         self.assertEqual(mask["administrative_regions"], ["PL-ADM1-22", "PL-ADM1-28"])

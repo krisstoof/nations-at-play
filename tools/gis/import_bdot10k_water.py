@@ -11,6 +11,8 @@ import urllib.request
 from urllib.error import URLError
 from pathlib import Path
 
+import pyarrow.parquet as pq
+
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json"
 DOWNLOAD_ATTEMPTS = 3
@@ -22,6 +24,23 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def verify_coastal_subset(path: Path, manifest: dict) -> dict:
+    subset = manifest["coastal_subset"]
+    if not path.is_file():
+        raise FileNotFoundError(f"Bundled BDOT10k coastal subset is missing: {path}")
+    actual = sha256(path)
+    expected = subset["sha256"]
+    if actual != expected:
+        raise ValueError(f"BDOT10k coastal subset SHA-256 mismatch: expected {expected}, got {actual}")
+    parquet = pq.ParquetFile(path)
+    if parquet.metadata.num_rows != subset["feature_count"]:
+        raise ValueError("BDOT10k coastal subset feature count does not match its manifest")
+    metadata = parquet.schema_arrow.metadata or {}
+    if b"geo" not in metadata or "TERYT" not in parquet.schema_arrow.names:
+        raise ValueError("BDOT10k coastal subset is missing GeoParquet metadata or TERYT codes")
+    return {"path": str(path), "feature_count": parquet.metadata.num_rows, "sha256": actual}
 
 
 def download(url: str, output: Path, expected_sha256: str) -> str:
@@ -66,9 +85,15 @@ def download(url: str, output: Path, expected_sha256: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--download", action="store_true", help="Download the pinned 2026-12-23 release")
+    parser.add_argument("--verify-coastal-subset", action="store_true",
+                        help="verify the bundled source-faithful coastal subset without downloading")
     parser.add_argument("--output", type=Path, default=ROOT / "data/raw/bdot10k/OT_PTWP_A.parquet")
     args = parser.parse_args()
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if args.verify_coastal_subset:
+        path = ROOT / manifest["coastal_subset"]["path"]
+        print(json.dumps(verify_coastal_subset(path, manifest), ensure_ascii=False, indent=2))
+        return 0
     if args.output.is_file():
         actual = sha256(args.output)
         if actual != manifest["sha256"]:

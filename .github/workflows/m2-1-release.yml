@@ -54,7 +54,7 @@ jobs:
           fi
           python tools/gis/export_europe_capitals.py "$places" --output "$RUNNER_TEMP/national_capitals.json"
           cmp "$RUNNER_TEMP/national_capitals.json" data/europe/national_capitals.json
-          python tools/gis/import_bdot10k_water.py --download
+          python tools/gis/import_bdot10k_water.py --verify-coastal-subset
           python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
           echo "EUROPE_ARCHIVE=$GITHUB_WORKSPACE/data/raw/ne_10m_admin_0_countries.zip" >> "$GITHUB_ENV"
       - uses: actions/cache@v5
