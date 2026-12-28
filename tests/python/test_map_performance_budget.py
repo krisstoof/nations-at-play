@@ -61,10 +61,106 @@ class MapPerformanceBudgetTests(unittest.TestCase):
         self.assertTrue(any("over 50 ms" in item for item in result["failures"]))
 
     def test_rejects_different_scenarios_or_repeat_counts(self):
-        with self.assertRaisesRegex(ValueError, "scenarios differ"):
+        with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
             compare_profiles([row()], [row(scenario="pan")])
         with self.assertRaisesRegex(ValueError, "Repeat counts differ"):
             compare_profiles([row(), row()], [row()])
+
+    def test_keeps_open_and_closed_panel_profiles_in_separate_groups(self):
+        baseline = [
+            row(comparison_panel_state="closed"),
+            row(comparison_panel_state="open", panel_action_timings={
+                "comparison_open_refresh": {"mean_ms": 37.0},
+            }),
+        ]
+        candidate = [
+            row(comparison_panel_state="closed"),
+            row(comparison_panel_state="open", mean_fps=94.0, panel_action_timings={
+                "comparison_open_refresh": {"mean_ms": 2.0},
+            }),
+        ]
+
+        result = compare_profiles(baseline, candidate)
+
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["groups"]), 2)
+        open_group = next(group for group in result["groups"]
+                          if group["dimensions"]["comparison_panel_state"] == "open")
+        self.assertAlmostEqual(open_group["mean_fps_delta_pct"], -6.0)
+        self.assertEqual(open_group["baseline_comparison_refresh_ms_mean"], 37.0)
+        self.assertEqual(open_group["candidate_comparison_refresh_ms_mean"], 2.0)
+        self.assertTrue(any("comparison_panel_state=open" in failure
+                            for failure in result["failures"]))
+
+    def test_keeps_clock_and_measurement_settings_in_separate_groups(self):
+        baseline = [
+            row(simulation_clock_speed=1, duration_ms=8500, warmup_frames=180,
+                stabilization_frames=60, render_server_sample_interval_frames=10,
+                vsync_mode=1, render_driver="vulkan", view="poland", from_view="europe"),
+            row(simulation_clock_speed=4, duration_ms=8500, warmup_frames=180,
+                stabilization_frames=60, render_server_sample_interval_frames=10,
+                vsync_mode=1, render_driver="vulkan", view="poland", from_view="europe"),
+        ]
+        candidate = [dict(item) for item in baseline]
+
+        result = compare_profiles(baseline, candidate)
+
+        self.assertTrue(result["passed"])
+        self.assertEqual(len(result["groups"]), 2)
+        speeds = {group["dimensions"]["simulation_clock_speed"] for group in result["groups"]}
+        self.assertEqual(speeds, {1, 4})
+
+    def test_rejects_profiles_with_different_clock_or_route_settings(self):
+        baseline = row(simulation_clock_speed=4, duration_ms=8500,
+                       view="zalew_wislany", from_view="poland",
+                       camera_center_easting_m=4920000.0,
+                       camera_center_northing_m=3510000.0)
+        candidate = row(simulation_clock_speed=4, duration_ms=8500,
+                        view="zalew_wislany", from_view="poland",
+                        camera_center_easting_m=4920001.0,
+                        camera_center_northing_m=3510000.0)
+
+        with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
+            compare_profiles([baseline], [candidate])
+
+    def test_groups_epsg3035_camera_centers_to_nearest_millimeter(self):
+        baseline = row(camera_center_easting_m=4920724.014,
+                       camera_center_northing_m=3509947.267,
+                       from_camera_center_easting_m=4954152.969,
+                       from_camera_center_northing_m=3251010.988)
+        replay = row(camera_center_easting_m=4920724.0144,
+                     camera_center_northing_m=3509947.2674,
+                     from_camera_center_easting_m=4954152.9694,
+                     from_camera_center_northing_m=3251010.9884)
+
+        result = compare_profiles([baseline], [replay])
+
+        self.assertTrue(result["passed"])
+        self.assertEqual(len(result["groups"]), 1)
+        self.assertEqual(result["groups"][0]["dimensions"]["camera_center_easting_m"], 4920724.014)
+        with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
+            compare_profiles([baseline], [row(**{
+                **replay,
+                "from_camera_center_northing_m": 3251010.989,
+            })])
+
+    def test_compares_baseline_with_actual_replayed_route_record(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        baseline_path = repo_root / "artifacts/pr-28-map-performance/map-route-baseline.jsonl"
+        replay_path = repo_root / "artifacts/pr-28-map-performance/map-route-cold-cache-1920.jsonl"
+        baseline_rows = load_profile_rows(baseline_path)
+        replay_rows = load_profile_rows(replay_path)
+        baseline = next(item for item in baseline_rows
+                        if item["view"] == "poland" and item["width"] == 1920
+                        and item["height"] == 1080 and item["repeat"] == 1)
+        replay = next(item for item in replay_rows if item["view"] == "poland")
+
+        self.assertIn("from_camera_center_easting_m", replay)
+        self.assertIn("from_camera_center_northing_m", replay)
+        result = compare_profiles([baseline], [replay])
+
+        self.assertTrue(result["passed"], result["failures"])
+        self.assertEqual(len(result["groups"]), 1)
 
     def test_loads_result_records_from_a_godot_console_log(self):
         with tempfile.TemporaryDirectory() as temporary:

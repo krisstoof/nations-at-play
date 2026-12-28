@@ -1,0 +1,701 @@
+{
+  "profile": "artifacts\\pr-28-map-performance\\map-route-baseline.jsonl",
+  "groups": [
+    {
+      "view": "europe",
+      "width": 1600,
+      "height": 900,
+      "repeats": 3,
+      "lod_transitions": [
+        "0->0",
+        "0->0",
+        "0->0"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.181438109882,
+          "min": 143.826717382735,
+          "max": 144.186287742907
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.995,
+          "min": 6.988,
+          "max": 7.002
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.265,
+          "min": 7.252,
+          "max": 7.407
+        },
+        "godot_static_memory_bytes": {
+          "median": 210092262.0,
+          "min": 207680738.0,
+          "max": 210092262.0
+        },
+        "video_memory_bytes": {
+          "median": 48302739.0,
+          "min": 46367947.0,
+          "max": 48302739.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.007,
+          "min": 0.007,
+          "max": 0.008
+        },
+        "camera_restore_sync_ms": {
+          "median": 0.097,
+          "min": 0.089,
+          "max": 0.105
+        },
+        "first_frame_after_transition_ms": {
+          "median": 6.437,
+          "min": 6.341,
+          "max": 6.554
+        }
+      }
+    },
+    {
+      "view": "europe",
+      "width": 1920,
+      "height": 1080,
+      "repeats": 3,
+      "lod_transitions": [
+        "0->0",
+        "0->0",
+        "0->0"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.132891937128,
+          "min": 144.116188942088,
+          "max": 144.133366392308
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.99,
+          "min": 6.985,
+          "max": 7.002
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.439,
+          "min": 7.161,
+          "max": 7.513
+        },
+        "godot_static_memory_bytes": {
+          "median": 212248258.0,
+          "min": 212247610.0,
+          "max": 212248258.0
+        },
+        "video_memory_bytes": {
+          "median": 55556071.0,
+          "min": 55556071.0,
+          "max": 55556071.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.007,
+          "min": 0.007,
+          "max": 0.008
+        },
+        "camera_restore_sync_ms": {
+          "median": 0.103,
+          "min": 0.089,
+          "max": 0.124
+        },
+        "first_frame_after_transition_ms": {
+          "median": 6.4,
+          "min": 6.237,
+          "max": 6.481
+        }
+      }
+    },
+    {
+      "view": "poland",
+      "width": 1600,
+      "height": 900,
+      "repeats": 3,
+      "lod_transitions": [
+        "0->0",
+        "0->0",
+        "0->0"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.136230134536,
+          "min": 144.085660042294,
+          "max": 144.150465808239
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.992,
+          "min": 6.989,
+          "max": 6.993
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.338,
+          "min": 7.274,
+          "max": 7.346
+        },
+        "godot_static_memory_bytes": {
+          "median": 210156522.0,
+          "min": 207770322.0,
+          "max": 210156522.0
+        },
+        "video_memory_bytes": {
+          "median": 48344979.0,
+          "min": 46410187.0,
+          "max": 48344979.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.007,
+          "min": 0.007,
+          "max": 0.008
+        },
+        "camera_restore_sync_ms": {
+          "median": 1.09,
+          "min": 1.081,
+          "max": 1.147
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.355,
+          "min": 5.153,
+          "max": 5.461
+        }
+      }
+    },
+    {
+      "view": "poland",
+      "width": 1920,
+      "height": 1080,
+      "repeats": 3,
+      "lod_transitions": [
+        "0->0",
+        "0->0",
+        "0->0"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.104236888073,
+          "min": 144.099982096313,
+          "max": 144.14617786298
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.987,
+          "min": 6.986,
+          "max": 6.99
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.292,
+          "min": 7.047,
+          "max": 7.502
+        },
+        "godot_static_memory_bytes": {
+          "median": 213127686.0,
+          "min": 213127038.0,
+          "max": 213127686.0
+        },
+        "video_memory_bytes": {
+          "median": 56384743.0,
+          "min": 56384743.0,
+          "max": 56384743.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.007,
+          "min": 0.007,
+          "max": 0.007
+        },
+        "camera_restore_sync_ms": {
+          "median": 1.234,
+          "min": 1.113,
+          "max": 1.299
+        },
+        "first_frame_after_transition_ms": {
+          "median": 6.785,
+          "min": 6.142,
+          "max": 6.961
+        }
+      }
+    },
+    {
+      "view": "polwysep_helski",
+      "width": 1600,
+      "height": 900,
+      "repeats": 3,
+      "lod_transitions": [
+        "1->1",
+        "1->1",
+        "1->1"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.132502208425,
+          "min": 144.127944233536,
+          "max": 144.19281661026
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.994,
+          "min": 6.991,
+          "max": 7.017
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.36,
+          "min": 7.204,
+          "max": 7.425
+        },
+        "godot_static_memory_bytes": {
+          "median": 210145122.0,
+          "min": 208397738.0,
+          "max": 210145122.0
+        },
+        "video_memory_bytes": {
+          "median": 48313299.0,
+          "min": 47052811.0,
+          "max": 48313299.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.007,
+          "min": 0.007,
+          "max": 0.008
+        },
+        "camera_restore_sync_ms": {
+          "median": 0.825,
+          "min": 0.802,
+          "max": 0.834
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.662,
+          "min": 5.634,
+          "max": 5.666
+        }
+      }
+    },
+    {
+      "view": "polwysep_helski",
+      "width": 1920,
+      "height": 1080,
+      "repeats": 3,
+      "lod_transitions": [
+        "1->1",
+        "1->1",
+        "1->1"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.181556803299,
+          "min": 144.121675370981,
+          "max": 144.190289783671
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.994,
+          "min": 6.981,
+          "max": 6.994
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.412,
+          "min": 7.023,
+          "max": 7.535
+        },
+        "godot_static_memory_bytes": {
+          "median": 213117294.0,
+          "min": 213117294.0,
+          "max": 213117294.0
+        },
+        "video_memory_bytes": {
+          "median": 56353063.0,
+          "min": 56353063.0,
+          "max": 56353063.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.008,
+          "min": 0.008,
+          "max": 0.008
+        },
+        "camera_restore_sync_ms": {
+          "median": 0.773,
+          "min": 0.748,
+          "max": 0.871
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.723,
+          "min": 5.559,
+          "max": 5.781
+        }
+      }
+    },
+    {
+      "view": "sudety",
+      "width": 1600,
+      "height": 900,
+      "repeats": 3,
+      "lod_transitions": [
+        "2->1",
+        "2->1",
+        "2->1"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.152211566534,
+          "min": 144.078322152071,
+          "max": 144.164721246458
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.991,
+          "min": 6.991,
+          "max": 6.992
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.274,
+          "min": 7.207,
+          "max": 7.291
+        },
+        "godot_static_memory_bytes": {
+          "median": 210149194.0,
+          "min": 210082370.0,
+          "max": 210149194.0
+        },
+        "video_memory_bytes": {
+          "median": 48322099.0,
+          "min": 48322099.0,
+          "max": 48336331.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.025,
+          "min": 0.023,
+          "max": 0.025
+        },
+        "camera_restore_sync_ms": {
+          "median": 1.084,
+          "min": 1.057,
+          "max": 1.195
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.345,
+          "min": 5.293,
+          "max": 5.48
+        }
+      }
+    },
+    {
+      "view": "sudety",
+      "width": 1920,
+      "height": 1080,
+      "repeats": 3,
+      "lod_transitions": [
+        "2->1",
+        "2->1",
+        "2->1"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.176249702916,
+          "min": 144.175283276208,
+          "max": 144.191527748048
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.991,
+          "min": 6.983,
+          "max": 6.996
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.365,
+          "min": 7.249,
+          "max": 7.39
+        },
+        "godot_static_memory_bytes": {
+          "median": 213123118.0,
+          "min": 213123118.0,
+          "max": 213123118.0
+        },
+        "video_memory_bytes": {
+          "median": 56361863.0,
+          "min": 56361863.0,
+          "max": 56361863.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.029,
+          "min": 0.026,
+          "max": 0.03
+        },
+        "camera_restore_sync_ms": {
+          "median": 0.969,
+          "min": 0.954,
+          "max": 1.046
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.405,
+          "min": 5.302,
+          "max": 5.534
+        }
+      }
+    },
+    {
+      "view": "tatry",
+      "width": 1600,
+      "height": 900,
+      "repeats": 3,
+      "lod_transitions": [
+        "1->2",
+        "1->2",
+        "1->2"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.145635532346,
+          "min": 144.105050582049,
+          "max": 144.184439417721
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.995,
+          "min": 6.994,
+          "max": 6.996
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.419,
+          "min": 7.278,
+          "max": 7.444
+        },
+        "godot_static_memory_bytes": {
+          "median": 210143878.0,
+          "min": 210065582.0,
+          "max": 210143878.0
+        },
+        "video_memory_bytes": {
+          "median": 48309779.0,
+          "min": 48309779.0,
+          "max": 48324011.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.039,
+          "min": 0.024,
+          "max": 413.307
+        },
+        "camera_restore_sync_ms": {
+          "median": 0.777,
+          "min": 0.682,
+          "max": 0.874
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.088,
+          "min": 2.015,
+          "max": 5.77
+        }
+      }
+    },
+    {
+      "view": "tatry",
+      "width": 1920,
+      "height": 1080,
+      "repeats": 3,
+      "lod_transitions": [
+        "1->2",
+        "1->2",
+        "1->2"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.125911029171,
+          "min": 144.107220477577,
+          "max": 144.129486118426
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.989,
+          "min": 6.989,
+          "max": 6.993
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.257,
+          "min": 7.198,
+          "max": 7.418
+        },
+        "godot_static_memory_bytes": {
+          "median": 213116050.0,
+          "min": 213116050.0,
+          "max": 213116050.0
+        },
+        "video_memory_bytes": {
+          "median": 56349543.0,
+          "min": 56349543.0,
+          "max": 56349543.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.028,
+          "min": 0.024,
+          "max": 0.028
+        },
+        "camera_restore_sync_ms": {
+          "median": 0.694,
+          "min": 0.685,
+          "max": 0.831
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.784,
+          "min": 5.705,
+          "max": 5.811
+        }
+      }
+    },
+    {
+      "view": "zalew_wislany",
+      "width": 1600,
+      "height": 900,
+      "repeats": 3,
+      "lod_transitions": [
+        "0->1",
+        "0->1",
+        "0->1"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.126368495151,
+          "min": 144.100388918127,
+          "max": 144.167823576213
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.995,
+          "min": 6.99,
+          "max": 6.997
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.41,
+          "min": 7.41,
+          "max": 7.421
+        },
+        "godot_static_memory_bytes": {
+          "median": 210148522.0,
+          "min": 208401138.0,
+          "max": 210148522.0
+        },
+        "video_memory_bytes": {
+          "median": 48320339.0,
+          "min": 47059851.0,
+          "max": 48320339.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.071,
+          "min": 0.067,
+          "max": 129.212
+        },
+        "camera_restore_sync_ms": {
+          "median": 1.083,
+          "min": 1.052,
+          "max": 1.094
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.293,
+          "min": 3.467,
+          "max": 6.108
+        }
+      }
+    },
+    {
+      "view": "zalew_wislany",
+      "width": 1920,
+      "height": 1080,
+      "repeats": 3,
+      "lod_transitions": [
+        "0->1",
+        "0->1",
+        "0->1"
+      ],
+      "metrics": {
+        "mean_fps": {
+          "median": 144.129113352022,
+          "min": 144.103067219081,
+          "max": 144.185812939254
+        },
+        "wall_frame_ms_p95": {
+          "median": 6.99,
+          "min": 6.99,
+          "max": 6.99
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.295,
+          "min": 7.177,
+          "max": 7.442
+        },
+        "godot_static_memory_bytes": {
+          "median": 213120694.0,
+          "min": 213120694.0,
+          "max": 213120694.0
+        },
+        "video_memory_bytes": {
+          "median": 56360103.0,
+          "min": 56360103.0,
+          "max": 56360103.0
+        },
+        "map_load_ms": {
+          "median": 7912.495,
+          "min": 7912.495,
+          "max": 7912.495
+        },
+        "lod_transition_sync_ms": {
+          "median": 0.069,
+          "min": 0.066,
+          "max": 0.101
+        },
+        "camera_restore_sync_ms": {
+          "median": 1.122,
+          "min": 1.01,
+          "max": 1.28
+        },
+        "first_frame_after_transition_ms": {
+          "median": 5.336,
+          "min": 4.805,
+          "max": 5.493
+        }
+      }
+    }
+  ]
+}

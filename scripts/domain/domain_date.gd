@@ -42,3 +42,31 @@ static func ordinal_day(value: String) -> int:
 	for month_index in range(1, month):
 		ordinal += days_in_month(year, month_index)
 	return ordinal + day - 1
+
+
+## Adds a nonnegative number of days without constructing one date per day.
+static func add_days(value: String, offset: int) -> String:
+	if not is_valid(value) or offset < 0:
+		return ""
+	if offset == 0:
+		return value
+	var parts := value.split("-")
+	var year := parts[0].to_int()
+	var month := parts[1].to_int()
+	var day := parts[2].to_int()
+	var remaining := offset
+	while remaining > 0:
+		var days_until_month_end := days_in_month(year, month) - day
+		if remaining <= days_until_month_end:
+			day += remaining
+			remaining = 0
+			break
+		remaining -= days_until_month_end + 1
+		day = 1
+		month += 1
+		if month > 12:
+			month = 1
+			year += 1
+		if year > 9999:
+			return ""
+	return "%04d-%02d-%02d" % [year, month, day]

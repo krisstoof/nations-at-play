@@ -1,0 +1,58 @@
+command: "C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path . --script res://tests/simulation/benchmark_save_stall.gd
+exit_code: 0
+wall_seconds: 8.120
+
+Godot Engine v4.8.stable.steam.6b1d9928d - https://godotengine.org
+
+SAVE_STALL_BENCH game_version= godot_version=4.8-stable (steam) os=Windows display=headless renderer=opengl3 runs=3 regions=16 projects=48 speed_days_s=3
+SAVE_STALL_RUN run=0 phase=max-speed speed_days_s=3 steps=3 advance_ms=1.005 save_ms=15.302 date=2025-01-04
+SAVE_STALL_RUN run=0 phase=empty save_ms=10.681 bytes=19734
+SAVE_STALL_RUN run=0 phase=completion day=30 reports=16 date=2025-01-31 budget_pln=3843200000
+SAVE_STALL_RUN run=0 phase=completion day=60 reports=24 date=2025-03-02 budget_pln=3085871794
+SAVE_STALL_RUN run=0 phase=checkpoint-32 save_ms=87.543 date=2025-03-07 active=16 reports=32
+SAVE_STALL_RUN run=0 phase=completion day=65 reports=32 date=2025-03-07 budget_pln=2692939739
+SAVE_STALL_RUN run=0 phase=completion day=95 reports=48 date=2025-04-06 budget_pln=2735039399
+SAVE_STALL_RUN run=0 phase=after-48 total_save_ms=91.833 snapshot_ms=0.704 encode_ms=29.340 validate_ms=0.095 repo_write_ms=2.111 repo_verify_ms=33.036 load_ms=71.471 reports=48 active=0 reports_ui_max_ms=1.600 step_max_ms=10.558
+SAVE_STALL_RUN run=0 phase=rotation autosaves=10 records=15 rotation_save_ms=101.847 rotation_scan_ms=20.586 catalog_scan_ms=16.017 ui_refresh_ms=76.951 thumbnail_ms=-1.000 frame_max_ms=105.486 frame_max_phase=rotation-fixture-save
+SAVE_STALL_RUN run=1 phase=max-speed speed_days_s=3 steps=3 advance_ms=1.236 save_ms=15.333 date=2025-01-04
+SAVE_STALL_RUN run=1 phase=empty save_ms=9.725 bytes=19736
+SAVE_STALL_RUN run=1 phase=completion day=30 reports=16 date=2025-01-31 budget_pln=3843200000
+SAVE_STALL_RUN run=1 phase=completion day=60 reports=24 date=2025-03-02 budget_pln=3085871794
+SAVE_STALL_RUN run=1 phase=checkpoint-32 save_ms=82.353 date=2025-03-07 active=16 reports=32
+SAVE_STALL_RUN run=1 phase=completion day=65 reports=32 date=2025-03-07 budget_pln=2692939739
+SAVE_STALL_RUN run=1 phase=completion day=95 reports=48 date=2025-04-06 budget_pln=2735039399
+SAVE_STALL_RUN run=1 phase=after-48 total_save_ms=74.997 snapshot_ms=0.672 encode_ms=21.369 validate_ms=0.053 repo_write_ms=2.118 repo_verify_ms=32.031 load_ms=76.561 reports=48 active=0 reports_ui_max_ms=1.490 step_max_ms=14.994
+SAVE_STALL_RUN run=1 phase=rotation autosaves=10 records=15 rotation_save_ms=87.461 rotation_scan_ms=18.705 catalog_scan_ms=17.353 ui_refresh_ms=82.183 thumbnail_ms=-1.000 frame_max_ms=213.735 frame_max_phase=empty-save
+SAVE_STALL_RUN run=2 phase=max-speed speed_days_s=3 steps=3 advance_ms=1.339 save_ms=18.543 date=2025-01-04
+SAVE_STALL_RUN run=2 phase=empty save_ms=10.405 bytes=19736
+SAVE_STALL_RUN run=2 phase=completion day=30 reports=16 date=2025-01-31 budget_pln=3843200000
+SAVE_STALL_RUN run=2 phase=completion day=60 reports=24 date=2025-03-02 budget_pln=3085871794
+SAVE_STALL_RUN run=2 phase=checkpoint-32 save_ms=106.305 date=2025-03-07 active=16 reports=32
+SAVE_STALL_RUN run=2 phase=completion day=65 reports=32 date=2025-03-07 budget_pln=2692939739
+SAVE_STALL_RUN run=2 phase=completion day=95 reports=48 date=2025-04-06 budget_pln=2735039399
+SAVE_STALL_RUN run=2 phase=after-48 total_save_ms=78.389 snapshot_ms=0.758 encode_ms=25.398 validate_ms=0.060 repo_write_ms=2.216 repo_verify_ms=34.176 load_ms=140.581 reports=48 active=0 reports_ui_max_ms=2.484 step_max_ms=10.190
+SAVE_STALL_RUN run=2 phase=rotation autosaves=10 records=15 rotation_save_ms=137.470 rotation_scan_ms=18.731 catalog_scan_ms=15.846 ui_refresh_ms=76.975 thumbnail_ms=-1.000 frame_max_ms=205.893 frame_max_phase=empty-save
+SAVE_STALL_SUMMARY stage=manual_ui runs=3 median_ms=38.286 worst_ms=39.370
+SAVE_STALL_SUMMARY stage=quick runs=3 median_ms=13.654 worst_ms=15.207
+SAVE_STALL_SUMMARY stage=exit runs=3 median_ms=24.154 worst_ms=26.896
+SAVE_STALL_SUMMARY stage=month_autosave runs=3 median_ms=80.309 worst_ms=90.852
+SAVE_STALL_SUMMARY stage=rotation_autosave runs=3 median_ms=101.847 worst_ms=137.470
+SAVE_STALL_SUMMARY stage=snapshot runs=3 median_ms=0.704 worst_ms=0.758
+SAVE_STALL_SUMMARY stage=encode runs=3 median_ms=25.398 worst_ms=29.340
+SAVE_STALL_SUMMARY stage=validation runs=3 median_ms=0.060 worst_ms=0.095
+SAVE_STALL_SUMMARY stage=catalog runs=3 median_ms=16.017 worst_ms=17.353
+SAVE_STALL_SUMMARY stage=ui_refresh runs=3 median_ms=76.975 worst_ms=82.183
+SAVE_STALL_SUMMARY stage=load runs=3 median_ms=76.561 worst_ms=140.581
+SAVE_STALL_SUMMARY stage=repo_write runs=3 median_ms=2.118 worst_ms=2.216
+SAVE_STALL_SUMMARY stage=repo_verify runs=3 median_ms=33.036 worst_ms=34.176
+SAVE_STALL_SUMMARY stage=repo_rotation runs=3 median_ms=18.731 worst_ms=20.586
+SAVE_STALL_SUMMARY stage=max_speed_advance runs=3 median_ms=1.236 worst_ms=1.339
+SAVE_STALL_SUMMARY stage=max_speed_save runs=3 median_ms=15.333 worst_ms=18.543
+SAVE_STALL_SUMMARY stage=checkpoint32 runs=3 median_ms=87.543 worst_ms=106.305
+SAVE_STALL_SUMMARY stage=step_max runs=3 median_ms=10.558 worst_ms=14.994
+SAVE_STALL_SUMMARY stage=report_update_max runs=3 median_ms=1.600 worst_ms=2.484
+SAVE_STALL_SUMMARY stage=frame_max runs=3 median_ms=205.893 worst_ms=213.735
+
+STDERR
+ERROR: Failed to open log file for writing: user://logs/godot.log
+   at: rotate_file (core/io/logger.cpp:164)

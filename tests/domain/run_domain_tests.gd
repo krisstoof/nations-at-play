@@ -5,6 +5,7 @@ const GeometryReference = preload("res://scripts/domain/geography/geometry_refer
 const RegionDefinition = preload("res://scripts/domain/geography/region_definition.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 const PopulationState = preload("res://scripts/domain/population/population_state.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const TerritorialControl = preload("res://scripts/domain/politics/territorial_control.gd")
 const RegionState = preload("res://scripts/domain/world/region_state.gd")
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
@@ -30,7 +31,8 @@ func _initialize() -> void:
 	_population()
 	_partitions()
 	_updates()
-	check(completed_groups == 4, "all test groups finished")
+	_dates()
+	check(completed_groups == 5, "all test groups finished")
 	print("Domain tests: %d passed, %d failed" % [passed, failed])
 	if failed == 0:
 		quit(0)
@@ -207,4 +209,15 @@ func _updates() -> void:
 	orders.clear()
 	world.get_region_state(ROOT).active_order_ids.clear()
 	check(world.get_region_state(ROOT).active_order_ids == ["a"], "order isolation")
+	completed_groups += 1
+
+
+func _dates() -> void:
+	check(DomainDate.add_days("2024-02-28", 1) == "2024-02-29", "add days crosses leap day")
+	check(DomainDate.add_days("2024-02-28", 2) == "2024-03-01", "add days crosses leap month")
+	check(DomainDate.add_days("2025-12-31", 1) == "2026-01-01", "add days crosses year boundary")
+	check(DomainDate.add_days("2025-01-31", 180) == "2025-07-30", "add project duration")
+	check(DomainDate.add_days("9999-12-31", 1).is_empty(), "add days rejects date overflow")
+	check(DomainDate.add_days("2025-02-29", 1).is_empty(), "add days rejects invalid start date")
+	check(DomainDate.add_days("2025-01-01", -1).is_empty(), "add days rejects negative offset")
 	completed_groups += 1
