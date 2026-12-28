@@ -188,33 +188,61 @@ func _run() -> void:
 	_check(top.get_theme_stylebox("panel") == scale_overlay.get_theme_stylebox("panel"), "map scale overlay shares the HUD theme")
 	_check(selector.get_theme_stylebox("panel") == territory.get_theme_stylebox("panel"), "panels share the theme")
 	_check(top._date.text == "01.01.2025" and not top._pause.disabled and not top._faster.disabled
-		and top._slower.disabled and top._speed_label.text == "Pauza · 1 dzień/s"
+		and top._slower.disabled and top._speed_label.text == "Pauza · 1"
+		and top._speed_label.tooltip_text.contains("0,25 dnia/s")
 		and top._pause.text == "▶ Wznów" and top._pause.tooltip_text.contains("Wznów"),
-		"paused clock shows a textual state, selected resume speed, and resume action")
+		"paused clock shows level one, its tooltip rate, and the resume action")
+	var default_speed_one_events: Array = InputMap.action_get_events("time_speed_1")
+	var remapped_speed_key := InputEventKey.new()
+	remapped_speed_key.physical_keycode = KEY_Q
+	InputMap.action_erase_events("time_speed_1")
+	InputMap.action_add_event("time_speed_1", remapped_speed_key)
+	top.set_speed(1)
+	_check(top._speed_label.tooltip_text.contains("klawisz Q"),
+		"speed tooltip follows the remapped user shortcut")
+	InputMap.action_erase_events("time_speed_1")
+	for speed_event in default_speed_one_events:
+		InputMap.action_add_event("time_speed_1", speed_event)
+	top.set_speed(1)
 	top._step.pressed.emit()
 	_check(top._date.text == "02.01.2025" and main.simulation_engine.get_step_index() == 1, "manual day updates date")
+	top._slower.pressed.emit()
+	_check(main.simulation_runner.clock.get_speed() == 1 and top._slower.disabled
+		and top._speed_label.text == "Pauza · 1"
+		and top._speed_label.tooltip_text.contains("0,25 dnia/s"),
+		"slowest level is clear and disables the slower control")
 	top._faster.pressed.emit()
 	_check(main.simulation_runner.clock.get_speed() == 2 and main.simulation_runner.clock.is_paused()
-		and top._speed_label.text == "Pauza · 3 dni/s" and top._date.text == "02.01.2025",
-		"faster control changes speed without resuming or advancing a day")
+		and top._speed_label.text == "Pauza · 2" and top._speed_label.tooltip_text.contains("0,5 dnia/s")
+		and top._date.text == "02.01.2025",
+		"faster control changes level without resuming or advancing a day")
 	top._faster.pressed.emit()
-	_check(main.simulation_runner.clock.get_speed() == 3 and top._faster.disabled
-		and top._faster.tooltip_text.contains("7 dni/s"), "fastest control stops at seven days per second")
+	_check(main.simulation_runner.clock.get_speed() == 3
+		and top._speed_label.text == "Pauza · 3"
+		and top._speed_label.tooltip_text.contains("1 dzień/s"),
+		"speed control reaches level three and exposes its rate in a tooltip")
+	top._faster.pressed.emit()
+	_check(main.simulation_runner.clock.get_speed() == 4 and top._faster.disabled
+		and top._speed_label.text == "Pauza · 4"
+		and top._faster.tooltip_text.contains("3 dni/s"),
+		"fastest control stops at level four and shows its rate in a tooltip")
 	top._slower.pressed.emit()
-	_check(main.simulation_runner.clock.get_speed() == 2 and main.simulation_runner.clock.is_paused(),
+	_check(main.simulation_runner.clock.get_speed() == 3 and main.simulation_runner.clock.is_paused(),
 		"slower control changes speed and preserves the paused state")
 	top._pause.pressed.emit()
 	_check(not main.simulation_runner.clock.is_paused() and top._pause.text == "Ⅱ Wstrzymaj"
-		and top._speed_label.text == "Tempo · 3 dni/s"
+		and top._speed_label.text == "Tempo · 3"
+		and top._speed_label.tooltip_text.contains("1 dzień/s")
 		and top._pause.tooltip_text.contains("Wstrzymaj"),
-		"pause button resumes and shows active speed and pause action")
+		"pause button resumes and shows active level, rate tooltip, and pause action")
 	top._slower.pressed.emit()
-	_check(main.simulation_runner.clock.get_speed() == 1 and not main.simulation_runner.clock.is_paused(),
+	_check(main.simulation_runner.clock.get_speed() == 2 and not main.simulation_runner.clock.is_paused(),
 		"slower control changes speed and preserves the running state")
 	top._pause.pressed.emit()
 	_check(main.simulation_runner.clock.is_paused() and not top._step.disabled
-		and top._pause.text == "▶ Wznów" and top._speed_label.text == "Pauza · 1 dzień/s",
-		"pause enables manual step and shows pause state with the selected resume speed")
+		and top._pause.text == "▶ Wznów" and top._speed_label.text == "Pauza · 2"
+		and top._speed_label.tooltip_text.contains("0,5 dnia/s"),
+		"pause enables manual step and shows level two with its tooltip rate")
 	main.simulation_runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(main.simulation_runner.clock.is_paused(), "focus loss pauses clock")
 	var key := InputEventKey.new()
@@ -1804,7 +1832,7 @@ func _capture_clock_states(viewport: SubViewport, main, top) -> void:
 			await _settle()
 			var state := "pause" if paused else "tempo"
 			var path := "%s/%s-%dx%d.png" % [output_directory, state, resolution.x, resolution.y]
-			_check(top._speed_label.text == ("Pauza · 3 dni/s" if paused else "Tempo · 3 dni/s"),
+			_check(top._speed_label.text == ("Pauza · 2" if paused else "Tempo · 2"),
 				"clock status matches the %s clock at %dx%d" % [state, resolution.x, resolution.y])
 			_check(viewport.get_texture().get_image().save_png(path) == OK, "saved " + path)
 	runner.clock.set_paused(true)
@@ -2345,7 +2373,7 @@ func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: S
 	var before: int = main.simulation_engine.get_step_index()
 	_send_key(viewport, KEY_N)
 	_check(main.simulation_engine.get_step_index() == before + 1 and top._date.text == "03.01.2025", "keyboard N updates HUD")
-	for pair in [[KEY_1, 1], [KEY_2, 2], [KEY_3, 3], [KEY_4, 3], [KEY_5, 3]]:
+	for pair in [[KEY_1, 1], [KEY_2, 2], [KEY_3, 3], [KEY_4, 4], [KEY_5, 4]]:
 		_send_key(viewport, pair[0])
 		_check(runner.clock.get_speed() == pair[1] and not runner.clock.is_paused(), "keyboard speed shortcut %d" % pair[0])
 	_send_key(viewport, KEY_N)
@@ -2366,10 +2394,10 @@ func _test_clock_input(viewport: SubViewport, main, top, selection, region_id: S
 	main.add_child(multiline)
 	multiline.grab_focus()
 	_send_key(viewport, KEY_1)
-	_check(runner.clock.get_speed() == 3, "multiline text focus suppresses shortcuts")
+	_check(runner.clock.get_speed() == 4, "multiline text focus suppresses shortcuts")
 	multiline.queue_free()
-	runner.clock.advance(4.0 / 7.0)
-	_check(main.simulation_engine.get_step_index() == before + 5 and top._date.text == "07.01.2025", "running clock updates HUD at the maximum rate")
+	runner.clock.advance(4.0 / 3.0 + 0.000001)
+	_check(main.simulation_engine.get_step_index() == before + 5 and top._date.text == "07.01.2025", "running clock updates HUD after a multi-day delta")
 	runner.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(runner.clock.is_paused(), "window focus loss pauses")
 	_check(selection.get_selected_region_id() == region_id and main.region_info_panel.visible, "selection survives clock input")

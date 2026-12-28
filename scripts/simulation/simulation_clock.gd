@@ -15,7 +15,7 @@ const CONVERSION_EPSILON_USEC := 0.0000001
 
 var _engine
 var _paused := true
-var _speed := 1
+var _speed := SpeedConfig.DEFAULT_LEVEL
 var _day_usec := DAY_USEC
 var _max_steps := MAX_STEPS_PER_FRAME
 var _frame_budget_usec := DEFAULT_FRAME_BUDGET_USEC
@@ -43,7 +43,7 @@ func get_speed() -> int:
 	return _speed
 
 
-func get_days_per_second() -> int:
+func get_days_per_second() -> float:
 	return SpeedConfig.days_per_second(_speed)
 
 
@@ -66,7 +66,7 @@ func can_restore_save_state(state: Dictionary) -> bool:
 
 
 ## Restore the exact day fraction and backlog but default to a safe paused state.
-## Version-1 and version-2 speeds are mapped explicitly to the current three levels.
+## Legacy speed choices are mapped explicitly while preserving the saved day fraction.
 func restore_save_state(state: Dictionary) -> Error:
 	if not can_restore_save_state(state):
 		return ERR_INVALID_DATA
@@ -75,13 +75,16 @@ func restore_save_state(state: Dictionary) -> Error:
 	var restored_accumulated := int(state.accumulated_usec)
 	var restored_fraction := float(state.fractional_usec)
 	if version == 1:
-		target_speed = {1: 1, 2: 2, 4: 3}[target_speed]
+		target_speed = {1: 2, 2: 3, 4: 4}[target_speed]
 		var progress := (float(restored_accumulated) + restored_fraction) * float(DAY_USEC) / float(state.day_usec)
 		restored_accumulated = int(floor(progress))
 		restored_fraction = progress - float(restored_accumulated)
 	elif version == 2:
-		# v2 exposed 1, 3, 7, 15 and 30 days/second; 4× and 5× now cap at 7.
-		target_speed = mini(target_speed, 3)
+		# v2 exposed 1, 3, 7, 15 and 30 days/second; map to the nearest available rate.
+		target_speed = {1: 3, 2: 4, 3: 4, 4: 4, 5: 4}[target_speed]
+	elif version == 3:
+		# v3 exposed 1, 3 and 7 days/second; 7 caps at the new 3-day maximum.
+		target_speed = {1: 3, 2: 4, 3: 4}[target_speed]
 	set_speed(target_speed)
 	_day_usec = DAY_USEC
 	_max_steps = state.max_steps
@@ -93,13 +96,15 @@ func restore_save_state(state: Dictionary) -> Error:
 
 static func is_valid_save_state(state: Dictionary) -> bool:
 	var version: Variant = state.get("config_version", 1)
-	if not version is int or version not in [1, 2, CONFIG_VERSION]:
+	if not version is int or version not in [1, 2, 3, CONFIG_VERSION]:
 		return false
 	var allowed_speeds: Array
 	if version == 1:
 		allowed_speeds = [1, 2, 4]
 	elif version == 2:
 		allowed_speeds = [1, 2, 3, 4, 5]
+	elif version == 3:
+		allowed_speeds = [1, 2, 3]
 	else:
 		allowed_speeds = SpeedConfig.levels()
 	if not state.get("paused") is bool or not state.get("speed") is int \

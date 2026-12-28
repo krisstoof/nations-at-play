@@ -11,7 +11,7 @@ Ten sam fixture M2, projekt SMALL, 30 kolejnych dni i zegar aktualizowany rzeczy
 | Bazowa `origin/main` `170accc9087aff9db9fedf4c991e390398cf5f60` | dawny 4× | 2 | 3 | 15,003 s | 15,001–15,007 s |
 | #80 | 5 | 30 | 3 | 1,001 s | 1,000–1,003 s |
 
-Wartość bazowa odpowiada konfiguracji sprzed #80: 1× wykonywało 0,5 dnia/s, więc dawny poziom 4× dawał 2 dni/s. Pomiar po #80 używał wtedy poziomu 5 i 30 dni/s. Oba historyczne przebiegi potwierdziły dokładnie 30 dni i zakończenie inwestycji 31.01.2025. Od #117 zwykłe tempo ma trzy poziomy 1/3/7 dni/s; przewijanie do wydarzenia nadal jest osobnym trybem i nie zależy od zwykłego tempa.
+Wartość bazowa odpowiada konfiguracji sprzed #80: 1× wykonywało 0,5 dnia/s, więc dawny poziom 4× dawał 2 dni/s. Pomiar po #80 używał wtedy poziomu 5 i 30 dni/s. Oba historyczne przebiegi potwierdziły dokładnie 30 dni i zakończenie inwestycji 31.01.2025. Od #117 do #181 zwykłe tempo miało poziomy 1/3/7 dni/s; przewijanie do wydarzenia nadal jest osobnym trybem i nie zależy od zwykłego tempa. Aktualne pomiary czterech temp opisuje [raport #181](SIMULATION_TEMPO_181.md).
 
 ## Pełna ścieżka przewijania wydarzenia
 

@@ -73,17 +73,19 @@ func _run() -> void:
 		"actual TopBar resolves the event date, 30-day countdown and E shortcut")
 	top._faster.pressed.emit()
 	top._faster.pressed.emit()
-	_check(top._speed_label.text == "Pauza · 7 dni/s" and top._faster.disabled
-		and top._speed_label.tooltip_text.contains("7 dni/s")
-		and runner.clock.get_speed() == 3 and runner.clock.is_paused(),
-		"paused HUD shows the selected resume speed and the seven-day limit")
+	top._faster.pressed.emit()
+	_check(top._speed_label.text == "Pauza · 4" and top._faster.disabled
+		and top._speed_label.tooltip_text.contains("3 dni/s")
+		and runner.clock.get_speed() == 4 and runner.clock.is_paused(),
+		"paused HUD shows the selected resume speed and the three-day limit")
 	var region_name: String = main.simulation_engine.get_region_name(region_id)
 	_check(not region_name.is_empty() and not region_name == region_id,
 		"event regions have user-facing names in the catalog")
 	runner._toggle_event_scroll()
-	_check(top._event_status.text.contains(region_name)
-		and not top._event_status.text.contains(region_id),
-		"real event scrolling shows the catalog region name instead of its ID")
+	_check(top._event_status.text.contains("30 d.")
+		and top._event_status.tooltip_text.contains(region_name)
+		and not top._event_status.tooltip_text.contains(region_id),
+		"real event status stays compact and exposes the catalog region name in its tooltip")
 	runner.interrupt_event_scroll("Test status")
 	_check(panel._save("slot_02", false).success, "save campaign with active investment")
 	runner.clock.set_paused(false)
@@ -183,6 +185,7 @@ func _run() -> void:
 	panel._slot_rows["slot_02"].load.pressed.emit()
 	panel._confirm.get_ok_button().pressed.emit()
 	var long_region_name := "Województwo o wyjątkowo długiej nazwie testowej dla układu paska"
+	runner.set_process(false)
 	top.set_event_scroll(true, {"available": true, "target_date": "2025-01-31",
 		"days_remaining": 30, "order_count": 1, "region_ids": [region_id]}, long_region_name)
 	for resolution: Vector2i in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
@@ -192,12 +195,37 @@ func _run() -> void:
 		_check(top.get_global_rect().encloses(status_rect)
 			and not status_rect.intersects(top._finance_button.get_global_rect()),
 			"long region name fits the TopBar status area at %dx%d" % [resolution.x, resolution.y])
-	_check(top._event_status.text.contains(long_region_name)
+	_check(not top._event_status.text.contains(long_region_name)
 		and top._event_status.tooltip_text.contains(long_region_name),
-		"scroll status and tooltip use the full catalog region name")
+		"long catalog region name stays in the tooltip while the status remains compact")
+	viewport.size = Vector2i(1280, 720)
+	await process_frame
+	var narrow_layout_ok: bool = not top._event_status.visible \
+		and top._event_button.tooltip_text.contains("31.01.2025") \
+		and viewport.get_visible_rect().encloses(top.get_global_rect()) \
+		and viewport.get_visible_rect().encloses(top._event_button.get_global_rect()) \
+		and viewport.get_visible_rect().encloses(top._speed_label.get_global_rect())
+	_check(narrow_layout_ok,
+		"narrow TopBar keeps the stop and speed controls visible and moves event details to the tooltip")
+	var completion_message := "2 raporty · 31.01.2025"
+	top.set_event_scroll(false, {}, "", completion_message)
+	runner._refresh_event_target(true)
+	_check(top._event_status.visible and top._event_status.text.contains("2 raporty")
+		and top._event_status.tooltip_text == completion_message and not top._event_button.visible
+		and viewport.get_visible_rect().encloses(top._event_status.get_global_rect())
+		and viewport.get_visible_rect().encloses(top._speed_label.get_global_rect()),
+		"completion notice remains visible at 1280x720 after investment target refresh")
+	var interruption_message := "Przewijanie zatrzymano."
+	top.set_event_scroll(false, {}, "", interruption_message)
+	runner._refresh_event_target(true)
+	_check(top._event_status.visible and top._event_status.text == interruption_message
+		and top._event_status.tooltip_text == interruption_message and not top._event_button.visible
+		and viewport.get_visible_rect().encloses(top._event_status.get_global_rect())
+		and viewport.get_visible_rect().encloses(top._speed_label.get_global_rect()),
+		"interruption notice remains visible at 1280x720 after investment target refresh")
+	top.clear_event_status()
 	top.set_event_scroll(false)
 	runner.synchronize_after_load()
-	viewport.size = Vector2i(1280, 720)
 	await process_frame
 
 	var finances_before: Dictionary = main.simulation_engine.get_current_month_finances("T")
@@ -1049,7 +1077,7 @@ func _advance_to_month_close(engine, clock) -> Dictionary:
 	var before_date: String = engine.get_current_date()
 	var state: Dictionary = clock.export_save_state()
 	var day_usec: int = int(state.get("day_usec", 0))
-	if day_usec < 1 or clock.get_days_per_second() < 1:
+	if day_usec < 1 or clock.get_days_per_second() <= 0.0:
 		return {"success": false, "steps": 0}
 	var accumulated: float = float(clock.get_accumulated_usec()) + float(clock.get_fractional_usec())
 	var days_to_close: float = float(_days_until_month_close(engine)) - accumulated / float(day_usec)
@@ -1062,7 +1090,7 @@ func _advance_to_month_close(engine, clock) -> Dictionary:
 
 
 func _advance_clock_days(clock, days: float) -> Dictionary:
-	if days < 0.0 or clock.get_days_per_second() < 1:
+	if days < 0.0 or clock.get_days_per_second() <= 0.0:
 		return {"success": false, "steps": 0}
 	var result: Dictionary = clock.advance(days / float(clock.get_days_per_second()))
 	var steps := int(result.get("steps", 0))

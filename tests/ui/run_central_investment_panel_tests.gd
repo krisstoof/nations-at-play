@@ -271,9 +271,10 @@ func _run() -> void:
 	panel.close_panel()
 	top._faster.pressed.emit()
 	top._faster.pressed.emit()
+	top._faster.pressed.emit()
 	clock.set_paused(false)
 	var fast_step: Dictionary = clock.advance(1.0 / float(clock.get_days_per_second()))
-	_check(fast_step.success and fast_step.steps == 1 and clock.get_speed() == 3,
+	_check(fast_step.success and fast_step.steps == 1 and clock.get_speed() == 4,
 		"maximum speed advances a day and refreshes the active project")
 	var skipped: Dictionary = clock.advance_event_days(3)
 	_check(skipped.success and skipped.steps == 3,

@@ -126,7 +126,7 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 		"maximum-speed investment fixture starts")
 	var max_speed_clock := Clock.new()
 	_check(max_speed_clock.configure(max_speed_engine) == OK, "maximum-speed clock configures")
-	max_speed_clock.set_speed(3)
+	max_speed_clock.set_speed(4)
 	max_speed_clock.set_paused(false)
 	var max_advance_started := Time.get_ticks_usec()
 	var max_advance: Dictionary = max_speed_clock.advance(1.0)
@@ -134,7 +134,7 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 	_metrics.max_speed_advance.append(max_advance_usec)
 	_check(max_advance.success and int(max_advance.steps) > 0
 		and max_speed_engine.get_active_investments("PL").size() == REGION_COUNT,
-		"seven-day-per-second clock advances active projects without skipping a day")
+		"three-day-per-second clock advances active projects without skipping a day")
 	var max_speed_service := Service.new()
 	max_speed_service.repository = Repository.new(directory.path_join("max-speed"))
 	var max_save_started := Time.get_ticks_usec()
@@ -154,7 +154,7 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 		and max_restored_engine.get_step_index() == max_speed_engine.get_step_index()
 		and max_restored_engine.get_active_investments("PL").size() == REGION_COUNT,
 		"maximum-speed save restores the current day and all active projects once")
-	print("SAVE_STALL_RUN run=%d phase=max-speed speed_days_s=7 steps=%d advance_ms=%.3f save_ms=%.3f date=%s" % [
+	print("SAVE_STALL_RUN run=%d phase=max-speed speed_days_s=3 steps=%d advance_ms=%.3f save_ms=%.3f date=%s" % [
 		run_index, int(max_advance.steps), max_advance_usec / 1000.0,
 		max_speed_save_usec / 1000.0, max_speed_engine.get_current_date()])
 	var event_panel := EventPanel.new()

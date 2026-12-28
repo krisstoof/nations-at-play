@@ -262,9 +262,9 @@ func _test_max_speed_deduplication(config: Dictionary) -> void:
 		var changes: Variant = summary.get("regional_problem_signal_changes", [])
 		if changes is Array and not changes.is_empty():
 			month_counts.transitions += 1)
-	_check(clock.set_speed(3) == OK, "maximum simulation speed is available")
+	_check(clock.set_speed(4) == OK, "maximum simulation speed is available")
 	clock.set_paused(false)
-	var advance := clock.advance(10.0)
+	var advance := clock.advance(70.0 / clock.get_days_per_second())
 	for _batch in 20:
 		if engine.get_step_index() >= 70 or not advance.get("success", false):
 			break

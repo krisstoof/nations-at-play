@@ -7,7 +7,7 @@ const SimulationClock = preload("res://scripts/simulation/simulation_clock.gd")
 const RUNS := 3
 const DAY_UPDATES := 30
 const CLOCK_FRAME_DELTA := 1.0 / 60.0
-const MAX_DATE_WAIT_ADVANCES := 12
+const MAX_DATE_WAIT_ADVANCES := 24
 const HISTORY_SIZES: Array[int] = [100, 1000, 5000]
 const SCENARIOS: Array[String] = ["none_expire", "one_expires", "many_expire_same_day", "new_reports"]
 
@@ -61,7 +61,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	print("BENCH note=event_journal_open_30_day_filter; clock=SimulationClock; speed_level=3; days_per_second=7; cadence=60_fps; max_date_wait_advances=%d; ui_refresh_settle_frames=3; updates_per_run=%d; runs=%d; reported_unit=ms_per_simulation_day" % [MAX_DATE_WAIT_ADVANCES, DAY_UPDATES, RUNS])
+	print("BENCH note=event_journal_open_30_day_filter; clock=SimulationClock; speed_level=4; days_per_second=3; cadence=60_fps; max_date_wait_advances=%d; ui_refresh_settle_frames=3; updates_per_run=%d; runs=%d; reported_unit=ms_per_simulation_day" % [MAX_DATE_WAIT_ADVANCES, DAY_UPDATES, RUNS])
 	for history_size in HISTORY_SIZES:
 		for scenario in SCENARIOS:
 			var samples: Array[Dictionary] = []
@@ -98,7 +98,7 @@ func _measure(history_size: int, scenario: String, run_index: int) -> Dictionary
 	var clock := SimulationClock.new()
 	if clock.configure(engine) != OK:
 		_fail("synthetic simulation clock failed to configure")
-	clock.set_speed(3)
+	clock.set_speed(4)
 	clock.set_paused(false)
 	var before := int(panel.get_result_count())
 	var timings: Array[float] = []

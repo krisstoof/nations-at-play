@@ -2,9 +2,9 @@
 
 ## Tempo i wydarzenia
 
-Kampania zaczyna się na pauzie. Pięć poziomów szybkości wykonuje odpowiednio 1, 3, 7, 15 lub 30 pełnych dni na sekundę. Zmiana poziomu zachowuje datę i ułamek aktualnego dnia. Zegar nie pomija kroków.
+Nowa kampania zaczyna się na pauzie na poziomie 1. Cztery poziomy wykonują odpowiednio 0,25, 0,5, 1 lub 3 pełne dni na sekundę. Na pasku widać numer poziomu; najedź na niego, aby zobaczyć tempo i skrót klawiszowy. Przyciski „−” i „+” zmieniają poziom bez wznawiania. Zmiana zachowuje datę i ułamek aktualnego dnia. Zegar nie pomija kroków.
 
-Wybierz **Do wydarzenia** albo naciśnij E, aby przewinąć do najbliższego ukończenia inwestycji. Status pokazuje region (jeżeli wszystkie projekty dotyczą tego samego regionu), datę, pozostałe dni i liczbę projektów. Wszystkie zlecenia kończące się tego dnia są rozliczane razem, a przewijanie zatrzymuje się po utworzeniu raportów. Space, ponowne E, **Zatrzymaj**, wybór zwykłej szybkości, menu zapisu, wczytanie gry i utrata fokusu zatrzymują przewijanie. Każdy wykonany dzień pozostaje w stanie kampanii.
+Wybierz **Do wydarzenia** albo naciśnij E, aby przewinąć do najbliższego ukończenia inwestycji. Status pokazuje datę, pozostałe dni i liczbę projektów; tooltip statusu lub przycisku podaje regiony. Przy wąskim pasku szczegóły pozostają w tooltipie przycisku. Wszystkie zlecenia kończące się tego dnia są rozliczane razem, a przewijanie zatrzymuje się po utworzeniu raportów. Space, ponowne E, **Zatrzymaj**, wybór zwykłej szybkości, menu zapisu, wczytanie gry i utrata fokusu zatrzymują przewijanie. Każdy wykonany dzień pozostaje w stanie kampanii.
 
 ## Finanse państwa
 

@@ -789,7 +789,7 @@ func _test_real_polish_completion_and_fast_clock(main, reader, catalog, country_
 		and engine.get_investment_budget(country_id) == budget_before - int(quote.cost_pln),
 		"real project start uses its current quote and holds funds only after player confirmation")
 	var clock := SimulationClock.new()
-	_check(clock.configure(engine, 4, 1_000_000) == OK and clock.set_speed(3) == OK,
+	_check(clock.configure(engine, 4, 1_000_000) == OK and clock.set_speed(4) == OK,
 		"real Polish scenario accepts the fastest normal clock setting")
 	clock.set_paused(false)
 	var fast_advance: Dictionary = clock.advance(30.0 / float(clock.get_days_per_second()))

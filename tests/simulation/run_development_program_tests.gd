@@ -195,15 +195,15 @@ func _run() -> void:
 	_check(_start(fast_engine, DevelopmentProgram.TYPE_POSITIVE_MONTHLY_NET).success,
 		"speed comparison program starts")
 	var fast_clock := SimulationClock.new()
-	_check(fast_clock.configure(fast_engine) == OK and fast_clock.set_speed(3) == OK,
+	_check(fast_clock.configure(fast_engine) == OK and fast_clock.set_speed(4) == OK,
 		"speed comparison clock configures at the fastest level")
 	fast_clock.set_paused(false)
-	for _second in 25:
-		fast_clock.advance(1.0)
-	fast_clock.advance(6.0 / 7.0 + 0.0001)
+	for _frame in 15 * 60:
+		fast_clock.advance(1.0 / 15.0)
+	fast_clock.advance(1.0 / 3.0 + 0.0001)
 	_check(fast_engine.get_step_index() == net_engine.get_step_index()
 		and fast_engine.get_development_program() == completed_net,
-		"program result is identical when the same simulation steps run at seven days per second")
+		"program result is identical when the same simulation steps run at three days per second")
 	var net_restore = _restore_engine(net_fixture.catalog, net_fixture.config,
 		net_engine.export_save_state())
 	_check(net_restore.get_development_program() == completed_net,

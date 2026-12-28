@@ -1,7 +1,8 @@
 extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
-const CAPTURES := "res://artifacts/pr-80-simulation-speed"
+const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
+const CAPTURES := "res://artifacts/pr-181-simulation-tempo"
 
 var failures := 0
 var viewport := SubViewport.new()
@@ -45,24 +46,53 @@ func _run() -> void:
 		quit(1)
 		return
 	var prefix := "%dx%d" % [resolution.x, resolution.y]
-	_check(clock.is_paused() and clock.get_speed() == 1, "new campaign starts paused at speed level 1")
+	_check(clock.is_paused() and clock.get_speed() == SpeedConfig.DEFAULT_LEVEL
+		and is_equal_approx(clock.get_days_per_second(), 0.25)
+		and top._speed_label.text == "Pauza · 1"
+		and top._speed_label.tooltip_text.contains("0,25 dnia/s"),
+		"new campaign starts paused at level one and shows its rate in a tooltip")
 	_check(top._event_button.disabled and top._event_button.tooltip_text.contains("Brak aktywnych inwestycji"),
 		"event button explains when there are no active investments")
 	_check(_top_bar_fits(viewport, top), "paused TopBar fits %s" % prefix)
 	await _capture(viewport, "01-paused-no-events-%s" % prefix)
 
+	top._slower.pressed.emit()
+	await _settle()
+	_check(clock.get_speed() == 1 and clock.is_paused()
+		and top._slower.disabled and top._speed_label.text == "Pauza · 1"
+		and top._speed_label.tooltip_text.contains("0,25 dnia/s"),
+		"level one is the slow boundary and its tooltip shows quarter-day speed")
+	await _capture(viewport, "02-speed-0.25-%s" % prefix)
 	top._faster.pressed.emit()
 	await _settle()
-	_check(clock.get_speed() == 2 and clock.is_paused(), "faster control preserves pause")
+	_check(clock.get_speed() == 2 and clock.is_paused()
+		and top._speed_label.text == "Pauza · 2"
+		and top._speed_label.tooltip_text.contains("0,5 dnia/s"),
+		"level two shows the half-day rate in a tooltip while paused")
+	await _capture(viewport, "03-speed-0.5-%s" % prefix)
 	top._faster.pressed.emit()
+	await _settle()
+	_check(clock.get_speed() == 3 and clock.is_paused()
+		and top._speed_label.text == "Pauza · 3"
+		and top._speed_label.tooltip_text.contains("1 dzień/s"),
+		"level three shows the one-day rate in a tooltip while paused")
+	await _capture(viewport, "04-speed-1-%s" % prefix)
+	top._faster.pressed.emit()
+	await _settle()
+	_check(clock.get_speed() == 4 and clock.is_paused()
+		and top._speed_label.text == "Pauza · 4"
+		and top._speed_label.tooltip_text.contains("3 dni/s"),
+		"level four shows the fastest rate in a tooltip while paused")
 	top._pause.pressed.emit()
 	await _settle()
-	_check(clock.get_speed() == 3 and not clock.is_paused(), "level 3 starts the clock at seven days per second")
-	await _capture(viewport, "02-speed-3-%s" % prefix)
+	_check(clock.get_speed() == 4 and not clock.is_paused()
+		and is_equal_approx(clock.get_days_per_second(), 3.0),
+		"fastest control starts the clock at three days per second")
+	await _capture(viewport, "05-speed-3-%s" % prefix)
 	clock.set_paused(true)
 	await _settle()
-	_check(clock.get_speed() == 3 and clock.is_paused(), "level 3 stays selected while paused")
-	await _capture(viewport, "03-speed-3-%s" % prefix)
+	_check(clock.get_speed() == 4 and clock.is_paused(), "fastest rate stays selected while paused")
+	await _capture(viewport, "06-speed-3-paused-%s" % prefix)
 
 	var regions: Array[String] = engine.get_active_region_ids()
 	var selected_region: String = regions[2]
@@ -87,11 +117,14 @@ func _run() -> void:
 	for region_id in regions.slice(0, 2):
 		expected_region_names.append(engine.get_region_name(region_id))
 	top._event_button.pressed.emit()
+	# Keep this visual check deterministic: drive the first event frame manually.
+	runner.set_process(false)
 	runner._process(0.016)
 	await _settle()
 	var first_frame_steps: int = engine.get_step_index() - start_step
 	_check(runner._event_active and first_frame_steps >= 1 and first_frame_steps <= 8
-		and top._event_status.visible and top._event_status.text.contains(expected_region_names[0])
+		and top._event_status.visible and top._event_status.text.contains("22 d.")
+		and top._event_status.text.contains("2 proj.")
 		and top._event_status.tooltip_text.contains(expected_region_names[0])
 		and top._event_status.tooltip_text.contains(expected_region_names[1])
 		and top._event_status.tooltip_text.contains("2 projekty"),
@@ -103,7 +136,7 @@ func _run() -> void:
 		runner._process(0.016)
 		frame_count += 1
 		await process_frame
-	_check(not runner._event_active and clock.is_paused() and clock.get_speed() == 3,
+	_check(not runner._event_active and clock.is_paused() and clock.get_speed() == 4,
 		"auto completion pauses and retains selected normal speed")
 	_check(engine.get_step_index() == start_step + 30 and engine.get_current_date() == "2025-01-31"
 		and engine.get_investment_completion_reports().size() == 2,
@@ -149,6 +182,11 @@ func _run() -> void:
 func _top_bar_fits(target_viewport: SubViewport, top: Control) -> bool:
 	var bounds: Rect2 = target_viewport.get_visible_rect()
 	if not bounds.encloses(top.get_global_rect()):
+		printerr("TOP BAR OUT OF BOUNDS rect=%s viewport=%s" % [str(top.get_global_rect()), str(bounds)])
+		for control in top.get_child(0).get_children():
+			printerr("TOP ITEM name=%s text=%s rect=%s minimum=%s custom=%s" % [
+				control.name, str(control.get("text")), str(control.get_global_rect()),
+				str(control.get_combined_minimum_size()), str(control.custom_minimum_size)])
 		return false
 	var controls: Array[Control] = [top._game_menu, top._event_journal_button,
 		top._date, top._pause, top._step, top._slower,

@@ -924,30 +924,30 @@ func _test_version_two_clock_migration() -> void:
 	var created: Dictionary = service.create_document(source, source_clock, "V2 clock",
 		compatibility)
 	check(created.success, "v2 clock migration fixture captures a valid campaign")
-	var legacy_speeds := [[4, 3], [5, 3]]
+	var legacy_speeds := [[2, 4, 4], [2, 5, 4], [3, 1, 3], [3, 2, 4], [3, 3, 4]]
 	for index in legacy_speeds.size():
 		var pair: Array = legacy_speeds[index]
 		var document: Dictionary = created.document.duplicate(true)
-		document.payload.clock.config_version = 2
-		document.payload.clock.speed = pair[0]
+		document.payload.clock.config_version = pair[0]
+		document.payload.clock.speed = pair[1]
 		document.payload.clock.accumulated_usec = 250000
 		document.payload.clock.fractional_usec = 0.5
 		document.payload.clock.paused = false
-		var slot := "slot_0%d" % (index + 1)
+		var slot := "slot_0%d" % ((index % 3) + 1)
 		check(_write_checksummed_document(service.repository, slot, document),
-			"old level %d save has a recomputed checksum" % pair[0])
+			"v%d old speed %d save has a recomputed checksum" % [pair[0], pair[1]])
 		var target := make_engine()
 		var target_clock := Clock.new()
 		check(target_clock.configure(target) == OK, "v2 migration target clock configures")
 		var restored: Dictionary = service.restore(slot, target, target_clock, compatibility)
 		check(restored.success and target.get_current_date() == "2025-01-05"
 			and target.get_step_index() == 4,
-			"v2 level %d loads through the existing save procedure without changing the campaign date" % pair[0])
-		check(target_clock.get_speed() == pair[1] and target_clock.is_paused()
+			"v%d speed %d loads without changing the campaign date" % [pair[0], pair[1]])
+		check(target_clock.get_speed() == pair[2] and target_clock.is_paused()
 			and target_clock.get_accumulated_usec() == 250000
 			and is_equal_approx(target_clock.get_fractional_usec(), 0.5)
 			and target_clock.export_save_state().day_usec == Clock.DAY_USEC,
-			"v2 level %d clamps to level 3 and preserves day progress in a safe paused load" % pair[0])
+			"v%d speed %d maps to level %d and preserves day progress in a safe paused load" % [pair[0], pair[1], pair[2]])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
 
 

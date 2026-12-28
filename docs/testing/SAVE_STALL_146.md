@@ -7,9 +7,9 @@ the production simulation, save service, repository, save panel and event
 journal with a synthetic 16-region campaign. Sixteen investment orders start
 on one day; two later rounds finish on days 30, 60, 65 and 95, producing 48
 reports. The benchmark saves with 16 active orders, at 32 completed projects,
-and after all 48 projects finish. It checks a 3 days/second clock and a
-7 days/second maximum-speed clock, manual/quick/exit/month-close saves, ten
-autosaves and rotation of the eleventh. It restores the 32- and 48-report
+and after all 48 projects finish. It checks a 0.5 days/second level-2 clock
+and a 3 days/second level-4 maximum-speed clock, manual/quick/exit/month-close
+saves, ten autosaves and rotation of the eleventh. It restores the 32- and 48-report
 saves and continues the 32-report save for one day.
 
 Both revisions were measured on the same Windows 10 Home 26H2 machine with
