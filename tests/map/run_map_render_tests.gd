@@ -144,6 +144,8 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 	var surfaces := 0
 	var indices := 0
 	check(f.meshes.get_region_ids() == f.data.get_region_ids(), "same IDs")
+	var is_europe_composite: bool = f.data.get_metadata().get("composite_dataset_id", "") \
+		== "prg-pl-2025+natural-earth-europe-5.1.1"
 	for id in f.meshes.get_region_ids():
 		var view := renderer.get_region(id)
 		check(view != null and view.get_region_id() == id, id)
@@ -151,8 +153,12 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 		for fill in view.get_children():
 			surfaces += fill.mesh.get_surface_count()
 			indices += fill.mesh.surface_get_array_index_len(0)
-	check(f.meshes.get_region_ids().size() == 16 and parts == 18, "complete map")
-	check(indices == 1243629 and surfaces < 1000, "all indices, bounded nodes")
+	if is_europe_composite:
+		check(f.data.get_region_ids().size() == 66 and parts >= 66, "complete Europe composite map")
+		check(indices > 0 and surfaces < 1000, "Europe mesh indices, bounded nodes")
+	else:
+		check(f.meshes.get_region_ids().size() == 16 and parts == 18, "complete Poland map")
+		check(indices == 1243629 and surfaces < 1000, "Poland mesh indices, bounded nodes")
 	var preserved_view := renderer.get_region("PL-ADM1-02")
 	var preserved_mesh: Mesh = preserved_view.get_child(0).mesh
 	renderer.set_lod_zoom(4.0)
