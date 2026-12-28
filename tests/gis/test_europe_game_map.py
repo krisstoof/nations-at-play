@@ -182,6 +182,48 @@ class CompositeEuropeMapTests(unittest.TestCase):
             hits = [key for key, geometry in by_id.items() if geometry.covers(sh.Point(x, y))]
             self.assertEqual(hits, [expected], (x, y, hits))
 
+    def test_vistula_spit_seam_preserves_water_and_country_ownership(self):
+        regions = {row["region_id"]: polygonal(row) for row in self.geometry["regions"]}
+        context = context_mesh_geometry(json.loads(
+            (self.directory / "map_context_meshes.json").read_text(encoding="utf-8")))
+        project = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True).transform
+        coastal_window = sh.segmentize(sh.box(18, 54, 20.2, 55), 0.05)
+        coastal_window = sh.transform(coastal_window, project, interleaved=False)
+        origin = [self.geometry["origin_easting_m"], self.geometry["origin_northing_m"]]
+        coastal_window = sh.transform(coastal_window, lambda xy: (xy - origin) / [1000, -1000])
+        self.assertLess(context.intersection(coastal_window).area, 1e-4)
+        samples = [
+            (19.364693629, 54.375480940, []),
+            (19.517603286, 54.410848546, []),  # Baltic water in the former red strip
+            (19.580627851, 54.435976855, []),
+            (19.609245273, 54.449388490, []),
+            (19.312, 54.357, []),  # canal
+            (19.4444, 54.3825, ["PL-ADM1-22"]),  # Krynica Morska
+            (19.58, 54.43, ["PL-ADM1-22"]),  # Piaski
+            (19.65, 54.46, ["ADM0-RU"]),  # land on the other side of the border
+        ]
+        for lon, lat, expected in samples:
+            with self.subTest(lon=lon, lat=lat):
+                east, north = project(lon, lat)
+                point = Point((east - self.geometry["origin_easting_m"]) / 1000,
+                              (self.geometry["origin_northing_m"] - north) / 1000)
+                self.assertEqual([key for key, shape in regions.items() if shape.covers(point)], expected)
+                self.assertFalse(context.covers(point))
+
+    def test_hydrography_outline_lod_is_separate_from_political_lines(self):
+        path = self.directory / "map_polish_outlines.json"
+        outlines = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(outlines["source_geometry_sha256"],
+                         hashlib.sha256((self.directory / "map_geometry.json").read_bytes()).hexdigest())
+        self.assertTrue({"CZ", "DE", "RU", "SK"}.issubset(outlines["neighbors"]))
+        self.assertEqual(outlines["hydrography_tolerances_m"], [300, 80, 10])
+        hydro_lods = outlines["hydrography"]
+        counts = [len(line) // 4 for line in hydro_lods]
+        self.assertTrue(0 < counts[0] < counts[1] < counts[2], counts)
+        for line in [outlines["country"], outlines["administrative"], *hydro_lods]:
+            self.assertTrue(line and len(line) % 4 == 0)
+        self.assertLess(len(outlines["country"]) // 4, 78_840)
+
     def test_polish_coast_land_and_water_use_the_pinned_bdot10k_surface(self):
         metadata = json.loads((self.directory / "composite_map_metadata.json").read_text(encoding="utf-8"))
         mask = metadata["surface_water_mask"]

@@ -76,13 +76,15 @@ func _component(part: Dictionary) -> Array:
 		var vertices := PackedVector2Array()
 		var local := PackedInt32Array()
 		local.resize(count)
-		var remap := {}
+		var remap := PackedInt32Array()
+		remap.resize(xy.size() >> 1)
+		remap.fill(-1)
 		for i in count:
 			var raw: Variant = indices[start + i]
 			if not _integer(raw, xy.size() >> 1):
 				return []
 			var idx := int(raw)
-			if not remap.has(idx):
+			if remap[idx] == -1:
 				# Subtract in double precision before the conversion to Vector2.
 				var point := Vector2(xy[2*idx] - origin.x, xy[2*idx+1] - origin.y)
 				if not point.is_finite():
@@ -140,6 +142,8 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 				return ERR_INVALID_DATA
 			parts.append(buffers)
 		pending[id] = parts
+		# The validated packed buffers own all the values needed at runtime.
+		row.erase("components")
 	_regions = pending
 	_source_hash = root.source_geometry_sha256
 	_error = ""

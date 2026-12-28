@@ -6,6 +6,9 @@ const PACKAGE_DEFINITIONS := [
 	{"id": "before-151", "data": "res://data/generated/europe-game-5.1.1-prg-2025-before-151"},
 	{"id": "after-151", "data": "res://data/generated/europe-game-5.1.1-prg-2025"},
 ]
+const SEAM_BASELINE := {"id": "before-seam-fix",
+	"data": "res://data/generated/europe-game-5.1.1-prg-2025-before-seam-fix"}
+const SEAM_VIEW := {"id": "vistula_spit_seam", "center": Vector2(4937053.532, 3518921.483)}
 const VIEW_DEFINITIONS := [
 	{"id": "poland", "label": "Poland", "center": Vector2(4954153.048, 3251011.061), "zoom": 3.0},
 	{"id": "gdansk_bay", "label": "Gdansk Bay", "center": Vector2(4895800.564, 3525888.588), "zoom": 24.0},
@@ -27,7 +30,10 @@ func _run() -> void:
 	var output_root := ProjectSettings.globalize_path("res://" + OUTPUT_RELATIVE)
 	DirAccess.make_dir_recursive_absolute(output_root)
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-	for package in PACKAGE_DEFINITIONS:
+	var packages := PACKAGE_DEFINITIONS.duplicate()
+	if FileAccess.file_exists(str(SEAM_BASELINE.data).path_join("map_geometry.json")):
+		packages.append(SEAM_BASELINE)
+	for package in packages:
 		_main = MainScene.instantiate()
 		_main.set("data_directory", str(package.data))
 		add_child(_main)
@@ -43,19 +49,23 @@ func _run() -> void:
 			DisplayServer.window_set_size(resolution)
 			for _frame in 12:
 				await RenderingServer.frame_post_draw
-			for view in VIEW_DEFINITIONS:
-				var zoom := float(view.zoom)
-				var zoom_mode := "zoom%dx" % roundi(zoom)
-				if not await _capture_view(package, resolution, view, zoom, zoom_mode):
-					get_tree().quit(1)
-					return
-			if str(package.id) == "after-151":
-				var canal_view: Dictionary = VIEW_DEFINITIONS[2]
+			if package.id != SEAM_BASELINE.id:
+				for view in VIEW_DEFINITIONS:
+					var zoom := float(view.zoom)
+					var zoom_mode := "zoom%dx" % roundi(zoom)
+					if not await _capture_view(package, resolution, view, zoom, zoom_mode):
+						get_tree().quit(1)
+						return
+			if package.id != "before-151":
 				var camera: Node = _main.get("camera")
 				var state: Variant = camera.get("camera_state")
 				var meters_per_unit := float(_main.get("_map_data").get_metadata().get("meters_per_map_unit", 0.0))
 				var trial_zoom := meters_per_unit / (float(state.base_scale) * 63.0)
-				if not await _capture_view(package, resolution, canal_view, trial_zoom, "trial-63m-per-px"):
+				if not await _capture_view(package, resolution, SEAM_VIEW, trial_zoom, "trial-63m-per-px"):
+					get_tree().quit(1)
+					return
+				if package.id == "after-151" and not await _capture_view(
+						package, resolution, VIEW_DEFINITIONS[2], trial_zoom, "trial-63m-per-px"):
 					get_tree().quit(1)
 					return
 		_main.queue_free()
@@ -132,6 +142,7 @@ func _capture_view(package: Dictionary, resolution: Vector2i, view: Dictionary,
 		"actual_center_map_units": [state.screen_to_map(state.viewport_size * 0.5).x,
 			state.screen_to_map(state.viewport_size * 0.5).y],
 		"active_lod": int(renderer.call("get_active_adm2_lod")) if renderer.has_method("get_active_adm2_lod") else -1,
+		"hydrography_segments": renderer.get_hydrography_segment_count(renderer.get_active_adm2_lod()),
 		"capture": capture_relative.path_join(file_name),
 	}
 	_records.append(record)

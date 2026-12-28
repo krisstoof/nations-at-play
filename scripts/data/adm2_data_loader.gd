@@ -284,34 +284,34 @@ func _load_lod(root: Variant, lod: int, path: String, metadata: Dictionary,
 		_error = "Nieprawidłowy bufor segmentów ADM2 LOD%d" % lod
 		return false
 	var packed := PackedVector2Array()
+	packed.resize(vertices.size() >> 1)
 	var unique_segments := {}
 	var bounds := Rect2(Vector2(map_bounds[0], map_bounds[1]),
-		Vector2(map_bounds[2] - map_bounds[0], map_bounds[3] - map_bounds[1]))
+		Vector2(map_bounds[2] - map_bounds[0], map_bounds[3] - map_bounds[1])).grow(0.001)
 	for index in range(0, vertices.size(), 4):
-		var values: Array[float] = []
 		for offset in 4:
 			if not _finite_number(vertices[index + offset]):
 				_error = "Nieskończona współrzędna w granicach ADM2 LOD%d" % lod
 				return false
-			values.append(float(vertices[index + offset]))
-		var first := Vector2(values[0], values[1])
-		var second := Vector2(values[2], values[3])
+		var first := Vector2(vertices[index], vertices[index + 1])
+		var second := Vector2(vertices[index + 2], vertices[index + 3])
 		if first == second:
 			_error = "Segment ADM2 LOD%d ma zerową długość przy indeksie %d" % [lod, index / 4]
 			return false
-		if not bounds.grow(0.001).has_point(first) or not bounds.grow(0.001).has_point(second):
+		if not bounds.has_point(first) or not bounds.has_point(second):
 			_error = "Segment ADM2 LOD%d poza granicami mapy przy indeksie %d: %s -> %s, bounds=%s" \
 				% [lod, index / 4, first, second, bounds]
 			return false
-		var a := "%.9f,%.9f" % [first.x, first.y]
-		var b := "%.9f,%.9f" % [second.x, second.y]
-		var key := a + "|" + b if a < b else b + "|" + a
+		# Compare the actual float32 endpoints that will reach the line mesh.
+		var a := first if first < second else second
+		var b := second if first < second else first
+		var key := Vector4(a.x, a.y, b.x, b.y)
 		if unique_segments.has(key):
 			_error = "Powtórzony segment granicy ADM2 LOD%d" % lod
 			return false
 		unique_segments[key] = true
-		packed.append(first)
-		packed.append(second)
+		packed[index >> 1] = first
+		packed[(index >> 1) + 1] = second
 	_vertices[lod] = packed
 	_lod_metadata[lod] = {
 		"tolerance_m": float(root.simplification_tolerance_m),

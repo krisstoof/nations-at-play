@@ -22,6 +22,40 @@ var _metadata := {}
 var _population_error := ""
 var _adm2_loader: Adm2DataLoader
 var _adm2_warning := ""
+var _polish_outlines := {}
+
+
+func get_polish_outlines() -> Dictionary:
+	return _polish_outlines.duplicate()
+
+
+func _load_polish_outlines(path: String, geometry_hash: String) -> Dictionary:
+	var product := _read(path)
+	if product.get("schema_version") != 1 or product.get("source_geometry_sha256") != geometry_hash \
+			or not product.get("neighbors") is Array or not product.get("hydrography") is Array \
+			or product.hydrography.size() != 3:
+		return {}
+	for country in product.neighbors:
+		if not country is String or country.length() != 2:
+			return {}
+	var buffers: Array[PackedVector2Array] = []
+	for line in [product.get("country"), product.get("administrative")] + product.hydrography:
+		if not line is Array or line.is_empty() or line.size() % 4:
+			return {}
+		var packed := PackedVector2Array()
+		packed.resize(line.size() >> 1)
+		for i in range(0, line.size(), 2):
+			var x: Variant = line[i]
+			var y: Variant = line[i + 1]
+			if not (x is int or x is float) or not (y is int or y is float):
+				return {}
+			var point := Vector2(x, y)
+			if not point.is_finite():
+				return {}
+			packed[i >> 1] = point
+		buffers.append(packed)
+	return {"country": buffers[0], "administrative": buffers[1],
+		"hydrography": buffers.slice(2), "neighbors": product.neighbors}
 
 
 func get_metadata() -> Dictionary:
@@ -324,6 +358,13 @@ func load_from_directory(path: String, population_metadata_path: String = "") ->
 	if metadata.source_geometry_sha256.is_empty():
 		_error = "Cannot hash map_geometry.json"
 		return ERR_FILE_CANT_READ
+	var outlines := {}
+	var outlines_path := path.path_join("map_polish_outlines.json")
+	if FileAccess.file_exists(outlines_path):
+		outlines = _load_polish_outlines(outlines_path, metadata.source_geometry_sha256)
+		if outlines.is_empty():
+			_error = "Invalid Polish outline product: " + outlines_path
+			return ERR_INVALID_DATA
 	var optional_adm2 := Adm2DataLoader.new()
 	var adm2_status := optional_adm2.load_into_catalog(path, metadata, catalog, data.map_bounds)
 	if adm2_status != OK:
@@ -342,6 +383,7 @@ func load_from_directory(path: String, population_metadata_path: String = "") ->
 	catalog.seal()
 	_catalog = catalog
 	_geometry = pending
+	_polish_outlines = outlines
 	_spatial_bounds = pending_spatial_bounds
 	_bounds = Rect2(0, 0, bounds[2], bounds[3])
 	_error = ""

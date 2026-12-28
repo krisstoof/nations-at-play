@@ -193,7 +193,50 @@ def load_boundary_layer_metadata() -> list[dict]:
     ]
 
 
-def build_context_mesh(archive: Path, manifest: dict, active_land, water_mask, origin: list[float]) -> dict:
+def line_vertices(geometry) -> list[float]:
+    vertices = []
+    for line in sh.get_parts(geometry):
+        if line.geom_type != "LineString" or line.is_empty:
+            continue
+        points = list(line.coords)
+        for first, second in zip(points, points[1:]):
+            # Use the same half-metre floor as the projected ADM2 lines.
+            if math.dist(first, second) >= 0.0005:
+                vertices.extend(round(value, 5) for value in (*first, *second))
+    return vertices
+
+
+def build_polish_outlines(poland, provinces, display_poland, water_mask, countries, local) -> dict:
+    country = poland.boundary.difference(water_mask)
+    administrative = sh.union_all([g.boundary for g in provinces.values()])
+    administrative = administrative.difference(poland.boundary).difference(water_mask)
+    # Derive water edges from the actual land cut. This omits offshore water
+    # polygon borders and preserves the intersections with the PRG coastline.
+    # A sub-millimetre buffer absorbs overlay rounding at coincident edges.
+    hydro = display_poland.boundary.difference(poland.boundary.buffer(0.0001))
+    hydro = sh.get_parts(sh.line_merge(sh.union_all([part for part in sh.get_parts(hydro)
+                                                    if part.geom_type == "LineString"])))
+    tolerances = [300, 80, 10]
+    minimum_spans = [1000, 400, 60]
+    hydrography = []
+    for tolerance, minimum_span in zip(tolerances, minimum_spans):
+        bounds = sh.bounds(hydro)
+        keep = ((bounds[:, 2:] - bounds[:, :2]).max(axis=1) >= minimum_span)
+        lines = sh.simplify(hydro[keep], tolerance, preserve_topology=True)
+        hydrography.append(line_vertices(local(sh.MultiLineString(lines.tolist()))))
+    return {
+        "schema_version": 1,
+        "country": line_vertices(local(sh.line_merge(country).simplify(60, preserve_topology=True))),
+        "administrative": line_vertices(local(sh.line_merge(administrative).simplify(45, preserve_topology=True))),
+        "neighbors": sorted(code for code, geometry in countries.items()
+                            if geometry.boundary.intersection(poland.boundary).length > 1),
+        "hydrography_tolerances_m": tolerances,
+        "hydrography_minimum_span_m": minimum_spans,
+        "hydrography": hydrography,
+    }
+
+
+def build_context_mesh(archive: Path, manifest: dict, active_land, excluded_water, origin: list[float]) -> dict:
     actual_hash = digest(archive)
     require(actual_hash == manifest.get("sha256"),
             f"Natural Earth context SHA-256 mismatch: expected {manifest.get('sha256')}, got {actual_hash}")
@@ -248,7 +291,7 @@ def build_context_mesh(archive: Path, manifest: dict, active_land, water_mask, o
     reader.close()
     require(projected_land, "Natural Earth context export window contains no land")
     land = sh.union_all(projected_land)
-    exclusion = sh.union_all([active_land, water_mask])
+    exclusion = sh.union_all([active_land, excluded_water])
     context = sh.make_valid(land.difference(exclusion))
     context = sh.make_valid(context.simplify(float(tolerance_m), preserve_topology=True)
                             .difference(exclusion))
@@ -380,6 +423,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     by_id = {row["id"]: row for row in country_rows}
     require(len(features) == len(by_id) == 51 and "PL" in by_id, "Unexpected Natural Earth country set")
     country_geometries = {}
+    source_foreign = {}
     # The PRG ADM1 union is the sole Poland geometry. Trim Natural Earth neighbors
     # against it so no foreign fill or border is drawn over Polish territory.
     for feature in features:
@@ -387,6 +431,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         if country_id == "PL":
             continue
         geometry = validate(country_id, shape(feature["geometry"]))
+        source_foreign[country_id] = geometry
         displayed = geometry.intersection(viewport_3035)
         if displayed.is_empty:
             continue
@@ -402,26 +447,35 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     ne_poland = validate("Natural Earth PL", shape(ne_poland_feature["geometry"]))
     seam_patches = sh.get_parts(ne_poland.intersection(viewport_3035).difference(poland))
     reassigned_seam_area = 0.0
-    coastline_discrepancy_area = 0.0
+    coastline_discrepancies = []
     tripoint_discrepancy_area = 0.0
-    original_foreign = {
-        feature["id"]: validate(feature["id"], shape(feature["geometry"]).intersection(viewport_3035).difference(poland))
-        for feature in features if feature["id"] != "PL"
+    frozen_foreign = dict(country_geometries)
+    terrestrial_borders = {
+        country_id: ne_poland.boundary.intersection(source.boundary)
+        for country_id, source in source_foreign.items()
     }
-    frozen_foreign = dict(original_foreign)
+    # Overlay intersections introduce tiny coordinate offsets. A centimetre
+    # recovers coincident lines without turning a point touch into a border.
+    border_buffers = {code: edge.buffer(0.01) for code, edge in terrestrial_borders.items()
+                      if edge.length > 0}
+    ne_coast = ne_poland.boundary.difference(sh.union_all(list(terrestrial_borders.values())))
+    coast_buffer = ne_coast.buffer(0.01)
     for patch in seam_patches:
         if patch.is_empty or patch.area == 0:
             continue
-        # Adjacency comes only from immutable source boundaries. A coastal
-        # discrepancy has no shared terrestrial edge and remains unassigned.
+        # A PRG cut creates new edges in the clipped foreign polygon. Those
+        # edges cannot establish Natural Earth ownership of a coastal sliver.
         contacts = {
-            country_id: patch.boundary.intersection(source.boundary)
-            for country_id, source in frozen_foreign.items()
+            country_id: patch.boundary.intersection(border)
+            for country_id, border in border_buffers.items()
         }
         candidates = sorted(country_id for country_id, contact in contacts.items()
-                            if contact.length > 1e-6)
-        if not candidates:
-            coastline_discrepancy_area += patch.area
+                            if contact.length > 1)
+        # A long coastal discrepancy can reach a land border at one end,
+        # as on the Vistula Spit. That contact cannot transfer the whole strip.
+        if not candidates or patch.boundary.intersection(coast_buffer).length > sum(
+                contacts[country_id].length for country_id in candidates):
+            coastline_discrepancies.append(patch)
             continue
         if len(candidates) == 1:
             allocations = [(candidates[0], patch)]
@@ -472,6 +526,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             clean.append(sh.Polygon(polygon.exterior, holes))
         country_geometries[code] = validate(code, clean[0] if len(clean)==1 else sh.MultiPolygon(clean))
 
+    coastline_discrepancy_area = math.fsum(patch.area for patch in coastline_discrepancies)
     expected_land = sh.union_all([
         validate(feature["id"], shape(feature["geometry"]).intersection(viewport_3035))
         for feature in features
@@ -524,7 +579,6 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         [float(x), float(y)] for x, y in local(viewport_3035.boundary).coords]
 
     output_regions = []
-    mesh_regions = []
     component_cleanup = {"omitted_component_count": 0, "omitted_area_m2": 0.0}
     for row in prg_map["regions"]:
         key = row["region_id"]
@@ -570,19 +624,14 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     # The rebased context spans beyond Europe; retain a 1 m float32 budget for
     # both the context mesh and the existing continental composite mesh.
     mesh_builder.POSITION_EPS = 0.001
+    # Active PRG/NE fills are authoritative in this coastal window. A second,
+    # independently simplified shoreline in the context mesh would draw gray
+    # land beside the Polish spit even after the interactive sliver is removed.
     context_product = build_context_mesh(context_archive, context_manifest,
                                          sh.union_all([display_poland, *country_geometries.values()]),
-                                         water_mask, origin)
-
-    # Use full PRG ADM1 meshes and Natural Earth LOD1 meshes. Source country
-    # geometries remain in the preserved source folder copied below.
-    for row in composite_map["regions"]:
-        source_geometry = display_prg_geometries[row["region_id"]] if row["region_id"] in display_prg_geometries \
-            else country_geometries[row["region_id"].removeprefix("ADM0-")]
-        geometry_local = local(source_geometry)
-        polygons = [dict(exterior=list(p.exterior.coords), holes=[list(r.coords) for r in p.interiors])
-                    for p in sh.get_parts(geometry_local)]
-        mesh_regions.append({"region_id": row["region_id"], "polygons": polygons})
+                                         sh.union_all([coastal_window, *coastline_discrepancies]), origin)
+    outlines = build_polish_outlines(poland, prg_geometries, display_poland,
+                                    water_mask, country_geometries, local)
     mesh_input = dict(**metadata, regions=[
         {"region_id": row["region_id"], "polygons": row["polygons"]}
         for row in composite_map["regions"]])
@@ -602,6 +651,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         game_meshes["source_geometry_sha256"] = digest(stage / "map_geometry.json")
         write(stage / "map_meshes.json", game_meshes)
         composite_geometry_hash = game_meshes["source_geometry_sha256"]
+        outlines["source_geometry_sha256"] = composite_geometry_hash
+        write(stage / "map_polish_outlines.json", outlines)
         context_product["active_geometry_sha256"] = composite_geometry_hash
         write(stage / "map_context_meshes.json", context_product)
         # Reproject the existing county line LODs and label anchors into the
@@ -617,6 +668,10 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 "source_geometry_sha256": composite_geometry_hash})
             write(county_catalog_path, county_catalog)
             catalog_hash = digest(county_catalog_path)
+            # Keep administrative data intact and clip its drawing lines to
+            # land inside the coastal window. Allow a metre for line rounding.
+            coastal_water = local(coastal_window.difference(display_poland.buffer(1)))
+            water_left, water_top, water_right, water_bottom = coastal_water.bounds
             for lod in (1, 2):
                 border_path = stage / f"adm2_borders_lod{lod}.json"
                 if not border_path.is_file():
@@ -637,6 +692,13 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                     dy = (endpoints[3] - endpoints[1]) * SCALE
                     if dx * dx + dy * dy < 0.25:
                         continue
+                    x1, y1, x2, y2 = endpoints
+                    if (min(x1, x2) <= water_right and max(x1, x2) >= water_left
+                            and min(y1, y2) <= water_bottom and max(y1, y2) >= water_top):
+                        segment = sh.LineString([(x1, y1), (x2, y2)])
+                        if segment.intersects(coastal_water):
+                            reprojected_segments.extend(line_vertices(segment.difference(coastal_water)))
+                            continue
                     reprojected_segments.extend(endpoints)
                 product["vertices"] = reprojected_segments
                 product.update({"projected_crs": TARGET_CRS, "origin_easting_m": west,
@@ -714,7 +776,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 "interactive": False,
                 "simulation_region_ids_added": 0,
             },
-            "poland_source": "PRG ADM1 union", "foreign_geometry_policy": "Only NE PL discrepancies sharing a terrestrial boundary with exactly one immutable NE neighbor are assigned; coastline and tripoint discrepancies remain unassigned",
+            "poland_source": "PRG ADM1 union",
+            "foreign_geometry_policy": "Allocate NE PL discrepancies only along original shared NE borders; exclude coastal discrepancies from foreign fill and context",
             "source_geometries": "PRG source boundary archive and projected ADM1 geometry retained in source/prg; Natural Earth source EPSG:4326 retained in source/natural-earth/geometry",
             "gap_or_overlap_audit_m2": {
                 "foreign_overlap_with_poland": sum(g.intersection(poland).area for g in country_geometries.values()),

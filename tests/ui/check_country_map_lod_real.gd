@@ -648,6 +648,28 @@ func _test_polish_coastal_hit_testing(main: Control, viewport: SubViewport, size
 	else:
 		check(lagoon_hit.is_empty() and canal_hit.is_empty(),
 			"the Vistula Lagoon and canal water points do not hit a land region")
+		check(hit_tester.find_region(Vector2(3144.7011, 2418.2477)).is_empty(),
+			"Baltic water along the Polish Vistula Spit does not hit a foreign country")
+		check(hit_tester.find_region(Vector2(3148.4255, 2415.5988)) == "PL-ADM1-22",
+			"Piaski hits Pomorskie on the Polish side of the border")
+		check(hit_tester.find_region(Vector2(3152.4701, 2411.6832)) == "ADM0-RU",
+			"land on the other side of the border still selects its own country")
+		var renderer: Node = main.get("renderer")
+		check(renderer.get_country_border_segment_count() < 100_000,
+			"the political outline stays near the pre-BDOT10k segment budget")
+		var counts := Vector3i(renderer.get_hydrography_segment_count(0),
+			renderer.get_hydrography_segment_count(1), renderer.get_hydrography_segment_count(2))
+		check(counts.x > 0 and counts.x < counts.y and counts.y < counts.z,
+			"coastal outlines expose three increasingly detailed hydrography levels")
+		var layer: Node = renderer.get("_layer")
+		for zoom: float in [1.0, 5.0, 24.0, 1.0]:
+			await _set_view(main, canal, zoom)
+			var lod := 0 if zoom < 4.0 else (1 if zoom < 8.0 else 2)
+			for i in 3:
+				check(layer.get_node("HydrographyLOD%d" % i).visible == (i == lod),
+					"only hydrography LOD%d is visible at zoom %.1f (level %d)" % [lod, zoom, i])
+			check(hit_tester.find_region(canal).is_empty(),
+				"the canal remains water at zoom %.1f" % zoom)
 	check(hit_tester.find_region(hel_tip) == "PL-ADM1-22",
 		"the Hel tip remains a selectable Pomorskie land point")
 	check(hit_tester.find_region(warmia_land) == "PL-ADM1-28",

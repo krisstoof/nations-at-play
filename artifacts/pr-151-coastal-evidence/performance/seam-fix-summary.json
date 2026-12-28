@@ -1,0 +1,386 @@
+{
+  "route": "m3-world-map-performance-v1",
+  "cold_definition": "new Godot process; OS page cache is not cleared",
+  "polish_adm1_geometry_matches_previous_revision": true,
+  "before_151": {
+    "cold_processes": 1,
+    "rows": 36,
+    "cold_observations": [
+      {
+        "map_load_ms": 7532.254,
+        "godot_peak_bytes": 767870635,
+        "first_lod_0_to_1_ms": 123.207,
+        "first_lod_1_to_2_ms": 375.782
+      }
+    ],
+    "cold_summary": {
+      "map_load_ms": {
+        "median": 7532.254,
+        "min": 7532.254,
+        "max": 7532.254
+      },
+      "godot_peak_bytes": {
+        "median": 767870635,
+        "min": 767870635,
+        "max": 767870635
+      },
+      "first_lod_0_to_1_ms": {
+        "median": 123.207,
+        "min": 123.207,
+        "max": 123.207
+      },
+      "first_lod_1_to_2_ms": {
+        "median": 375.782,
+        "min": 375.782,
+        "max": 375.782
+      }
+    },
+    "stable_views": {
+      "1600": {
+        "mean_fps": {
+          "median": 144.1121454056785,
+          "min": 143.562036318726,
+          "max": 144.186677762533
+        },
+        "wall_frame_ms_p95": {
+          "median": 7.0195,
+          "min": 6.991,
+          "max": 7.17
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.5225,
+          "min": 7.281,
+          "max": 7.657
+        },
+        "wall_frame_ms_max": {
+          "median": 8.617,
+          "min": 7.912,
+          "max": 33.691
+        },
+        "godot_static_memory_bytes": {
+          "median": 208071350.0,
+          "min": 205615882,
+          "max": 208083994
+        },
+        "video_memory_bytes": {
+          "median": 48313299.0,
+          "min": 46367947,
+          "max": 48344979
+        },
+        "simulation_step_mean_ms": {
+          "median": 0.39234,
+          "min": 0.36408,
+          "max": 0.50056
+        }
+      },
+      "1920": {
+        "mean_fps": {
+          "median": 144.11859284439248,
+          "min": 144.085354988088,
+          "max": 144.196496777867
+        },
+        "wall_frame_ms_p95": {
+          "median": 7.0175,
+          "min": 6.991,
+          "max": 7.271
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.5785,
+          "min": 7.322,
+          "max": 7.769
+        },
+        "wall_frame_ms_max": {
+          "median": 8.6455,
+          "min": 7.909,
+          "max": 13.375
+        },
+        "godot_static_memory_bytes": {
+          "median": 211045706.0,
+          "min": 210173650,
+          "max": 211054398
+        },
+        "video_memory_bytes": {
+          "median": 56356583.0,
+          "min": 55556071,
+          "max": 56384743
+        },
+        "simulation_step_mean_ms": {
+          "median": 0.3994,
+          "min": 0.35668,
+          "max": 0.48336
+        }
+      }
+    },
+    "country_border_segments": 78840,
+    "hydrography_border_segments_by_lod": {
+      "0": 0,
+      "1": 0,
+      "2": 0
+    },
+    "geometry_mesh_triangles": 517835,
+    "geometry_mesh_vertices": 1711185,
+    "map_pck_allowlist_uncompressed_bytes": 57253628,
+    "generated_directory_bytes": 78049885
+  },
+  "before_seam_fix": {
+    "cold_processes": 1,
+    "rows": 36,
+    "cold_observations": [
+      {
+        "map_load_ms": 11019.177,
+        "godot_peak_bytes": 1119391927,
+        "first_lod_0_to_1_ms": 133.187,
+        "first_lod_1_to_2_ms": 442.182
+      }
+    ],
+    "cold_summary": {
+      "map_load_ms": {
+        "median": 11019.177,
+        "min": 11019.177,
+        "max": 11019.177
+      },
+      "godot_peak_bytes": {
+        "median": 1119391927,
+        "min": 1119391927,
+        "max": 1119391927
+      },
+      "first_lod_0_to_1_ms": {
+        "median": 133.187,
+        "min": 133.187,
+        "max": 133.187
+      },
+      "first_lod_1_to_2_ms": {
+        "median": 442.182,
+        "min": 442.182,
+        "max": 442.182
+      }
+    },
+    "stable_views": {
+      "1600": {
+        "mean_fps": {
+          "median": 144.133578262257,
+          "min": 143.305735321243,
+          "max": 144.184795513383
+        },
+        "wall_frame_ms_p95": {
+          "median": 7.0975,
+          "min": 7.048,
+          "max": 7.402
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.723,
+          "min": 7.39,
+          "max": 8.463
+        },
+        "wall_frame_ms_max": {
+          "median": 9.9465,
+          "min": 8.104,
+          "max": 34.782
+        },
+        "godot_static_memory_bytes": {
+          "median": 241420252.0,
+          "min": 238959096,
+          "max": 241432896
+        },
+        "video_memory_bytes": {
+          "median": 58598719.0,
+          "min": 56653367,
+          "max": 58630399
+        },
+        "simulation_step_mean_ms": {
+          "median": 0.698,
+          "min": 0.62692,
+          "max": 0.8002
+        }
+      },
+      "1920": {
+        "mean_fps": {
+          "median": 144.128469497647,
+          "min": 143.952885067499,
+          "max": 144.181183767504
+        },
+        "wall_frame_ms_p95": {
+          "median": 7.1005,
+          "min": 7.048,
+          "max": 7.173
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.705500000000001,
+          "min": 7.396,
+          "max": 7.873
+        },
+        "wall_frame_ms_max": {
+          "median": 8.873000000000001,
+          "min": 8.115,
+          "max": 22.499
+        },
+        "godot_static_memory_bytes": {
+          "median": 244395368.0,
+          "min": 243523984,
+          "max": 244405376
+        },
+        "video_memory_bytes": {
+          "median": 66642003.0,
+          "min": 65841491,
+          "max": 66670163
+        },
+        "simulation_step_mean_ms": {
+          "median": 0.68162,
+          "min": 0.64164,
+          "max": 0.83536
+        }
+      }
+    },
+    "country_border_segments": 234276,
+    "hydrography_border_segments_by_lod": {
+      "0": 0,
+      "1": 0,
+      "2": 0
+    },
+    "geometry_mesh_triangles": 674072,
+    "geometry_mesh_vertices": 2490768,
+    "map_pck_allowlist_uncompressed_bytes": 71938426,
+    "generated_directory_bytes": 108781595
+  },
+  "fixed": {
+    "cold_processes": 3,
+    "rows": 36,
+    "cold_observations": [
+      {
+        "map_load_ms": 4398.062,
+        "godot_peak_bytes": 439911304,
+        "first_lod_0_to_1_ms": 38.17,
+        "first_lod_1_to_2_ms": 106.89,
+        "read_and_validate_ms": 2427,
+        "construction_ms": 1837,
+        "startup_static_memory_peak_bytes": 439911304
+      },
+      {
+        "map_load_ms": 4329.556,
+        "godot_peak_bytes": 439911304,
+        "first_lod_0_to_1_ms": 45.464,
+        "first_lod_1_to_2_ms": 106.251,
+        "read_and_validate_ms": 2424,
+        "construction_ms": 1777,
+        "startup_static_memory_peak_bytes": 439911304
+      },
+      {
+        "map_load_ms": 4514.463,
+        "godot_peak_bytes": 439911304,
+        "first_lod_0_to_1_ms": 33.968,
+        "first_lod_1_to_2_ms": 102.355,
+        "read_and_validate_ms": 2565,
+        "construction_ms": 1809,
+        "startup_static_memory_peak_bytes": 439911304
+      }
+    ],
+    "cold_summary": {
+      "map_load_ms": {
+        "median": 4398.062,
+        "min": 4329.556,
+        "max": 4514.463
+      },
+      "godot_peak_bytes": {
+        "median": 439911304,
+        "min": 439911304,
+        "max": 439911304
+      },
+      "first_lod_0_to_1_ms": {
+        "median": 38.17,
+        "min": 33.968,
+        "max": 45.464
+      },
+      "first_lod_1_to_2_ms": {
+        "median": 106.251,
+        "min": 102.355,
+        "max": 106.89
+      }
+    },
+    "stable_views": {
+      "1600": {
+        "mean_fps": {
+          "median": 144.1117335746195,
+          "min": 143.765311064404,
+          "max": 144.191714292469
+        },
+        "wall_frame_ms_p95": {
+          "median": 7.029999999999999,
+          "min": 6.979,
+          "max": 7.044
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.335,
+          "min": 7.098,
+          "max": 7.581
+        },
+        "wall_frame_ms_max": {
+          "median": 8.907499999999999,
+          "min": 7.769,
+          "max": 22.852
+        },
+        "godot_static_memory_bytes": {
+          "median": 241083421.0,
+          "min": 240435125,
+          "max": 242390377
+        },
+        "video_memory_bytes": {
+          "median": 43650521.0,
+          "min": 42956905,
+          "max": 44938697
+        },
+        "simulation_step_mean_ms": {
+          "median": 0.58094,
+          "min": 0.54324,
+          "max": 0.66652
+        }
+      },
+      "1920": {
+        "mean_fps": {
+          "median": 144.1352557721395,
+          "min": 144.075424484424,
+          "max": 144.172740109938
+        },
+        "wall_frame_ms_p95": {
+          "median": 7.0329999999999995,
+          "min": 6.991,
+          "max": 7.046
+        },
+        "wall_frame_ms_p99": {
+          "median": 7.3235,
+          "min": 7.05,
+          "max": 7.594
+        },
+        "wall_frame_ms_max": {
+          "median": 8.119,
+          "min": 7.677,
+          "max": 15.416
+        },
+        "godot_static_memory_bytes": {
+          "median": 245426825.0,
+          "min": 244555441,
+          "max": 245434869
+        },
+        "video_memory_bytes": {
+          "median": 52958949.0,
+          "min": 52158437,
+          "max": 52987109
+        },
+        "simulation_step_mean_ms": {
+          "median": 0.5884,
+          "min": 0.56408,
+          "max": 0.63544
+        }
+      }
+    },
+    "country_border_segments": 83314,
+    "hydrography_border_segments_by_lod": {
+      "0": 5528,
+      "1": 10496,
+      "2": 40208
+    },
+    "geometry_mesh_triangles": 675089,
+    "geometry_mesh_vertices": 2202951,
+    "map_pck_allowlist_uncompressed_bytes": 75262797,
+    "generated_directory_bytes": 112105966
+  }
+}

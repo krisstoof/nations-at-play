@@ -29,6 +29,8 @@ var _selected_id := ""
 var _adm2_border_layer: Adm2BorderLayer
 var _country_border_layer: CountryBorderLayer
 var _administrative_borders: Node2D
+var _hydrography_layers: Array[Node2D] = []
+var _hydrography_segment_counts: Array[int] = []
 var _context_land_layer: ContextLandLayer
 var _country_fill_colors := {}
 var _region_country_ids := {}
@@ -94,6 +96,10 @@ func get_country_border_segment_count() -> int:
 	return _country_border_layer.get_segment_count() if _country_border_layer != null else 0
 
 
+func get_hydrography_segment_count(lod: int) -> int:
+	return _hydrography_segment_counts[lod] if lod >= 0 and lod < _hydrography_segment_counts.size() else 0
+
+
 func get_adm2_segment_count(lod: int) -> int:
 	return _adm2_border_layer.get_segment_count(lod) if _adm2_border_layer != null else 0
 
@@ -111,6 +117,9 @@ func set_lod_zoom(zoom: float) -> bool:
 		_apply_selected_region_visibility()
 	if previous_level != level and _adm2_border_layer != null:
 		_adm2_border_layer.set_active_lod(level)
+	if previous_level != level:
+		for i in _hydrography_layers.size():
+			_hydrography_layers[i].visible = i == level
 	return was_country_view != _lod_state.country_view
 
 
@@ -288,6 +297,9 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	var pending_adm2: Adm2BorderLayer
 	var pending_country_borders := CountryBorderLayer.new()
 	var vertices := PackedVector2Array()
+	var outlines := data.get_polish_outlines()
+	var hydrography_layers: Array[Node2D] = []
+	var hydrography_segment_counts: Array[int] = []
 	var polish_region_index := 0
 	if pending_country_borders.build(data) != OK:
 		pending.free()
@@ -298,6 +310,19 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	pending_country_borders.visible = true
 	pending_country_borders.z_index = 1
 	pending.add_child(pending_country_borders)
+	if not outlines.is_empty():
+		vertices.append_array(outlines.country)
+		vertices.append_array(outlines.administrative)
+		for lines: PackedVector2Array in outlines.hydrography:
+			var hydrography := BorderTiles.build(lines, CountryBorderLayer.BORDER_COLOR)
+			if hydrography == null:
+				pending.free()
+				return ERR_CANT_CREATE
+			hydrography.name = "HydrographyLOD%d" % hydrography_layers.size()
+			hydrography.visible = hydrography_layers.is_empty()
+			pending.add_child(hydrography)
+			hydrography_layers.append(hydrography)
+			hydrography_segment_counts.append(lines.size() >> 1)
 	for id in meshes.get_region_ids():
 		var view := RegionView.new()
 		pending.add_child(view)
@@ -316,6 +341,8 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 			return ERR_CANT_CREATE
 		views[id] = view
 		region_country_ids[id] = definition.country_id
+		if not outlines.is_empty() and id.begins_with("PL-ADM1-"):
+			continue
 		var source_geometry: Dictionary = data.get_region_geometry(id)
 		for polygon in source_geometry.polygons:
 			_append_ring(polygon.exterior, vertices)
@@ -353,6 +380,8 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	_adm2_border_layer = pending_adm2
 	_country_border_layer = pending_country_borders
 	_administrative_borders = borders
+	_hydrography_layers = hydrography_layers
+	_hydrography_segment_counts = hydrography_segment_counts
 	_lod_state.reset()
 	set_lod_zoom(1.0)
 	_selection_overlay = SelectionOverlay.new()

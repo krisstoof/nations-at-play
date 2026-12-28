@@ -130,6 +130,7 @@ func _run() -> void:
 		"warmup_frames": WARMUP_FRAMES,
 		"stabilization_frames": STABILIZATION_FRAMES,
 		"map_load_ms": _map_load_ms,
+		"startup_static_memory_peak_bytes": OS.get_static_memory_peak_usage(),
 		"startup_ms": float(Time.get_ticks_usec() - startup_started) / 1000.0,
 		"label_cache_build_ms": float(_label_layer.get("_country_placement_build_usec")) / 1000.0 \
 			if _label_layer != null else 0.0,
@@ -205,6 +206,7 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		"clock_speed": CLOCK_SPEED_LEVEL,
 		"suite": "single",
 		"route_manifest": "res://artifacts/pr-28-map-performance/map-route.json",
+		"route_repeats": 0,
 		"layer_state": "baseline",
 		"selection_probe": "off",
 		"panel_state": "closed",
@@ -218,7 +220,7 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		var value := key_value[1]
 		if key in ["zoom"]:
 			result[key] = value.to_float()
-		elif key in ["width", "height", "duration_ms", "clock_speed"]:
+		elif key in ["width", "height", "duration_ms", "clock_speed", "route_repeats"]:
 			result[key] = value.to_int()
 		else:
 			result[key] = value
@@ -247,6 +249,8 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 		var settings: Dictionary = _route_manifest.get("measurement_settings", {})
 		var route_resolutions: Array = settings.get("widths_px", resolutions)
 		var repeats := int(settings.get("repeats_per_view_and_width", 3))
+		if int(_settings.route_repeats) > 0:
+			repeats = int(_settings.route_repeats)
 		for repeat_index in range(1, repeats + 1):
 			for resolution_value in route_resolutions:
 				if not resolution_value is Array or resolution_value.size() != 2:
@@ -1008,6 +1012,7 @@ func _build_summary(scenario: String, duration_ms: int,
 		"adm2_borders_visible": geometry.adm2_borders_visible,
 		"country_border_segments": _renderer.get_country_border_segment_count() \
 			if _renderer.has_method("get_country_border_segment_count") else 0,
+		"hydrography_border_segments": _renderer.get_hydrography_segment_count(_renderer.get_active_adm2_lod()),
 		"label_solves": label_solve_delta,
 		"label_ui_updates": label_update_delta,
 		"label_ui_updates_per_second": float(label_update_delta) * 1000.0 / float(duration_ms),

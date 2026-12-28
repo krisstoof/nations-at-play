@@ -77,6 +77,9 @@ func _verify() -> void:
 	if data.get_region_ids().size() != 66:
 		_fail("expected 66 rendered regions")
 		return
+	if data.get_polish_outlines().is_empty():
+		_fail("Polish political and hydrography outlines are unavailable in PCK")
+		return
 	if not data.has_adm2() or data.get_adm2_lod_vertices(1).size() < 2 \
 			or data.get_adm2_lod_vertices(2).size() < 2:
 		_fail("ADM2 catalog or border LOD products are unavailable in PCK: " + data.get_adm2_warning())
