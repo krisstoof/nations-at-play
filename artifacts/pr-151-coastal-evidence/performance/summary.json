@@ -1,0 +1,396 @@
+{
+  "before-151": {
+    "records": 36,
+    "map_load_ms": 7532.254,
+    "overall": {
+      "mean_fps": 144.11472237791298,
+      "wall_frame_ms_p95": 7.019,
+      "wall_frame_ms_p99": 7.555,
+      "godot_static_memory_bytes": 209128822.0,
+      "godot_static_memory_peak_bytes": 767870635.0,
+      "video_memory_bytes": 51950525.0,
+      "lod_transition_sync_ms": 0.015,
+      "first_frame_after_transition_ms": 5.6745
+    },
+    "lod_transitions": {
+      "0->0": {
+        "count": 12,
+        "median_sync_ms": 0.007,
+        "max_sync_ms": 0.009
+      },
+      "0->1": {
+        "count": 6,
+        "median_sync_ms": 0.0655,
+        "max_sync_ms": 123.207
+      },
+      "1->1": {
+        "count": 6,
+        "median_sync_ms": 0.006500000000000001,
+        "max_sync_ms": 0.008
+      },
+      "1->2": {
+        "count": 6,
+        "median_sync_ms": 0.027,
+        "max_sync_ms": 375.782
+      },
+      "2->1": {
+        "count": 6,
+        "median_sync_ms": 0.023,
+        "max_sync_ms": 0.026
+      }
+    },
+    "resolutions": {
+      "1600x900": {
+        "mean_fps": 144.1121454056785,
+        "wall_frame_ms_p95": 7.0195,
+        "wall_frame_ms_p99": 7.5225,
+        "godot_static_memory_bytes": 208071350.0,
+        "godot_static_memory_peak_bytes": 767870635.0,
+        "video_memory_bytes": 48313299.0,
+        "lod_transition_sync_ms": 0.0145,
+        "first_frame_after_transition_ms": 5.6515
+      },
+      "1920x1080": {
+        "mean_fps": 144.11859284439248,
+        "wall_frame_ms_p95": 7.0175,
+        "wall_frame_ms_p99": 7.5785,
+        "godot_static_memory_bytes": 211045706.0,
+        "godot_static_memory_peak_bytes": 767870635.0,
+        "video_memory_bytes": 56356583.0,
+        "lod_transition_sync_ms": 0.0155,
+        "first_frame_after_transition_ms": 5.694
+      }
+    },
+    "views": {
+      "europe": {
+        "1600x900": {
+          "mean_fps": 144.086880272036,
+          "wall_frame_ms_p95": 7.032,
+          "wall_frame_ms_p99": 7.533,
+          "godot_static_memory_bytes": 208019734,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 48302739,
+          "lod_transition_sync_ms": 0.007,
+          "first_frame_after_transition_ms": 6.446
+        },
+        "1920x1080": {
+          "mean_fps": 144.094812269162,
+          "wall_frame_ms_p95": 7.045,
+          "wall_frame_ms_p99": 7.564,
+          "godot_static_memory_bytes": 210174898,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 55556071,
+          "lod_transition_sync_ms": 0.007,
+          "first_frame_after_transition_ms": 6.476
+        }
+      },
+      "poland": {
+        "1600x900": {
+          "mean_fps": 144.152313262495,
+          "wall_frame_ms_p95": 7.018,
+          "wall_frame_ms_p99": 7.439,
+          "godot_static_memory_bytes": 208083994,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 48344979,
+          "lod_transition_sync_ms": 0.007,
+          "first_frame_after_transition_ms": 5.435
+        },
+        "1920x1080": {
+          "mean_fps": 144.140229396941,
+          "wall_frame_ms_p95": 7.006,
+          "wall_frame_ms_p99": 7.428,
+          "godot_static_memory_bytes": 211054398,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 56384743,
+          "lod_transition_sync_ms": 0.006,
+          "first_frame_after_transition_ms": 5.786
+        }
+      },
+      "polwysep_helski": {
+        "1600x900": {
+          "mean_fps": 144.13484061226,
+          "wall_frame_ms_p95": 7.024,
+          "wall_frame_ms_p99": 7.638,
+          "godot_static_memory_bytes": 208072594,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 48313299,
+          "lod_transition_sync_ms": 0.007,
+          "first_frame_after_transition_ms": 5.832
+        },
+        "1920x1080": {
+          "mean_fps": 144.122285290416,
+          "wall_frame_ms_p95": 7.033,
+          "wall_frame_ms_p99": 7.659,
+          "godot_static_memory_bytes": 211044006,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 56353063,
+          "lod_transition_sync_ms": 0.006,
+          "first_frame_after_transition_ms": 5.759
+        }
+      },
+      "sudety": {
+        "1600x900": {
+          "mean_fps": 144.1097464539,
+          "wall_frame_ms_p95": 7.012,
+          "wall_frame_ms_p99": 7.481,
+          "godot_static_memory_bytes": 208076666,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 48322099,
+          "lod_transition_sync_ms": 0.023,
+          "first_frame_after_transition_ms": 5.646
+        },
+        "1920x1080": {
+          "mean_fps": 144.15370312168,
+          "wall_frame_ms_p95": 7.02,
+          "wall_frame_ms_p99": 7.623,
+          "godot_static_memory_bytes": 211049830,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 56361863,
+          "lod_transition_sync_ms": 0.024,
+          "first_frame_after_transition_ms": 5.564
+        }
+      },
+      "tatry": {
+        "1600x900": {
+          "mean_fps": 144.106067712442,
+          "wall_frame_ms_p95": 7.011,
+          "wall_frame_ms_p99": 7.283,
+          "godot_static_memory_bytes": 208071350,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 48309779,
+          "lod_transition_sync_ms": 0.027,
+          "first_frame_after_transition_ms": 5.769
+        },
+        "1920x1080": {
+          "mean_fps": 144.149652265419,
+          "wall_frame_ms_p95": 7.034,
+          "wall_frame_ms_p99": 7.576,
+          "godot_static_memory_bytes": 211042762,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 56349543,
+          "lod_transition_sync_ms": 0.027,
+          "first_frame_after_transition_ms": 5.696
+        }
+      },
+      "zalew_wislany": {
+        "1600x900": {
+          "mean_fps": 144.141534289049,
+          "wall_frame_ms_p95": 7.003,
+          "wall_frame_ms_p99": 7.557,
+          "godot_static_memory_bytes": 208075994,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 48320339,
+          "lod_transition_sync_ms": 0.066,
+          "first_frame_after_transition_ms": 5.326
+        },
+        "1920x1080": {
+          "mean_fps": 144.11171304711,
+          "wall_frame_ms_p95": 7.015,
+          "wall_frame_ms_p99": 7.666,
+          "godot_static_memory_bytes": 211047406,
+          "godot_static_memory_peak_bytes": 767870635,
+          "video_memory_bytes": 56360103,
+          "lod_transition_sync_ms": 0.062,
+          "first_frame_after_transition_ms": 5.47
+        }
+      }
+    }
+  },
+  "after-151": {
+    "records": 36,
+    "map_load_ms": 11019.177,
+    "overall": {
+      "mean_fps": 144.1301808262715,
+      "wall_frame_ms_p95": 7.1,
+      "wall_frame_ms_p99": 7.7155000000000005,
+      "godot_static_memory_bytes": 242478440.0,
+      "godot_static_memory_peak_bytes": 1119391927.0,
+      "video_memory_bytes": 62235945.0,
+      "lod_transition_sync_ms": 0.02,
+      "first_frame_after_transition_ms": 5.489
+    },
+    "lod_transitions": {
+      "0->0": {
+        "count": 12,
+        "median_sync_ms": 0.008,
+        "max_sync_ms": 0.016
+      },
+      "0->1": {
+        "count": 6,
+        "median_sync_ms": 0.0875,
+        "max_sync_ms": 133.187
+      },
+      "1->1": {
+        "count": 6,
+        "median_sync_ms": 0.0075,
+        "max_sync_ms": 0.014
+      },
+      "1->2": {
+        "count": 6,
+        "median_sync_ms": 0.03,
+        "max_sync_ms": 442.182
+      },
+      "2->1": {
+        "count": 6,
+        "median_sync_ms": 0.0295,
+        "max_sync_ms": 0.035
+      }
+    },
+    "resolutions": {
+      "1600x900": {
+        "mean_fps": 144.133578262257,
+        "wall_frame_ms_p95": 7.0975,
+        "wall_frame_ms_p99": 7.723,
+        "godot_static_memory_bytes": 241420252.0,
+        "godot_static_memory_peak_bytes": 1119391927.0,
+        "video_memory_bytes": 58598719.0,
+        "lod_transition_sync_ms": 0.0205,
+        "first_frame_after_transition_ms": 5.3825
+      },
+      "1920x1080": {
+        "mean_fps": 144.128469497647,
+        "wall_frame_ms_p95": 7.1005,
+        "wall_frame_ms_p99": 7.705500000000001,
+        "godot_static_memory_bytes": 244395368.0,
+        "godot_static_memory_peak_bytes": 1119391927.0,
+        "video_memory_bytes": 66642003.0,
+        "lod_transition_sync_ms": 0.019,
+        "first_frame_after_transition_ms": 5.6335
+      }
+    },
+    "views": {
+      "europe": {
+        "1600x900": {
+          "mean_fps": 144.153669222357,
+          "wall_frame_ms_p95": 7.087,
+          "wall_frame_ms_p99": 7.715,
+          "godot_static_memory_bytes": 241368636,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 58588159,
+          "lod_transition_sync_ms": 0.015,
+          "first_frame_after_transition_ms": 6.13
+        },
+        "1920x1080": {
+          "mean_fps": 144.113883143287,
+          "wall_frame_ms_p95": 7.111,
+          "wall_frame_ms_p99": 7.749,
+          "godot_static_memory_bytes": 243524632,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 65841491,
+          "lod_transition_sync_ms": 0.008,
+          "first_frame_after_transition_ms": 6.315
+        }
+      },
+      "poland": {
+        "1600x900": {
+          "mean_fps": 144.101863666462,
+          "wall_frame_ms_p95": 7.063,
+          "wall_frame_ms_p99": 7.528,
+          "godot_static_memory_bytes": 241432896,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 58630399,
+          "lod_transition_sync_ms": 0.008,
+          "first_frame_after_transition_ms": 5.077
+        },
+        "1920x1080": {
+          "mean_fps": 144.127249548926,
+          "wall_frame_ms_p95": 7.093,
+          "wall_frame_ms_p99": 7.815,
+          "godot_static_memory_bytes": 244404060,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 66670163,
+          "lod_transition_sync_ms": 0.007,
+          "first_frame_after_transition_ms": 9.102
+        }
+      },
+      "polwysep_helski": {
+        "1600x900": {
+          "mean_fps": 144.156804977243,
+          "wall_frame_ms_p95": 7.154,
+          "wall_frame_ms_p99": 7.835,
+          "godot_static_memory_bytes": 241421496,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 58598719,
+          "lod_transition_sync_ms": 0.008,
+          "first_frame_after_transition_ms": 5.696
+        },
+        "1920x1080": {
+          "mean_fps": 144.115222532139,
+          "wall_frame_ms_p95": 7.121,
+          "wall_frame_ms_p99": 7.716,
+          "godot_static_memory_bytes": 244393668,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 66638483,
+          "lod_transition_sync_ms": 0.007,
+          "first_frame_after_transition_ms": 5.529
+        }
+      },
+      "sudety": {
+        "1600x900": {
+          "mean_fps": 144.111390929029,
+          "wall_frame_ms_p95": 7.07,
+          "wall_frame_ms_p99": 7.62,
+          "godot_static_memory_bytes": 241425568,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 58607519,
+          "lod_transition_sync_ms": 0.033,
+          "first_frame_after_transition_ms": 5.325
+        },
+        "1920x1080": {
+          "mean_fps": 144.139246506798,
+          "wall_frame_ms_p95": 7.105,
+          "wall_frame_ms_p99": 7.695,
+          "godot_static_memory_bytes": 244399492,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 66647283,
+          "lod_transition_sync_ms": 0.029,
+          "first_frame_after_transition_ms": 5.255
+        }
+      },
+      "tatry": {
+        "1600x900": {
+          "mean_fps": 144.130672206175,
+          "wall_frame_ms_p95": 7.095,
+          "wall_frame_ms_p99": 7.835,
+          "godot_static_memory_bytes": 241420252,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 58595199,
+          "lod_transition_sync_ms": 0.031,
+          "first_frame_after_transition_ms": 5.598
+        },
+        "1920x1080": {
+          "mean_fps": 144.136704611693,
+          "wall_frame_ms_p95": 7.079,
+          "wall_frame_ms_p99": 7.655,
+          "godot_static_memory_bytes": 244392424,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 66634963,
+          "lod_transition_sync_ms": 0.026,
+          "first_frame_after_transition_ms": 5.733
+        }
+      },
+      "zalew_wislany": {
+        "1600x900": {
+          "mean_fps": 144.097456462277,
+          "wall_frame_ms_p95": 7.151,
+          "wall_frame_ms_p99": 7.805,
+          "godot_static_memory_bytes": 241424896,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 58605759,
+          "lod_transition_sync_ms": 0.11,
+          "first_frame_after_transition_ms": 4.996
+        },
+        "1920x1080": {
+          "mean_fps": 144.09293088315,
+          "wall_frame_ms_p95": 7.076,
+          "wall_frame_ms_p99": 7.73,
+          "godot_static_memory_bytes": 244397068,
+          "godot_static_memory_peak_bytes": 1119391927,
+          "video_memory_bytes": 66645523,
+          "lod_transition_sync_ms": 0.075,
+          "first_frame_after_transition_ms": 5.353
+        }
+      }
+    }
+  }
+}

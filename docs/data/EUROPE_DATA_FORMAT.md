@@ -10,7 +10,7 @@ Eurostat GISCO offers European countries in multiple coordinate systems and usef
 
 References: [Natural Earth 1:10m cultural vectors](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/), [Natural Earth terms](https://www.naturalearthdata.com/about/terms-of-use/), [Eurostat GISCO countries](https://ec.europa.eu/eurostat/web/gisco/geodata/administrative-units/countries), [geoBoundaries API and license notes](https://www.geoboundaries.org/api).
 
-## Boundary layer provenance
+## Source layer provenance
 
 The composite game package records both source layers in `composite_map_metadata.json` and retains their source manifests under `source/`. Each record includes a stable layer and dataset ID, source release, boundary reference date, geometry snapshot date, source, license or reuse terms, redistribution scope, and packaged manifest path.
 
@@ -19,8 +19,9 @@ The composite game package records both source layers in `composite_map_metadata
 | European ADM0, `natural-earth-europe-5.1.1` | Natural Earth does not publish an exact boundary snapshot date for release 5.1.1. | Natural Earth 1:10m Admin 0 Countries, release 5.1.1. | Public domain; modification and redistribution, including commercial use, are permitted. Attribution is optional and retained by this project. |
 | Europe context land, `natural-earth-context-land-5.1.1` | Natural Earth does not publish an exact boundary snapshot date for release 5.1.1. | Natural Earth 1:10m Admin 0 Countries, release 5.1.1; global land features in the context envelope. | Public domain; modification and redistribution, including commercial use, are permitted. Attribution is optional and retained by this project. |
 | Polish ADM1 and source PRG, `prg-pl-2025` | Administrative division reference date 2025-01-01; the archive does not establish an exact geometry snapshot date. | GUGiK, Państwowy Rejestr Granic, 2025 edition. | No separate named license is assigned. Redistribution of processed map data follows GUGiK's public-sector information reuse conditions, including source, production/acquisition dates, and disclosure of processing. |
+| Polish coastal water mask, `bdot10k-ot-ptwp-a` | GeoParquet file Last-Modified date 2026-12-23; exact geometry snapshot date is not published. | GUGiK, BDOT10k layer `OT_PTWP_A`, source CRS EPSG:2180. The game uses a hash-pinned coastal subset and preserves its WKB. | GUGiK says BDOT10k may be used for any purpose. The generated mask subtracts retained water polygons from rendered coastal ADM1 surfaces while preserving PRG geometry and IDs. Attribution: BDOT10k, GUGiK. |
 
-The machine-readable records are [European Natural Earth](../../data/manifests/natural-earth-europe-5.1.1.json), [Natural Earth context](../../data/manifests/natural-earth-context-5.1.1.json) and [PRG](../../data/manifests/prg-pl-2025.json). Both Natural Earth records pin the same verified global archive SHA-256. Detailed reuse basis and attribution are in [DATA_LICENSING.md](DATA_LICENSING.md) and [ATTRIBUTIONS.md](../../ATTRIBUTIONS.md).
+The machine-readable records are [European Natural Earth](../../data/manifests/natural-earth-europe-5.1.1.json), [Natural Earth context](../../data/manifests/natural-earth-context-5.1.1.json), [PRG](../../data/manifests/prg-pl-2025.json) and [BDOT10k](../../data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json). Both Natural Earth records pin the same verified global archive SHA-256. Detailed reuse basis and attribution are in [DATA_LICENSING.md](DATA_LICENSING.md) and [ATTRIBUTIONS.md](../../ATTRIBUTIONS.md).
 
 Natural Earth data is public domain. The project keeps the requested attribution in generated metadata. See [Natural Earth downloads](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/) and [public domain terms](https://www.naturalearthdata.com/about/terms-of-use/). The verified archive digest and URL are in [the manifest](../../data/manifests/natural-earth-europe-5.1.1.json).
 

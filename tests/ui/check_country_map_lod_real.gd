@@ -637,18 +637,26 @@ func _capture(viewport: SubViewport, name: String) -> void:
 func _test_polish_coastal_hit_testing(main: Control, viewport: SubViewport, size: Vector2i) -> void:
 	var hit_tester = main.selection_controller.get_hit_tester()
 	var lagoon := Vector2(3143.8912, 2428.9382)
-	var canal := Vector2(3152.6920, 2422.8978)
+	var canal := Vector2(3132.2636, 2425.9320)
 	var hel_tip := Vector2(3095.8779, 2402.3353)
+	var warmia_land := Vector2(3155.9398, 2422.6855)
 	var lagoon_hit: String = hit_tester.find_region(lagoon)
 	var canal_hit: String = hit_tester.find_region(canal)
 	if coastal_baseline:
-		check(lagoon_hit == "PL-ADM1-28" and canal_hit == "PL-ADM1-28",
+		check(lagoon_hit == "PL-ADM1-28" and canal_hit == "PL-ADM1-22",
 			"before the BDOT10k mask, the Lagoon and canal points reproduce the PRG land misclassification")
 	else:
 		check(lagoon_hit.is_empty() and canal_hit.is_empty(),
 			"the Vistula Lagoon and canal water points do not hit a land region")
 	check(hit_tester.find_region(hel_tip) == "PL-ADM1-22",
 		"the Hel tip remains a selectable Pomorskie land point")
+	check(hit_tester.find_region(warmia_land) == "PL-ADM1-28",
+		"Frombork remains a selectable Warmińsko-Mazurskie land point")
+	await _set_view(main, warmia_land, 8.0)
+	main.camera.click_requested.emit(main.camera.map_to_screen(warmia_land))
+	await process_frame
+	check(main.selection_controller.get_selected_region_id() == "PL-ADM1-28",
+		"clicking Warmińsko-Mazurskie selects its matching province")
 	await _set_view(main, lagoon, 8.0)
 	await _capture(viewport, "vistula-lagoon-%dx%d.png" % [size.x, size.y])
 	await _set_view(main, hel_tip, 8.0)

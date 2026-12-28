@@ -219,7 +219,8 @@ class CompositeEuropeMapTests(unittest.TestCase):
         water_points = {
             "Vistula Lagoon": (19.4833, 54.3167),
             "Puck Bay": (18.62, 54.65),
-            "Vistula Spit canal": (19.63, 54.36),
+            "Eastern Vistula Lagoon": (19.63, 54.36),
+            "Vistula Spit canal": (19.312, 54.357),
         }
         for label, coordinates in water_points.items():
             point = point_in_map(*coordinates)
@@ -230,12 +231,36 @@ class CompositeEuropeMapTests(unittest.TestCase):
             "Władysławowo": (18.406, 54.79, "PL-ADM1-22"),
             "Jastarnia": (18.6714, 54.7014, "PL-ADM1-22"),
             "Hel tip": (18.801, 54.608, "PL-ADM1-22"),
+            "Western Vistula Spit": (19.233, 54.35, "PL-ADM1-22"),
             "Krynica Morska": (19.4444, 54.3825, "PL-ADM1-22"),
+            "Piaski": (19.58, 54.43, "PL-ADM1-22"),
+            "Frombork": (19.68, 54.358, "PL-ADM1-28"),
         }
         for label, (longitude, latitude, expected_region) in land_points.items():
             point = point_in_map(longitude, latitude)
             hits = [region_id for region_id, geometry in polish.items() if geometry.covers(point)]
             self.assertEqual(hits, [expected_region], f"{label} remains a selectable land point")
+
+        pomorskie_parts = list(sh.get_parts(polish["PL-ADM1-22"]))
+
+        def land_component(longitude, latitude):
+            point = point_in_map(longitude, latitude)
+            return [index for index, component in enumerate(pomorskie_parts)
+                    if component.covers(point)]
+
+        hel_components = [land_component(*coordinates) for coordinates in [
+            (18.406, 54.79), (18.6714, 54.7014), (18.801, 54.608)]]
+        self.assertTrue(all(len(components) == 1 for components in hel_components))
+        self.assertEqual(len({components[0] for components in hel_components}), 1,
+                         "the Hel land points stay on one continuous polygon component")
+        western_spit_components = [land_component(*coordinates) for coordinates in [
+            (19.11, 54.33), (19.233, 54.35)]]
+        eastern_spit_components = [land_component(*coordinates) for coordinates in [
+            (19.4444, 54.3825), (19.58, 54.43)]]
+        self.assertEqual(len({components[0] for components in western_spit_components}), 1,
+                         "the western Vistula Spit segment is continuous")
+        self.assertEqual(len({components[0] for components in eastern_spit_components}), 1,
+                         "the eastern Vistula Spit segment is continuous")
         self.assertTrue(any(polygon.interiors for geometry in polish.values()
                             for polygon in sh.get_parts(geometry)),
                         "water subtraction preserves interior holes in region geometry")
