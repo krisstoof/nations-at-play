@@ -1972,6 +1972,14 @@ func quote_infrastructure_investment(command: Dictionary) -> Dictionary:
 		quote["current_employed_people"] = before_economy.employed_people
 		quote["predicted_employed_people"] = after_economy.employed_people
 		quote["available_workforce_people"] = after_economy.get("available_workforce_people")
+		var workforce_limited := false
+		if employment_bonus_gain > 0 and available_workforce is int:
+			var uncapped_after_economy := Economy.calculate(population, predicted_index,
+				_economy_config, predicted_employment_bonus)
+			workforce_limited = uncapped_after_economy.get("success", false) \
+				and uncapped_after_economy.get("complete", false) \
+				and int(uncapped_after_economy.get("employed_people", 0)) > after_economy.employed_people
+		quote["workforce_limited"] = workforce_limited
 		var investment_delta: int = after_economy.daily_investment_contribution_pln \
 			- before_economy.daily_investment_contribution_pln
 		quote.merge({"production_delta_pln": after_economy.daily_production_pln - before_economy.daily_production_pln,

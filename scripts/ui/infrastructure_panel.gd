@@ -15,6 +15,8 @@ const TYPE_TOOLTIPS := [
 ]
 const SCALE_IDS := ["SMALL", "MEDIUM", "LARGE"]
 const SCALE_NAMES := ["Mała", "Średnia", "Duża"]
+const QUOTE_ACCENT := Color(0.94, 0.75, 0.38)
+const QUOTE_WARNING := Color(1.0, 0.68, 0.38)
 
 var _engine
 var _region_id := ""
@@ -39,7 +41,7 @@ var _scale_group: ButtonGroup
 var _scale_buttons: Array[Button] = []
 var _scale_details: Array[Label] = []
 var _action_container: Container
-var _quote: Label
+var _quote: RichTextLabel
 var _details_toggle: Button
 var _details_text: Label
 var _details_expanded := false
@@ -138,7 +140,7 @@ func _build_dialog_form() -> void:
 	_progress = Label.new()
 	_progress_bar = ProgressBar.new()
 	_cancel_order = Button.new()
-	_quote = Label.new()
+	_quote = RichTextLabel.new()
 	_confirm = Button.new()
 	_type_group = ButtonGroup.new()
 	_scale_group = ButtonGroup.new()
@@ -250,11 +252,13 @@ func _build_dialog_form() -> void:
 	_scale_buttons[_selected_scale].button_pressed = true
 	_form.add_child(scale_row)
 	_quote.name = "InvestmentQuote"
+	_quote.fit_content = true
+	_quote.scroll_active = false
+	_quote.selection_enabled = false
 	_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_quote.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_quote.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_quote.add_theme_font_size_override("font_size", 13)
-	_quote.custom_minimum_size.y = 104
+	_quote.add_theme_font_size_override("normal_font_size", 14)
 	_form.add_child(_quote)
 	_details_toggle = Button.new()
 	_details_toggle.name = "InvestmentQuoteDetailsToggle"
@@ -414,9 +418,7 @@ func _flush_queued_refresh() -> void:
 func set_region(id: String, region_name: String, force_refresh := true) -> void:
 	var changed := id != _region_id or region_name != _region_name
 	if changed:
-		_details_expanded = false
-		if _details_toggle != null:
-			_details_toggle.set_pressed_no_signal(false)
+		_collapse_details()
 	if id != _region_id:
 		_form_open = false
 		_had_active_order = false
@@ -433,6 +435,7 @@ func is_form_open() -> bool:
 func open_form() -> bool:
 	if _engine == null or _region_id.is_empty() or not is_visible_in_tree():
 		return false
+	_collapse_details()
 	var reader = _engine.get_reader()
 	if not reader.get_active_investment(_region_id).is_empty():
 		_form_open = false
@@ -444,14 +447,45 @@ func open_form() -> bool:
 
 
 func close_form() -> bool:
-	if not _form_open:
-		return false
+	var was_open := _form_open
 	_form_open = false
-	_details_expanded = false
-	_details_toggle.set_pressed_no_signal(false)
-	_details_toggle.text = "Pokaż szczegóły decyzji"
-	refresh()
-	return true
+	_collapse_details()
+	if was_open:
+		refresh()
+	return was_open
+
+
+func _collapse_details() -> void:
+	_set_details_expanded(false)
+
+
+func _set_details_expanded(expanded: bool) -> void:
+	_details_expanded = expanded
+	if _details_toggle != null:
+		_details_toggle.set_pressed_no_signal(expanded)
+		_details_toggle.text = "Ukryj szczegóły decyzji" if expanded \
+			else "Pokaż szczegóły decyzji"
+	if _details_text != null:
+		_details_text.visible = expanded and _form_open
+
+
+func get_quote_summary_text() -> String:
+	return _quote.get_parsed_text() if _quote != null else ""
+
+
+func _append_quote_line(text: String, font_size: int, color: Color, bold: bool) -> void:
+	if _quote == null:
+		return
+	_quote.push_font_size(font_size)
+	_quote.push_color(color)
+	if bold:
+		_quote.push_bold()
+	_quote.add_text(text)
+	if bold:
+		_quote.pop()
+	_quote.pop()
+	_quote.pop()
+	_quote.newline()
 
 
 static func format_money_delta(value: Variant) -> String:
@@ -493,10 +527,7 @@ func _on_scale_button_pressed(index: int) -> void:
 
 
 func _on_details_toggled() -> void:
-	_details_expanded = _details_toggle.button_pressed
-	_details_toggle.text = "Ukryj szczegóły decyzji" if _details_expanded \
-		else "Pokaż szczegóły decyzji"
-	_details_text.visible = _details_expanded
+	_set_details_expanded(_details_toggle.button_pressed and _form_open)
 	if _details_expanded:
 		var quote_scroll := get_parent() as ScrollContainer
 		if quote_scroll != null:
@@ -531,6 +562,8 @@ func _refresh_details(quote: Dictionary) -> void:
 		lines.append("Założenia i źródło: brak prognozy produkcji i podatków, ponieważ populacja lub dane gospodarcze są nieznane.")
 	if quote.has("employment_bonus_bps"):
 		lines.append(_quote_employment_limit_text(quote))
+		if bool(quote.get("workforce_limited", false)):
+			lines.append("Ograniczenie: dostępna siła robocza zmniejsza prognozowany wzrost zatrudnienia.")
 	var report: Dictionary = _engine.get_reader().get_latest_investment_completion_report(_region_id) \
 		if _engine != null else {}
 	if report.is_empty():
@@ -554,14 +587,15 @@ func _submit() -> void:
 		var result: Dictionary = _engine.execute_command(_command())
 		if result.success:
 			_form_open = false
+			_collapse_details()
 		else:
-			_quote.text += "\nNie zlecono: " + _reason(str(result.get("reason", "")))
+			_append_quote_line("Nie zlecono: " + _reason(str(result.get("reason", ""))),
+				14, QUOTE_WARNING, true)
 	refresh()
 
 
 func _close_form_requested() -> void:
-	_form_open = false
-	refresh()
+	close_form()
 	close_requested.emit()
 
 
@@ -631,6 +665,7 @@ func refresh() -> void:
 	var value = reader.get_infrastructure_index(_region_id) if reader != null else null
 	visible = value != null
 	if value == null:
+		_collapse_details()
 		if _cancel_order != null:
 			_cancel_order.hide()
 		if _active_investments != null:
@@ -669,6 +704,8 @@ func refresh() -> void:
 			_form_open = true
 		_had_active_order = false
 	else:
+		_form_open = false
+		_collapse_details()
 		_had_active_order = true
 	_heading.visible = order.is_empty() and _form_open
 	_index.visible = true
@@ -709,25 +746,39 @@ func refresh() -> void:
 			var recurring_cost: String = format_daily_delta(quote.get("daily_maintenance_delta_pln"))
 			var net_change: String = format_daily_delta(quote.get("daily_available_funds_delta_pln"))
 			var net_warning := _net_change_warning(quote.get("daily_available_funds_delta_pln"))
-			_quote.text = "Koszt jednorazowy: %s zł\nTermin: %s (%d dni)\nEfekt po ukończeniu · %s: %s\nKoszt stały: %s" % [
-				Formatter.format_population(int(quote.cost_pln)),
-				Formatter.format_date(str(quote.end_date)), int(quote.duration_days),
-				"%s · %s" % [type_name, scale_name], effect_text, recurring_cost]
+			_quote.clear()
+			_append_quote_line("Koszt jednorazowy: %s zł" % \
+				Formatter.format_population(int(quote.cost_pln)), 17, QUOTE_ACCENT, true)
+			_append_quote_line("Termin: %s (%d dni)" % [
+				Formatter.format_date(str(quote.end_date)), int(quote.duration_days)],
+				14, Color.WHITE, true)
+			_append_quote_line("Efekt po ukończeniu · %s · %s: %s" % [
+				type_name, scale_name, effect_text], 15, QUOTE_ACCENT, true)
+			_append_quote_line("Koszt stały: %s" % recurring_cost, 14, Color.WHITE, true)
+			if TYPE_IDS[_selected_type] == "ECONOMIC_SITE":
+				_append_quote_line(_quote_employment_delta_text(quote), 13, Color.WHITE, false)
+				var workforce_warning := _quote_workforce_warning(quote)
+				if not workforce_warning.is_empty():
+					_append_quote_line(workforce_warning, 13, QUOTE_WARNING, true)
 			if not quote.available:
-				_quote.text += "\nNiedostępna: " + _reason(str(quote.reason))
+				_append_quote_line("Niedostępna: " + _reason(str(quote.reason)),
+					13, QUOTE_WARNING, true)
 			else:
-				_quote.text += "\nWymaga Twojego zatwierdzenia."
-			_quote.text += net_warning
+				_append_quote_line("Wymaga Twojego zatwierdzenia.", 13, Color.WHITE, false)
+			if not net_warning.is_empty():
+				_append_quote_line(net_warning.trim_prefix("\n"), 13, QUOTE_WARNING, true)
 			_quote.tooltip_text = "Dostępne środki: %s zł · środki po zleceniu: %s zł" % [
 				Formatter.format_population(int(quote.budget_pln)),
 				Formatter.format_population(int(quote.balance_after_pln))]
 			if quote.get("economy_forecast_available", quote.has("production_delta_pln")):
-				_quote.tooltip_text += "\nPrognoza netto: %s/dzień." % net_change
+				_quote.tooltip_text += "\nPrognoza netto: %s." % net_change
 			else:
 				_quote.tooltip_text += "\nZmiana netto: brak danych."
 		else:
 			_heading.text = "Wycena niedostępna"
-			_quote.text = "%s\nNiedostępna: %s" % [_region_name, _reason(str(quote.get("reason", "")))]
+			_quote.clear()
+			_append_quote_line("%s · Niedostępna: %s" % [
+				_region_name, _reason(str(quote.get("reason", "")))], 14, QUOTE_WARNING, true)
 		if _details_expanded:
 			_refresh_details(quote)
 
@@ -772,6 +823,22 @@ func _quote_employment_limit_text(quote: Dictionary) -> String:
 		if workforce is int else "brak danych"
 	return "Pracujący modelowo %s → %s osób · dostępna siła robocza %s" % [
 		Formatter.format_population(current), Formatter.format_population(predicted), workforce_text]
+
+
+func _quote_employment_delta_text(quote: Dictionary) -> String:
+	var delta: Variant = quote.get("employment_delta_people")
+	if not delta is int:
+		return "Prognoza dodatkowych pracujących: brak danych"
+	var formatted := Formatter.format_population(delta)
+	if delta > 0:
+		formatted = "+" + formatted
+	return "Prognoza dodatkowych pracujących: %s osób" % formatted
+
+
+func _quote_workforce_warning(quote: Dictionary) -> String:
+	if not bool(quote.get("workforce_limited", false)):
+		return ""
+	return "Uwaga: dostępna siła robocza ogranicza prognozowany wzrost zatrudnienia."
 
 
 func _quote_effect_for_type(type_index: int, quote: Dictionary) -> String:
