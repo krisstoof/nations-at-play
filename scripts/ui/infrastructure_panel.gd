@@ -40,6 +40,9 @@ var _scale_buttons: Array[Button] = []
 var _scale_details: Array[Label] = []
 var _action_container: Container
 var _quote: Label
+var _details_toggle: Button
+var _details_text: Label
+var _details_expanded := false
 var _confirm: Button
 var _cancel_form: Button
 var _progress: Label
@@ -192,7 +195,7 @@ func _build_dialog_form() -> void:
 		type_button.toggle_mode = true
 		type_button.button_group = _type_group
 		type_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		type_button.custom_minimum_size = Vector2(180, 120)
+		type_button.custom_minimum_size = Vector2(180, 96)
 		type_button.add_theme_font_size_override("font_size", 15)
 		type_button.pressed.connect(_on_project_type_pressed.bind(index))
 		_type_buttons.append(type_button)
@@ -212,7 +215,7 @@ func _build_dialog_form() -> void:
 	for index in SCALE_NAMES.size():
 		var card := PanelContainer.new()
 		card.name = ["SmallScaleCard", "MediumScaleCard", "LargeScaleCard"][index]
-		card.custom_minimum_size = Vector2(170, 112)
+		card.custom_minimum_size = Vector2(170, 96)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var card_content := VBoxContainer.new()
 		card_content.add_theme_constant_override("separation", 6)
@@ -253,6 +256,20 @@ func _build_dialog_form() -> void:
 	_quote.add_theme_font_size_override("font_size", 13)
 	_quote.custom_minimum_size.y = 104
 	_form.add_child(_quote)
+	_details_toggle = Button.new()
+	_details_toggle.name = "InvestmentQuoteDetailsToggle"
+	_details_toggle.text = "Pokaż szczegóły decyzji"
+	_details_toggle.toggle_mode = true
+	_details_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_details_toggle.custom_minimum_size.y = 38
+	_details_toggle.pressed.connect(_on_details_toggled)
+	_details_text = Label.new()
+	_details_text.name = "InvestmentQuoteDetails"
+	_details_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_details_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_details_text.add_theme_font_size_override("font_size", 13)
+	_details_text.visible = false
+	_form.add_child(_details_text)
 	_confirm.name = "ConfirmInvestmentButton"
 	_confirm.text = "Rozpocznij inwestycję"
 	_confirm.custom_minimum_size = Vector2(236, 48)
@@ -270,6 +287,7 @@ func _build_dialog_form() -> void:
 		action_row.add_theme_constant_override("separation", 12)
 		_form.add_child(action_row)
 		_action_container = action_row
+	_action_container.add_child(_details_toggle)
 	_action_container.add_child(_cancel_form)
 	_action_container.add_child(_confirm)
 
@@ -395,6 +413,10 @@ func _flush_queued_refresh() -> void:
 
 func set_region(id: String, region_name: String, force_refresh := true) -> void:
 	var changed := id != _region_id or region_name != _region_name
+	if changed:
+		_details_expanded = false
+		if _details_toggle != null:
+			_details_toggle.set_pressed_no_signal(false)
 	if id != _region_id:
 		_form_open = false
 		_had_active_order = false
@@ -425,6 +447,9 @@ func close_form() -> bool:
 	if not _form_open:
 		return false
 	_form_open = false
+	_details_expanded = false
+	_details_toggle.set_pressed_no_signal(false)
+	_details_toggle.text = "Pokaż szczegóły decyzji"
 	refresh()
 	return true
 
@@ -465,6 +490,63 @@ func _on_scale_button_pressed(index: int) -> void:
 	_selected_scale = index
 	_scale_buttons[index].button_pressed = true
 	refresh()
+
+
+func _on_details_toggled() -> void:
+	_details_expanded = _details_toggle.button_pressed
+	_details_toggle.text = "Ukryj szczegóły decyzji" if _details_expanded \
+		else "Pokaż szczegóły decyzji"
+	_details_text.visible = _details_expanded
+	if _details_expanded:
+		var quote_scroll := get_parent() as ScrollContainer
+		if quote_scroll != null:
+			quote_scroll.ensure_control_visible(_details_text)
+		var quote: Dictionary = _engine.quote_infrastructure_investment(_command()) \
+			if _engine != null else {}
+		_refresh_details(quote)
+
+
+func _refresh_details(quote: Dictionary) -> void:
+	if not _details_expanded or _details_text == null:
+		return
+	var lines: Array[String] = [
+		"Zatwierdzenie: wymaga kliknięcia „Rozpocznij inwestycję”.",
+		"Warunkowo po ukończeniu · wpływ na region: %s." % _quote_effect_text(quote),
+		"Grupy społeczne: wycena nie udostępnia osobnego rozbicia.",
+		"Prognoza budżetu (na dzień): produkcja %s · podatki %s · wpływ do puli %s · utrzymanie %s · zmiana netto %s." % [
+			format_daily_delta(quote.get("production_delta_pln")),
+			format_daily_delta(quote.get("tax_delta_pln")),
+			format_daily_delta(quote.get("investment_delta_pln")),
+			format_daily_delta(quote.get("daily_maintenance_delta_pln")),
+			format_daily_delta(quote.get("daily_available_funds_delta_pln"))],
+		"Budżet po zleceniu: %s zł z %s zł dostępnych." % [
+			Formatter.format_population(int(quote.get("balance_after_pln", 0))) \
+				if quote.get("balance_after_pln") is int else "Brak danych",
+			Formatter.format_population(int(quote.get("budget_pln", 0))) \
+				if quote.get("budget_pln") is int else "Brak danych"],
+	]
+	if quote.get("economy_forecast_available", false):
+		lines.append("Założenia i źródło: dzienna prognoza modelu gospodarczego scenariusza przy stałej populacji i pozostałych warunkach gospodarczych.")
+	else:
+		lines.append("Założenia i źródło: brak prognozy produkcji i podatków, ponieważ populacja lub dane gospodarcze są nieznane.")
+	if quote.has("employment_bonus_bps"):
+		lines.append(_quote_employment_limit_text(quote))
+	var report: Dictionary = _engine.get_reader().get_latest_investment_completion_report(_region_id) \
+		if _engine != null else {}
+	if report.is_empty():
+		lines.append("Historia regionu: brak zakończonej inwestycji do porównania.")
+	else:
+		var report_type: String = {"TRANSPORT": "Transport", "ECONOMIC_SITE": "Teren inwestycyjny",
+			"HOUSING": "Mieszkalnictwo"}.get(str(report.get("investment_type_id", "")), "Inwestycja")
+		lines.append("Ostatni raport regionu: %s · %s · koszt %s zł." % [
+			Formatter.format_date(str(report.get("completion_date", ""))), report_type,
+			Formatter.format_population(int(report.get("cost_pln", 0)))])
+	_details_text.text = "\n".join(lines)
+
+
+static func _net_change_warning(value: Variant) -> String:
+	return "\nUwaga: prognozowana zmiana netto jest ujemna." \
+		if value is int and value < 0 else ""
 
 
 func _submit() -> void:
@@ -571,6 +653,10 @@ func refresh() -> void:
 			_confirm.hide()
 		if _cancel_form != null:
 			_cancel_form.hide()
+		if _details_toggle != null:
+			_details_toggle.hide()
+		if _details_text != null:
+			_details_text.hide()
 		return
 	if _compact_mode:
 		_refresh_launcher(reader, value)
@@ -594,6 +680,8 @@ func refresh() -> void:
 	_progress_bar.visible = not order.is_empty()
 	_cancel_order.visible = not order.is_empty()
 	_quote.visible = order.is_empty() and _form_open
+	_details_toggle.visible = order.is_empty() and _form_open
+	_details_text.visible = order.is_empty() and _form_open and _details_expanded
 	_confirm.visible = order.is_empty() and _form_open
 	_cancel_form.visible = _form_open or not order.is_empty()
 	_cancel_form.text = "Wróć" if order.is_empty() else "Zamknij"
@@ -618,32 +706,30 @@ func refresh() -> void:
 			var scale_name: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[SCALE_IDS[_selected_scale]]
 			var type_name: String = TYPE_NAMES[_selected_type]
 			var effect_text: String = _quote_effect_text(quote)
-			var net_funds_delta := format_daily_delta(quote.get("daily_available_funds_delta_pln"))
-			var investment_pool_delta := format_daily_delta(quote.get("investment_delta_pln"))
-			var production_delta := format_daily_delta(quote.get("production_delta_pln"))
-			var tax_delta := format_daily_delta(quote.get("tax_delta_pln"))
-			var employment_text := ""
-			if _selected_type == 1:
-				employment_text = "\n" + _quote_employment_limit_text(quote)
-			_quote.text = "Koszt: %s zł · termin: %s (%d dni)\nEfekt %s · %s: %s\nProdukcja: %s · podatki: %s · Wpływ do puli: %s\nUtrzymanie: %s · Zmiana netto po utrzymaniu: %s%s" % [
+			var recurring_cost: String = format_daily_delta(quote.get("daily_maintenance_delta_pln"))
+			var net_change: String = format_daily_delta(quote.get("daily_available_funds_delta_pln"))
+			var net_warning := _net_change_warning(quote.get("daily_available_funds_delta_pln"))
+			_quote.text = "Koszt jednorazowy: %s zł\nTermin: %s (%d dni)\nEfekt po ukończeniu · %s: %s\nKoszt stały: %s" % [
 				Formatter.format_population(int(quote.cost_pln)),
-				Formatter.format_date(str(quote.end_date)), int(quote.duration_days), type_name,
-				scale_name, effect_text,
-				production_delta, tax_delta, investment_pool_delta,
-				format_daily_delta(quote.get("daily_maintenance_delta_pln")), net_funds_delta,
-				employment_text]
+				Formatter.format_date(str(quote.end_date)), int(quote.duration_days),
+				"%s · %s" % [type_name, scale_name], effect_text, recurring_cost]
+			if not quote.available:
+				_quote.text += "\nNiedostępna: " + _reason(str(quote.reason))
+			else:
+				_quote.text += "\nWymaga Twojego zatwierdzenia."
+			_quote.text += net_warning
 			_quote.tooltip_text = "Dostępne środki: %s zł · środki po zleceniu: %s zł" % [
 				Formatter.format_population(int(quote.budget_pln)),
 				Formatter.format_population(int(quote.balance_after_pln))]
 			if quote.get("economy_forecast_available", quote.has("production_delta_pln")):
-				_quote.tooltip_text += "\nPrognoza przy stałej populacji i pozostałych warunkach gospodarczych."
+				_quote.tooltip_text += "\nPrognoza netto: %s/dzień." % net_change
 			else:
-				_quote.tooltip_text += "\nBrak prognozy produkcji i podatków: populacja lub dane gospodarcze są nieznane."
+				_quote.tooltip_text += "\nZmiana netto: brak danych."
 		else:
 			_heading.text = "Wycena niedostępna"
-			_quote.text = _region_name
-		if not quote.available:
-			_quote.text += "\nInwestycja niedostępna: " + _reason(quote.reason)
+			_quote.text = "%s\nNiedostępna: %s" % [_region_name, _reason(str(quote.get("reason", "")))]
+		if _details_expanded:
+			_refresh_details(quote)
 
 
 func _reason(code: String) -> String:

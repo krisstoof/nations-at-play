@@ -972,9 +972,10 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	var scale_details_are_complete := true
 	for detail: Label in investment._scale_details:
 		scale_details_are_complete = scale_details_are_complete and detail.text.contains("dni")
-	_check(scale_details_are_complete and investment._quote.text.contains("Koszt:")
-		and investment._quote.text.contains("Zmiana netto po utrzymaniu:"),
-		"scale cards show their quote and the selected quote summarizes cost and net effect")
+	_check(scale_details_are_complete and investment._quote.text.contains("Koszt jednorazowy:")
+		and investment._quote.text.contains("Koszt stały:")
+		and not investment._details_text.visible,
+		"scale cards and the collapsed selected quote show the essential decision values")
 	_check(investment._reason("insufficient_funds").length() > 5
 		and investment._reason("investment_in_progress").contains("trwa")
 		and investment._reason("effect_exceeds_maximum").contains("limit infrastruktury")
@@ -1029,14 +1030,49 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 		await _settle()
 		var content_scroll: ScrollContainer = investment.get_parent() as ScrollContainer
 		for type_index in investment._type_buttons.size():
-			investment._on_project_type_pressed(type_index)
-			await _settle()
-			_check(content_scroll.get_global_rect().encloses(investment._quote.get_global_rect()),
-				"all investment type summaries fit without scrolling at %s (type=%d quote=%s scroll=%s)" % [
-				resolution, type_index, investment._quote.get_global_rect(), content_scroll.get_global_rect()])
-			for detail: Label in investment._scale_details:
-				_check(not detail.clip_text and content_scroll.get_global_rect().encloses(detail.get_global_rect()),
-					"all scale quotes fit at %s for type %d" % [resolution, type_index])
+			for scale_index in investment._scale_buttons.size():
+				investment.set_project_choice(InfrastructurePanel.TYPE_IDS[type_index],
+					InfrastructurePanel.SCALE_IDS[scale_index])
+				await _settle()
+				var expected_quote: Dictionary = engine.quote_infrastructure_investment(
+					investment._command())
+				var summary_fits := content_scroll.get_global_rect().encloses(investment._quote.get_global_rect())
+				var details_button_fits: bool = dialog.get_dialog_rect().encloses(
+					investment._details_toggle.get_global_rect())
+				var summary_matches: bool = investment._quote.text.contains(ViewModel.format_population(
+					int(expected_quote.get("cost_pln", 0)))) \
+					and investment._quote.text.contains(investment._quote_effect_text(expected_quote))
+				_check(summary_fits
+					and details_button_fits and summary_matches,
+					"all investment summaries fit and match the shared type/scale quote at %s (%s/%s) fit=%s button=%s match=%s" % [
+					resolution, InfrastructurePanel.TYPE_IDS[type_index],
+					InfrastructurePanel.SCALE_IDS[scale_index], summary_fits, details_button_fits,
+					summary_matches])
+				for detail: Label in investment._scale_details:
+					_check(not detail.clip_text and content_scroll.get_global_rect().encloses(detail.get_global_rect()),
+						"all scale quotes fit at %s for type %d" % [resolution, type_index])
+				investment._details_toggle.button_pressed = true
+				investment._details_toggle.pressed.emit()
+				_check(investment._details_text.visible
+					and investment._details_text.text.contains("Założenia i źródło:")
+					and investment._details_text.text.contains("Historia regionu:"),
+					"on-demand details remain available for %s/%s at %s" % [
+					InfrastructurePanel.TYPE_IDS[type_index],
+					InfrastructurePanel.SCALE_IDS[scale_index], resolution])
+				if scale_index == 0 and DisplayServer.get_name() != "headless" \
+						and "--capture-investment-details-210" in OS.get_cmdline_user_args():
+					await _capture_investment_details_210(viewport, type_index, resolution, "expanded")
+					if type_index == 0:
+						content_scroll.scroll_vertical = int(content_scroll.get_v_scroll_bar().max_value)
+						await _settle()
+						await _capture_investment_details_210(viewport, type_index,
+							resolution, "details-bottom")
+						content_scroll.scroll_vertical = 0
+				investment._details_toggle.button_pressed = false
+				investment._details_toggle.pressed.emit()
+				if scale_index == 0 and DisplayServer.get_name() != "headless" \
+						and "--capture-investment-details-210" in OS.get_cmdline_user_args():
+					await _capture_investment_details_210(viewport, type_index, resolution, "summary")
 	investment.set_project_choice("TRANSPORT", "SMALL")
 	viewport.size = previous_size
 	main._user_ui_scale = previous_ui_scale
@@ -1057,7 +1093,7 @@ func _verify_three_click_investment(viewport: SubViewport, main, territory, regi
 	medium_button.pressed.connect(func(): actual_clicks.append("medium"))
 	_push_click(viewport, medium_button.get_global_rect().get_center())
 	await _settle()
-	_check(investment._quote.text.contains("Koszt:") and not investment._confirm.disabled,
+	_check(investment._quote.text.contains("Koszt jednorazowy:") and not investment._confirm.disabled,
 		"third physical click chooses a scale and refreshes the shared quote")
 	investment._confirm.pressed.connect(func(): actual_clicks.append("confirm"))
 	_push_click(viewport, investment._confirm.get_global_rect().get_center())
@@ -1101,8 +1137,8 @@ func _verify_modal_project_choices(main, territory, selection, region_id: String
 		and investment._type_buttons.size() == 3 and investment._scale_buttons.size() == 3,
 		"shared dialog shows one region, three project types and three scales")
 	_check(investment._type_buttons[0].custom_minimum_size.x >= 180.0
-		and investment._type_buttons[0].custom_minimum_size.y >= 120.0,
-		"project types use large, equal tiles")
+		and investment._type_buttons[0].custom_minimum_size.y >= 96.0,
+		"project types use compact, equal tiles with readable room for their summary")
 	investment._type_buttons[1].pressed.emit()
 	_check(investment._command().investment_type_id == "ECONOMIC_SITE"
 		and investment._quote.text.contains("Modelowy bonus zatrudnienia"),
@@ -1114,7 +1150,7 @@ func _verify_modal_project_choices(main, territory, selection, region_id: String
 			and int(housing_quote.get("housing_capacity_people", 0)) > 0
 			and investment._quote.text.contains("Pojemno"))
 			or (not housing_quote.available
-				and investment._quote.text.contains("Inwestycja niedostępna"))),
+				and investment._quote.text.contains("Niedostępna:"))),
 		"housing selection shows its effect or the quote engine's unavailability reason")
 	investment._type_buttons[0].pressed.emit()
 	investment._scale_buttons[0].pressed.emit()
@@ -1122,18 +1158,49 @@ func _verify_modal_project_choices(main, territory, selection, region_id: String
 	_check(investment._command().investment_type_id == "TRANSPORT"
 		and transport_quote.available and not investment._confirm.disabled,
 		"transport selection restores an available shared quote")
-	_check(investment._quote.text.contains("Zmiana netto po utrzymaniu: "
+	_check(investment._quote.text.contains("Koszt jednorazowy:")
+		and investment._quote.text.contains("Termin:")
+		and investment._quote.text.contains("Efekt po ukończeniu")
+		and investment._quote.text.contains("Koszt stały:")
+		and not investment._quote.text.contains("Produkcja:")
+		and investment._details_toggle.visible and not investment._details_text.visible,
+		"primary quote shows decision essentials while the detailed budget breakdown stays collapsed")
+	var details_budget_before: int = engine.get_reader().get_investment_budget(engine.get_country_id())
+	var details_step_before: int = engine.get_step_index()
+	var details_camera_before: Vector2 = main.camera.camera_state.position
+	investment._details_toggle.button_pressed = true
+	investment._details_toggle.pressed.emit()
+	_check(investment._details_text.visible
+		and investment._details_text.text.contains("Prognoza budżetu (na dzień):")
+		and investment._details_text.text.contains("Założenia i źródło:")
+		and investment._details_text.text.contains("Historia regionu:")
+		and investment._details_text.text.contains("Budżet po zleceniu:")
+		and investment._details_text.text.contains("Warunkowo po ukończeniu")
+		and investment._details_text.text.contains("Grupy społeczne:")
+		and investment._details_text.text.contains("Zatwierdzenie:"),
+		"expanded quote explains budget, assumptions, source, approval and available history")
+	investment._details_toggle.button_pressed = false
+	investment._details_toggle.pressed.emit()
+	_check(not investment._details_text.visible
+		and engine.get_reader().get_investment_budget(engine.get_country_id()) == details_budget_before
+		and engine.get_step_index() == details_step_before
+		and main.camera.camera_state.position == details_camera_before
+		and engine.get_reader().get_active_investment(region_id).is_empty(),
+		"expanding and collapsing details does not issue a command, advance time or move the camera")
+	_check(investment._details_text.text.contains("zmiana netto "
 			+ InfrastructurePanel.format_daily_delta(transport_quote.get("daily_available_funds_delta_pln")))
-		and investment._quote.text.contains("Wpływ do puli: "
+		and investment._details_text.text.contains("wpływ do puli "
 			+ InfrastructurePanel.format_daily_delta(transport_quote.get("investment_delta_pln")))
 		and investment._quote.tooltip_text.contains("Dostępne środki:"),
-		"selected quote exposes net funds, investment pool and available balance")
+		"expanded quote exposes net funds, investment pool and available balance")
 	var zero_forecast := InfrastructurePanel.format_daily_delta(0)
 	var positive_forecast := InfrastructurePanel.format_daily_delta(12_000)
 	_check(InfrastructurePanel.format_daily_delta(null) == "Brak danych"
 		and zero_forecast.contains("0") and not zero_forecast.begins_with("+")
 		and positive_forecast.begins_with("+") and positive_forecast.contains("12")
-		and positive_forecast.ends_with("/d"),
+		and positive_forecast.ends_with("/d")
+		and InfrastructurePanel._net_change_warning(-12_000).contains("ujemna")
+		and InfrastructurePanel._net_change_warning(0).is_empty(),
 		"unknown investment forecast values stay distinct from measured zero")
 	_check(investment._scale_effect_for_type(1, {}) == "Efekt: brak danych"
 		and investment._scale_effect_for_type(1, {"employment_bonus_bps": 0}).contains("0 pb"),
@@ -1151,14 +1218,20 @@ func _verify_modal_project_choices(main, territory, selection, region_id: String
 		"prepare a known 50-person workforce limit for the quote")
 	investment.set_project_choice("ECONOMIC_SITE", "MEDIUM")
 	var constrained_quote: Dictionary = engine.quote_infrastructure_investment(investment._command())
+	investment._details_toggle.button_pressed = true
+	investment._details_toggle.pressed.emit()
 	_check(constrained_quote.get("current_employed_people") == 50
 		and constrained_quote.get("predicted_employed_people") == 50
 		and constrained_quote.get("available_workforce_people") == 50
-		and investment._quote.text.contains("Pracujący modelowo 50 → 50 osób")
-		and investment._quote.text.contains("dostępna siła robocza 50 osób"),
-		"visible quote shows the actual modeled employment cap and available workforce")
+		and investment._quote.text.contains("Efekt po ukończeniu")
+		and not investment._quote.text.contains("Pracujący modelowo")
+		and investment._details_text.text.contains("Pracujący modelowo 50 → 50 osób")
+		and investment._details_text.text.contains("dostępna siła robocza 50 osób"),
+		"expanded quote shows the actual modeled employment count without adding it to the summary")
 	_check(engine._world.replace_region_state(original_state) == OK,
 		"restore the original population state after the workforce quote")
+	investment._details_toggle.button_pressed = false
+	investment._details_toggle.pressed.emit()
 	for type_index in InfrastructurePanel.TYPE_IDS.size():
 		for scale_index in InfrastructurePanel.SCALE_IDS.size():
 			investment.set_project_choice(InfrastructurePanel.TYPE_IDS[type_index],
@@ -1173,9 +1246,37 @@ func _verify_modal_project_choices(main, territory, selection, region_id: String
 				and card_text.contains(expected_effect),
 				"type %s and scale %s display their matching domain quote" % [
 				InfrastructurePanel.TYPE_IDS[type_index], InfrastructurePanel.SCALE_IDS[scale_index]])
+			_check(investment._quote.text.contains(ViewModel.format_population(
+				int(expected_quote.get("cost_pln", 0))))
+				and investment._quote.text.contains(ViewModel.format_date(str(expected_quote.end_date)))
+				and investment._quote.text.contains(investment._quote_effect_text(expected_quote)),
+				"selected summary stays aligned with the shared quote for %s / %s" % [
+				InfrastructurePanel.TYPE_IDS[type_index], InfrastructurePanel.SCALE_IDS[scale_index]])
 	investment.set_project_choice("TRANSPORT", "SMALL")
+	investment._details_toggle.button_pressed = false
+	investment._details_toggle.pressed.emit()
 	_check(engine.get_reader().get_active_investment(region_id).is_empty(),
 		"changing project tiles never starts an order")
+	var history_state_before: Dictionary = engine.export_save_state()
+	var history_order: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": region_id, "investment_type_id": "TRANSPORT", "scale": "SMALL"})
+	_check(history_order.get("success", false), "start a scoped investment to verify report history")
+	if history_order.get("success", false):
+		for day in 30:
+			engine.step()
+		var latest_report: Dictionary = engine.get_reader().get_latest_investment_completion_report(region_id)
+		investment.refresh()
+		investment._details_toggle.button_pressed = true
+		investment._details_toggle.pressed.emit()
+		_check(not latest_report.is_empty()
+			and investment._details_text.text.contains("Ostatni raport regionu:")
+			and investment._details_text.text.contains("Transport"),
+			"expanded details show the completed region investment report when history exists")
+		investment._details_toggle.button_pressed = false
+		investment._details_toggle.pressed.emit()
+	_check(engine.restore_save_state(history_state_before) == OK,
+		"restore campaign after the report history detail check")
+	main._on_game_loaded()
 	var active_regions: Array[String] = engine.get_active_region_ids()
 	if active_regions.size() > 1:
 		var other_region := active_regions[1] if active_regions[0] == region_id else active_regions[0]
@@ -2229,6 +2330,19 @@ func _capture_investment_dialog_106(viewport: SubViewport, main) -> void:
 	await _settle()
 	_check(main._open_investment_dialog(region_id),
 		"restore the open dialog after completing #106 screenshot capture")
+
+
+func _capture_investment_details_210(viewport: SubViewport, type_index: int,
+		resolution: Vector2i, state_name: String) -> void:
+	var output_dir := ProjectSettings.globalize_path("res://artifacts/pr-210-investment-details")
+	_check(DirAccess.make_dir_recursive_absolute(output_dir) == OK,
+		"create #210 investment details evidence directory")
+	await _await_layout_observation_frame()
+	var type_name: String = InfrastructurePanel.TYPE_IDS[type_index].to_lower()
+	var path := "res://artifacts/pr-210-investment-details/%s-%s-%dx%d.png" % [
+		type_name, state_name, resolution.x, resolution.y]
+	_check(viewport.get_texture().get_image().save_png(path) == OK,
+		"#210 %s quote screenshot for %s at %s" % [state_name, type_name, resolution])
 
 
 func _save_106_screenshot(viewport: SubViewport, path: String, description: String) -> void:
