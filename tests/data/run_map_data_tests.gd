@@ -59,6 +59,23 @@ func fixture() -> Array:
 	return [admin, data]
 
 
+func fixture_with_country_scoped_duplicate_code() -> Array:
+	var pair := fixture()
+	var admin: Dictionary = pair[0]
+	var geometry: Dictionary = pair[1]
+	admin.countries.append({"id": "AD", "name": "Andorra", "source_code": "AND"})
+	var second_region: Dictionary = admin.regions[0].duplicate(true)
+	second_region.id = "AD-ADM1-02"
+	second_region.name = "Synthetic Andorra region"
+	second_region.country_id = "AD"
+	second_region.parent_id = "AD"
+	admin.regions.append(second_region)
+	var second_geometry: Dictionary = geometry.regions[0].duplicate(true)
+	second_geometry.region_id = second_region.id
+	geometry.regions.append(second_geometry)
+	return pair
+
+
 func load_pair(pair: Array) -> Error:
 	var names := ["region_catalog.json", "map_geometry.json"]
 	for i in 2:
@@ -144,6 +161,11 @@ func synthetic() -> bool:
 		and not loader.get_population_error().is_empty() and loader.get_catalog().get_region(ID) != null
 		and loader.get_catalog().get_population_snapshot(ID) == null,
 		"missing optional population data keeps the validated map available")
+	var country_scoped_pair := fixture_with_country_scoped_duplicate_code()
+	check(load_pair(country_scoped_pair) == OK
+		and loader.get_catalog().get_region("PL-ADM1-02") != null
+		and loader.get_catalog().get_region("AD-ADM1-02") != null,
+		"identical local ADM1 source codes are valid in different countries")
 	for name in ["region_catalog.json", "map_geometry.json"]:
 		DirAccess.remove_absolute(directory.path_join(name))
 	DirAccess.remove_absolute(directory)

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
+const CountryRegistry = preload("res://scripts/data/country_registry.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const CountryDisplayNames = preload("res://scripts/data/country_display_names.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
@@ -14,6 +15,7 @@ const PROVENANCE := [
 ]
 
 var _catalog: WorldCatalog
+var _identity_registry: CountryRegistry
 var _geometry := {}
 var _spatial_bounds := {}
 var _bounds := Rect2()
@@ -187,10 +189,19 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 	for country: Variant in data.countries:
 		if not country is Dictionary or not _strings(country, ["id", "name", "source_code"]):
 			return false
+		if _identity_registry != null:
+			var identity := _identity_registry.get_country(country.id)
+			var source_code_matches := false
+			for reference in identity.get("source_ids", []):
+				if reference.get("value") == country.source_code:
+					source_code_matches = true
+			if identity.is_empty() or not source_code_matches:
+				_error = "Country identity or source mapping differs from the metadata registry: " + country.id
+				return false
 		var display_name := CountryDisplayNames.resolve(country.id, country.name, country_names_pl)
 		if catalog.add_country(Country.new(country.id, display_name, country.source_code)) != OK:
 			return false
-	var codes := {}
+	var codes_by_country_and_level := {}
 	for row in data.regions:
 		if not row is Dictionary or not _strings(row, ["id", "name", "source_code", "parent_id", "country_id"]):
 			return false
@@ -198,11 +209,30 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 		var admin_level: Variant = row.get("admin_level")
 		var admin_level_int := int(admin_level) if _number(admin_level) else -1
 		var unit_type := str(row.get("administrative_unit_type", ""))
-		if codes.has(row.source_code) or not _number(admin_level) or admin_level_int not in [0, 1] \
+		if not _number(admin_level) or admin_level_int not in [0, 1] \
 				or float(admin_level) != float(admin_level_int):
-			_error = "Invalid catalog level or duplicate source code for " + row.id
+			_error = "Invalid catalog level for " + row.id
 			return false
-		codes[row.source_code] = true
+		var country_codes: Dictionary = codes_by_country_and_level.get(row.country_id, {})
+		var level_codes: Dictionary = country_codes.get(admin_level_int, {})
+		if level_codes.has(row.source_code):
+			_error = "Duplicate source code in country and level for " + row.id
+			return false
+		level_codes[row.source_code] = true
+		country_codes[admin_level_int] = level_codes
+		codes_by_country_and_level[row.country_id] = country_codes
+		if _identity_registry != null:
+			var identity_region := _identity_registry.get_region(row.id)
+			var expected_unit_type := str(identity_region.get("administrative_unit_type", ""))
+			if unit_type.is_empty() and admin_level_int == 1:
+				unit_type = expected_unit_type
+			if identity_region.is_empty() or identity_region.get("country_id") != row.country_id \
+					or identity_region.get("admin_level") != admin_level_int \
+					or identity_region.get("source_code") != row.source_code \
+					or identity_region.get("parent_id") != row.parent_id \
+					or expected_unit_type != unit_type:
+				_error = "Region identity or source mapping differs from the metadata registry: " + row.id
+				return false
 		var ref: Variant = row.get("geometry_reference")
 		if not ref is Dictionary or not _strings(ref, ["feature_id"]) or ref.feature_id != row.source_code:
 			_error = "Invalid geometry feature reference for " + row.id
@@ -293,10 +323,18 @@ func _map_header(data: Dictionary) -> bool:
 	)
 
 
-func load_from_directory(path: String, population_metadata_path: String = "") -> Error:
+func load_from_directory(path: String, population_metadata_path: String = "",
+		country_registry_path: String = "") -> Error:
 	var admin := _read(path.path_join("region_catalog.json"))
 	if admin.is_empty():
 		return ERR_FILE_CANT_READ
+	_identity_registry = null
+	if not country_registry_path.is_empty():
+		var registry := CountryRegistry.new()
+		if registry.load_from_path(country_registry_path) != OK:
+			_error = registry.get_last_error()
+			return ERR_INVALID_DATA
+		_identity_registry = registry
 	var catalog := WorldCatalog.new()
 	_error = "Invalid catalog metadata or hierarchy"
 	if not _header(admin) or not _definitions(admin, catalog):

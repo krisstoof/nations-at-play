@@ -134,7 +134,9 @@ func _ready() -> void:
 		data_directory = LEGACY_POLAND_DATA_DIRECTORY
 	var population_path := POPULATION_METADATA_PATH \
 		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
-	if data.load_from_directory(data_directory, population_path) != OK:
+	var country_registry_path := "res://data/europe/country_catalog.json" \
+		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
+	if data.load_from_directory(data_directory, population_path, country_registry_path) != OK:
 		_failed(data.get_last_error())
 		campaign_initialization_finished.emit(false)
 		return

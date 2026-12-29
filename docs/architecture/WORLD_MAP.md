@@ -4,6 +4,10 @@
 
 Gracz wybiera dowolne państwo świata i obejmuje w nim rządy. Po rozpoczęciu kampanii może obejrzeć inny kontynent, a następnie wrócić do swojego regionu. Przesunięcie kamery nie zmienia państwa gracza, przebiegu symulacji ani zakresu jego uprawnień.
 
+## Katalog tożsamości i pokrycia
+
+Schemat, źródła, ID zachowane z mapy i bieżący raport dostępności opisuje [katalog krajów M3](COUNTRY_CATALOG.md). Rejestr działa bez wczytywania geometrii. Profile testowe pozostają poza paczką gry.
+
 ## Co oznacza grywalny kraj
 
 | Etap | Co widzi i robi gracz | Jak sprawdzamy wynik |

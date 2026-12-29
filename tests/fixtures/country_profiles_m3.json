@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "test_only": true,
+  "countries": [
+    {
+      "id": "TEST-NO-ADM1",
+      "name": "Test country without ADM1",
+      "classification": "state",
+      "regions": [],
+      "adm1": {"status": "not_applicable", "count": 0, "reason": "The synthetic country has no first administrative level."}
+    },
+    {
+      "id": "TEST-MICROSTATE",
+      "name": "Synthetic microstate",
+      "classification": "state",
+      "regions": ["TEST-MICROSTATE-ADM0"],
+      "adm1": {"status": "no_data", "count": null, "reason": "No synthetic ADM1 dataset was supplied."}
+    },
+    {
+      "id": "TEST-ARCHIPELAGO",
+      "name": "Synthetic archipelago",
+      "classification": "state",
+      "regions": ["TEST-ARCHIPELAGO-ADM0"],
+      "adm1": {"status": "no_data", "count": null, "reason": "No synthetic ADM1 dataset was supplied."}
+    }
+  ],
+  "political_profiles": [
+    {
+      "profile_id": "test-nonpartisan-with-elections",
+      "country_id": "TEST-NO-ADM1",
+      "version": "1.0-test",
+      "source_id": "synthetic-test-fixture",
+      "source_date": "2026-12-29",
+      "test_only": true,
+      "source_note": "Synthetic test data defined in this fixture; not a country claim.",
+      "status": "complete",
+      "party_system": "nonpartisan",
+      "party_selection_enabled": false,
+      "custom_party_allowed": false,
+      "general_elections": true,
+      "available_parties": [],
+      "governance_reference": "synthetic fixture only"
+    },
+    {
+      "profile_id": "test-single-party-no-general-election",
+      "country_id": "TEST-MICROSTATE",
+      "version": "1.0-test",
+      "source_id": "synthetic-test-fixture",
+      "source_date": "2026-12-29",
+      "test_only": true,
+      "source_note": "Synthetic test data defined in this fixture; not a country claim.",
+      "status": "complete",
+      "party_system": "single_party",
+      "party_selection_enabled": true,
+      "custom_party_allowed": false,
+      "general_elections": false,
+      "available_parties": [{"id": "test-party-sole", "name": "Synthetic sole party"}],
+      "governance_reference": "synthetic fixture only"
+    },
+    {
+      "profile_id": "test-unknown-does-not-become-nonpartisan",
+      "country_id": "TEST-ARCHIPELAGO",
+      "version": "1.0-test",
+      "source_id": "synthetic-test-fixture",
+      "source_date": "2026-12-29",
+      "test_only": true,
+      "source_note": "Synthetic test data defined in this fixture; not a country claim.",
+      "status": "incomplete",
+      "party_system": "unknown",
+      "party_selection_enabled": false,
+      "custom_party_allowed": null,
+      "general_elections": null,
+      "available_parties": [],
+      "incomplete_reason": "The political system is deliberately unrecognized in this test fixture."
+    }
+  ]
+}
