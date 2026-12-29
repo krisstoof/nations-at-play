@@ -129,6 +129,10 @@ func _test_main_game_scene(directory: String) -> void:
 	_check(engine.get_active_region_ids().size() == 16,
 		"Polish simulation remains limited to 16 voivodeships")
 	_check(renderer.get_region_ids().size() == 66, "Europe is rendered in the main map renderer")
+	var loaded_data: MapData = main.get("_map_data")
+	var adm1_definition = loaded_data.get_catalog().get_region("PL-ADM1-02")
+	_check(adm1_definition != null and adm1_definition.administrative_unit_type == "voivodeship",
+		"metadata registry supplies the stable type for ADM1 rows without a source unit type")
 	_check(renderer.has_context_land() and renderer.get_context_triangle_count() > 0,
 		"offline Natural Earth context renders outside the active Europe layer")
 	_check(camera.camera_state.map_bounds == renderer.get_map_bounds()

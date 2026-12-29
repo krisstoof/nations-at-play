@@ -216,11 +216,14 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 		codes[row.source_code] = true
 		if _identity_registry != null:
 			var identity_region := _identity_registry.get_region(row.id)
+			var expected_unit_type := str(identity_region.get("administrative_unit_type", ""))
+			if unit_type.is_empty() and admin_level_int == 1:
+				unit_type = expected_unit_type
 			if identity_region.is_empty() or identity_region.get("country_id") != row.country_id \
 					or identity_region.get("admin_level") != admin_level_int \
 					or identity_region.get("source_code") != row.source_code \
 					or identity_region.get("parent_id") != row.parent_id \
-					or identity_region.get("administrative_unit_type") != unit_type:
+					or expected_unit_type != unit_type:
 				_error = "Region identity or source mapping differs from the metadata registry: " + row.id
 				return false
 		var ref: Variant = row.get("geometry_reference")
