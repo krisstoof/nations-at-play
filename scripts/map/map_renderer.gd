@@ -10,6 +10,7 @@ const Adm2BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
 const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const MapLodState = preload("res://scripts/map/map_lod_state.gd")
+const TerrainRelief = preload("res://scripts/map/terrain_relief.gd")
 
 # Stable IDs choose swatches independently of the source feature order.
 const PALETTE := [
@@ -35,6 +36,12 @@ var _context_land_layer: ContextLandLayer
 var _country_fill_colors := {}
 var _region_country_ids := {}
 var _lod_state := MapLodState.new()
+var terrain_relief: TerrainRelief
+
+
+func _set_relief_material(value: ShaderMaterial) -> void:
+	for view: RegionView in _views.values():
+		view.material = value
 
 
 func get_map_bounds() -> Rect2:
@@ -370,6 +377,10 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	if _selection_overlay != null:
 		_selection_overlay.free()
 	_layer = pending
+	terrain_relief = TerrainRelief.new()
+	terrain_relief.configure(data.get_metadata())
+	terrain_relief.material_changed.connect(_set_relief_material)
+	_layer.add_child(terrain_relief)
 	_views = views
 	_region_country_ids = region_country_ids
 	_country_fill_colors = country_colors

@@ -387,6 +387,9 @@ func _run() -> void:
 		"different reports for one region use distinct values and share the outline")
 	selector.get_mode_button(Mode.ADMINISTRATIVE).pressed.emit()
 	_check(changes._effects.size() == 2, "changing modes during an effect preserves it")
+	# A clock reading of 2.002 s makes (start + lifetime) - start round below 6 s.
+	changes._effects[report_id].started = 2.001
+	changes._effects[second_report.report_id].started = 2.002
 	var expiry: float = changes._effects[second_report.report_id].started + changes.LIFETIME_SECONDS
 	changes._update_effects(expiry)
 	_check(changes._effects.is_empty() and changes._outlines.is_empty()

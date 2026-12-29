@@ -26,6 +26,10 @@ python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 -
 
 For offline use, the repository includes an 18 MB coastal subset selected from the pinned official BDOT10k GeoParquet release. Its original WKB geometries and EPSG:2180 coordinates are preserved; the manifest records its SHA-256, feature count and buffered extraction extent. The builder uses the full verified source when it is already present locally and otherwise uses this subset. To regenerate the subset from the full verified source, run `python tools/gis/import_bdot10k_water.py --download` followed by `python tools/gis/export_bdot10k_coastal_subset.py`. The composite builder verifies the input against either manifest hash. It subtracts official BDOT10k water-surface polygons in the coastal window from 18.0°E to 20.2°E and 54.0°N to 55.0°N, within Pomorskie and Warmińsko-Mazurskie (PRG ADM1 `22` and `28`). It retains water features of at least 1 ha, simplifies their boundaries by 1 m while preserving topology, keeps original PRG area and geometry and all region IDs, and excludes those water polygons from context land underneath. The source and reuse terms are recorded in `data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json`. The TERC 2025 ZIP is stored at `data/sources/terc-2025.zip`; the importer checks its SHA-256, internal filename and CRC before generating ADM2. The composite builder carries the county catalog and line LODs into EPSG:3035. It writes `data/generated/europe-game-5.1.1-prg-2025/` and leaves save compatibility keys unchanged. Context data adds no region IDs or simulation state.
 
+## Cieniowanie Europy
+
+Pakiet gry zawiera przegląd Natural Earth i lokalne rastry Copernicus GLO-30. [Instrukcja odtworzenia reliefu](../../docs/data/TERRAIN_RELIEF.md) opisuje osobny import offline i eksport próbnych kafli 500 i 1000 m.
+
 ## Przygotowanie
 
 Windows PowerShell

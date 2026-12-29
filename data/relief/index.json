@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "layer": "terrain_relief",
+  "projected_crs": "EPSG:3035",
+  "levels": [
+    {
+      "spacing_m": 4000,
+      "bounds_epsg3035_m": [
+        1700000,
+        1200000,
+        7600000,
+        6000000
+      ],
+      "file": "relief-4000.png.bin",
+      "width": 1475,
+      "height": 1200,
+      "png_bytes": 985670,
+      "sha256": "93c77df8bbd5a68895ab1889877f6566ce4a0381ffde16ed3726aba8f4908d48",
+      "tile_comparison": {
+        "size_px": 256,
+        "gutter_px": 1,
+        "count": 30,
+        "total_png_bytes": 966127,
+        "max_png_bytes": 64650
+      }
+    },
+    {
+      "spacing_m": 1000,
+      "bounds_epsg3035_m": [
+        3760000,
+        2160000,
+        5760000,
+        3720000
+      ],
+      "file": "relief-1000.png.bin",
+      "width": 2000,
+      "height": 1560,
+      "png_bytes": 1614511,
+      "sha256": "cff122a53a55769f7cac282245f2da918d4e400429c5bf85311d5a0e48b05b0d",
+      "tile_comparison": {
+        "size_px": 256,
+        "gutter_px": 1,
+        "count": 43,
+        "total_png_bytes": 1597982,
+        "max_png_bytes": 72297
+      }
+    },
+    {
+      "spacing_m": 500,
+      "bounds_epsg3035_m": [
+        3760000,
+        2160000,
+        5760000,
+        3720000
+      ],
+      "file": "relief-500.png.bin",
+      "width": 4000,
+      "height": 3120,
+      "png_bytes": 6803947,
+      "sha256": "48afb0545ea8dde10b97d113fb0cf7b3e8ae45e3f67d5d0047dad3e1ee76de80",
+      "tile_comparison": {
+        "size_px": 256,
+        "gutter_px": 1,
+        "count": 155,
+        "total_png_bytes": 6664107,
+        "max_png_bytes": 78591
+      }
+    }
+  ]
+}

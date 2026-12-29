@@ -737,6 +737,8 @@ func _render_settings_page(notice: String = "") -> void:
 	var map_section := _add_settings_section(map_content, "MAPA", "Ustawienia zmieniają wyłącznie warstwy prezentacji mapy.")
 	_add_boolean_settings_row(map_section, "Etykiety geograficzne", bool(map_settings.labels),
 		func(enabled: bool): _set_map_preference("labels", enabled), "MapLabelsToggle")
+	_add_boolean_settings_row(map_section, "Cieniowanie terenu", bool(map_settings.terrain_relief),
+		func(enabled: bool): _set_map_preference("terrain_relief", enabled), "TerrainReliefToggle")
 	_add_boolean_settings_row(map_section, "Wskaźniki zmian i efekty mapy", bool(map_settings.effects),
 		func(enabled: bool): _set_map_preference("effects", enabled), "MapEffectsToggle")
 	_add_boolean_settings_row(map_section, "Animuj efekty", bool(map_settings.animate_effects),

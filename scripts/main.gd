@@ -213,9 +213,11 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	if renderer.build(data, meshes, context_data) != OK:
 		return ERR_INVALID_DATA
+	renderer.terrain_relief.set_enabled(bool(_user_preferences.get("map", {}).get("terrain_relief", true)))
 	if not camera.configure(renderer, renderer.get_map_bounds(), renderer.get_camera_bounds()):
 		return ERR_INVALID_DATA
 	camera.view_changed.connect(_on_camera_view_changed)
+	camera.transform_changed.connect(_update_terrain_relief_view)
 	camera.set_fit_rect(get_camera_fit_rect())
 	if data.get_metadata().get("composite_dataset_id", "") == "prg-pl-2025+natural-earth-europe-5.1.1":
 		var poland_bounds := Rect2()
@@ -447,6 +449,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	var metadata := data.get_metadata()
 	_map_projected_crs = str(metadata.get("projected_crs", ""))
 	_meters_per_map_unit = float(metadata.get("meters_per_map_unit", 0.0))
+	_update_terrain_relief_view(camera.get_effective_scale())
 	_on_camera_view_changed(camera.get_effective_scale())
 	_apply_panel_layout(false)
 	simulation_runner = SimulationRunner.new()
@@ -570,6 +573,14 @@ func _flush_population_mode_refresh() -> void:
 		map_mode_selector.set_legend(map_mode_controller.get_legend())
 
 
+func _update_terrain_relief_view(effective_scale: float) -> void:
+	var pixels_per_unit := effective_scale * get_viewport().get_stretch_transform().get_scale().x
+	if pixels_per_unit <= 0.0:
+		return
+	renderer.terrain_relief.set_view(renderer.get_global_transform(),
+		_meters_per_map_unit / pixels_per_unit, camera.get_visible_map_rect())
+
+
 func _on_camera_view_changed(effective_scale: float) -> void:
 	if renderer != null and camera != null and camera.camera_state != null:
 		var zoom := camera.camera_state.zoom
@@ -651,6 +662,7 @@ func _on_map_mode_requested(mode: int) -> void:
 
 
 func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
+	renderer.terrain_relief.set_administrative(current_mode == MapModeControllerScript.Mode.ADMINISTRATIVE)
 	_schedule_layout_reveal()
 	map_mode_selector.set_active_mode(current_mode)
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
@@ -1600,6 +1612,7 @@ func apply_user_preferences(settings: Dictionary) -> void:
 	_user_ui_scale = float(graphics.get("ui_scale", 1.0))
 	if not _data_initialized:
 		return
+	renderer.terrain_relief.set_enabled(bool(map_settings.get("terrain_relief", true)))
 	if map_label_layer != null:
 		map_label_layer.visible = bool(map_settings.get("labels", true))
 	if map_change_overlay != null:
