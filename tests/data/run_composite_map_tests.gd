@@ -8,6 +8,7 @@ const HitTester = preload("res://scripts/map/region_hit_tester.gd")
 const Selection = preload("res://scripts/map/region_selection.gd")
 const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+const SaveRepository = preload("res://scripts/save/save_game_repository.gd")
 
 var failures := 0
 var assertions := 0
@@ -67,9 +68,8 @@ func _run() -> void:
 		"foreign selection reports its ADM0 level and geometry source")
 	_check(info.population_text == RegionInfoViewModel.NO_DATA,
 		"foreign selection does not fabricate population")
-	var county_file := directory.path_join("adm2_borders_lod1.json")
-	if FileAccess.file_exists(county_file):
-		_check(data.has_adm2(), "reprojected Polish county LOD products load: %s" % data.get_adm2_warning())
+	_check(data.get_catalog().get_region_ids_at_level("PL", 2).is_empty(),
+		"composite map registers no ADM2 regions")
 	await _test_main_game_scene(directory)
 	_finish()
 
@@ -148,7 +148,7 @@ func _test_main_game_scene(directory: String) -> void:
 	var poland_screen := camera.map_to_screen(poland_bounds.get_center())
 	_check(poland_screen.distance_to(camera.camera_state.fit_rect.get_center()) < 2.0,
 		"Polish campaign opens with the camera centered on Poland")
-	_check(is_equal_approx(camera.camera_state.zoom, 3.0), "Polish start zoom reveals neighboring countries before county detail")
+	_check(is_equal_approx(camera.camera_state.zoom, 3.0), "Polish start zoom reveals neighboring countries at startup")
 	var labels = main.get("map_label_layer")
 	_check(labels != null and labels.is_city_marker_visible("DE:capital")
 		and labels.is_city_marker_visible("PL-PRNG-144333"),
@@ -189,7 +189,52 @@ func _test_main_game_scene(directory: String) -> void:
 	camera.click_requested.emit(camera.map_to_screen(voivodeship_anchor))
 	_check(selection.get_selected_region_id() == "PL-ADM1-02",
 		"Polish voivodeship remains selectable after opening the context and country panel")
+	for zoom in [2.8, 3.2, 8.0, 24.0, 2.8, 5.0]:
+		camera.restore_view(camera.camera_state.position, zoom)
+		_check(selection.get_selected_region_id() == "PL-ADM1-02"
+			and renderer.find_child("ADM2BorderLOD", true, false) == null,
+			"zoom %sx keeps selection and exposes no county layer" % zoom)
+	main.map_mode_controller.set_mode(1)
+	_check(selection.get_selected_region_id() == "PL-ADM1-02", "map mode preserves the selected region")
+	_test_legacy_save(main, poland_bounds)
 	main.queue_free()
+
+
+func _test_legacy_save(main: Control, poland_bounds: Rect2) -> void:
+	var engine = main.simulation_engine
+	var clock = main.simulation_runner.clock
+	var service = main._save_service
+	var test_directory := "res://.godot/strategic-map-save-%d" % Time.get_ticks_usec()
+	service.repository = SaveRepository.new(test_directory)
+	var region_id := "PL-ADM1-02"
+	var legacy_view := {"camera_x": 400.0, "camera_y": 300.0, "zoom": 2.0,
+		"map_mode": 0, "selected_region_id": region_id, "legend_expanded": false}
+	var date: String = engine.get_current_date()
+	var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
+		"region_id": region_id, "scale": "SMALL"})
+	_check(started.success, "a Polish voivodeship can start an investment")
+	var budget = engine.get_investment_budget("PL")
+	var saved: Dictionary = service.save("slot_01", engine, clock, "Poland before Europe",
+		main._save_compatibility, legacy_view)
+	_check(saved.success, "writes the legacy Poland view without a map CRS")
+	if saved.success:
+		engine.step()
+		var restored: Dictionary = service.restore("slot_01", engine, clock, main._save_compatibility)
+		_check(restored.success, "reads the older view through the save and restore service")
+		if restored.success:
+			main._restore_view_state(restored.view)
+			_check(main.selection_controller.get_selected_region_id() == region_id
+				and main.camera.map_to_screen(poland_bounds.get_center()).distance_to(
+					main.camera.camera_state.fit_rect.get_center()) < 2.0,
+				"reading the legacy save recenters the camera and restores the ADM1 ID")
+			_check(engine.get_active_region_ids().size() == 16 and engine.get_current_date() == date
+				and engine.get_investment_budget("PL") == budget and not engine.get_active_investment(region_id).is_empty(),
+				"reading the legacy save preserves all regions, the date, budget and active investment")
+			var unknown_view: Dictionary = restored.view.duplicate(true)
+			unknown_view.selected_region_id = "PL-ADM2-0201"
+			main._restore_view_state(unknown_view)
+			_check(main.selection_controller.get_selected_region_id().is_empty(),
+				"an unknown legacy selection clears without selecting a different region")
 
 
 func _check(condition: bool, message: String) -> void:

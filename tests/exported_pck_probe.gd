@@ -44,7 +44,6 @@ func _verify() -> void:
 		_fail("composite dataset is missing from PCK")
 		return
 	for product in ["map_context_meshes.json", "source/natural-earth-context/manifest.json",
-			"adm2_region_catalog.json", "adm2_borders_lod1.json", "adm2_borders_lod2.json",
 			"composite_map_metadata.json", "source/bdot10k/manifest.json"]:
 		if not FileAccess.file_exists(directory.path_join(product)):
 			_fail("required map product is missing from PCK: " + product)
@@ -91,9 +90,13 @@ func _verify() -> void:
 	if data.get_polish_outlines().is_empty():
 		_fail("Polish political and hydrography outlines are unavailable in PCK")
 		return
-	if not data.has_adm2() or data.get_adm2_lod_vertices(1).size() < 2 \
-			or data.get_adm2_lod_vertices(2).size() < 2:
-		_fail("ADM2 catalog or border LOD products are unavailable in PCK: " + data.get_adm2_warning())
+	for product in ["adm2_region_catalog.json", "adm2_borders_lod1.json", "adm2_borders_lod2.json"]:
+		if FileAccess.file_exists(directory.path_join(product)):
+			_fail("Offline county product is unexpectedly included in PCK: " + product)
+			return
+	if data.get_catalog().get_region_ids_at_level("PL", 1).size() != 16 \
+			or not data.get_catalog().get_region_ids_at_level("PL", 2).is_empty():
+		_fail("expected complete Polish ADM1 coverage with no ADM2 map entries")
 		return
 	var context_data := MapContextData.new()
 	if context_data.load_from_directory(directory, data) != OK or context_data.get_components().is_empty():
@@ -128,7 +131,7 @@ func _verify() -> void:
 	if selection.get_selected_region_id() != "ADM0-DE":
 		_fail("Germany could not be selected")
 		return
-	print("PCK VERIFY: PASS EPSG:3035 | context visible | ADM2 LOD1+2 available | BDOT10k source and license verified | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible")
+	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | BDOT10k source and license verified | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible")
 	main.queue_free()
 	quit(0)
 

@@ -10,11 +10,11 @@ Check dependencies only when they affect the implementation. Consult README, roa
 
 ## Product rules
 - The real Earth is the starting scenario: actual geography, administrative boundaries and dated population data. Do not invent real statistics or portray mock data as factual.
-- Map interaction: pan, cursor-centered zoom, administrative hierarchy (country → ADM1 → ADM2 where available), select one or several regions, thematic layers. Freehand selection is a possible later feature, not an MVP requirement unless requested.
+- Map interaction: pan, cursor-centered zoom, administrative hierarchy (country → ADM1 where available), select one or several regions, thematic layers. Freehand selection is a possible later feature, not an MVP requirement unless requested.
 - People, workers and armed forces are aggregate counts/cohorts, not individually simulated scene nodes. Players assign regional objectives. Institutions execute them over game time. No unit-by-unit RTS.
 - Keep immutable source geography, administrative hierarchy, political ownership/control and mutable simulation state distinct. Never overwrite source boundaries to simulate a change in control.
 - Preserve the visual direction: map-first, clean cartography, dark navy panels, restrained gold accents, left map modes, right territory details, top date/budget/time bar. Concepts are inspiration, not authoritative geographic data.
-- MVP: Poland's 16 voivodeships, pan/zoom, selection, dated population, map mode, clock, regional project types with observable effects, save/load. Expand to counties and world according to the roadmap. Do not implement M3 before relevant foundations exist.
+- MVP: Poland's 16 voivodeships, pan/zoom, selection, dated population, map mode, clock, regional project types with observable effects, save/load. Expand verified ADM1 coverage according to the roadmap. Do not implement M3 before relevant foundations exist.
 
 ## Engineering
 - Use the existing Godot 4 project and its configured renderer. Prefer typed GDScript initially. Do not switch engine, language or renderer without a documented reason and owner approval. Do not assume the .NET edition is installed.

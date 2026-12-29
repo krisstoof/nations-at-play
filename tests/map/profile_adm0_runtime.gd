@@ -464,8 +464,8 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 	var from_view := str(test_case.from_view)
 	var target_view := str(test_case.view)
 	var target_zoom := float(test_case.zoom)
-	var renderer_lod_before := int(_renderer.call("get_active_adm2_lod")) \
-		if _renderer.has_method("get_active_adm2_lod") else -1
+	var renderer_lod_before := int(_renderer.call("get_hydrography_lod")) \
+		if _renderer.has_method("get_hydrography_lod") else -1
 	var country_view_before := bool(_renderer.call("is_country_view")) \
 		if _renderer.has_method("is_country_view") else false
 	var lod_started_usec := Time.get_ticks_usec()
@@ -510,8 +510,8 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 		"camera_base_scale": camera_state.base_scale,
 		"camera_restore_succeeded": camera_restored,
 		"lod_level_before": renderer_lod_before,
-		"lod_level_after": int(_renderer.call("get_active_adm2_lod")) \
-			if _renderer.has_method("get_active_adm2_lod") else -1,
+		"lod_level_after": int(_renderer.call("get_hydrography_lod")) \
+			if _renderer.has_method("get_hydrography_lod") else -1,
 		"country_view_before": country_view_before,
 		"country_view_after": bool(_renderer.call("is_country_view")) \
 			if _renderer.has_method("is_country_view") else false,
@@ -883,28 +883,21 @@ func _set_geometry_mode(mode: String, zoom: float) -> void:
 		return
 	var country_borders: Variant = _renderer.get("_country_border_layer")
 	var admin_borders: Variant = _renderer.get("_administrative_borders")
-	var adm2: Variant = _renderer.get("_adm2_border_layer")
 	if mode == "simplified":
 		if country_borders != null:
 			country_borders.visible = true
 		if admin_borders != null:
 			admin_borders.visible = false
-		if adm2 != null:
-			adm2.visible = false
 	elif mode == "full":
 		if country_borders != null:
 			country_borders.visible = false
 		if admin_borders != null:
 			admin_borders.visible = true
-		if adm2 != null:
-			adm2.visible = false
 	elif mode == "borders-off":
 		if country_borders != null:
 			country_borders.visible = false
 		if admin_borders != null:
 			admin_borders.visible = false
-		if adm2 != null:
-			adm2.visible = false
 
 
 func _build_summary(scenario: String, duration_ms: int,
@@ -1020,7 +1013,7 @@ func _build_summary(scenario: String, duration_ms: int,
 		"adm2_borders_visible": geometry.adm2_borders_visible,
 		"country_border_segments": _renderer.get_country_border_segment_count() \
 			if _renderer.has_method("get_country_border_segment_count") else 0,
-		"hydrography_border_segments": _renderer.get_hydrography_segment_count(_renderer.get_active_adm2_lod()),
+		"hydrography_border_segments": _renderer.get_hydrography_segment_count(_renderer.get_hydrography_lod()),
 		"label_solves": label_solve_delta,
 		"label_ui_updates": label_update_delta,
 		"label_ui_updates_per_second": float(label_update_delta) * 1000.0 / float(duration_ms),
@@ -1057,12 +1050,11 @@ func _build_summary(scenario: String, duration_ms: int,
 func _geometry_counts() -> Dictionary:
 	var country_borders: Variant = _renderer.get("_country_border_layer")
 	var administrative_borders: Variant = _renderer.get("_administrative_borders")
-	var adm2_borders: Variant = _renderer.get("_adm2_border_layer")
 	var counts := {"mesh_surfaces": 0, "vertices": 0, "triangles": 0,
 		"country_borders_visible": country_borders != null and country_borders.visible,
 		"administrative_borders_visible": administrative_borders != null \
 			and administrative_borders.visible,
-		"adm2_borders_visible": adm2_borders != null and adm2_borders.visible}
+		"adm2_borders_visible": false}
 	var stack: Array[Node] = [_renderer]
 	while not stack.is_empty():
 		var node: Node = stack.pop_back()

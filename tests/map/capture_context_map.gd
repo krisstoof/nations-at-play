@@ -3,6 +3,10 @@ extends SceneTree
 const MainScene = preload("res://scenes/main.tscn")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const DEFAULT_OUTPUT_DIRECTORY := "res://artifacts/pr-203-europe-context"
+const COASTAL_CENTERS := {
+	"hel": Vector2(4885528.888, 3540339.908),
+	"vistula-spit": Vector2(4924616.024, 3511237.223),
+}
 
 
 func _initialize() -> void:
@@ -64,6 +68,8 @@ func _run() -> void:
 			return
 		for _frame in 6:
 			await RenderingServer.frame_post_draw
+		await create_timer(0.25).timeout
+		await RenderingServer.frame_post_draw
 		var image := root.get_texture().get_image()
 		var file_path := "%s/max-zoom-%dx%d.png" % [output_directory, resolution.x, resolution.y]
 		if image.get_size() != resolution or image.save_png(file_path) != OK:
@@ -97,7 +103,7 @@ func _run() -> void:
 						quit(1)
 						return
 
-		if resolution == Vector2i(1920, 1080):
+		if settings.strategic == "on" or resolution == Vector2i(1920, 1080):
 			info_controller.close_panel()
 			camera.set_fit_rect(main.call("get_camera_fit_rect"))
 			state = camera.get_camera_state()
@@ -128,8 +134,17 @@ func _run() -> void:
 				main.queue_free()
 				quit(1)
 				return
+			if settings.strategic == "on":
+				camera.click_requested.emit(camera.map_to_screen(poland_view.get_interior_anchor()))
+				if selection.get_selected_region_id() != "PL-ADM1-14":
+					printerr("Could not select the same ADM1 region for the close-up")
+					main.queue_free()
+					quit(1)
+					return
 			for _frame in 6:
 				await RenderingServer.frame_post_draw
+			await create_timer(0.25).timeout
+			await RenderingServer.frame_post_draw
 			var poland_image := root.get_texture().get_image()
 			var poland_path := "%s/poland-closeup-%dx%d.png" % [output_directory,
 				resolution.x, resolution.y]
@@ -141,13 +156,45 @@ func _run() -> void:
 			print("POLAND_CAPTURE PASS resolution=%s zoom=%.2f selected=%s panel_open=%s path=%s" % [
 				resolution, poland_zoom, selection.get_selected_region_id(),
 				info_controller.is_open(), poland_path])
+		if settings.strategic == "on":
+			info_controller.close_panel()
+			await process_frame
+			camera.set_fit_rect(main.call("get_camera_fit_rect"))
+			if not await _capture_coast(main, resolution, output_directory):
+				main.queue_free()
+				quit(1)
+				return
 		main.queue_free()
 		await RenderingServer.frame_post_draw
 	quit(0)
 
 
+func _capture_coast(main: Node, resolution: Vector2i, output_directory: String) -> bool:
+	var metadata: Dictionary = main.get("_map_data").get_metadata()
+	var origin := Vector2(metadata.origin_easting_m, metadata.origin_northing_m)
+	var camera: Node = main.get("camera")
+	var state = camera.get_camera_state()
+	for view_id: String in COASTAL_CENTERS:
+		var center: Vector2 = (COASTAL_CENTERS[view_id] - origin) / Vector2(1000, -1000)
+		var position: Vector2 = state.fit_rect.get_center() - center * state.base_scale * state.max_zoom
+		if not camera.restore_view(position, state.max_zoom):
+			printerr("Camera rejected coastal view: ", view_id)
+			return false
+		for _frame in 6:
+			await RenderingServer.frame_post_draw
+		await create_timer(0.25).timeout
+		await RenderingServer.frame_post_draw
+		var image := root.get_texture().get_image()
+		var file_path := "%s/%s-%dx%d.png" % [output_directory, view_id, resolution.x, resolution.y]
+		if image.get_size() != resolution or image.save_png(file_path) != OK:
+			printerr("Could not save coastal screenshot: ", file_path)
+			return false
+		print("COASTAL_CAPTURE PASS resolution=", resolution, " zoom=", state.max_zoom, " path=", file_path)
+	return true
+
+
 func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
-	var result := {"data": DEFAULT_DATA_DIRECTORY, "output": DEFAULT_OUTPUT_DIRECTORY}
+	var result := {"data": DEFAULT_DATA_DIRECTORY, "output": DEFAULT_OUTPUT_DIRECTORY, "strategic": "off"}
 	for argument in arguments:
 		var key_value := argument.trim_prefix("--").split("=", false, 1)
 		if key_value.size() == 2 and result.has(key_value[0]):

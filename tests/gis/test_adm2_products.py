@@ -144,9 +144,9 @@ class Adm2ProductTests(unittest.TestCase):
         self.assertEqual(rows["1465"]["unit_type"], "city_with_county_rights")
         self.assertEqual(rows["1465"]["name"], "Warszawa")
 
-    @unittest.skipUnless(os.getenv("PRG_GENERATED"), "set PRG_GENERATED for real LOD report checks")
+    @unittest.skipUnless(os.getenv("PRG_ADM2_GENERATED"), "set PRG_ADM2_GENERATED for offline county LOD checks")
     def test_real_lod_metrics_respect_tolerance_and_reduce_vertices(self):
-        report_path = Path(os.environ["PRG_GENERATED"]) / "import_report.json"
+        report_path = Path(os.environ["PRG_ADM2_GENERATED"]) / "import_report.json"
         report = json.loads(report_path.read_text(encoding="utf-8"))
         self.assertEqual(report["adm2"]["county_count"], 380)
         for stats in report["adm2"]["lod"].values():

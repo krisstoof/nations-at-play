@@ -124,6 +124,9 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(sum(value.startswith("PL-ADM1-") for value in ids), 16)
         self.assertNotIn("ADM0-PL", ids)
         self.assertTrue((self.directory / "boundaries.geojson").is_file())
+        original = json.loads((self.directory / "source/prg/map_geometry.json").read_text(encoding="utf-8"))
+        self.assertEqual(original["projected_crs"], "EPSG:2180")
+        self.assertEqual(sum(sh.get_num_coordinates(polygonal(row)) for row in original["regions"]), 414595)
         for country_id in ("PL", "FR", "RU"):
             source = json.loads((self.directory / "source/natural-earth/geometry" / f"{country_id}.json")
                                 .read_text(encoding="utf-8"))
@@ -165,6 +168,20 @@ class CompositeEuropeMapTests(unittest.TestCase):
         germany = foreign["ADM0-DE"]
         point = germany.representative_point()
         self.assertEqual(next(key for key, geometry in foreign.items() if geometry.covers(point)), "ADM0-DE")
+
+    def test_strategic_package_has_one_matched_coverage(self):
+        regions = [polygonal(row) for row in self.geometry["regions"]]
+        self.assertTrue(sh.coverage_is_valid(regions))
+        metadata = json.loads((self.directory / "composite_map_metadata.json").read_text(encoding="utf-8"))
+        audit = metadata["strategic_geometry"]
+        selected = audit["selected"]
+        comparison = audit["comparison"]
+        self.assertLessEqual(audit["noding_difference_m2"], 0.1)
+        self.assertLessEqual(selected["symmetric_difference_m2"], 0.1)
+        self.assertLessEqual(selected["edge_error_m"], 125)
+        self.assertLess(selected["vertices_after"], comparison["vertices_after"])
+        self.assertLess(comparison["vertices_after"], comparison["vertices_before"])
+        self.assertEqual(list(self.directory.glob("adm2_*.json")), [])
 
     def test_baltic_coast_discrepancies_never_become_german_territory(self):
         by_id = {row["region_id"]: polygonal(row) for row in self.geometry["regions"]}

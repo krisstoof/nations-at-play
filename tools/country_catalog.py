@@ -4,11 +4,9 @@ from __future__ import annotations
 import argparse
 import csv
 from datetime import date
-import hashlib
 import json
 import sys
 from pathlib import Path
-from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = ROOT / "data/europe/country_catalog.json"
@@ -18,7 +16,6 @@ EUROPE_MANIFEST_PATH = ROOT / "data/manifests/natural-earth-europe-5.1.1.json"
 PRG_MANIFEST_PATH = ROOT / "data/manifests/prg-pl-2025.json"
 POPULATION_METADATA_PATH = ROOT / "data/population/pl-adm1-2024/metadata.json"
 ADM1_REGISTRY_PATH = ROOT / "docs/data/PL_ADM1_REGISTRY.csv"
-TERC_ARCHIVE_PATH = ROOT / "data/sources/terc-2025.zip"
 
 SOURCE_ALPHA3 = {
     "AD": "AND", "AL": "ALB", "AT": "AUT", "AX": "ALA", "BA": "BIH",
@@ -55,14 +52,6 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def source_ref(dataset_id: str, field: str, value: str) -> dict:
     return {"dataset_id": dataset_id, "field": field, "value": value}
 
@@ -86,47 +75,6 @@ def _read_adm1_registry() -> list[dict]:
         "administrative_unit_type": "voivodeship",
         "source_ids": [source_ref("prg-pl-2025", "JPT_KOD_JE", row["teryt_code"])],
     } for row in rows]
-
-
-def _read_adm2_registry(prg_manifest: dict) -> list[dict]:
-    if sha256(TERC_ARCHIVE_PATH) != prg_manifest["terc"]["archive_sha256"]:
-        raise ValueError("The cached TERC archive does not match the PRG manifest")
-    with ZipFile(TERC_ARCHIVE_PATH) as archive:
-        file_name = prg_manifest["terc"]["file"]
-        matches = [name for name in archive.namelist() if Path(name).name == file_name]
-        if len(matches) != 1 or archive.testzip() is not None:
-            raise ValueError("The dated TERC archive is missing, ambiguous or corrupt")
-        text = archive.read(matches[0]).decode("utf-8-sig")
-    rows = csv.DictReader(text.splitlines(), delimiter=";")
-    regions = []
-    seen_codes = set()
-    for row in rows:
-        if not row["WOJ"] or not row["POW"] or row["GMI"]:
-            continue
-        code = row["WOJ"] + row["POW"]
-        if code in seen_codes or row["STAN_NA"] != prg_manifest["reference_date"]:
-            raise ValueError(f"Duplicate county code or date mismatch in TERC row {code}")
-        seen_codes.add(code)
-        description = row["NAZWA_DOD"].casefold()
-        if description == "powiat":
-            unit_type = "land_county"
-        elif "na prawach powiatu" in description:
-            unit_type = "city_with_county_rights"
-        else:
-            raise ValueError(f"Unsupported TERC county classification {description!r}")
-        regions.append({
-            "id": f"PL-ADM2-{code}", "country_id": "PL",
-            "parent_id": f"PL-ADM1-{code[:2]}", "admin_level": 2,
-            "source_code": code, "name": row["NAZWA"].strip(),
-            "administrative_unit_type": unit_type,
-            "source_ids": [
-                source_ref("prg-pl-2025", "JPT_KOD_JE", code),
-                source_ref("terc-pl-2025", "WOJ+POW", code),
-            ],
-        })
-    if len(regions) != 380 or len(seen_codes) != 380:
-        raise ValueError(f"Expected 380 Polish ADM2 rows, found {len(regions)}")
-    return regions
 
 
 def build_catalog() -> dict:
@@ -210,7 +158,6 @@ def build_catalog() -> dict:
         })
 
     regions.extend(_read_adm1_registry())
-    regions.extend(_read_adm2_registry(prg))
     regions.sort(key=lambda row: row["id"])
 
     coverage = {}
@@ -221,8 +168,7 @@ def build_catalog() -> dict:
                 ne["dataset_id"], "import.iso_alpha3", SOURCE_ALPHA3[country_id])]),
             "adm1": layer("available", 16, [source_ref(prg["dataset_id"], "admin_level", "ADM1")]) if polish else
                     layer("no_data", None, reason="No accepted ADM1 source is included for this country in the M3 catalog."),
-            "adm2": layer("available", 380, [source_ref(prg["dataset_id"], "admin_level", "ADM2")]) if polish else
-                    layer("no_data", None, reason="No accepted ADM2 source is included for this country in the M3 catalog."),
+            "adm2": layer("not_applicable", 0, reason="Strategic map coverage ends at ADM1."),
             "simulation": layer("available", 16, [source_ref(population["dataset_id"], "admin_level", "ADM1")]) if polish else
                           layer("no_data", None, reason="No dated regional simulation input is included for this country in the M3 catalog."),
             "sandbox": layer("available", 1, reason="The existing scenario initializer can start the Polish 16-region simulation without a political profile.") if polish else

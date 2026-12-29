@@ -141,8 +141,8 @@ func _capture_view(package: Dictionary, resolution: Vector2i, view: Dictionary,
 		"projected_center_epsg3035_m": [projected_center.x, projected_center.y],
 		"actual_center_map_units": [state.screen_to_map(state.viewport_size * 0.5).x,
 			state.screen_to_map(state.viewport_size * 0.5).y],
-		"active_lod": int(renderer.call("get_active_adm2_lod")) if renderer.has_method("get_active_adm2_lod") else -1,
-		"hydrography_segments": renderer.get_hydrography_segment_count(renderer.get_active_adm2_lod()),
+		"active_lod": int(renderer.call("get_hydrography_lod")) if renderer.has_method("get_hydrography_lod") else -1,
+		"hydrography_segments": renderer.get_hydrography_segment_count(renderer.get_hydrography_lod()),
 		"capture": capture_relative.path_join(file_name),
 	}
 	_records.append(record)

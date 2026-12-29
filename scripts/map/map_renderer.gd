@@ -6,7 +6,6 @@ const MapContextData = preload("res://scripts/data/map_context_data_loader.gd")
 const RegionView = preload("res://scripts/map/region_map_view.gd")
 const ContextLandLayer = preload("res://scripts/map/context_land_layer.gd")
 const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
-const Adm2BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
 const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const MapLodState = preload("res://scripts/map/map_lod_state.gd")
@@ -27,7 +26,6 @@ var _bounds := Rect2()
 var _camera_bounds := Rect2()
 var _selection_overlay: SelectionOverlay
 var _selected_id := ""
-var _adm2_border_layer: Adm2BorderLayer
 var _country_border_layer: CountryBorderLayer
 var _administrative_borders: Node2D
 var _hydrography_layers: Array[Node2D] = []
@@ -87,10 +85,6 @@ func get_selection_overlay() -> SelectionOverlay:
 	return _selection_overlay
 
 
-func get_active_adm2_lod() -> int:
-	return _adm2_border_layer.get_active_lod() if _adm2_border_layer != null else 0
-
-
 func is_country_view() -> bool:
 	return _lod_state.country_view
 
@@ -103,12 +97,12 @@ func get_country_border_segment_count() -> int:
 	return _country_border_layer.get_segment_count() if _country_border_layer != null else 0
 
 
+func get_hydrography_lod() -> int:
+	return _lod_state.level
+
+
 func get_hydrography_segment_count(lod: int) -> int:
 	return _hydrography_segment_counts[lod] if lod >= 0 and lod < _hydrography_segment_counts.size() else 0
-
-
-func get_adm2_segment_count(lod: int) -> int:
-	return _adm2_border_layer.get_segment_count(lod) if _adm2_border_layer != null else 0
 
 
 func set_lod_zoom(zoom: float) -> bool:
@@ -122,8 +116,6 @@ func set_lod_zoom(zoom: float) -> bool:
 		if _administrative_borders != null:
 			_administrative_borders.visible = not _lod_state.country_view
 		_apply_selected_region_visibility()
-	if previous_level != level and _adm2_border_layer != null:
-		_adm2_border_layer.set_active_lod(level)
 	if previous_level != level:
 		for i in _hydrography_layers.size():
 			_hydrography_layers[i].visible = i == level
@@ -301,7 +293,6 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		pending.add_child(pending_context)
 	var views := {}
 	var region_country_ids := {}
-	var pending_adm2: Adm2BorderLayer
 	var pending_country_borders := CountryBorderLayer.new()
 	var vertices := PackedVector2Array()
 	var outlines := data.get_polish_outlines()
@@ -355,15 +346,6 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 			_append_ring(polygon.exterior, vertices)
 			for hole in polygon.holes:
 				_append_ring(hole, vertices)
-	if data.has_adm2():
-		pending_adm2 = Adm2BorderLayer.new()
-		pending_adm2.name = "ADM2BorderLOD"
-		if pending_adm2.build(data) != OK:
-			pending.free()
-			pending_adm2.free()
-			return ERR_CANT_CREATE
-		pending.add_child(pending_adm2)
-
 	# Opaque, single-pixel GL lines. Coincident edges cannot accumulate opacity.
 	var borders := BorderTiles.build(vertices, Color("263b46"))
 	if borders == null:
@@ -388,7 +370,6 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	_camera_bounds = _bounds.merge(context.get_camera_bounds()) if context != null else _bounds
 	add_child(_layer)
 	_context_land_layer = pending_context
-	_adm2_border_layer = pending_adm2
 	_country_border_layer = pending_country_borders
 	_administrative_borders = borders
 	_hydrography_layers = hydrography_layers

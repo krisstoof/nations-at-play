@@ -21,7 +21,7 @@ W [profilu rządów](COUNTRY_GOVERNANCE.md) jedna partia oznacza potwierdzenie j
 Katalog porównujemy z niezależnym, datowanym wykazem państw. Raport wymienia brakujące pozycje, terytoria zależne i spory oraz dokumentuje przyjętą klasyfikację. Nie wyznaczamy mianownika pokrycia wyłącznie na podstawie udanych importów.
 
 - Kraj, jednostka administracyjna i fragment geometrii mają odrębne identyfikatory. Zachowujemy lokalne nazwy, typy, rodziców i odwzorowanie na wersjonowane źródła. Właściciel, kontroler i spór należą do stanu kampanii.
-- W Polsce najniższym poziomem decyzji jest powiat. W innych państwach dopasowujemy poziom do kompetencji lokalnych jednostek. Rozróżniamy brak danego szczebla, brak danych i wartość zero. Nie tworzymy fikcyjnych powiatów ani nie kopiujemy polskich danych.
+- Najdokładniejszy wybieralny poziom to ADM1. W Polsce jest to 16 województw, a w innych krajach odpowiadają mu lokalne jednostki. Przy braku zweryfikowanych danych ADM1 pozostaje ADM0. Rozróżniamy brak szczebla, brak danych i potwierdzoną wartość zero.
 - Mikropaństwo da się wskazać z listy bez zmiany jego granic. Zaznaczenie regionu, kraj gracza i środek kamery mają osobne pola. Zapis przechowuje stan i stabilne ID, bez kopii siatek i pamięci podręcznej.
 
 ## Skala, geometria i wybrzeża
@@ -34,21 +34,22 @@ Poziom szczegółowości (LOD) dobieramy do lokalnej skali w metrach na piksel i
 | 1 · Kontynent | 2–5 km | Granice państw, główne wyspy i cieśniny |
 | 2 · Państwo | 250–500 m | Obrys kraju, regiony, główne wody |
 | 3 · Region | 50–100 m | Wspólne krawędzie, zatoki i podziały lokalne |
-| 4 · Powiat lub odpowiednik | 20–35 m | Trafność wyboru, enklawy, otwory i małe wyspy |
-| 5 · Wybrane detale | 5–15 m | Wąskie pasy lądu i przejścia wodne tam, gdzie pozwala źródło |
+| 4 · Wybrane detale wybrzeża | 5–15 m | Wąskie pasy lądu i przejścia wodne tam, gdzie pozwala źródło |
 
 W [próbie referencyjnej](../../artifacts/pr-28-map-performance/map-route-cold-cache-1920.jsonl) okno 1920×1080 daje obszar mapy 1600×836. Dla tej konfiguracji skala projekcji wynosi około 6006 / zoom m/px. Obecne 24× daje ok. 250 m/px. Cel do testów to ok. 63 m/px (96×), a 31 m/px (192×) pozostaje opcją. Przy zmianie projekcji lub rozmiaru okna przeliczamy skalę lokalnie. Sprawdzamy oba kierunki przejścia z histerezą, aby detal nie migotał wokół progu.
 
-W #151 porównujemy dane wejściowe, uproszczenie, triangulację, maskę wody, końcowy obraz i kliknięcia dla Półwyspu Helskiego i Mierzei Wiślanej. Granica prawna może obejmować wodę. Linię brzegu wyznacza osobna warstwa fizyczna. Chronimy połączenia lądu i wody, w tym kanał przez mierzeję. Nie poszerzamy ręcznie półwyspów. Weryfikujemy oddzielnie topologię danych oraz widoczność w skali pozwalającej rozróżnić obiekt.
+W #219 importer uzgadnia węzły na stykach państw i regionów, a następnie upraszcza każdą wspólną krawędź raz w EPSG:3035. Oba pierścienie używają tej samej linii w przeciwnych kierunkach. Widok ADM0 Polski używa sumy 16 powierzchni ADM1. Wypełnienie, zaznaczenie i trafienia korzystają z tych samych wielokątów. Zmieniane odcinki mierzymy co 25 m w obu kierunkach i do wyniku dodajemy do 12,5 m na odstęp między próbkami. Limit odchylenia to 125 m, czyli około pół piksela przy referencyjnym maksymalnym zbliżeniu 24×. Limit różnicy powierzchni pokrycia wynosi 0,1 m² i uwzględnia błąd numeryczny operacji na całym kontynencie.
+
+W #151 porównujemy dane wejściowe, uproszczenie, triangulację, maskę wody, końcowy obraz i kliknięcia dla Półwyspu Helskiego i Mierzei Wiślanej. Granica prawna może obejmować wodę. Linię brzegu wyznacza osobna warstwa fizyczna. Uproszczenie wspólnych krawędzi w #219 pozostawia zewnętrzne brzegi i otwartą wodę bez przesuwania linii lądu, chroniąc także kanał przez mierzeję. Weryfikujemy topologię danych oraz widoczność w skali pozwalającej rozróżnić obiekt.
 
 ## Jak ograniczamy koszt mapy offline
 
 1. **[Katalog i import #205](https://github.com/krisstoof/nations-at-play/issues/205).** Zachowujemy oryginały poza eksportem. Dla każdej warstwy rejestrujemy źródło, datę, wersję, CRS, zakres pokrycia, atrybucję i prawa do redystrybucji. Wymianę globalną opieramy na współrzędnych geograficznych z jawną kolejnością osi. Europejski EPSG:3035 pozostaje projekcją regionalną. Testujemy lokalne początki współrzędnych, bieguny i szwy przy 180°.
-2. **[Pakiet #206](https://github.com/krisstoof/nations-at-play/issues/206).** Lekki katalog państw i uproszczona mapa pozostają dostępne. Szczegóły dzielimy przestrzennie również wewnątrz dużych krajów. Manifest wskazuje warstwę, zasięg, LOD, wersję, przesunięcie w pliku, rozmiary i sumy kontrolne. Fragmenty można niezależnie odczytać i rozpakować. Wspólny odcinek granicy przechowujemy raz na poziom z odwołaniami sąsiadów. Sprawdzamy zgodność szwów po kwantyzacji.
+2. **Pakiet offline.** #219 używa dotychczasowych produktów JSON. Eksperyment z pakietem binarnym pozostaje zawieszony do wyników pomiaru #28 i pilotażu #208. [#206](https://github.com/krisstoof/nations-at-play/issues/206)
 3. **[Doczytywanie #207](https://github.com/krisstoof/nations-at-play/issues/207).** W tle wczytujemy widoczny obszar z marginesem. Do gotowości szczegółów pozostaje spójny widok ogólny. Odrzucamy spóźnione wyniki, ograniczamy pracę głównego wątku na klatkę i zwalniamy nieużywane zasoby według budżetu w bajtach. Uwzględniamy także bufory tymczasowe. Uszkodzenie fragmentu sygnalizujemy i zachowujemy dostępny poziom ogólny.
 4. **Symulacja.** Wszystkie państwa pozostają aktywne niezależnie od kamery. Dopuszczalne uproszczenie procesów lokalnych z GDD 9.12 wynika z reguł symulacji. Wczytanie lub usunięcie geometrii nie inicjuje zdarzeń ani ponownego rozliczenia handlu, demografii czy zobowiązań.
 
-W M3 relief, hydrografia, lasy, nazwy i obiekty orientacyjne zmieniają wyłącznie wygląd. Wyłączona warstwa nie przechwytuje kliknięć ani nie generuje zbędnych żądań. Miasta przedstawiamy jako punkty lub uproszczone obszary. Późniejsze sieci transportowe obejmują połączenia strategiczne.
+W M3 delikatny relief, główne rzeki oraz etykiety regionów i stolic uzupełniają trzy istniejące tryby mapy. Późniejsze sieci transportowe obejmują połączenia strategiczne.
 
 ## Budżet do zweryfikowania
 
@@ -58,15 +59,12 @@ Jednostki dziesiętne (1 GB = 1000 MB). Poniższe wartości dotyczą zainstalowa
 |---|---:|---|
 | Glob i państwa | 30–80 | Uproszczone obrysy |
 | Regiony ADM1 | 100–250 | Wspólne krawędzie |
-| ADM2 i odpowiedniki | 500–1500 | Fragmenty i lokalne LOD |
 | Linia brzegowa | 150–400 | Wysoki detal tylko miejscowo |
 | Hydrografia | 150–400 | Linie rzek i powierzchnie zbiorników |
 | Rzeźba terenu | 300–1000 | Kafle 500–1000 m z poziomami oddalenia |
-| Pokrycie terenu | 150–500 | Maski 250–500 m lub uproszczone wektory |
 | Miasta, stolice i nazwy | 30–100 | Indeks przestrzenny i priorytety |
 | Drogi i kolej | 150–500 | Sieć strategiczna |
-| Obiekty orientacyjne | 100–500 | Wspólne zasoby i instancje |
-| **Suma skrajnych wariantów** | **1660–5230** | Bez podwójnego liczenia zasobów wspólnych |
+| **Suma skrajnych wariantów** | **910–2730** | Bez podwójnego liczenia zasobów wspólnych |
 
 Cel to **3–5 GB**, z pułapem planistycznym **8 GB**. Mniejszy rozmiar przy pełnym pokryciu jest korzystny. Suma zakresów wyznacza scenariusze do prób, a nie prognozę statystyczną. Jeżeli pomiar przekroczy cel, identyfikujemy dominującą warstwę i porównujemy lżejszy wariant bez cichego usuwania krajów.
 

@@ -26,7 +26,6 @@ var population_reference_date_text := ""
 var population_source := ""
 var population_is_synthetic := false
 var population_status := ""
-var county_count := ""
 var population_share := ""
 var area_text := NO_DATA
 var area_label := "Powierzchnia geometryczna (PRG)"
@@ -284,10 +283,6 @@ func _signed_delta(value: int) -> String:
 
 
 func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summary: Dictionary) -> void:
-	if not is_country_selection:
-		var children := catalog.get_children(region_id)
-		if not children.is_empty():
-			county_count = format_population(children.size())
 	var area_km2 := area_m2 / 1_000_000.0
 	if area_km2 > 0.0 and is_finite(area_km2):
 		area_text = "%s km²" % format_decimal(area_km2, 1)

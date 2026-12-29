@@ -13,6 +13,7 @@ var _coverage := {}
 var _profiles := {}
 var _country_source_index := {}
 var _region_source_index := {}
+var _adm1_by_country := {}
 var _error := ""
 
 
@@ -145,11 +146,16 @@ func load_from_path(path: String = DEFAULT_PATH) -> Error:
 				return ERR_INVALID_DATA
 
 	var region_counts := {}
+	var pending_adm1_by_country := {}
 	for country_id in pending_countries:
 		region_counts[country_id] = {"adm0": 0, "adm1": 0, "adm2": 0}
 	for region_id in pending_regions:
 		var region: Dictionary = pending_regions[region_id]
 		var level := int(region.admin_level)
+		if level == 1:
+			if not pending_adm1_by_country.has(region.country_id):
+				pending_adm1_by_country[region.country_id] = []
+			pending_adm1_by_country[region.country_id].append(region_id)
 		if level in [0, 1, 2]:
 			var key := "adm%d" % level
 			var country_counts: Dictionary = region_counts[region.country_id]
@@ -179,6 +185,7 @@ func load_from_path(path: String = DEFAULT_PATH) -> Error:
 	_profiles = pending_profiles
 	_country_source_index = country_source_index
 	_region_source_index = region_source_index
+	_adm1_by_country = pending_adm1_by_country
 	return OK
 
 
@@ -195,6 +202,13 @@ func get_country_ids() -> Array[String]:
 
 func get_country(country_id: String) -> Dictionary:
 	return _countries.get(country_id, {}).duplicate(true)
+
+
+func get_adm1_region_ids(country_id: String) -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(_adm1_by_country.get(country_id, []))
+	ids.sort()
+	return ids
 
 
 func get_region(region_id: String) -> Dictionary:

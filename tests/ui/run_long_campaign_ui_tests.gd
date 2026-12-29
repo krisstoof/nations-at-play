@@ -2,6 +2,7 @@ extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
 const Modes = preload("res://scripts/map/modes/map_mode_controller.gd")
+const BudgetFixture = preload("res://tests/fixtures/benchmark_budget_fixture.gd")
 
 const STRESS_BUDGET := 45_000_000_000
 const REGION_COUNT := 16
@@ -56,7 +57,8 @@ func _run() -> void:
 		"normal-budget verification restores the pristine real-data campaign")
 	_main._sync_investment_reports()
 	_main.simulation_runner.synchronize_after_load()
-	_set_stress_budget(engine, STRESS_BUDGET)
+	_check(BudgetFixture.ensure_initial_budget(engine, STRESS_BUDGET),
+		"stress opening balance reconciles the monthly and annual ledgers")
 	engine.investment_budget_changed.emit("PL", STRESS_BUDGET)
 	engine.economy_changed.emit("PL")
 	await process_frame
@@ -305,13 +307,6 @@ func _orphan_count() -> int:
 func _gpu_memory_text() -> String:
 	var bytes: int = int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
 	return str(bytes) if bytes > 0 else "unavailable"
-
-
-func _set_stress_budget(engine, value: int) -> void:
-	var delta: int = value - engine.get_investment_budget("PL")
-	engine._budget = value
-	engine._month_finances.opening_balance_pln += delta
-	engine._month_finances.closing_balance_pln += delta
 
 
 func _all_order_ids(engine) -> Array[String]:

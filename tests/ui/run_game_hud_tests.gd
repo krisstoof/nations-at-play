@@ -89,6 +89,8 @@ func _run() -> void:
 			return
 		fixture.remove_map_labels()
 		main.data_directory = fixture.directory
+	else:
+		main.data_directory = main.LEGACY_POLAND_DATA_DIRECTORY
 	viewport.add_child(main)
 	await _settle()
 	if not main._data_initialized:
@@ -319,10 +321,8 @@ func _run() -> void:
 						var fit: Rect2 = main.get_camera_fit_rect()
 						_check(fit.is_equal_approx(main.camera.camera_state.fit_rect), "camera uses current HUD geometry")
 						_check(is_equal_approx(main.camera.camera_state.zoom, zoom), "logical zoom")
-						var expected_lod := 0
-						if real and zoom >= 4.0:
-							expected_lod = 2 if zoom >= 8.0 else 1
-						_check(main.renderer.get_active_adm2_lod() == expected_lod, "LOD follows logical zoom")
+						_check(main.renderer.find_child("ADM2BorderLOD", true, false) == null,
+							"county borders are absent at every zoom")
 						if main.map_label_layer != null:
 							_check_label_exclusions(main)
 						if zoom == 1.0:
@@ -340,9 +340,8 @@ func _run() -> void:
 	_diag("legend-and-layout-checks", main)
 	selection.select(region_id)
 	await _settle()
-	var count: Label = _region_detail(territory, "CountyCount")
 	var population: Label = _region_detail(territory, "PopulationValue")
-	_check(count.visible == real, "county count shown only when ADM2 exists")
+	_check(territory.find_child("CountyCount", true, false) == null, "strategic region details omit county count")
 	_check((population.text != ViewModel.NO_DATA) == real, "optional population is not converted to zero")
 	if real:
 		var reader = main.simulation_engine.get_reader()

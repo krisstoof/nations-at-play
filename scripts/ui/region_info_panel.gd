@@ -18,7 +18,6 @@ const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 var _country_value: Label
 var _code_caption: Label
 var _code_value: Label
-var _county_count: Label
 var _area: Label
 var _density: Label
 var _population_value: Label
@@ -75,8 +74,6 @@ func set_view_model(view_model: ViewModel) -> void:
 		_country_value.text = ""
 		_code_caption.text = "Kod źródłowy"
 		_code_value.text = ""
-		_county_count.text = ""
-		_county_count.hide()
 		_area.text = ""
 		_density.text = ""
 		_population_value.text = "Brak danych"
@@ -105,8 +102,6 @@ func set_view_model(view_model: ViewModel) -> void:
 	_country_value.text = view_model.country_name
 	_code_caption.text = view_model.source_code_label
 	_code_value.text = view_model.source_code
-	_county_count.text = "Powiaty · %s" % view_model.county_count
-	_county_count.visible = not view_model.county_count.is_empty()
 	_area.text = "%s\n%s" % [view_model.area_label, view_model.area_text]
 	_density.text = "Gęstość obliczona\n%s" % view_model.density_text
 	_population_value.text = view_model.population_text
@@ -181,8 +176,6 @@ func _build_sections() -> void:
 	_country_value = _add_pair(region_body, "CountryRow", "Państwo")
 	_code_value = _add_pair(region_body, "CodeRow", "Kod źródłowy")
 	_code_caption = region_body.get_node("CodeRow/Caption")
-	_county_count = _new_info_label("CountyCount")
-	region_body.add_child(_county_count)
 	_area = _new_info_label("Area")
 	region_body.add_child(_area)
 	_density = _new_info_label("Density")

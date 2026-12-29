@@ -83,10 +83,10 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 
 1. Rola i związane z nią warunki przegranej są wybierane przed kampanią.
 2. W docelowej grze inwestycja może ruszyć na kredyt z późniejszymi konsekwencjami.
-3. Pierwsze rozszerzenie geograficzne po Polsce obejmuje Europę na poziomie państw.
+3. Mapa Europy pokazuje państwa przy oddaleniu, a dostępne regiony ADM1 po zbliżeniu.
 4. Docelowo cały świat jest dostępny offline. Glob przechodzi przy zbliżeniu w płaską mapę z zachowaniem środka widoku, zaznaczenia i aktywnej warstwy. Szczegóły widocznego obszaru gra doczytuje niezależnie od wybranego państwa.
-5. W Polsce najniższy poziom bezpośredniego zarządzania to powiat.
-6. Zachowujemy lokalne szczeble i nazwy administracyjne poszczególnych państw. Brak odpowiednika powiatu nie wyklucza rządzenia krajem. Odróżniamy brak szczebla, brak danych i wartość zero.
+5. Najniższą jednostką wyboru i bezpośredniego zarządzania jest ADM1. W Polsce kampania obejmuje 16 województw.
+6. Zachowujemy lokalne szczeble i nazwy administracyjne. Przy braku zweryfikowanego podziału ADM1 mapa pokazuje całe państwo. Dostępność kampanii ma osobne kryteria. Odróżniamy brak szczebla, brak danych i wartość zero.
 7. Miasto jest punktem orientacyjnym, węzłem przewozów, ośrodkiem pracy i usług, ma własny budżet i zabudowę mogącą przekraczać granice.
 8. Gracz zatwierdza trasę proponowaną między wybranymi miastami albo deleguje osiągnięcie celu podróży.
 9. Priorytetowe warstwy to gęstość zaludnienia, bezrobocie i produkcja regionalna.
@@ -99,18 +99,18 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 
 ### 3. Ludność i społeczeństwo
 
-1. Miastu bez praw powiatu gracz wyznacza cele. Samorząd zarządza pieniędzmi.
-2. Zaznaczenie fragmentów obejmuje całe powiaty po potwierdzeniu listy.
+1. Samorządy lokalne realizują cele przypisane przez decyzje dla regionu ADM1.
+2. Zaznaczenie fragmentów obejmuje całe regiony ADM1 po potwierdzeniu listy.
 3. Trzy grupy wieku obejmują wiek przedprodukcyjny, produkcyjny i poprodukcyjny.
 4. Zachowania grup zależą od dochodów, oszczędności, kwalifikacji, wykształcenia, zawodu, branży, rodziny, zdrowia, języka, kultury, poglądów i warunków mieszkaniowych.
 5. Regionalne wskaźniki urodzeń pozostają na poziomie początkowym.
 6. Długość życia zależy od opieki zdrowotnej, zanieczyszczeń, pracy, ubóstwa, mieszkań, wieku, kryzysów i klęsk.
 7. Mieszkańcy liczą się w miejscu zamieszkania, pracujący osobno w miejscu pracy.
 8. Kolej wpływa na poszukiwanie pracy, dojazdy, mieszkania, dostęp do szkół i szpitali, zabudowę i przeprowadzki.
-9. Głównym bodźcem migracji między powiatami jest dostępność pracy.
+9. Głównym bodźcem migracji między regionami ADM1 jest dostępność pracy.
 10. Migracje zagraniczne pokazujemy jako saldo kraju.
 11. Brak mieszkań przy wzroście zatrudnienia podnosi ceny i czynsze, wydłuża dojazdy i pozostawia wakaty.
-12. Pokazujemy średnią, medianę, odsetek gospodarstw bez środków na podstawowe potrzeby i mapę różnic między powiatami.
+12. Pokazujemy średnią, medianę, odsetek gospodarstw bez środków na podstawowe potrzeby i mapę różnic między regionami ADM1.
 13. Reakcje obejmują poparcie, protesty, strajki, zaufanie, migracje, pracę, wydatki, petycje i inicjatywy obywatelskie.
 14. Historia obejmuje bilans urodzeń, zgonów i przepływów, porównanie roczników, kierunki przeprowadzek oraz oś decyzji i wydarzeń.
 15. Pierwszy problem do rozwiązania to brak pracy w słabiej rozwijających się regionach.
@@ -193,7 +193,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 2. Partnerowi bez sojuszu można odmówić bez zerwania handlu, mediować, pomóc humanitarnie, przyjąć uchodźców, udzielić finansowania lub materiałów, wprowadzić sankcje albo negocjować sojusz.
 3. W polskim scenariuszu parlament zatwierdza udział w wojnie po stronie sojusznika. Dla innych profili wymagana zgoda wynika z reguł kraju.
 4. Atak na państwo gracza zatrzymuje czas do wyboru ogólnego celu.
-5. Po zatwierdzeniu powiatów gracz określa łączną liczbę osób, administracja rozdziela powołania.
+5. Po zatwierdzeniu regionów ADM1 gracz określa łączną liczbę osób, administracja rozdziela powołania.
 6. Prognoza mobilizacji obejmuje zatrudnienie branżowe, produkcję, usługi, koszt, czas, reakcje społeczne i umowy eksportowe.
 7. Gracz zachowuje cel polityczny i warunki zakończenia wojny. Dowódcy kierują działaniami.
 8. Region może mieć status spornego do rozstrzygnięcia.
@@ -232,7 +232,7 @@ Zakres prac i priorytety zawiera [plan #52](https://github.com/krisstoof/nations
 5. Legenda zajmuje zwijany panel boczny poza powierzchnią mapy.
 6. Wybór grupy przez Shift i kliknięcie, obrys myszą, nazwę albo filtr, np. próg bezrobocia.
 7. Panel województwa oddziela informacje od działań. Zakładka Rozwój pokazuje Inwestycje w prostokątnym, klikalnym kafelku z ikoną i nazwą. Układ pozostawia miejsce na kolejne działania. Przy aktywnym zleceniu kafelek pokazuje typ, termin i postęp, a wspólne modalne okno nad mapą prowadzi do szczegółów oraz anulowania. Nagłówek panelu podaje bieżący bonus zatrudnienia. Samo wybranie regionu nie otwiera formularza.
-8. Porównanie powiatów łączy tabelę sortowaną po zysku, koszcie i zatrudnieniu z kolorami i podpowiedziami na mapie.
+8. Porównanie regionów ADM1 łączy tabelę sortowaną po zysku, koszcie i zatrudnieniu z kolorami i podpowiedziami na mapie.
 9. Górny pasek pokazuje datę, dostępny budżet, sterowanie czasem, ludność, saldo budżetu oraz liczbę pilnych decyzji.
 10. Prognoza kopalni od razu pokazuje koszt, czas, roczny zysk, etaty, wpływ na budżet i dostępność surowca.
 11. Zwykły komunikat pojawia się na chwilę przy krawędzi mapy i pozostaje w dzienniku.
@@ -253,7 +253,7 @@ Przegląd statyczny [main po PR #49](https://github.com/krisstoof/nations-at-pla
 
 ## 05 · Architektura i reguły spójności
 
-**[Mapa świata i wybór państwa](architecture/WORLD_MAP.md).** W M3 na mapie Europy weryfikujemy wybrzeża (#151), relief, hydrografię, lasy, nazwy, obiekty orientacyjne i ustawienia (#191–#195). To warstwy wizualne. Granice prawne, linię brzegową i stan kontroli przechowujemy osobno. Katalog, pakiety offline i doczytywanie (#205–#208) sprawdzamy w pilotażu sześciu państw. Pełny zakres globalny odbieramy w M11.
+**[Mapa świata i wybór państwa](architecture/WORLD_MAP.md).** W M3 weryfikujemy uproszczone granice państw i regionów (#219–#222), wybrzeża (#151), nazwy regionów i stolice (#88), główne rzeki oraz delikatny relief (#191–#193). Integracja #195 używa trzech bieżących trybów mapy. Granice prawne, linię brzegową i stan kontroli przechowujemy osobno. Katalog, pakiety offline i doczytywanie (#205–#208) sprawdzamy w pilotażu sześciu państw. Pełny zakres globalny odbieramy w M11.
 
 **Kierunek techniczny.** Godot 4 i istniejący renderer. Typowany GDScript. Widok wysyła intencję przez polecenie, silnik sprawdza warunki, przygotowuje zmiany i zatwierdza je razem. Widok odczytuje kopię wyniku. Nie przechowujemy równoległego stanu budżetu w interfejsie.
 
@@ -315,7 +315,7 @@ Proponowane scenariusze do wdrożenia. Liczby są danymi testowymi. Oznaczenie T
 | T13 · Start w Polsce | Wybierz gotową partię, potem stwórz własną i porównaj elektoraty. Zmień kraj przed zatwierdzeniem. | Brak obcych profili i celów. Po zatwierdzeniu dwóch obietnic ich mierniki są niezależne. |
 | T14 · Wybory | Porównaj poprawę sytuacji mimo braków w programie i spadek zadowolenia mimo jego wykonania. Wczytaj grę tuż przed wyborami. | Możliwe odpowiednio reelekcja i porażka. Raport pokazuje przyczyny. Wynik przy tych samych decyzjach jest powtarzalny na każdej prędkości. |
 | T15 · Ciągłość | Rozpocznij drugą kadencję, odczytaj zapis po przegranej i przekrocz datę wyborów w starym zapisie. | Po wygranej świat trwa z nowym programem. Po porażce pozostaje podsumowanie bez dalszych rozkazów. Sandbox trwa. |
-| T16 · Wybór państwa | W M11 uruchom kampanię każdego państwa z datowanego wykazu. Sprawdź mapę i listę, lokalny profil, decyzję, zmianę czasu i odczyt. | Każdy kraj umożliwia objęcie rządów. Mikropaństwo i kraj bez ADM2 zachowują własne dane. Raport ujawnia wszystkie luki. |
+| T16 · Wybór państwa | W M11 uruchom kampanię każdego państwa z datowanego wykazu. Sprawdź mapę i listę, lokalny profil, decyzję, zmianę czasu i odczyt. | Każdy kraj umożliwia objęcie rządów. Mikropaństwo i kraj bez ADM1 zachowują własne dane. Raport ujawnia wszystkie luki. |
 | T17 · Kamera i świat | Powtórz rozgrywkę z tym samym ziarnem i rozkazami. Zmieniaj kontynenty, przejdź z globu do 2D i z powrotem. Wczytaj zapis wykonany w trakcie doczytywania. | W tych samych krokach stan świata zgadza się z próbą bez ruchu kamery. Zmiana projekcji zachowuje zaznaczenie i warstwę. Nie ma podwójnych rozliczeń. |
 | T18 · Start według profilu | Zmień kraj na wielopartyjny, jednopartyjny i bezpartyjny, a potem na niekompletny. Sprawdź cofanie i odczyt rozpoczętej kampanii. | Wybór, potwierdzenie, pominięcie lub jawny brak danych. Brak odziedziczonej partii, celu i daty wyborów. |
 | T19 · Utrata władzy | Porównaj tę samą reformę w dwóch procedurach. Sprawdź również wybory bezpartyjne i zmianę władz bez wyborów. | Odrzucenie ustawy nie jest porażką kampanii. Dopiero ostateczna utrata urzędu kończy kampanię gracza. Odczyt nie powtarza skutku. |

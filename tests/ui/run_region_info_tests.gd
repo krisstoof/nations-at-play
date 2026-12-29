@@ -698,7 +698,7 @@ func main_scene_visibility_tests() -> void:
 			"expansion reveals clicked point at %sx" % level)
 		check(is_equal_approx(camera.camera_state.zoom, level),
 			"expansion preserves zoom at %sx" % level)
-		check(main.renderer.get_active_adm2_lod() == 0, "expansion preserves unavailable ADM2 LOD")
+		check(not main.renderer.is_country_view(), "expansion preserves ADM1 visibility")
 		main.map_mode_selector.set_collapsed(true)
 		await process_frame
 		await process_frame
