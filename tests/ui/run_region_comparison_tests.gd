@@ -1535,7 +1535,7 @@ func _test_all_type_scale_dialog_routing(main, panel, reader, catalog, country_i
 				and dialog_quote.get("available", false) == expected_quote.get("available", false)
 				and form._confirm.disabled == not bool(expected_quote.get("available", false))
 				and (expected_quote.get("available", false)
-					or form._quote.text.contains("Inwestycja niedostępna")),
+					or form.get_quote_summary_text().contains("Niedostępna:")),
 				"Inwestuj routes %s / %s / %s into the existing dialog and refreshes the same quote" % [
 					chosen_region_id, project_type_id, scale_id])
 			_check(reader.get_investment_budget(country_id) == budget_before_click
