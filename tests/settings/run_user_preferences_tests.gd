@@ -47,6 +47,7 @@ func _run() -> void:
 	_check(vsync_error == OK and fps_error == OK and scale_error == OK and filter_error == OK,
 		"supported graphics preferences are persisted (errors %s)" % str([vsync_error, fps_error, scale_error, filter_error]))
 	var labels_error: Error = preferences.set_map_value("labels", false)
+	_check(preferences.set_map_value("terrain_relief", false) == OK, "relief can be disabled")
 	var effects_error: Error = preferences.set_map_value("effects", false)
 	var pause_error: Error = preferences.set_auto_pause_value("investment_completed", true)
 	_check(labels_error == OK and effects_error == OK and pause_error == OK,
@@ -76,6 +77,7 @@ func _run() -> void:
 		and is_equal_approx(restarted_preferences.get_graphics().ui_scale, 1.1)
 		and restarted_preferences.get_graphics().texture_filter == "nearest"
 		and not restarted_preferences.get_settings().map.labels
+		and not restarted_preferences.get_settings().map.terrain_relief
 		and not restarted_preferences.get_settings().map.effects
 		and restarted_preferences.get_settings().auto_pause.investment_completed
 		and restarted_preferences.get_settings().shortcuts.time_step == KEY_P,
@@ -129,7 +131,7 @@ func _run() -> void:
 		and corrupt_settings.graphics == default_settings.graphics
 		and corrupt_settings.shortcuts == default_settings.shortcuts,
 		"invalid graphics and shortcut types fall back to their defaults")
-	_check(corrupt_settings.map.labels and not corrupt_settings.map.effects
+	_check(corrupt_settings.map.labels and not corrupt_settings.map.effects and corrupt_settings.map.terrain_relief
 		and not corrupt_settings.auto_pause.month_changed,
 		"invalid booleans fall back individually while valid preferences survive")
 

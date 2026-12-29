@@ -97,6 +97,7 @@ func build(id: String, components: Array, color: Color) -> Error:
 		var instance := MeshInstance2D.new()
 		instance.mesh = mesh
 		instance.position = buffer.origin
+		instance.use_parent_material = true
 		_fills.append(instance)
 		add_child(instance)
 	if _fills.is_empty():

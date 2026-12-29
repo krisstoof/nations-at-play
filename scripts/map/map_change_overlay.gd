@@ -153,12 +153,12 @@ func _update_effects(now: float) -> void:
 	var opacity_by_region := {}
 	for id: String in _effects.keys():
 		var entry: Dictionary = _effects[id]
-		var age: float = now - entry.started
-		if age >= LIFETIME_SECONDS:
+		if now >= float(entry.started) + LIFETIME_SECONDS:
 			_discard(entry.marker)
 			_effects.erase(id)
 			changed = true
 			continue
+		var age: float = now - entry.started
 		var opacity := 1.0
 		if animations_enabled:
 			opacity = smoothstep(0.0, FADE_IN_SECONDS, age) \

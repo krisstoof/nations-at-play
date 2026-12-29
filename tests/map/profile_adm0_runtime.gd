@@ -66,6 +66,7 @@ func _run() -> void:
 	_map_load_ms = float(Time.get_ticks_usec() - startup_started) / 1000.0
 	_camera = _main.get("camera")
 	_renderer = _main.get("renderer")
+	_renderer.terrain_relief.set_enabled(str(_settings.relief) == "on")
 	_label_layer = _main.get("map_label_layer")
 	_comparison_panel = _main.get("_region_comparison_panel")
 	if _camera == null or _renderer == null:
@@ -172,6 +173,8 @@ func _run() -> void:
 			engine_for_case.reset_performance_diagnostics()
 		var summary := await _measure_scenario(str(_settings.scenario), int(_settings.duration_ms))
 		summary.merge(route_metrics, true)
+		summary["relief"] = _settings.relief
+		summary["relief_spacing_m"] = _renderer.terrain_relief.get_active_spacing()
 		_output.store_line(JSON.stringify(summary))
 		_output.flush()
 		print("ADM0_PROFILE_RESULT %s" % JSON.stringify(summary))
@@ -207,6 +210,8 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		"suite": "single",
 		"route_manifest": "res://artifacts/pr-28-map-performance/map-route.json",
 		"route_repeats": 0,
+		"route_duration_ms": 0,
+		"relief": "on",
 		"layer_state": "baseline",
 		"selection_probe": "off",
 		"panel_state": "closed",
@@ -220,7 +225,7 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		var value := key_value[1]
 		if key in ["zoom"]:
 			result[key] = value.to_float()
-		elif key in ["width", "height", "duration_ms", "clock_speed", "route_repeats"]:
+		elif key in ["width", "height", "duration_ms", "clock_speed", "route_repeats", "route_duration_ms"]:
 			result[key] = value.to_int()
 		else:
 			result[key] = value
@@ -251,6 +256,9 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 		var repeats := int(settings.get("repeats_per_view_and_width", 3))
 		if int(_settings.route_repeats) > 0:
 			repeats = int(_settings.route_repeats)
+		var duration := int(_settings.route_duration_ms)
+		if duration <= 0:
+			duration = int(settings.get("duration_ms", _settings.duration_ms))
 		for repeat_index in range(1, repeats + 1):
 			for resolution_value in route_resolutions:
 				if not resolution_value is Array or resolution_value.size() != 2:
@@ -287,7 +295,7 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 							else "waypoint_anchor",
 						"from_zoom": float(predecessor.get("zoom", 1.0)),
 						"width": resolution.x, "height": resolution.y,
-						"duration_ms": int(settings.get("duration_ms", _settings.duration_ms)),
+						"duration_ms": duration,
 						"labels": str(settings.get("labels", "on")),
 						"country_labels": str(settings.get("country_labels", "on")),
 						"label_visuals": str(settings.get("label_visuals", "on")),

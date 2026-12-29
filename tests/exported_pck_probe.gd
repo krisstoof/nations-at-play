@@ -25,6 +25,17 @@ func _verify() -> void:
 		return
 	certificate_file.close()
 
+	var relief_notice := FileAccess.get_file_as_string("res://data/relief/NOTICE.txt")
+	if not FileAccess.file_exists("res://data/relief/index.json") \
+			or not relief_notice.contains("Copernicus WorldDEM-30"):
+		_fail("relief index or source notice is missing from PCK")
+		return
+	for spacing in [4000, 1000, 500]:
+		var raster := FileAccess.open("res://data/relief/relief-%d.png.bin" % spacing, FileAccess.READ)
+		if raster == null or raster.get_buffer(8).hex_encode() != "89504e470d0a1a0a":
+			_fail("relief raster is missing from PCK at %d m" % spacing)
+			return
+
 	var directory := "res://data/generated/europe-game-5.1.1-prg-2025"
 	if FileAccess.file_exists("res://data/sources/terc-2025.zip"):
 		_fail("build-only TERC archive is unexpectedly included in PCK")

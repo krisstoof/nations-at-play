@@ -207,7 +207,7 @@ static func default_settings() -> Dictionary:
 			"ui_scale": 1.0,
 			"texture_filter": "linear",
 		},
-		"map": {"labels": true, "effects": true, "animate_effects": true},
+		"map": {"labels": true, "effects": true, "animate_effects": true, "terrain_relief": true},
 		"shortcuts": default_shortcuts(),
 		"auto_pause": default_auto_pause(),
 	}
