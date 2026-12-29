@@ -29,6 +29,8 @@ python tools/gis/geometry_package.py `
 
 Prototyp sprawdzono na zainstalowanym kompozycie Europy po #151. Wykorzystano `map_geometry.json`, `map_meshes.json`, `map_context_meshes.json`, `map_polish_outlines.json` oraz dwa produkty ADM2 LOD. Źródła to PRG 2025 i Natural Earth 5.1.1 w EPSG:3035 ze wspólnym początkiem i skalą 1000 m na jednostkę mapy. Powstało 14 005 niezależnie kompresowanych fragmentów, w tym 76 komórek wspólnych krawędzi. Strumień geometrii ma 36 362 864 B, a manifest 4 648 092 B. Sześć wejściowych produktów JSON ma łącznie 75 087 914 B. SHA-256 strumienia: `ec643b1f4234b58945486c15e25a60102bab01384d0c6f2fd977b56186dceb4b`.
 
+Wspólna sieć ma 653 888 wejściowych wierzchołków, 411 666 unikalnych odcinków i 240 409 odcinków z dwiema referencjami. Przy kroku `1e-6` jednostki mapy zmierzony maksymalny błąd kwantyzacji wyniósł `7.0674337e-7` jednostki mapy, czyli `0.000706744 m`.
+
 To nie jest porównanie eksportów: obecna allowlista JSON w PCK ma 75 262 797 B i obejmuje również produkty, których prototyp jeszcze nie pakuje. Jednorazowy odczyt i dekodowanie pojedynczego fragmentu przez Pythona trwało około 0,6 ms po otwarciu manifestu. Nie jest to pomiar Godota ani PCK. Nie wykonano porównania Windows PCK, startu mapy, pierwszego LOD ani szczytowej pamięci procesu.
 
 Testy prototypu: `python -m unittest tests.gis.test_geometry_package -v`.

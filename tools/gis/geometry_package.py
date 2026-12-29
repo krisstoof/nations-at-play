@@ -211,6 +211,7 @@ def build_package(documents: dict[str, dict], package_path: Path, manifest_path:
     records: list[dict] = []
     payloads: list[bytes] = []
     source_products: dict[str, dict] = {}
+    shared_edge_summary: dict | None = None
     for source_name in sorted(documents):
         document = documents[source_name]
         if not isinstance(document, dict):
@@ -223,6 +224,10 @@ def build_package(documents: dict[str, dict], package_path: Path, manifest_path:
         for chunk in _chunks(document):
             raw = _canonical(chunk["payload"])
             compressed = zlib.compress(raw, level=9)
+            if chunk["layer_id"] == "shared_boundaries" and shared_edge_summary is None:
+                shared_edge_summary = {key: chunk["payload"][key] for key in (
+                    "quantum_map_units", "max_quantization_error_map_units",
+                    "max_quantization_error_m", "input_vertices", "unique_edges", "shared_edges")}
             records.append({"source_product": source_name, "layer_id": chunk["layer_id"],
                             "lod": chunk["lod"], "chunk_id": chunk["chunk_id"],
                             "extent": chunk["extent"],
@@ -245,7 +250,8 @@ def build_package(documents: dict[str, dict], package_path: Path, manifest_path:
                 "origin_easting_m": origin_easting_m,
                 "origin_northing_m": origin_northing_m,
                 "meters_per_map_unit": meters_per_map_unit,
-                "source_products": source_products, "chunks": records}
+                "source_products": source_products,
+                "shared_edge_summary": shared_edge_summary, "chunks": records}
     _atomic_write(manifest_path, _canonical(manifest) + b"\n")
     return manifest
 
@@ -348,6 +354,7 @@ def main() -> int:
                              meters_per_map_unit=args.meters_per_map_unit)
     print(json.dumps({"package_bytes": manifest["package_bytes"],
                       "chunks": len(manifest["chunks"]),
+                      "shared_edge_summary": manifest["shared_edge_summary"],
                       "sha256": manifest["package_sha256"]}, indent=2))
     return 0
 

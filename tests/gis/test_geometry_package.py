@@ -33,6 +33,8 @@ class GeometryPackageTests(unittest.TestCase):
     def test_chunks_are_independent_and_round_trip(self):
         manifest = self.build()
         self.assertEqual(len(manifest["chunks"]), 3)
+        self.assertEqual(manifest["shared_edge_summary"]["shared_edges"], 1)
+        self.assertAlmostEqual(manifest["shared_edge_summary"]["max_quantization_error_m"], 0)
         first, second = manifest["chunks"][:2]
         self.assertEqual(first["offset_bytes"] + first["compressed_bytes"], second["offset_bytes"])
         with GeometryPackage(self.manifest) as package:
