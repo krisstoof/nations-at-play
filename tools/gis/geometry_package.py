@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
 import gzip
 import hashlib
 import json
@@ -12,8 +14,8 @@ import struct
 import tempfile
 import zlib
 
-PACKAGE_SCHEMA_VERSION = 1
-MAGIC = b"NAPGEO1\0"
+PACKAGE_SCHEMA_VERSION = 2
+MAGIC = b"NAPGEO2\0"
 HEADER = struct.Struct("<8sI")
 
 
@@ -71,14 +73,19 @@ def _small_metadata(document: dict) -> dict:
     return result
 
 
-def build_shared_edges(document: dict, quantum_map_units: float = 1e-6) -> dict:
-    """Quantize polygon rings and store each undirected segment once with directed owners."""
+def build_shared_edges(document: dict, quantum_map_units: float = 1e-12) -> dict:
+    """Quantize rings, split collinear overlaps at every source vertex, and store edges once."""
     if not math.isfinite(quantum_map_units) or quantum_map_units <= 0:
         raise ValueError("Invalid shared-edge quantization")
-    edges: dict[tuple[tuple[int, int], tuple[int, int]], list[dict]] = {}
+    line_ids: dict[tuple[int, int, int], int] = {}
+    line_points: list[set[int]] = []
+    line_values: list[tuple[int, int, int]] = []
+    segments: list[tuple[int, int, int, int]] = []
+    ring_rows: list[dict] = []
+    point_coordinates: dict[tuple[int, int], tuple[float, float]] = {}
     vertices = 0
     max_error = 0.0
-    for region in document.get("regions", []):
+    for region_index, region in enumerate(document.get("regions", [])):
         region_id = region.get("region_id")
         if not isinstance(region_id, str):
             raise ValueError("Invalid region ID for shared boundaries")
@@ -96,45 +103,106 @@ def build_shared_edges(document: dict, quantum_map_units: float = 1e-6) -> dict:
                         raise ValueError(f"Invalid coordinate in {region_id}")
                     q = (round(point[0] / quantum_map_units), round(point[1] / quantum_map_units))
                     quantized.append(q)
+                    coordinate = (float(point[0]), float(point[1]))
+                    canonical_coordinate = point_coordinates.setdefault(q, coordinate)
                     max_error = max(max_error, math.hypot(
-                        point[0] - q[0] * quantum_map_units,
-                        point[1] - q[1] * quantum_map_units))
+                        coordinate[0] - canonical_coordinate[0],
+                        coordinate[1] - canonical_coordinate[1]))
                     vertices += 1
+                ring_id = len(ring_rows)
+                ring_rows.append({"region_index": region_index, "region_id": region_id,
+                                  "polygon_index": polygon_index, "ring_kind": ring_kind,
+                                  "ring_index": ring_index, "edges": []})
+                segment_count = 0
                 for segment_index, (start, end) in enumerate(zip(quantized, quantized[1:])):
                     if start == end:
                         continue
-                    canonical = (start, end) if start < end else (end, start)
-                    edges.setdefault(canonical, []).append({
-                        "region_id": region_id, "polygon_index": polygon_index,
-                        "ring_kind": ring_kind, "ring_index": ring_index,
-                        "segment_index": segment_index,
-                        "direction": 1 if start < end else -1,
-                    })
-    if any(len(references) > 2 for references in edges.values()):
-        raise ValueError("A quantized boundary segment has more than two owners")
-    rows = [{"start": list(start), "end": list(end),
-             "references": sorted(refs, key=lambda row: (row["region_id"], row["polygon_index"],
-                                                          row["ring_kind"], row["ring_index"]))}
-            for (start, end), refs in sorted(edges.items())]
+                    dx, dy = end[0] - start[0], end[1] - start[1]
+                    divisor = math.gcd(abs(dx), abs(dy))
+                    ux, uy = dx // divisor, dy // divisor
+                    if ux < 0 or (ux == 0 and uy < 0):
+                        ux, uy = -ux, -uy
+                    intercept = uy * start[0] - ux * start[1]
+                    line_key = (ux, uy, intercept)
+                    start_t, end_t = ux * start[0] + uy * start[1], ux * end[0] + uy * end[1]
+                    line_id = line_ids.get(line_key)
+                    if line_id is None:
+                        line_id = len(line_points)
+                        line_ids[line_key] = line_id
+                        line_points.append(set())
+                        line_values.append(line_key)
+                    line_points[line_id].update((start_t, end_t))
+                    segments.append((line_id, start_t, end_t, ring_id))
+                    segment_count += 1
+                if segment_count < 3:
+                    raise ValueError(f"Quantization collapsed a polygon ring in {region_id}")
+
+    ordered_line_points = [sorted(points) for points in line_points]
+    atomic_edge_use_count: dict[tuple[tuple[int, int], tuple[int, int]], int] = defaultdict(int)
+    for line_id, start_t, end_t, ring_id in segments:
+        ux, uy, intercept = line_values[line_id]
+        ordered_t = ordered_line_points[line_id]
+        left, right = sorted((start_t, end_t))
+        split_t = ordered_t[bisect_left(ordered_t, left):bisect_right(ordered_t, right)]
+        if end_t < start_t:
+            split_t.reverse()
+        denominator = ux * ux + uy * uy
+        for first_t, second_t in zip(split_t, split_t[1:]):
+            start = ((ux * first_t + uy * intercept) // denominator,
+                     (uy * first_t - ux * intercept) // denominator)
+            end = ((ux * second_t + uy * intercept) // denominator,
+                   (uy * second_t - ux * intercept) // denominator)
+            canonical = (start, end) if start < end else (end, start)
+            direction = 1 if start < end else -1
+            edge_id = hashlib.blake2b(struct.pack("<qqqq", *canonical[0], *canonical[1]),
+                                      digest_size=16).hexdigest()
+            ring_rows[ring_id]["edges"].append([edge_id, direction])
+            atomic_edge_use_count[canonical] += 1
+            if atomic_edge_use_count[canonical] > 2:
+                raise ValueError("A quantized boundary segment has more than two owners")
+
+    for ring in ring_rows:
+        if len(ring["edges"]) < 3:
+            raise ValueError(f"Quantization collapsed a polygon ring in {ring['region_id']}")
+    rows = [{"edge_id": hashlib.blake2b(struct.pack("<qqqq", *edge[0], *edge[1]),
+                                          digest_size=16).hexdigest(),
+             "start": list(point_coordinates[edge[0]]),
+             "end": list(point_coordinates[edge[1]])}
+            for edge in sorted(atomic_edge_use_count)]
     return {"quantum_map_units": quantum_map_units,
             "max_quantization_error_map_units": max_error,
             "max_quantization_error_m": max_error * float(document.get("meters_per_map_unit", 1)),
             "input_vertices": vertices, "unique_edges": len(rows),
-            "shared_edges": sum(len(row["references"]) == 2 for row in rows),
-            "edges": rows}
+            "shared_edges": sum(count > 1 for count in atomic_edge_use_count.values()),
+            "edges": rows, "rings": ring_rows}
 
 
 def _chunks(document: dict) -> list[dict]:
     """Split source JSON by independently useful spatial and LOD units."""
     chunks: list[dict] = []
-    for row in document.get("regions", []):
+    shared = None
+    rings_by_region: dict[int, dict[int, dict]] = {}
+    if document.get("regions") and all(isinstance(row, dict) and "polygons" in row
+                                        for row in document["regions"]):
+        shared = build_shared_edges(document)
+        for ring in shared["rings"]:
+            region = rings_by_region.setdefault(ring["region_index"], {}).setdefault(
+                ring["polygon_index"], {"rings": []})
+            ring_slot = 0 if ring["ring_kind"] == "exterior" else ring["ring_index"] + 1
+            while len(region["rings"]) <= ring_slot:
+                region["rings"].append([])
+            region["rings"][ring_slot] = ring["edges"]
+    for region_index, row in enumerate(document.get("regions", [])):
         if not isinstance(row, dict) or not isinstance(row.get("region_id"), str):
             raise ValueError("Invalid geometry region record")
         if not isinstance(row.get("polygons"), list):
             continue
+        compact = dict(row)
+        compact["polygons"] = [{"edge_rings": rings_by_region[region_index][polygon_index]["rings"]}
+                               for polygon_index, _polygon in enumerate(row["polygons"])]
         chunks.append({"layer_id": "administrative_fill", "lod": 0,
                        "chunk_id": row["region_id"], "extent": row.get("bbox"),
-                       "payload": row})
+                       "payload": compact})
     for row in document.get("components", []):
         if not isinstance(row, dict):
             raise ValueError("Invalid mesh component")
@@ -175,25 +243,28 @@ def _chunks(document: dict) -> list[dict]:
                                    "source_geometry_sha256": document.get("source_geometry_sha256")}})
     if not chunks:
         raise ValueError("No geometry chunks found")
-    if document.get("regions") and all(isinstance(row, dict) and "polygons" in row
-                                        for row in document["regions"]):
-        shared = build_shared_edges(document)
+    if shared is not None:
         tile_size = 500.0
+        edge_chunk_size = 2048
         quantum = shared["quantum_map_units"]
         buckets: dict[tuple[int, int], list[dict]] = {}
-        for edge in shared.pop("edges"):
+        edge_rows = shared.pop("edges")
+        shared.pop("rings")
+        for edge in edge_rows:
             midpoint_x = (edge["start"][0] + edge["end"][0]) * quantum / 2
             midpoint_y = (edge["start"][1] + edge["end"][1]) * quantum / 2
             key = (math.floor(midpoint_x / tile_size), math.floor(midpoint_y / tile_size))
             buckets.setdefault(key, []).append(edge)
         for (tile_x, tile_y), edges in sorted(buckets.items()):
-            xs = [point[0] * quantum for edge in edges for point in (edge["start"], edge["end"])]
-            ys = [point[1] * quantum for edge in edges for point in (edge["start"], edge["end"])]
-            payload = {**shared, "edges": edges}
-            chunks.append({"layer_id": "shared_boundaries", "lod": 0,
-                           "chunk_id": f"administrative:{tile_x}:{tile_y}",
-                           "extent": [min(xs), min(ys), max(xs), max(ys)],
-                           "payload": payload})
+            for batch_index, offset in enumerate(range(0, len(edges), edge_chunk_size)):
+                batch = edges[offset:offset + edge_chunk_size]
+                xs = [point[0] * quantum for edge in batch for point in (edge["start"], edge["end"])]
+                ys = [point[1] * quantum for edge in batch for point in (edge["start"], edge["end"])]
+                payload = {"edges": batch}
+                chunks.append({"layer_id": "shared_boundaries", "lod": 0,
+                               "chunk_id": f"administrative:{tile_x}:{tile_y}:{batch_index}",
+                               "extent": [min(xs), min(ys), max(xs), max(ys)],
+                               "shared_summary": shared, "payload": payload})
     ids = set()
     for chunk in chunks:
         if not _finite_bounds(chunk["extent"]):
@@ -227,15 +298,37 @@ def build_package(documents: dict[str, dict], package_path: Path, manifest_path:
         source_products[source_name] = {"canonical_json_bytes": len(canonical_document),
                                         "canonical_json_sha256": _sha(canonical_document),
                                         "metadata": metadata}
+    geometry_source_hash = source_products.get("map_geometry.json", {}).get("canonical_json_sha256")
+    if geometry_source_hash:
+        for product_name, field_name in (
+                ("map_meshes.json", "source_geometry_sha256"),
+                ("map_context_meshes.json", "active_geometry_sha256"),
+                ("map_polish_outlines.json", "source_geometry_sha256"),
+                ("adm2_borders_lod1.json", "source_geometry_sha256"),
+                ("adm2_borders_lod2.json", "source_geometry_sha256")):
+            product = source_products.get(product_name)
+            if product is not None and product["metadata"].get(field_name) != geometry_source_hash:
+                raise ValueError(f"{product_name} {field_name} does not match map_geometry.json")
+    chunk_keys: set[tuple[str, str, int, str]] = set()
+    chunk_ids: set[str] = set()
+    for source_name in sorted(documents):
+        document = documents[source_name]
         for chunk in _chunks(document):
+            chunk_id = f"{source_name}::{chunk['layer_id']}::lod{chunk['lod']}::{chunk['chunk_id']}"
             raw = _canonical(chunk["payload"])
             compressed = gzip.compress(raw, compresslevel=9, mtime=0)
             if chunk["layer_id"] == "shared_boundaries" and shared_edge_summary is None:
-                shared_edge_summary = {key: chunk["payload"][key] for key in (
+                shared_edge_summary = {key: chunk["shared_summary"][key] for key in (
                     "quantum_map_units", "max_quantization_error_map_units",
                     "max_quantization_error_m", "input_vertices", "unique_edges", "shared_edges")}
+            key = (source_name, chunk["layer_id"], chunk["lod"], chunk_id)
+            if key in chunk_keys or chunk_id in chunk_ids:
+                raise ValueError(f"Duplicate geometry chunk ID {chunk_id}")
+            chunk_keys.add(key)
+            chunk_ids.add(chunk_id)
             records.append({"source_product": source_name, "layer_id": chunk["layer_id"],
-                            "lod": chunk["lod"], "chunk_id": chunk["chunk_id"],
+                            "lod": chunk["lod"], "chunk_id": chunk_id,
+                            "local_chunk_id": chunk["chunk_id"],
                             "extent": chunk["extent"],
                             "offset_bytes": 0, "compressed_bytes": len(compressed),
                             "uncompressed_bytes": len(raw), "compressed_sha256": _sha(compressed),
@@ -271,6 +364,25 @@ class GeometryPackage:
         self.manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if not isinstance(self.manifest, dict) or self.manifest.get("schema_version") != PACKAGE_SCHEMA_VERSION:
             raise ValueError("Unsupported geometry package manifest version")
+        products = self.manifest.get("source_products")
+        chunks = self.manifest.get("chunks")
+        if not isinstance(products, dict) or not isinstance(chunks, list):
+            raise ValueError("Invalid geometry package manifest")
+        for name, product in products.items():
+            if not isinstance(product, dict) or not isinstance(product.get("metadata"), dict) \
+                    or not isinstance(product.get("canonical_json_sha256"), str) \
+                    or len(product["canonical_json_sha256"]) != 64:
+                raise ValueError(f"Invalid source product checksum or metadata: {name}")
+        geometry_hash = products.get("map_geometry.json", {}).get("canonical_json_sha256")
+        if geometry_hash:
+            for name, field in (
+                    ("map_meshes.json", "source_geometry_sha256"),
+                    ("map_context_meshes.json", "active_geometry_sha256"),
+                    ("map_polish_outlines.json", "source_geometry_sha256"),
+                    ("adm2_borders_lod1.json", "source_geometry_sha256"),
+                    ("adm2_borders_lod2.json", "source_geometry_sha256")):
+                if name in products and products[name]["metadata"].get(field) != geometry_hash:
+                    raise ValueError(f"{name} {field} does not match map_geometry.json")
         package = manifest_path.parent / self.manifest.get("package_file", "")
         self._file = package.open("rb")
         header = self._file.read(HEADER.size)
@@ -282,17 +394,34 @@ class GeometryPackage:
         self._size = package.stat().st_size
         if self.manifest.get("package_bytes") != self._size:
             raise ValueError("Geometry package size mismatch")
+        self._chunk_index: dict[tuple[str, str, str, int], dict] = {}
+        self._lod_index: dict[tuple[str, str, str], dict[int, dict]] = {}
+        for row in chunks:
+            if not isinstance(row, dict):
+                raise ValueError("Invalid geometry chunk identity")
+            key = (row.get("source_product"), row.get("layer_id"),
+                   row.get("chunk_id"), row.get("lod"))
+            if not all(isinstance(value, str) for value in key[:3]) or type(key[3]) is not int:
+                raise ValueError("Invalid geometry chunk identity")
+            if key in self._chunk_index:
+                raise ValueError("Duplicate geometry chunk identity")
+            self._chunk_index[key] = row
+            lod_key = (key[0], key[1], row.get("local_chunk_id", key[2]))
+            if not isinstance(lod_key[2], str):
+                raise ValueError("Invalid local geometry chunk ID")
+            lod_rows = self._lod_index.setdefault(lod_key, {})
+            if key[3] in lod_rows:
+                raise ValueError("Duplicate geometry chunk LOD")
+            lod_rows[key[3]] = row
 
     def close(self) -> None:
         self._file.close()
 
-    def read_chunk(self, layer_id: str, chunk_id: str, lod: int = 0) -> object:
-        matches = [row for row in self.manifest.get("chunks", [])
-                   if row.get("layer_id") == layer_id and row.get("chunk_id") == chunk_id
-                   and row.get("lod") == lod]
-        if len(matches) != 1:
-            raise ValueError("Missing or ambiguous geometry chunk")
-        row = matches[0]
+    def read_chunk(self, source_product: str, layer_id: str, chunk_id: str, lod: int = 0) -> object:
+        record = self._chunk_index.get((source_product, layer_id, chunk_id, lod))
+        if record is None:
+            raise ValueError("Missing geometry chunk")
+        row = record
         offset, size = row.get("offset_bytes"), row.get("compressed_bytes")
         raw_size = row.get("uncompressed_bytes")
         if type(offset) is not int or type(size) is not int or offset < HEADER.size or size < 1 \
@@ -316,19 +445,20 @@ class GeometryPackage:
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise ValueError("Invalid geometry chunk payload") from error
 
-    def read_chunk_or_lower_lod(self, layer_id: str, chunk_id: str,
+    def read_chunk_or_lower_lod(self, source_product: str, layer_id: str, chunk_id: str,
                                 desired_lod: int) -> tuple[object, int]:
         """Return the best available lower-or-equal LOD after a missing/corrupt request."""
-        candidates = sorted({row.get("lod") for row in self.manifest.get("chunks", [])
-                             if row.get("layer_id") == layer_id and row.get("chunk_id") == chunk_id
-                             and type(row.get("lod")) is int and row["lod"] <= desired_lod},
-                            reverse=True)
+        lod_rows = self._lod_index.get((source_product, layer_id, chunk_id), {})
+        candidate_records = [row for lod, row in lod_rows.items() if lod <= desired_lod]
+        candidate_records.sort(key=lambda row: row["lod"], reverse=True)
+        candidates = [row["lod"] for row in candidate_records]
         if not candidates:
             raise ValueError("No available geometry LOD")
         last_error: ValueError | None = None
         for lod in candidates:
             try:
-                return self.read_chunk(layer_id, chunk_id, lod), lod
+                row = next(item for item in candidate_records if item["lod"] == lod)
+                return self.read_chunk(source_product, layer_id, row["chunk_id"], lod), lod
             except ValueError as error:
                 last_error = error
         raise ValueError(f"No valid geometry LOD: {last_error}")

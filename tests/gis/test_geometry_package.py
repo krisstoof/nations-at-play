@@ -38,14 +38,68 @@ class GeometryPackageTests(unittest.TestCase):
         first, second = manifest["chunks"][:2]
         self.assertEqual(first["offset_bytes"] + first["compressed_bytes"], second["offset_bytes"])
         with GeometryPackage(self.manifest) as package:
-            self.assertEqual(package.read_chunk("administrative_fill", "A"), self.document["regions"][0])
-            self.assertEqual(package.read_chunk("administrative_fill", "B"), self.document["regions"][1])
-            shared_rows = [package.read_chunk(row["layer_id"], row["chunk_id"], row["lod"])
+            compact = package.read_chunk("map_geometry.json", "administrative_fill",
+                                         "map_geometry.json::administrative_fill::lod0::A")
+            self.assertEqual(compact["region_id"], "A")
+            self.assertNotIn("exterior", compact["polygons"][0])
+            self.assertEqual(len(compact["polygons"][0]["edge_rings"][0]), 4)
+            other = package.read_chunk("map_geometry.json", "administrative_fill",
+                                       "map_geometry.json::administrative_fill::lod0::B")
+            first_refs = compact["polygons"][0]["edge_rings"][0]
+            second_refs = other["polygons"][0]["edge_rings"][0]
+            shared_ids = set(row[0] for row in first_refs) & set(row[0] for row in second_refs)
+            self.assertEqual(len(shared_ids), 1)
+            edge_id = next(iter(shared_ids))
+            directions = [next(row[1] for row in refs if row[0] == edge_id)
+                          for refs in (first_refs, second_refs)]
+            self.assertEqual(set(directions), {-1, 1})
+            self.assertEqual(len({row["chunk_id"] for row in manifest["chunks"]}),
+                             len(manifest["chunks"]))
+            shared_rows = [package.read_chunk(row["source_product"], row["layer_id"],
+                                              row["chunk_id"], row["lod"])
                            for row in manifest["chunks"] if row["layer_id"] == "shared_boundaries"]
-            matches = [edge for shared in shared_rows for edge in shared["edges"]
-                       if len(edge["references"]) == 2]
-            self.assertEqual(len(matches), 1)
-            self.assertEqual({row["direction"] for row in matches[0]["references"]}, {-1, 1})
+            self.assertEqual(sum(len(shared["edges"]) for shared in shared_rows),
+                             manifest["shared_edge_summary"]["unique_edges"])
+
+    def test_shared_border_with_different_source_segmentation_is_split(self):
+        self.document["regions"][1]["polygons"][0]["exterior"] = [
+            [10, 0], [20, 0], [20, 10], [10, 10], [10, 5], [10, 0]]
+        result = build_shared_edges(self.document)
+        use_count = {}
+        for ring in result["rings"]:
+            for edge_id, _direction in ring["edges"]:
+                use_count[edge_id] = use_count.get(edge_id, 0) + 1
+        shared_ids = {edge_id for edge_id, count in use_count.items() if count == 2}
+        shared = [edge for edge in result["edges"] if edge["edge_id"] in shared_ids]
+        self.assertEqual(len(shared), 2)
+        self.assertEqual({edge["end"][1] - edge["start"][1] for edge in shared}, {5.0})
+
+    def test_tile_boundary_and_antimeridian_edges_are_single_referenced_edges(self):
+        cases = [
+            ("tile", 500.0, 0.0, 501.0, 2.0),
+            ("antimeridian", 179.0, 0.0, 181.0, 2.0),
+        ]
+        for label, left, bottom, right, top in cases:
+            middle = left + (right - left) / 2
+            document = {"meters_per_map_unit": 1,
+                "regions": [
+                    {"region_id": label + "-west", "polygons": [{"exterior": [
+                        [left, bottom], [middle, bottom], [middle, top], [left, top], [left, bottom]],
+                        "holes": []}]},
+                    {"region_id": label + "-east", "polygons": [{"exterior": [
+                        [middle, bottom], [right, bottom], [right, top], [middle, top], [middle, bottom]],
+                        "holes": []}]},
+                ]}
+            result = build_shared_edges(document)
+            use_count = {}
+            directions = {}
+            for ring in result["rings"]:
+                for edge_id, direction in ring["edges"]:
+                    use_count[edge_id] = use_count.get(edge_id, 0) + 1
+                    directions.setdefault(edge_id, []).append(direction)
+            shared = [edge_id for edge_id, count in use_count.items() if count == 2]
+            self.assertEqual(len(shared), 1, label)
+            self.assertEqual(set(directions[shared[0]]), {-1, 1}, label)
 
     def test_shared_edge_quantization_reports_its_error(self):
         result = build_shared_edges(self.document, quantum_map_units=0.01)
@@ -63,14 +117,14 @@ class GeometryPackageTests(unittest.TestCase):
         self.document["regions"][0]["polygons"][0]["holes"] = [
             [[2, 2], [4, 2], [4, 4], [2, 4], [2, 2]]]
         result = build_shared_edges(self.document)
-        self.assertTrue(any(reference["ring_kind"] == "hole"
-                            for edge in result["edges"] for reference in edge["references"]))
+        self.assertTrue(any(ring["ring_kind"] == "hole" for ring in result["rings"]))
 
     def test_unknown_lod_is_a_clear_missing_chunk_error(self):
         self.build()
         with GeometryPackage(self.manifest) as package:
-            with self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
-                package.read_chunk("administrative_fill", "A", lod=1)
+            with self.assertRaisesRegex(ValueError, "Missing geometry chunk"):
+                package.read_chunk("map_geometry.json", "administrative_fill",
+                                   "map_geometry.json::administrative_fill::lod0::A", lod=1)
 
     def test_corrupt_requested_lod_falls_back_to_available_lower_lod(self):
         hydro = {"map_bounds": [0, 0, 20, 10], "hydrography": [[0, 0, 2, 2], [0, 0, 2, 2, 4, 4]]}
@@ -83,7 +137,8 @@ class GeometryPackageTests(unittest.TestCase):
         content[lod_one["offset_bytes"] + lod_one["compressed_bytes"] // 2] ^= 0x40
         self.package.write_bytes(content)
         with GeometryPackage(self.manifest) as package:
-            value, actual_lod = package.read_chunk_or_lower_lod("hydrography", "hydrography", 1)
+            value, actual_lod = package.read_chunk_or_lower_lod(
+                "map_polish_outlines.json", "hydrography", "hydrography", 1)
             self.assertEqual(value, [0, 0, 2, 2])
             self.assertEqual(actual_lod, 0)
 
@@ -95,12 +150,23 @@ class GeometryPackageTests(unittest.TestCase):
         self.package.write_bytes(content)
         with GeometryPackage(self.manifest) as package:
             with self.assertRaisesRegex(ValueError, "Corrupt geometry chunk|checksum mismatch|SHA-256 mismatch"):
-                package.read_chunk("administrative_fill", "A")
+                package.read_chunk("map_geometry.json", "administrative_fill",
+                                   "map_geometry.json::administrative_fill::lod0::A")
+
+    def test_source_geometry_checksums_are_not_rewritten(self):
+        mesh = {"dataset_id": "fixture-v1", "source_geometry_sha256": "0" * 64,
+                "regions": [{"region_id": "A", "components": [{"component_index": 0,
+                    "vertices": [0, 0, 1, 0, 0, 1], "indices": [0, 1, 2]}]}]}
+        with self.assertRaisesRegex(ValueError, "does not match map_geometry.json"):
+            build_package({"map_geometry.json": self.document, "map_meshes.json": mesh},
+                          self.package, self.manifest, projected_crs="EPSG:3035",
+                          origin_easting_m=1000, origin_northing_m=2000,
+                          meters_per_map_unit=1000)
 
     def test_unknown_manifest_version_is_rejected(self):
         self.build()
         data = json.loads(self.manifest.read_text(encoding="utf-8"))
-        data["schema_version"] = 2
+        data["schema_version"] = 3
         self.manifest.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Unsupported geometry package manifest version"):
             GeometryPackage(self.manifest)

@@ -126,13 +126,16 @@ def python_gis_available(executable: str, cwd: Path) -> bool:
 
 
 def copy_project(destination: Path, include_generated: bool) -> None:
-    excluded = {".git", ".godot", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache", "saves"}
+    excluded = {".git", ".godot", ".venv", ".worktrees", "__pycache__",
+                ".pytest_cache", ".mypy_cache", "saves"}
 
     def ignore(directory: str, names: list[str]) -> set[str]:
         relative = Path(directory).resolve().relative_to(ROOT)
         ignored: set[str] = set()
         if relative == Path("."):
             ignored.update(name for name in names if name.startswith(".task-"))
+            ignored.update(name for name in names if name in {
+                "Nations at Play.exe", "Nations at Play.console.exe", "Nations at Play.pck"})
         for name in names:
             if name in excluded:
                 ignored.add(name)
@@ -452,6 +455,26 @@ def main() -> int:
         include_generated = should_include_generated_data(
             args.real, args.include_generated, generated_data_available())
         copy_project(project, include_generated)
+        if include_generated:
+            composite = project / "data/generated/europe-game-5.1.1-prg-2025"
+            geometry_path = composite / "map_geometry.json"
+            if geometry_path.is_file():
+                geometry = json.loads(geometry_path.read_text(encoding="utf-8"))
+                package_log = temp_root / "geometry-package-build.log"
+                package_command = [python, str(project / "tools/gis/geometry_package.py"),
+                    "--input-dir", str(composite), "--output", str(composite / "geometry.bin"),
+                    "--manifest", str(composite / "geometry-manifest.json"),
+                    "--projected-crs", str(geometry["projected_crs"]),
+                    "--origin-easting-m", str(geometry["origin_easting_m"]),
+                    "--origin-northing-m", str(geometry["origin_northing_m"]),
+                    "--meters-per-map-unit", str(geometry["meters_per_map_unit"])]
+                _, ok = run_process("Build Europe geometry package in isolated copy",
+                                    package_command, project, package_log)
+                tests_run += 1
+                passed += int(ok)
+                failed += int(not ok)
+                if not ok:
+                    return 1
         godot_environment = (
             build_godot_environment(temp_root, project, godot_version)
             if godot is not None

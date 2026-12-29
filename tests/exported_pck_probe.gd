@@ -11,6 +11,15 @@ func _initialize() -> void:
 
 
 func _verify() -> void:
+	var pck_path := ""
+	for argument_index in OS.get_cmdline_user_args().size():
+		var argument := OS.get_cmdline_user_args()[argument_index]
+		if argument.begins_with("--pck="):
+			pck_path = argument.trim_prefix("--pck=")
+	if pck_path.is_empty() or not ProjectSettings.load_resource_pack(pck_path):
+		_fail("Windows PCK could not be mounted for its offline probe")
+		return
+	var startup_started_usec := Time.get_ticks_usec()
 	if OS.get_name() == "Windows" and ProjectSettings.get_setting_with_override(
 		"network/tls/certificate_bundle_override"
 	) != CERTIFICATE_BUNDLE:
@@ -43,11 +52,25 @@ func _verify() -> void:
 	if not FileAccess.file_exists(directory.path_join("region_catalog.json")):
 		_fail("composite dataset is missing from PCK")
 		return
-	for product in ["map_context_meshes.json", "source/natural-earth-context/manifest.json",
-			"adm2_region_catalog.json", "adm2_borders_lod1.json", "adm2_borders_lod2.json",
+	var expect_binary := "--expect-binary" in OS.get_cmdline_user_args()
+	var geometry_bin_present := FileAccess.file_exists(directory.path_join("geometry.bin"))
+	var geometry_manifest_present := FileAccess.file_exists(directory.path_join("geometry-manifest.json"))
+	if (expect_binary and not (geometry_bin_present and geometry_manifest_present)) \
+			or (not expect_binary and (geometry_bin_present or geometry_manifest_present)):
+		_fail("PCK geometry format mismatch (binary=%s, manifest=%s, expected=%s)" % [
+			geometry_bin_present, geometry_manifest_present, expect_binary])
+		return
+	for product in ["source/natural-earth-context/manifest.json", "adm2_region_catalog.json",
 			"composite_map_metadata.json", "source/bdot10k/manifest.json"]:
 		if not FileAccess.file_exists(directory.path_join(product)):
 			_fail("required map product is missing from PCK: " + product)
+			return
+	var full_geometry_products := ["map_geometry.json", "map_meshes.json", "map_context_meshes.json",
+		"map_polish_outlines.json", "adm2_borders_lod1.json", "adm2_borders_lod2.json"]
+	for product in full_geometry_products:
+		var exists := FileAccess.file_exists(directory.path_join(product))
+		if (expect_binary and exists) or (not expect_binary and not exists):
+			_fail("PCK geometry duplication policy failed for " + product)
 			return
 	var bdot_file := FileAccess.open(directory.path_join("source/bdot10k/manifest.json"), FileAccess.READ)
 	var bdot_manifest: Variant = JSON.parse_string(bdot_file.get_as_text()) if bdot_file != null else null
@@ -91,8 +114,16 @@ func _verify() -> void:
 	if data.get_polish_outlines().is_empty():
 		_fail("Polish political and hydrography outlines are unavailable in PCK")
 		return
-	if not data.has_adm2() or data.get_adm2_lod_vertices(1).size() < 2 \
-			or data.get_adm2_lod_vertices(2).size() < 2:
+	if not data.has_adm2():
+		_fail("ADM2 catalog or border LOD products are unavailable in PCK: " + data.get_adm2_warning())
+		return
+	var lod1_started_usec := Time.get_ticks_usec()
+	var lod1_vertices := data.get_adm2_lod_vertices(1)
+	var lod1_usec := Time.get_ticks_usec() - lod1_started_usec
+	var lod2_started_usec := Time.get_ticks_usec()
+	var lod2_vertices := data.get_adm2_lod_vertices(2)
+	var lod2_usec := Time.get_ticks_usec() - lod2_started_usec
+	if lod1_vertices.size() < 2 or lod2_vertices.size() < 2:
 		_fail("ADM2 catalog or border LOD products are unavailable in PCK: " + data.get_adm2_warning())
 		return
 	var context_data := MapContextData.new()
@@ -106,6 +137,9 @@ func _verify() -> void:
 	if not bool(main.get("_data_initialized")):
 		_fail("main gameplay scene failed to initialize")
 		return
+	var startup_usec := Time.get_ticks_usec() - startup_started_usec
+	print("PCK METRICS startup_us=%d lod1_us=%d lod2_us=%d peak_static_bytes=%d" % [
+		startup_usec, lod1_usec, lod2_usec, OS.get_static_memory_peak_usage()])
 	var renderer = main.get("renderer")
 	var engine = main.get("simulation_engine")
 	if renderer.get_region_ids().size() != 66 or engine.get_active_region_ids().size() != 16:

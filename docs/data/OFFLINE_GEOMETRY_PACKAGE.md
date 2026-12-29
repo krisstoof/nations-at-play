@@ -1,42 +1,42 @@
-# Prototyp binarnego pakietu geometrii offline
+# Pakiet geometrii offline
 
-`tools/gis/geometry_package.py` pakuje wygenerowane produkty geometrii do jednego strumienia bajtów oraz manifestu JSON. Każdy fragment ma osobny strumień gzip (DEFLATE), sumę kontrolną, zakres bajtów, identyfikator warstwy, LOD, produkt źródłowy i zasięg mapy. Czytnik Pythona i runtime Godota przechodzą do wybranego fragmentu i rozpakowują jego zawartość. Odrzucają nieobsługiwaną wersję pakietu lub manifestu, brakujący fragment, niepoprawny zakres, błąd dekompresji i niezgodną sumę kontrolną. `read_chunk_or_lower_lod` próbuje najwyższego dostępnego LOD nie większego od żądanego.
+`tools/gis/geometry_package.py` buduje wersjonowany strumień `NAPGEO2\0` i manifest JSON. Każdy chunk jest niezależnie kompresowany gzip i ma offset, rozmiar, warstwę, LOD, zasięg oraz SHA-256 przed i po kompresji. Manifest przechowuje kanoniczne sumy SHA-256 produktów źródłowych. Builder odrzuca produkt zależny, którego zapisany hash geometrii nie odpowiada wejściowemu `map_geometry.json`; czytnik zachowuje te hashe i weryfikuje linki przy otwarciu manifestu.
 
-Manifest zapisuje projekcję, jawną kolejność osi east/north, kierunek osi Y mapy, metry na jednostkę mapy, lokalny początek, metadane produktów źródłowych, rozmiar i skrót kanonicznego JSON, rozmiar i skrót pakietu oraz rozmiary skompresowane i rozpakowane i SHA-256 każdego fragmentu. Zawartość fragmentu to w tej wersji kanoniczny JSON UTF-8. Nagłówek binarny ma bajty `NAPGEO1\0`, po których następuje 32-bitowa wersja schematu little-endian. Offsety w manifeście są bezwzględnymi pozycjami w pliku.
+Python oraz Godot tworzą indeksy chunków i LOD podczas otwarcia manifestu. Odczyt chunka korzysta z klucza indeksu, sprawdza jego zakres i sumy kontrolne, a następnie dekompresuje wyłącznie żądany payload. Przy uszkodzeniu lub braku żądanego LOD Python może zwrócić dostępny niższy poziom.
 
-## Wspólne krawędzie administracyjne
+## Współdzielone krawędzie
 
-Dla produktów wielokątowych `shared_boundaries` kwantyzuje współrzędne mapy do całkowitych wielokrotności `1e-6` jednostki mapy, zapisuje każdy nieukierunkowany odcinek pierścienia raz i dodaje skierowane odwołania z ID regionu, wielokąta, pierścienia, indeksu odcinka i kierunku. Indeks obejmuje pierścienie zewnętrzne i otwory. Przy obecnej skali 1000 m na jednostkę mapy krok kwantyzacji wynosi 1 mm. Ładunek zapisuje maksymalny zmierzony błąd kwantyzacji w jednostkach mapy i metrach oraz liczbę wejściowych wierzchołków, unikalnych krawędzi i krawędzi wspólnych. Wspólny odcinek ma dwa skierowane odwołania, a odcinek z jednym odwołaniem należy do zewnętrznej granicy.
+Administracyjne wielokąty przechowują wyłącznie skierowane odwołania do wspólnego rejestru krawędzi. Pełne współrzędne pierścieni nie są kopiowane do chunków regionów. Każda krawędź jest zapisana raz; kierunek i kolejność odwołań odtwarzają pierścienie zewnętrzne oraz otwory przy odczycie.
 
-Aby ograniczyć rozmiar pojedynczego odczytu, odcinki trafiają do przestrzennych komórek o boku 500 jednostek mapy, według środka odcinka. Każda komórka jest niezależnym fragmentem.
+Builder dzieli współliniowe nakładające się odcinki na atomowe części w każdym wierzchołku wejściowym. W ten sposób długi odcinek sąsiada odpowiada kilku krótszym odcinkom na tej samej granicy. Identyfikator krawędzi jest stabilnym BLAKE2b-128 z kanonicznych końców. Kwantyzacja ma krok `1e-12` jednostki mapy; na zainstalowanym kompozycie wszystkie wspólne wierzchołki były zgodne, a zmierzony błąd wyniósł 0 jednostek mapy. Unikalne odcinki są dzielone na kafle 500 jednostek mapy i porcje po maksymalnie 2048 krawędzi. ID chunków zawierają produkt, warstwę, LOD oraz lokalny identyfikator.
 
-Algorytm rozpoznaje wyłącznie odcinki, których końce zgadzają się po kwantyzacji. Nie dzieli długiego odcinka, aby dopasować go do kilku krótszych odcinków sąsiada, ani nie naprawia szczelin źródłowych. Podział przestrzenny geometrii bazuje na regionie i komponencie siatki; wypełnienie kontekstu oraz produkty obrysów i poziomów LOD mają osobne fragmenty. Próbka mierzy więc współdzielenie szwów tylko tam, gdzie źródłowe odcinki mają zgodne podziały.
+Maska wody pozostaje osobną warstwą produktów źródłowych i nie jest zapisywana jako granica administracyjna.
 
-## Budowa i odczyt
+## Mapa Europy i testy
+
+Rzeczywisty pakiet powstał z sześciu produktów kompozytu Europy w EPSG:3035: PRG 2025, Natural Earth 5.1.1 oraz ADM2 LOD1 i LOD2. Zachowano metadane pochodzenia i warunki redystrybucji: GUGiK dla PRG i BDOT10k, Natural Earth jako public domain. Odczyt i topologia przeszły na wszystkich 66 regionach, 901 otworach i 380 powiatach. Testy sprawdziły Hel, zachodni i wschodni koniec Mierzei Wiślanej, Frombork, Bornholm, Gotland, obszar zalewu w otworze, oba LOD-y, kompletność komponentów oraz zgodność współdzielonych referencji. Dodatkowe przypadki syntetyczne sprawdzają różne podziały krawędzi, szew kafla i południk 180°.
+
+Wynik bieżącego kompozytu: 14 132 chunki, 411 667 unikalnych krawędzi i 240 409 wspólnych krawędzi; `geometry.bin` ma 49 012 012 B, a manifest 6 913 291 B. Produkty źródłowe geometrii JSON mają łącznie 75 087 914 B.
+
+Polecenia testowe na Windows:
 
 ```powershell
-$source = 'data/generated/europe-game-5.1.1-prg-2025'
-$map = Get-Content (Join-Path $source 'map_geometry.json') -Raw | ConvertFrom-Json
-python tools/gis/geometry_package.py `
-  --input-dir $source `
-  --output $env:TEMP/nap-geometry.bin `
-  --manifest $env:TEMP/nap-geometry-manifest.json `
-  --projected-crs $map.projected_crs `
-  --origin-easting-m $map.origin_easting_m `
-  --origin-northing-m $map.origin_northing_m `
-  --meters-per-map-unit $map.meters_per_map_unit
+.\.venv\Scripts\python.exe -X utf8 -m unittest tests.gis.test_geometry_package -v
+.\.venv\Scripts\python.exe -X utf8 -m unittest tests.gis.test_geometry_package_real_data -v
+.\.venv\Scripts\python.exe -X utf8 tools/run_tests.py --include-generated --suite tests/map/run_real_geometry_package_tests.gd
+.\.venv\Scripts\python.exe -X utf8 tools/release/profile_geometry_pck.py --godot <godot-4.8> --project (Get-Location).Path --output-dir $env:TEMP --runs 3
 ```
 
-Prototyp sprawdzono na zainstalowanym kompozycie Europy po #151. Wykorzystano `map_geometry.json`, `map_meshes.json`, `map_context_meshes.json`, `map_polish_outlines.json` oraz dwa produkty ADM2 LOD. Źródła to PRG 2025 i Natural Earth 5.1.1 w EPSG:3035 ze wspólnym początkiem i skalą 1000 m na jednostkę mapy. Powstało 14 005 niezależnie kompresowanych fragmentów, w tym 76 komórek wspólnych krawędzi. Strumień geometrii ma 36 362 864 B, a manifest 4 648 092 B. Sześć wejściowych produktów JSON ma łącznie 75 087 914 B. SHA-256 strumienia: `ec643b1f4234b58945486c15e25a60102bab01384d0c6f2fd977b56186dceb4b`.
+Profil PCK eksportuje Windows Desktop z tego samego kompozytu, montuje każdy PCK offline i sprawdza, że jego wariant nie zawiera drugiej reprezentacji geometrii. Pomiar trzech prób na Godot 4.8.stable.steam.6b1d9928d:
 
-Wspólna sieć ma 653 888 wejściowych wierzchołków, 411 666 unikalnych odcinków i 240 409 odcinków z dwiema referencjami. Przy kroku `1e-6` jednostki mapy zmierzony maksymalny błąd kwantyzacji wyniósł `7.0674337e-7` jednostki mapy, czyli `0.000706744 m`.
+| Pomiar | Pakiet binarny | JSON |
+| --- | ---: | ---: |
+| Rozmiar PCK | 359 084 312 B | 378 247 392 B |
+| Start mapy (mediana, zakres) | 19,26 s (18,65–19,41 s) | 6,19 s (5,96–6,47 s) |
+| Odczyt LOD1 (mediana, zakres) | 43,2 ms (41,8–43,5 ms) | 34,3 ms (33,4–36,5 ms) |
+| Odczyt LOD2 (mediana, zakres) | 133,7 ms (130,1–134,1 ms) | 109,2 ms (104,9–115,5 ms) |
+| Szczyt alokacji statycznych Godota | 766 456 086 B | 562 321 040 B |
 
-To nie jest porównanie eksportów: obecna allowlista JSON w PCK ma 75 262 797 B i obejmuje również produkty, których prototyp jeszcze nie pakuje. Jednorazowy odczyt i dekodowanie pojedynczego fragmentu przez Pythona trwało około 0,6 ms po otwarciu manifestu. Nie jest to pomiar Godota ani PCK. Nie wykonano porównania Windows PCK, startu mapy, pierwszego LOD ani szczytowej pamięci procesu.
+Eksport binarny jest o 19 163 080 B (5,07%) mniejszy. Na tej maszynie start, LOD i szczyt alokacji wypadają gorzej z powodu dekompresji i odtworzenia wielokątów. W CI profil zbiera dodatkowo szczyt RSS procesu przez `/usr/bin/time`. Profil używa dokładnie tych samych produktów Europy i wyklucza surowe archiwa.
 
-Testy prototypu: `python -m unittest tests.gis.test_geometry_package -v`.
-
-## Stan
-
-Builder mapy Europy generuje obok produktów JSON także pakiet. Loadery geometrii wybierają go, gdy manifest jest dostępny; w przeciwnym razie zachowują ścieżkę JSON. Preset eksportu Windows dołącza pakiet i wyklucza zduplikowane produkty geometrii JSON oraz ich pliki LOD. Test Godota sprawdza zgodność gzip pakowacza Pythona, odczyt wybranego fragmentu, rekonstrukcję produktu i wykrycie uszkodzenia. Nie zmierzono jednak rozmiaru zbudowanego PCK, czasu startu mapy, pierwszego LOD ani szczytowej pamięci procesu.
-
-Format nie obejmuje jeszcze lekkiego rejestru państw ani etykiet. Próby szwów i topologii nie obejmują jeszcze otworów, małych wysp, Helu i Mierzei Wiślanej, szwów kafli, południka 180°, stabilności przynależności punktów ani krawędzi widocznych w rendererze. Przed odbiorem #206 trzeba jeszcze sprawdzić PCK, porównać eksporty JSON i binarny z tych samych danych, zmierzyć czasy i pamięć oraz potwierdzić odtwarzalność importu.
+Implementacja dotyczy synchronicznego formatu i odczytu z #206. Nie uruchamia asynchronicznego doczytywania z #207.
