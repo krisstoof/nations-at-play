@@ -1,6 +1,7 @@
 extends RefCounted
 
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
+const GeometryPackageReader = preload("res://scripts/data/geometry_package_reader.gd")
 const CONTEXT_DATASET := "natural-earth-context-land-5.1.1"
 
 var _components: Array[Dictionary] = []
@@ -90,15 +91,25 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 	_camera_bounds = Rect2()
 	_metadata.clear()
 	_error = "Missing map_context_meshes.json"
-	var file_path := path.path_join("map_context_meshes.json")
-	var file := FileAccess.open(file_path, FileAccess.READ)
-	if file == null:
-		return ERR_FILE_CANT_READ
-	var parser := JSON.new()
-	_error = "Invalid map_context_meshes.json"
-	if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
-		return ERR_PARSE_ERROR
-	var root: Dictionary = parser.data
+	var root: Dictionary
+	if FileAccess.file_exists(path.path_join("geometry-manifest.json")):
+		var package := GeometryPackageReader.new()
+		if package.load_from_directory(path) != OK:
+			_error = package.get_last_error()
+			return ERR_INVALID_DATA
+		root = package.read_product("map_context_meshes.json")
+		if root.is_empty():
+			_error = package.get_last_error()
+			return ERR_INVALID_DATA
+	else:
+		var file := FileAccess.open(path.path_join("map_context_meshes.json"), FileAccess.READ)
+		if file == null:
+			return ERR_FILE_CANT_READ
+		var parser := JSON.new()
+		_error = "Invalid map_context_meshes.json"
+		if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
+			return ERR_PARSE_ERROR
+		root = parser.data
 	_error = "Context mesh provenance does not match the active map"
 	if data == null or root.get("schema_version") != 1 \
 			or root.get("dataset_id") != CONTEXT_DATASET \
@@ -107,8 +118,7 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 			or root.get("meters_per_map_unit") != data.get_metadata().get("meters_per_map_unit") \
 			or root.get("origin_easting_m") != data.get_metadata().get("origin_easting_m") \
 			or root.get("origin_northing_m") != data.get_metadata().get("origin_northing_m") \
-			or root.get("active_geometry_sha256") != data.get_metadata().get("source_geometry_sha256") \
-			or root.get("active_geometry_sha256") != FileAccess.get_sha256(path.path_join("map_geometry.json")):
+			or root.get("active_geometry_sha256") != data.get_metadata().get("source_geometry_sha256"):
 		return ERR_INVALID_DATA
 	var source_hash: Variant = root.get("source_archive_sha256")
 	if not source_hash is String or source_hash.length() != 64:

@@ -3,6 +3,7 @@ extends RefCounted
 const RegionDefinition = preload("res://scripts/domain/geography/region_definition.gd")
 const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
+const GeometryPackageReader = preload("res://scripts/data/geometry_package_reader.gd")
 
 const PROVENANCE := MapDataLoader.PROVENANCE
 const CATALOG_FILE := "adm2_region_catalog.json"
@@ -15,6 +16,7 @@ var _lod_metadata := {}
 var _lod_paths := {}
 var _lod_context := {}
 var _lod_errors := {}
+var _package_reader: GeometryPackageReader
 
 
 func get_last_error() -> String:
@@ -41,6 +43,11 @@ func is_lod_loaded(lod: int) -> bool:
 
 
 func _read_json(path: String) -> Variant:
+	if _package_reader != null and _package_reader.has_product(path.get_file()):
+		var packed := _package_reader.read_product(path.get_file())
+		if packed.is_empty():
+			_error = _package_reader.get_last_error()
+		return packed if not packed.is_empty() else null
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		_error = "Brak lub nie można otworzyć produktu ADM2: " + path.get_file()
@@ -329,11 +336,17 @@ func load_into_catalog(path: String, metadata: Dictionary, catalog: Variant,
 	_lod_paths.clear()
 	_lod_context.clear()
 	_lod_errors.clear()
+	_package_reader = null
+	if FileAccess.file_exists(path.path_join("geometry-manifest.json")):
+		_package_reader = GeometryPackageReader.new()
+		if _package_reader.load_from_directory(path) != OK:
+			return _reject(ERR_INVALID_DATA, _package_reader.get_last_error())
 	var catalog_path := path.path_join(CATALOG_FILE)
 	var lod_paths := {1: path.path_join(LOD_FILES[1]), 2: path.path_join(LOD_FILES[2])}
 	var any_file := FileAccess.file_exists(catalog_path)
 	for lod in LOD_FILES:
-		any_file = any_file or FileAccess.file_exists(lod_paths[lod])
+		any_file = any_file or FileAccess.file_exists(lod_paths[lod]) \
+			or (_package_reader != null and _package_reader.has_product(LOD_FILES[lod]))
 	if not any_file:
 		_error = "Brak opcjonalnych produktów ADM2; uruchom ponownie tools/gis/import_prg.py"
 		return ERR_FILE_CANT_READ
@@ -354,7 +367,8 @@ func load_into_catalog(path: String, metadata: Dictionary, catalog: Variant,
 	if not _integer(unit_count) or int(unit_count) != definitions.size():
 		return _reject(ERR_INVALID_DATA, "Nieprawidłowa liczba jednostek w katalogu ADM2")
 	for lod in LOD_FILES:
-		if not FileAccess.file_exists(lod_paths[lod]):
+		if not FileAccess.file_exists(lod_paths[lod]) \
+				and not (_package_reader != null and _package_reader.has_product(LOD_FILES[lod])):
 			return _reject(ERR_INVALID_DATA, "Incomplete ADM2 package: missing " + LOD_FILES[lod])
 	var status: Error = catalog.add_regions(definitions)
 	if status != OK:

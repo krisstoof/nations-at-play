@@ -9,6 +9,7 @@ const GeometryReference = preload("res://scripts/domain/geography/geometry_refer
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const PopulationDataLoader = preload("res://scripts/data/population_data_loader.gd")
 const Adm2DataLoader = preload("res://scripts/data/adm2_data_loader.gd")
+const GeometryPackageReader = preload("res://scripts/data/geometry_package_reader.gd")
 const PROVENANCE := [
 	"schema_version", "dataset_id", "source_crs", "source_archive_sha256",
 	"administrative_reference_date", "geometry_snapshot_date"
@@ -25,14 +26,14 @@ var _population_error := ""
 var _adm2_loader: Adm2DataLoader
 var _adm2_warning := ""
 var _polish_outlines := {}
+var _package_reader: GeometryPackageReader
 
 
 func get_polish_outlines() -> Dictionary:
 	return _polish_outlines.duplicate()
 
 
-func _load_polish_outlines(path: String, geometry_hash: String) -> Dictionary:
-	var product := _read(path)
+func _load_polish_outlines(product: Dictionary, geometry_hash: String) -> Dictionary:
 	if product.get("schema_version") != 1 or product.get("source_geometry_sha256") != geometry_hash \
 			or not product.get("neighbors") is Array or not product.get("hydrography") is Array \
 			or product.hydrography.size() != 3:
@@ -143,6 +144,17 @@ func _read(path: String) -> Dictionary:
 		_error = "Expected a non-empty object in " + path
 		return {}
 	return json.data
+
+
+func _read_map_product(directory: String, product_name: String) -> Dictionary:
+	if FileAccess.file_exists(directory.path_join("geometry-manifest.json")):
+		if _package_reader == null:
+			_package_reader = GeometryPackageReader.new()
+			if _package_reader.load_from_directory(directory) != OK:
+				_error = _package_reader.get_last_error()
+				return {}
+		return _package_reader.read_product(product_name)
+	return _read(directory.path_join(product_name))
 
 
 func _number(value: Variant) -> bool:
@@ -325,6 +337,7 @@ func _map_header(data: Dictionary) -> bool:
 
 func load_from_directory(path: String, population_metadata_path: String = "",
 		country_registry_path: String = "") -> Error:
+	_package_reader = null
 	var admin := _read(path.path_join("region_catalog.json"))
 	if admin.is_empty():
 		return ERR_FILE_CANT_READ
@@ -339,7 +352,7 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 	_error = "Invalid catalog metadata or hierarchy"
 	if not _header(admin) or not _definitions(admin, catalog):
 		return ERR_INVALID_DATA
-	var data := _read(path.path_join("map_geometry.json"))
+	var data := _read_map_product(path, "map_geometry.json")
 	if data.is_empty():
 		return ERR_FILE_CANT_READ
 	_error = "Invalid map metadata or mismatched dataset"
@@ -392,14 +405,17 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 		return ERR_INVALID_DATA
 	var metadata := data.duplicate()
 	metadata.erase("regions")
-	metadata.source_geometry_sha256 = FileAccess.get_sha256(path.path_join("map_geometry.json"))
+	metadata.source_geometry_sha256 = _package_reader.get_source_hash("map_geometry.json") \
+		if _package_reader != null else FileAccess.get_sha256(path.path_join("map_geometry.json"))
 	if metadata.source_geometry_sha256.is_empty():
 		_error = "Cannot hash map_geometry.json"
 		return ERR_FILE_CANT_READ
 	var outlines := {}
 	var outlines_path := path.path_join("map_polish_outlines.json")
-	if FileAccess.file_exists(outlines_path):
-		outlines = _load_polish_outlines(outlines_path, metadata.source_geometry_sha256)
+	var has_packaged_outlines := _package_reader != null and _package_reader.has_product("map_polish_outlines.json")
+	if FileAccess.file_exists(outlines_path) or has_packaged_outlines:
+		var outline_product := _read_map_product(path, "map_polish_outlines.json")
+		outlines = _load_polish_outlines(outline_product, metadata.source_geometry_sha256)
 		if outlines.is_empty():
 			_error = "Invalid Polish outline product: " + outlines_path
 			return ERR_INVALID_DATA

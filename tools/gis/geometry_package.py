@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import math
@@ -154,6 +155,11 @@ def _chunks(document: dict) -> list[dict]:
             chunks.append({"layer_id": f"political_{name}", "lod": 0, "chunk_id": name,
                            "extent": (document.get("map_bounds") or _point_bounds(document[name])),
                            "payload": document[name]})
+    if isinstance(document.get("neighbors"), list):
+        chunks.append({"layer_id": "boundary_neighbors", "lod": 0,
+                       "chunk_id": "boundary_neighbors",
+                       "extent": document.get("map_bounds", [0, 0, 0, 0]),
+                       "payload": document["neighbors"]})
     hydro = document.get("hydrography")
     if isinstance(hydro, list):
         for lod, lines in enumerate(hydro):
@@ -223,7 +229,7 @@ def build_package(documents: dict[str, dict], package_path: Path, manifest_path:
                                         "metadata": metadata}
         for chunk in _chunks(document):
             raw = _canonical(chunk["payload"])
-            compressed = zlib.compress(raw, level=9)
+            compressed = gzip.compress(raw, compresslevel=9, mtime=0)
             if chunk["layer_id"] == "shared_boundaries" and shared_edge_summary is None:
                 shared_edge_summary = {key: chunk["payload"][key] for key in (
                     "quantum_map_units", "max_quantization_error_map_units",
@@ -232,7 +238,8 @@ def build_package(documents: dict[str, dict], package_path: Path, manifest_path:
                             "lod": chunk["lod"], "chunk_id": chunk["chunk_id"],
                             "extent": chunk["extent"],
                             "offset_bytes": 0, "compressed_bytes": len(compressed),
-                            "uncompressed_bytes": len(raw), "sha256": _sha(raw)})
+                            "uncompressed_bytes": len(raw), "compressed_sha256": _sha(compressed),
+                            "sha256": _sha(raw)})
             payloads.append(compressed)
     # Offsets are relative to the payload area after the fixed header.
     offset = HEADER.size
@@ -294,8 +301,10 @@ class GeometryPackage:
             raise ValueError("Invalid geometry chunk bounds")
         self._file.seek(offset)
         compressed = self._file.read(size)
+        if _sha(compressed) != row.get("compressed_sha256"):
+            raise ValueError("Geometry chunk compressed SHA-256 mismatch")
         try:
-            decompressor = zlib.decompressobj()
+            decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
             raw = decompressor.decompress(compressed, raw_size + 1)
         except zlib.error as error:
             raise ValueError("Corrupt geometry chunk compression") from error

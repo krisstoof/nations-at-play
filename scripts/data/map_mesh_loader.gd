@@ -1,6 +1,7 @@
 extends RefCounted
 
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
+const GeometryPackageReader = preload("res://scripts/data/geometry_package_reader.gd")
 
 var _regions := {}
 var _error := ""
@@ -106,18 +107,31 @@ func _component(part: Dictionary) -> Array:
 
 func load_from_directory(path: String, data: MapDataLoader) -> Error:
 	_error = "Brak map_meshes.json. Uruchom python tools/gis/import_prg.py --download"
-	var file := FileAccess.open(path.path_join("map_meshes.json"), FileAccess.READ)
-	if file == null:
-		return ERR_FILE_CANT_READ
-	var json := JSON.new()
-	_error = "Nieprawidłowy plik map_meshes.json"
-	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
-		return ERR_PARSE_ERROR
-	var root: Dictionary = json.data
+	var root: Dictionary
+	var expected_geometry_hash := ""
+	if FileAccess.file_exists(path.path_join("geometry-manifest.json")):
+		var package := GeometryPackageReader.new()
+		if package.load_from_directory(path) != OK:
+			_error = package.get_last_error()
+			return ERR_INVALID_DATA
+		root = package.read_product("map_meshes.json")
+		if root.is_empty():
+			_error = package.get_last_error()
+			return ERR_INVALID_DATA
+		expected_geometry_hash = package.get_source_hash("map_geometry.json")
+	else:
+		var file := FileAccess.open(path.path_join("map_meshes.json"), FileAccess.READ)
+		if file == null:
+			return ERR_FILE_CANT_READ
+		var json := JSON.new()
+		if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
+			return ERR_PARSE_ERROR
+		root = json.data
+		expected_geometry_hash = FileAccess.get_sha256(path.path_join("map_geometry.json"))
 	_error = "Niezgodna wersja lub suma kontrolna geometrii mapy"
 	if data == null or not _header(root, data.get_metadata()):
 		return ERR_INVALID_DATA
-	if root.source_geometry_sha256 != FileAccess.get_sha256(path.path_join("map_geometry.json")):
+	if root.source_geometry_sha256 != expected_geometry_hash:
 		return ERR_INVALID_DATA
 	_error = "Niekompletny zestaw regionów"
 	if not root.get("regions") is Array or root.regions.size() != data.get_region_ids().size():

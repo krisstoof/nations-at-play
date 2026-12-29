@@ -94,7 +94,7 @@ class GeometryPackageTests(unittest.TestCase):
         content[row["offset_bytes"] + row["compressed_bytes"] // 2] ^= 0x40
         self.package.write_bytes(content)
         with GeometryPackage(self.manifest) as package:
-            with self.assertRaisesRegex(ValueError, "Corrupt geometry chunk|checksum mismatch"):
+            with self.assertRaisesRegex(ValueError, "Corrupt geometry chunk|checksum mismatch|SHA-256 mismatch"):
                 package.read_chunk("administrative_fill", "A")
 
     def test_unknown_manifest_version_is_rejected(self):

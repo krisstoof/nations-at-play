@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.gis import mesh_builder
 from tools.gis.geometry_validation import require, validate
+from tools.gis.geometry_package import build_package
 EUROPE_DATASET = "natural-earth-europe-5.1.1"
 CONTEXT_DATASET = "natural-earth-context-land-5.1.1"
 TARGET_CRS = "EPSG:3035"
@@ -791,6 +792,16 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 "country_geometry_count": len(country_geometries),
             },
         })
+        package_products = {}
+        for product_name in ("map_geometry.json", "map_meshes.json", "map_context_meshes.json",
+                             "map_polish_outlines.json", "adm2_borders_lod1.json",
+                             "adm2_borders_lod2.json"):
+            product_path = stage / product_name
+            if product_path.is_file():
+                package_products[product_name] = read(product_path)
+        build_package(package_products, stage / "geometry.bin", stage / "geometry-manifest.json",
+                      projected_crs=TARGET_CRS, origin_easting_m=west,
+                      origin_northing_m=north, meters_per_map_unit=SCALE)
         if output.exists():
             backup = output.with_name(output.name + ".previous")
             if backup.exists():

@@ -153,7 +153,8 @@ func _ready() -> void:
 		campaign_initialization_finished.emit(false)
 		return
 	var context_data: MapContextData
-	if FileAccess.file_exists(data_directory.path_join("map_context_meshes.json")):
+	if FileAccess.file_exists(data_directory.path_join("map_context_meshes.json")) \
+			or FileAccess.file_exists(data_directory.path_join("geometry-manifest.json")):
 		context_data = MapContextData.new()
 		if context_data.load_from_directory(data_directory, data) != OK:
 			_failed(context_data.get_last_error())
