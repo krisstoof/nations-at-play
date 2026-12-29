@@ -9,6 +9,7 @@ from pathlib import Path
 from tools.country_catalog import (
     CATALOG_PATH,
     FIXTURE_PATH,
+    SOURCE_ALPHA3,
     build_catalog,
     coverage_report,
     validate_catalog,
@@ -45,18 +46,41 @@ class CountryCatalogTests(unittest.TestCase):
         self.assertEqual(report["sandbox"]["countries"]["available"], 1)
         self.assertEqual(report["political_campaign"]["countries"]["unavailable"], 51)
 
+    def test_adm0_coverage_source_matches_every_country_alpha3(self):
+        countries = {country["id"]: country for country in self.catalog["countries"]}
+        self.assertEqual(len(countries), 51)
+        for country_id, country in countries.items():
+            expected = SOURCE_ALPHA3[country_id]
+            country_ref = next(
+                ref for ref in country["source_ids"]
+                if ref["dataset_id"] == "natural-earth-europe-5.1.1"
+                and ref["field"] == "import.iso_alpha3"
+            )
+            coverage_refs = self.catalog["coverage"][country_id]["adm0"]["source_ids"]
+            self.assertEqual(len(coverage_refs), 1)
+            coverage_ref = coverage_refs[0]
+            self.assertEqual(coverage_ref, country_ref)
+            self.assertEqual(coverage_ref["value"], expected)
+        self.assertEqual(self.catalog["coverage"]["PL"]["adm0"]["source_ids"][0]["value"], "POL")
+        self.assertEqual(self.catalog["coverage"]["DE"]["adm0"]["source_ids"][0]["value"], "DEU")
+        self.assertEqual(self.catalog["coverage"]["XK"]["adm0"]["source_ids"][0]["value"], "KOS")
+
     def test_local_codes_are_country_scoped(self):
         catalog = copy.deepcopy(self.catalog)
         for country_id in ("AD", "AL"):
             region_id = f"{country_id}-ADM1-01"
+            source_ref = {"dataset_id": "natural-earth-europe-5.1.1",
+                          "field": "fixture-local-code", "value": "01"}
             catalog["regions"].append({
                 "id": region_id, "country_id": country_id,
                 "parent_id": country_id, "admin_level": 1,
                 "source_code": "01", "name": f"Test {country_id}",
                 "administrative_unit_type": "test-region",
-                "source_ids": [{"dataset_id": "natural-earth-europe-5.1.1",
-                                "field": "fixture-local-code", "value": "01"}],
+                "source_ids": [source_ref],
             })
+            catalog["coverage"][country_id]["adm1"] = {
+                "status": "available", "count": 1, "source_ids": [source_ref],
+            }
         self.assertEqual(validate_catalog(catalog), [])
 
     def test_rejects_duplicate_source_code_inside_one_country_level(self):
@@ -125,8 +149,12 @@ class CountryCatalogTests(unittest.TestCase):
 
     def test_profile_requires_version_source_and_valid_source_date(self):
         invalid = copy.deepcopy(self.fixtures["political_profiles"][0])
+        invalid.pop("version")
+        invalid["source_id"] = " "
         invalid["source_date"] = None
         errors = validate_profile(invalid)
+        self.assertTrue(any("missing version" in error for error in errors))
+        self.assertTrue(any("missing source_id" in error for error in errors))
         self.assertTrue(any("missing source_date" in error for error in errors))
         self.assertTrue(any("source_date must be YYYY-MM-DD" in error for error in errors))
 
@@ -137,6 +165,67 @@ class CountryCatalogTests(unittest.TestCase):
         self.assertTrue(any("duplicate party ID" in error for error in validate_profile(profile)))
         profile["available_parties"][1]["id"] = "test-party-second"
         self.assertEqual(validate_profile(profile), [])
+
+    def test_unknown_and_nonpartisan_profiles_cannot_enable_custom_parties(self):
+        for index in (0, 2):
+            profile = copy.deepcopy(self.fixtures["political_profiles"][index])
+            profile["custom_party_allowed"] = True
+            self.assertTrue(any("cannot enable custom parties" in error
+                                for error in validate_profile(profile)))
+
+    def test_profile_party_flags_and_incomplete_reason_types_are_checked(self):
+        profile = copy.deepcopy(self.fixtures["political_profiles"][1])
+        profile["custom_party_allowed"] = "yes"
+        profile["general_elections"] = 1
+        errors = validate_profile(profile)
+        self.assertTrue(any("custom_party_allowed must be true, false or null" in error
+                            for error in errors))
+        self.assertTrue(any("general_elections must be true, false or null" in error
+                            for error in errors))
+
+        profile["status"] = "incomplete"
+        profile["incomplete_reason"] = 42
+        self.assertTrue(any("incomplete profile needs a reason" in error
+                            for error in validate_profile(profile)))
+
+    def test_catalog_rejects_duplicate_profile_ids_and_multiple_country_profiles(self):
+        profile = copy.deepcopy(self.fixtures["political_profiles"][0])
+        profile["country_id"] = "PL"
+        profile["test_only"] = False
+        profile["source_id"] = "natural-earth-europe-5.1.1"
+
+        duplicate_id = copy.deepcopy(self.catalog)
+        profile["country_id"] = "DE"
+        duplicate_id["political_profiles"] = [profile, copy.deepcopy(profile)]
+        self.assertTrue(any("duplicate political profile ID" in error
+                            for error in validate_catalog(duplicate_id)))
+
+        multiple_country_profiles = copy.deepcopy(self.catalog)
+        first = copy.deepcopy(profile)
+        first["country_id"] = "PL"
+        second = copy.deepcopy(first)
+        second["profile_id"] = "another-profile"
+        multiple_country_profiles["political_profiles"] = [first, second]
+        self.assertTrue(any("multiple political profiles" in error
+                            for error in validate_catalog(multiple_country_profiles)))
+
+    def test_coverage_rejects_unknown_sources_and_incompatible_region_counts(self):
+        invalid_source = copy.deepcopy(self.catalog)
+        invalid_source["coverage"]["PL"]["adm0"]["source_ids"][0]["dataset_id"] = "missing"
+        self.assertTrue(any("invalid source reference" in error
+                            for error in validate_catalog(invalid_source)))
+
+        wrong_count = copy.deepcopy(self.catalog)
+        wrong_count["coverage"]["PL"]["adm1"]["count"] = 15
+        self.assertTrue(any("coverage count differs" in error
+                            for error in validate_catalog(wrong_count)))
+
+        hidden_regions = copy.deepcopy(self.catalog)
+        hidden_regions["coverage"]["PL"]["adm1"]["status"] = "no_data"
+        hidden_regions["coverage"]["PL"]["adm1"]["count"] = None
+        hidden_regions["coverage"]["PL"]["adm1"]["reason"] = "intentionally incorrect"
+        self.assertTrue(any("non-available coverage has registered regions" in error
+                            for error in validate_catalog(hidden_regions)))
 
 
 if __name__ == "__main__":

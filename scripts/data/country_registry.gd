@@ -1,8 +1,11 @@
 extends RefCounted
 
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const DEFAULT_PATH := "res://data/europe/country_catalog.json"
 const VALID_CLASSIFICATIONS := ["state", "dependent_territory", "overseas_part", "disputed_area"]
 const VALID_STATUSES := ["available", "not_applicable", "no_data", "unavailable", "unknown"]
+const VALID_PARTY_SYSTEMS := ["multi_party", "single_party", "nonpartisan", "unknown"]
+const COVERAGE_KEYS := ["adm0", "adm1", "adm2", "simulation", "sandbox", "political_campaign"]
 
 var _countries := {}
 var _regions := {}
@@ -55,18 +58,39 @@ func load_from_path(path: String = DEFAULT_PATH) -> Error:
 				_error = "Invalid source reference for country " + country.id
 				return ERR_INVALID_DATA
 			var key := _country_key(reference)
-			if country_source_index.has(key) and country_source_index[key] != country.id:
-				_error = "Country source ID maps to multiple countries: " + key
+			if country_source_index.has(key):
+				_error = "Duplicate country source ID: " + key
 				return ERR_INVALID_DATA
 			country_source_index[key] = country.id
-		if not _valid_coverage(catalog.coverage.get(country.id, {})):
+		if not _valid_coverage(catalog.coverage.get(country.id, {}), source_ids):
 			_error = "Invalid or missing coverage record for country " + country.id + ": " + _error
+			return ERR_INVALID_DATA
+	for coverage_country_id in catalog.coverage:
+		if not pending_countries.has(coverage_country_id):
+			_error = "Orphan coverage record for country " + str(coverage_country_id)
 			return ERR_INVALID_DATA
 	for country_id in pending_countries:
 		var parent_id: Variant = pending_countries[country_id].get("parent_country_id")
-		if parent_id != null and not pending_countries.has(parent_id):
+		if parent_id != null and (not _non_empty_string(parent_id) or not pending_countries.has(parent_id)):
 			_error = "Orphan country parent for " + country_id
 			return ERR_INVALID_DATA
+		if parent_id == country_id:
+			_error = "Country cannot parent itself: " + country_id
+			return ERR_INVALID_DATA
+		var visited_country_ids := {}
+		var cursor: String = str(country_id)
+		while pending_countries.has(cursor):
+			if visited_country_ids.has(cursor):
+				_error = "Country parent cycle at " + country_id
+				return ERR_INVALID_DATA
+			visited_country_ids[cursor] = true
+			var next_parent: Variant = pending_countries[cursor].get("parent_country_id")
+			if next_parent == null:
+				break
+			if not _non_empty_string(next_parent) or not pending_countries.has(next_parent):
+				_error = "Orphan country parent for " + cursor
+				return ERR_INVALID_DATA
+			cursor = str(next_parent)
 
 	var pending_regions := {}
 	var region_source_index := {}
@@ -81,7 +105,7 @@ func load_from_path(path: String = DEFAULT_PATH) -> Error:
 				or not _non_empty_string(region.get("name")) \
 				or not _non_empty_string(region.get("source_code")) \
 				or not _non_empty_string(region.get("administrative_unit_type")) \
-				or not region.get("source_ids") is Array:
+				or not region.get("source_ids") is Array or region.source_ids.is_empty():
 			_error = "Invalid region definition: " + region.id
 			return ERR_INVALID_DATA
 		var level_int := int(level)
@@ -96,7 +120,7 @@ func load_from_path(path: String = DEFAULT_PATH) -> Error:
 				_error = "Invalid source reference for region " + region.id
 				return ERR_INVALID_DATA
 			var key := _region_key(str(country_id), level_int, reference)
-			if region_source_index.has(key) and region_source_index[key] != region.id:
+			if region_source_index.has(key):
 				_error = "Duplicate source code in country and level: " + key
 				return ERR_INVALID_DATA
 			region_source_index[key] = region.id
@@ -120,29 +144,34 @@ func load_from_path(path: String = DEFAULT_PATH) -> Error:
 				_error = "Orphan or incompatible region parent: " + region_id
 				return ERR_INVALID_DATA
 
-	var pending_profiles := {}
-	for profile in catalog.political_profiles:
-		if not profile is Dictionary or not _non_empty_string(profile.get("profile_id")) \
-				or pending_profiles.has(profile.profile_id) \
-				or not pending_countries.has(profile.get("country_id")) \
-				or not profile.get("party_system") in ["multi_party", "single_party", "nonpartisan", "unknown"] \
-				or not profile.get("available_parties") is Array:
-			_error = "Invalid political profile"
-			return ERR_INVALID_DATA
-		var parties: Array = profile.available_parties
-		var party_ids := {}
-		for party in parties:
-			if not party is Dictionary or not _non_empty_string(party.get("id")) or party_ids.has(party.id):
-				_error = "Missing or duplicate party ID in " + profile.profile_id
+	var region_counts := {}
+	for country_id in pending_countries:
+		region_counts[country_id] = {"adm0": 0, "adm1": 0, "adm2": 0}
+	for region_id in pending_regions:
+		var region: Dictionary = pending_regions[region_id]
+		var level := int(region.admin_level)
+		if level in [0, 1, 2]:
+			var key := "adm%d" % level
+			var country_counts: Dictionary = region_counts[region.country_id]
+			country_counts[key] = int(country_counts[key]) + 1
+			region_counts[region.country_id] = country_counts
+	for country_id in pending_countries:
+		var country_coverage: Dictionary = catalog.coverage[country_id]
+		for key in ["adm0", "adm1", "adm2"]:
+			var item: Dictionary = country_coverage[key]
+			var actual_count: int = region_counts[country_id][key]
+			if item.status == "available" and item.count != actual_count:
+				_error = country_id + "." + key + " coverage count differs from registered regions"
 				return ERR_INVALID_DATA
-			party_ids[party.id] = true
-		if (profile.party_system == "single_party" and parties.size() != 1) \
-				or (profile.party_system == "multi_party" and parties.size() < 2) \
-				or (profile.party_system == "nonpartisan" and not parties.is_empty()) \
-				or (profile.party_system == "unknown" and profile.get("party_selection_enabled", false)):
-			_error = "Party list does not match profile system: " + profile.profile_id
+			if item.status != "available" and actual_count > 0:
+				_error = country_id + "." + key + " non-available coverage has registered regions"
+				return ERR_INVALID_DATA
+
+	var pending_profiles := {}
+	var seen_profile_ids := {}
+	for profile in catalog.political_profiles:
+		if not _valid_profile(profile, pending_countries, source_ids, seen_profile_ids, pending_profiles):
 			return ERR_INVALID_DATA
-		pending_profiles[profile.country_id] = profile
 
 	_countries = pending_countries
 	_regions = pending_regions
@@ -206,11 +235,11 @@ func _valid_source_reference(reference: Variant, source_ids: Dictionary) -> bool
 		and _non_empty_string(reference.get("field")) and _non_empty_string(reference.get("value"))
 
 
-func _valid_coverage(coverage: Variant) -> bool:
+func _valid_coverage(coverage: Variant, source_ids: Dictionary) -> bool:
 	if not coverage is Dictionary:
 		_error = "coverage must be an object"
 		return false
-	for key in ["adm0", "adm1", "adm2", "simulation", "sandbox", "political_campaign"]:
+	for key in COVERAGE_KEYS:
 		var item: Variant = coverage.get(key)
 		if not item is Dictionary or item.get("status") not in VALID_STATUSES:
 			_error = "missing or invalid " + key + " record"
@@ -220,8 +249,8 @@ func _valid_coverage(coverage: Variant) -> bool:
 		if status == "available" and (not _is_integer(count) or int(count) < 0):
 			_error = key + " available count must be a non-negative integer"
 			return false
-		if status == "no_data" and count != null:
-			_error = key + " no_data count must be null"
+		if status in ["no_data", "unknown"] and count != null:
+			_error = key + " missing-data count must be null"
 			return false
 		if status in ["not_applicable", "unavailable"] and count != 0:
 			_error = key + " unavailable count must be zero"
@@ -229,6 +258,104 @@ func _valid_coverage(coverage: Variant) -> bool:
 		if status != "available" and not _non_empty_string(item.get("reason")):
 			_error = key + " missing-state reason is required"
 			return false
+		var references: Variant = item.get("source_ids", [])
+		if not references is Array:
+			_error = key + " source_ids must be an array"
+			return false
+		for reference in references:
+			if not _valid_source_reference(reference, source_ids):
+				_error = key + " has an invalid source reference"
+				return false
+	return true
+
+
+func _valid_profile(profile: Variant, countries: Dictionary, source_ids: Dictionary,
+		seen_profile_ids: Dictionary, profiles_by_country: Dictionary) -> bool:
+	if not profile is Dictionary or not _non_empty_string(profile.get("profile_id")):
+		_error = "Political profile needs a non-empty profile_id"
+		return false
+	var profile_id: String = profile.profile_id
+	var country_id: Variant = profile.get("country_id")
+	if seen_profile_ids.has(profile_id):
+		_error = "Duplicate political profile ID: " + profile_id
+		return false
+	if not _non_empty_string(country_id) or not countries.has(country_id):
+		_error = "Orphan political profile country: " + profile_id
+		return false
+	if profiles_by_country.has(country_id):
+		_error = "Multiple political profiles are not allowed for country " + country_id
+		return false
+	seen_profile_ids[profile_id] = true
+
+	for key in ["version", "source_id"]:
+		if not _non_empty_string(profile.get(key)):
+			_error = profile_id + " missing " + key
+			return false
+	var test_only: Variant = profile.get("test_only", false)
+	if not test_only is bool:
+		_error = profile_id + " test_only must be true or false"
+		return false
+	if not test_only and not source_ids.has(profile.source_id):
+		_error = profile_id + " has an unknown source ID"
+		return false
+	if not profile.get("source_date") is String or not DomainDate.is_valid(profile.source_date):
+		_error = profile_id + " source_date must be YYYY-MM-DD"
+		return false
+	if profile.get("status") not in ["complete", "incomplete"]:
+		_error = profile_id + " status must be complete or incomplete"
+		return false
+	var system: Variant = profile.get("party_system")
+	if system not in VALID_PARTY_SYSTEMS:
+		_error = profile_id + " has an invalid party system"
+		return false
+	var parties: Variant = profile.get("available_parties")
+	if not parties is Array:
+		_error = profile_id + " available_parties must be an array"
+		return false
+	var selection_enabled: Variant = profile.get("party_selection_enabled")
+	if not selection_enabled is bool:
+		_error = profile_id + " party_selection_enabled must be true or false"
+		return false
+	var custom_party_allowed: Variant = profile.get("custom_party_allowed")
+	if custom_party_allowed != null and not custom_party_allowed is bool:
+		_error = profile_id + " custom_party_allowed must be true, false or null"
+		return false
+	var general_elections: Variant = profile.get("general_elections")
+	if general_elections != null and not general_elections is bool:
+		_error = profile_id + " general_elections must be true, false or null"
+		return false
+
+	var party_ids := {}
+	for party in parties:
+		if not party is Dictionary or not _non_empty_string(party.get("id")) or party_ids.has(party.id):
+			_error = profile_id + " has a missing or duplicate party ID"
+			return false
+		party_ids[party.id] = true
+	if system == "single_party" and parties.size() != 1:
+		_error = profile_id + " single-party profile needs exactly one party"
+		return false
+	if system == "multi_party" and parties.size() < 2:
+		_error = profile_id + " multi-party profile needs at least two parties"
+		return false
+	if system == "nonpartisan" and not parties.is_empty():
+		_error = profile_id + " nonpartisan profile must have no parties"
+		return false
+	if system in ["single_party", "multi_party"] and not selection_enabled:
+		_error = profile_id + " party system must enable party selection"
+		return false
+	if system in ["nonpartisan", "unknown"] and selection_enabled:
+		_error = profile_id + " nonpartisan or unknown system cannot enable party selection"
+		return false
+	if system in ["nonpartisan", "unknown"] and custom_party_allowed == true:
+		_error = profile_id + " nonpartisan or unknown system cannot enable custom parties"
+		return false
+	if system == "unknown" and profile.status != "incomplete":
+		_error = profile_id + " unknown party system must remain incomplete"
+		return false
+	if profile.status == "incomplete" and not _non_empty_string(profile.get("incomplete_reason")):
+		_error = profile_id + " incomplete profile needs a reason"
+		return false
+	profiles_by_country[country_id] = profile
 	return true
 
 

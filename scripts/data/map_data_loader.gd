@@ -201,7 +201,7 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 		var display_name := CountryDisplayNames.resolve(country.id, country.name, country_names_pl)
 		if catalog.add_country(Country.new(country.id, display_name, country.source_code)) != OK:
 			return false
-	var codes := {}
+	var codes_by_country_and_level := {}
 	for row in data.regions:
 		if not row is Dictionary or not _strings(row, ["id", "name", "source_code", "parent_id", "country_id"]):
 			return false
@@ -209,11 +209,18 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 		var admin_level: Variant = row.get("admin_level")
 		var admin_level_int := int(admin_level) if _number(admin_level) else -1
 		var unit_type := str(row.get("administrative_unit_type", ""))
-		if codes.has(row.source_code) or not _number(admin_level) or admin_level_int not in [0, 1] \
+		if not _number(admin_level) or admin_level_int not in [0, 1] \
 				or float(admin_level) != float(admin_level_int):
-			_error = "Invalid catalog level or duplicate source code for " + row.id
+			_error = "Invalid catalog level for " + row.id
 			return false
-		codes[row.source_code] = true
+		var country_codes: Dictionary = codes_by_country_and_level.get(row.country_id, {})
+		var level_codes: Dictionary = country_codes.get(admin_level_int, {})
+		if level_codes.has(row.source_code):
+			_error = "Duplicate source code in country and level for " + row.id
+			return false
+		level_codes[row.source_code] = true
+		country_codes[admin_level_int] = level_codes
+		codes_by_country_and_level[row.country_id] = country_codes
 		if _identity_registry != null:
 			var identity_region := _identity_registry.get_region(row.id)
 			var expected_unit_type := str(identity_region.get("administrative_unit_type", ""))

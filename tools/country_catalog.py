@@ -217,7 +217,8 @@ def build_catalog() -> dict:
     for country_id in country_ids:
         polish = country_id == "PL"
         coverage[country_id] = {
-            "adm0": layer("available", 1, [source_ref(ne["dataset_id"], "import.iso_alpha3", alpha3)]),
+            "adm0": layer("available", 1, [source_ref(
+                ne["dataset_id"], "import.iso_alpha3", SOURCE_ALPHA3[country_id])]),
             "adm1": layer("available", 16, [source_ref(prg["dataset_id"], "admin_level", "ADM1")]) if polish else
                     layer("no_data", None, reason="No accepted ADM1 source is included for this country in the M3 catalog."),
             "adm2": layer("available", 380, [source_ref(prg["dataset_id"], "admin_level", "ADM2")]) if polish else
@@ -243,7 +244,17 @@ def build_catalog() -> dict:
     }
 
 
-def validate_coverage(record: dict, label: str) -> list[str]:
+def _valid_source_reference(reference: object, source_ids: set[str] | None = None) -> bool:
+    if not isinstance(reference, dict):
+        return False
+    dataset_id = reference.get("dataset_id")
+    field = reference.get("field")
+    value = reference.get("value")
+    return all(isinstance(part, str) and part.strip() for part in (dataset_id, field, value)) \
+        and (source_ids is None or dataset_id in source_ids)
+
+
+def validate_coverage(record: dict, label: str, source_ids: set[str] | None = None) -> list[str]:
     errors = []
     for key in REQUIRED_COVERAGE:
         item = record.get(key)
@@ -254,28 +265,40 @@ def validate_coverage(record: dict, label: str) -> list[str]:
         count = item.get("count")
         if status not in AVAILABILITY_STATES:
             errors.append(f"{label}.{key}: invalid status {status!r}")
-        if status == "available" and (not isinstance(count, int) or count < 0):
+        if status == "available" and (type(count) is not int or count < 0):
             errors.append(f"{label}.{key}: available data needs a non-negative count")
-        if status == "no_data" and count is not None:
+        if status in {"no_data", "unknown"} and count is not None:
             errors.append(f"{label}.{key}: missing data must have a null count")
         if status in {"not_applicable", "unavailable"} and count != 0:
             errors.append(f"{label}.{key}: known absence must have count zero")
         if status != "available" and not str(item.get("reason", "")).strip():
             errors.append(f"{label}.{key}: missing-data state needs a reason")
-        if not isinstance(item.get("source_ids", []), list):
+        references = item.get("source_ids", [])
+        if not isinstance(references, list):
             errors.append(f"{label}.{key}: source_ids must be an array")
+        else:
+            for reference in references:
+                if not _valid_source_reference(reference, source_ids):
+                    errors.append(f"{label}.{key}: invalid source reference")
     return errors
 
 
 def validate_profile(profile: dict, source_ids: set[str] | None = None) -> list[str]:
     errors = []
     profile_id = str(profile.get("profile_id", "<missing>"))
+    if not isinstance(profile.get("profile_id"), str) or not profile["profile_id"].strip():
+        errors.append(f"{profile_id}: missing profile_id")
+    test_only = profile.get("test_only", False)
+    if not isinstance(test_only, bool):
+        errors.append(f"{profile_id}: test_only must be true or false")
     for key in ("version", "source_id", "source_date"):
         value = profile.get(key)
         if not isinstance(value, str) or not value.strip():
             errors.append(f"{profile_id}: missing {key}")
     try:
-        date.fromisoformat(profile["source_date"])
+        parsed_date = date.fromisoformat(profile["source_date"])
+        if parsed_date.isoformat() != profile["source_date"]:
+            raise ValueError("source_date is not canonical ISO format")
     except (KeyError, TypeError, ValueError):
         errors.append(f"{profile_id}: source_date must be YYYY-MM-DD")
     if profile.get("status") not in {"complete", "incomplete"}:
@@ -283,6 +306,13 @@ def validate_profile(profile: dict, source_ids: set[str] | None = None) -> list[
     system = profile.get("party_system")
     if system not in PARTY_SYSTEMS:
         errors.append(f"{profile_id}: invalid party system")
+    selection_enabled = profile.get("party_selection_enabled")
+    if not isinstance(selection_enabled, bool):
+        errors.append(f"{profile_id}: party_selection_enabled must be true or false")
+    elif system in {"single_party", "multi_party"} and not selection_enabled:
+        errors.append(f"{profile_id}: party system must enable party selection")
+    elif system in {"nonpartisan", "unknown"} and selection_enabled:
+        errors.append(f"{profile_id}: nonpartisan or unknown systems cannot enable party selection")
     parties = profile.get("available_parties")
     if not isinstance(parties, list):
         errors.append(f"{profile_id}: available_parties must be an array")
@@ -290,7 +320,8 @@ def validate_profile(profile: dict, source_ids: set[str] | None = None) -> list[
     party_ids = [party.get("id") for party in parties if isinstance(party, dict)]
     if len(party_ids) != len(parties) or any(not isinstance(value, str) or not value.strip() for value in party_ids):
         errors.append(f"{profile_id}: every party needs a non-empty ID")
-    if len(set(party_ids)) != len(party_ids):
+    valid_party_ids = [value for value in party_ids if isinstance(value, str) and value.strip()]
+    if len(set(valid_party_ids)) != len(valid_party_ids):
         errors.append(f"{profile_id}: duplicate party ID")
     if system == "single_party" and len(party_ids) != 1:
         errors.append(f"{profile_id}: a single-party profile needs exactly one party")
@@ -298,17 +329,19 @@ def validate_profile(profile: dict, source_ids: set[str] | None = None) -> list[
         errors.append(f"{profile_id}: a multi-party profile needs at least two parties")
     if system == "nonpartisan" and party_ids:
         errors.append(f"{profile_id}: a confirmed nonpartisan profile must have an empty party list")
-    if system == "unknown" and profile.get("party_selection_enabled") is True:
-        errors.append(f"{profile_id}: an unknown system cannot enable party selection")
     if system == "unknown" and profile.get("status") != "incomplete":
         errors.append(f"{profile_id}: unknown party system must remain incomplete")
-    if profile.get("status") == "incomplete" and not str(profile.get("incomplete_reason", "")).strip():
+    incomplete_reason = profile.get("incomplete_reason")
+    if profile.get("status") == "incomplete" and (
+            not isinstance(incomplete_reason, str) or not incomplete_reason.strip()):
         errors.append(f"{profile_id}: incomplete profile needs a reason")
     if not isinstance(profile.get("custom_party_allowed"), bool) and profile.get("custom_party_allowed") is not None:
         errors.append(f"{profile_id}: custom_party_allowed must be true, false or null")
+    if system in {"nonpartisan", "unknown"} and profile.get("custom_party_allowed") is True:
+        errors.append(f"{profile_id}: nonpartisan or unknown systems cannot enable custom parties")
     if not isinstance(profile.get("general_elections"), bool) and profile.get("general_elections") is not None:
         errors.append(f"{profile_id}: general_elections must be true, false or null")
-    if source_ids is not None and profile.get("source_id") not in source_ids and not profile.get("test_only"):
+    if source_ids is not None and profile.get("source_id") not in source_ids and not test_only:
         errors.append(f"{profile_id}: unknown source ID")
     return errors
 
@@ -322,8 +355,9 @@ def validate_catalog(catalog: dict) -> list[str]:
     regions = catalog.get("regions")
     if not isinstance(sources, list) or not isinstance(countries, list) or not isinstance(regions, list):
         return errors + ["sources, countries and regions must be arrays"]
-    source_ids = {row.get("dataset_id") for row in sources if isinstance(row, dict)}
-    if len(source_ids) != len(sources) or None in source_ids:
+    source_id_values = [row.get("dataset_id") for row in sources if isinstance(row, dict)]
+    source_ids = {value for value in source_id_values if isinstance(value, str) and value.strip()}
+    if len(source_ids) != len(sources) or len(source_id_values) != len(sources):
         errors.append("source dataset IDs must be present and unique")
     country_by_id = {}
     if not isinstance(catalog.get("coverage"), dict):
@@ -345,19 +379,26 @@ def validate_catalog(catalog: dict) -> list[str]:
         parent_id = country.get("parent_country_id")
         if parent_id == country_id:
             errors.append(f"{country_id}: country cannot parent itself")
-        for ref in country.get("source_ids", []):
-            key = (ref.get("dataset_id"), ref.get("field"), ref.get("value"))
+        references = country.get("source_ids", [])
+        if not isinstance(references, list):
+            errors.append(f"{country_id}: source_ids must be an array")
+            references = []
+        for ref in references:
+            if not _valid_source_reference(ref, source_ids):
+                errors.append(f"{country_id}: invalid country source ID {ref!r}")
+                continue
+            key = (ref["dataset_id"], ref["field"], ref["value"])
             if key[0] not in source_ids or not all(isinstance(part, str) and part for part in key):
                 errors.append(f"{country_id}: invalid country source ID {key}")
             if key in country_source_keys:
                 errors.append(f"duplicate country source ID {key}")
             country_source_keys.add(key)
-        errors.extend(validate_coverage(catalog.get("coverage", {}).get(country_id, {}), country_id))
+        errors.extend(validate_coverage(catalog.get("coverage", {}).get(country_id, {}), country_id, source_ids))
         for layer_key, layer_record in catalog["coverage"].get(country_id, {}).items():
             if not isinstance(layer_record, dict):
                 continue
             for reference in layer_record.get("source_ids", []):
-                if not isinstance(reference, dict) or reference.get("dataset_id") not in source_ids:
+                if not _valid_source_reference(reference, source_ids):
                     errors.append(f"{country_id}.{layer_key}: unknown coverage source ID")
     for country_id, country in country_by_id.items():
         parent_id = country.get("parent_country_id")
@@ -400,7 +441,10 @@ def validate_catalog(catalog: dict) -> list[str]:
                        f"{country_id}-ADM{level}-{region.get('source_code', '')}")
         if region_id != expected_id:
             errors.append(f"{region_id}: ID is not stable and country-qualified")
-        for ref in region.get("source_ids", []):
+        for ref in region.get("source_ids", []) if isinstance(region.get("source_ids"), list) else []:
+            if not _valid_source_reference(ref, source_ids):
+                errors.append(f"{region_id}: invalid region source ID {ref!r}")
+                continue
             key = (country_id, level, ref.get("dataset_id"), ref.get("field"), ref.get("value"))
             if key[2] not in source_ids or not all(isinstance(part, str) and part for part in (key[0], key[2], key[3], key[4])):
                 errors.append(f"{region_id}: invalid region source ID {key}")
@@ -448,23 +492,35 @@ def validate_catalog(catalog: dict) -> list[str]:
     for country_id, layers in catalog.get("coverage", {}).items():
         for key in ("adm0", "adm1", "adm2"):
             item = layers.get(key, {})
-            if item.get("status") == "available" and item.get("count") != actual_region_counts.get(country_id, {}).get(key):
+            actual_count = actual_region_counts.get(country_id, {}).get(key, 0)
+            if item.get("status") == "available" and item.get("count") != actual_count:
                 errors.append(f"{country_id}.{key}: coverage count differs from registered regions")
+            elif item.get("status") != "available" and actual_count > 0:
+                errors.append(f"{country_id}.{key}: non-available coverage has registered regions")
     profiles = catalog.get("political_profiles", [])
     if not isinstance(profiles, list):
         errors.append("political_profiles must be an array")
         profiles = []
     profile_ids = set()
+    profile_countries = set()
     for profile in profiles:
         if not isinstance(profile, dict):
             errors.append("political profile must be an object")
             continue
         profile_id = profile.get("profile_id")
-        if profile_id in profile_ids:
+        if not isinstance(profile_id, str) or not profile_id.strip():
+            errors.append("political profile ID must be non-empty")
+        elif profile_id in profile_ids:
             errors.append(f"duplicate political profile ID {profile_id}")
-        profile_ids.add(profile_id)
-        if profile.get("country_id") not in country_by_id:
+        else:
+            profile_ids.add(profile_id)
+        country_id = profile.get("country_id")
+        if not isinstance(country_id, str) or country_id not in country_by_id:
             errors.append(f"{profile_id}: orphan political profile country")
+        elif country_id in profile_countries:
+            errors.append(f"{country_id}: multiple political profiles are not allowed")
+        else:
+            profile_countries.add(country_id)
         errors.extend(validate_profile(profile, source_ids))
     return errors
 
