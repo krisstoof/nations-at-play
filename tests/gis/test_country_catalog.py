@@ -1,0 +1,143 @@
+"""Metadata catalog tests. These fixtures never enter the game data package."""
+from __future__ import annotations
+
+import copy
+import json
+import unittest
+from pathlib import Path
+
+from tools.country_catalog import (
+    CATALOG_PATH,
+    FIXTURE_PATH,
+    build_catalog,
+    coverage_report,
+    validate_catalog,
+    validate_coverage,
+    validate_profile,
+)
+
+
+class CountryCatalogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+        cls.fixtures = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+
+    def test_checked_in_catalog_matches_reproducible_sources(self):
+        self.assertEqual(self.catalog, build_catalog())
+        self.assertEqual(validate_catalog(self.catalog), [])
+
+    def test_preserves_europe_and_polish_legacy_ids(self):
+        self.assertEqual(len(self.catalog["countries"]), 51)
+        regions = {row["id"]: row for row in self.catalog["regions"]}
+        self.assertEqual(len([r for r in regions.values() if r["admin_level"] == 1]), 16)
+        self.assertEqual(len([r for r in regions.values() if r["admin_level"] == 2]), 380)
+        self.assertIn("PL-ADM1-14", regions)
+        self.assertIn("PL-ADM2-0201", regions)
+        self.assertEqual(regions["PL-ADM2-0201"]["parent_id"], "PL-ADM1-02")
+
+    def test_reports_layer_coverage_independently(self):
+        report = coverage_report(self.catalog)
+        self.assertEqual(report["adm0"]["countries"]["available"], 51)
+        self.assertEqual(report["adm1"]["countries"]["available"], 1)
+        self.assertEqual(report["adm2"]["available_units"], 380)
+        self.assertEqual(report["simulation"]["available_units"], 16)
+        self.assertEqual(report["sandbox"]["countries"]["available"], 1)
+        self.assertEqual(report["political_campaign"]["countries"]["unavailable"], 51)
+
+    def test_local_codes_are_country_scoped(self):
+        catalog = copy.deepcopy(self.catalog)
+        for country_id in ("AD", "AL"):
+            region_id = f"{country_id}-ADM1-01"
+            catalog["regions"].append({
+                "id": region_id, "country_id": country_id,
+                "parent_id": country_id, "admin_level": 1,
+                "source_code": "01", "name": f"Test {country_id}",
+                "administrative_unit_type": "test-region",
+                "source_ids": [{"dataset_id": "natural-earth-europe-5.1.1",
+                                "field": "fixture-local-code", "value": "01"}],
+            })
+        self.assertEqual(validate_catalog(catalog), [])
+
+    def test_rejects_duplicate_source_code_inside_one_country_level(self):
+        catalog = copy.deepcopy(self.catalog)
+        row = copy.deepcopy(next(item for item in catalog["regions"] if item["id"] == "PL-ADM1-02"))
+        row["id"] = "PL-ADM1-duplicate"
+        catalog["regions"].append(row)
+        self.assertTrue(any("duplicate source code within country and level" in error
+                            for error in validate_catalog(catalog)))
+
+    def test_rejects_orphan_and_cycle(self):
+        catalog = copy.deepcopy(self.catalog)
+        catalog["regions"].append({
+            "id": "PL-ADM2-orphan", "country_id": "PL", "parent_id": "missing-parent",
+            "admin_level": 2, "source_code": "9999", "name": "orphan",
+            "administrative_unit_type": "land_county", "source_ids": [],
+        })
+        errors = validate_catalog(catalog)
+        self.assertTrue(any("orphan parent missing-parent" in error for error in errors))
+
+        cyclic = copy.deepcopy(self.catalog)
+        first = copy.deepcopy(next(item for item in cyclic["regions"] if item["id"] == "PL-ADM1-02"))
+        second = copy.deepcopy(next(item for item in cyclic["regions"] if item["id"] == "PL-ADM1-04"))
+        first["id"], second["id"] = "cycle-a", "cycle-b"
+        first["parent_id"], second["parent_id"] = "cycle-b", "cycle-a"
+        cyclic["regions"].extend([first, second])
+        self.assertTrue(any("parent cycle" in error for error in validate_catalog(cyclic)))
+
+    def test_not_applicable_no_data_and_zero_are_distinct(self):
+        no_adm1, microstate, _archipelago = self.fixtures["countries"]
+        self.assertEqual(no_adm1["adm1"]["status"], "not_applicable")
+        self.assertEqual(no_adm1["adm1"]["count"], 0)
+        self.assertEqual(microstate["adm1"]["status"], "no_data")
+        self.assertIsNone(microstate["adm1"]["count"])
+        self.assertEqual(validate_profile(self.fixtures["political_profiles"][2]), [])
+
+    def test_confirmed_zero_is_not_missing_data(self):
+        record = {
+            key: {"status": "available", "count": 0, "source_ids": []}
+            for key in ("adm0", "adm1", "adm2", "simulation", "sandbox", "political_campaign")
+        }
+        self.assertEqual(validate_coverage(record, "TEST-ZERO"), [])
+
+    def test_nonpartisan_elections_and_single_party_without_general_elections(self):
+        nonpartisan, single_party, _unknown = self.fixtures["political_profiles"]
+        self.assertEqual(validate_profile(nonpartisan), [])
+        self.assertTrue(nonpartisan["general_elections"])
+        self.assertEqual(nonpartisan["available_parties"], [])
+        self.assertEqual(validate_profile(single_party), [])
+        self.assertFalse(single_party["general_elections"])
+        self.assertEqual(single_party["available_parties"][0]["id"], "test-party-sole")
+
+    def test_unknown_profile_is_not_inferred_nonpartisan(self):
+        unknown = copy.deepcopy(self.fixtures["political_profiles"][2])
+        self.assertEqual(validate_profile(unknown), [])
+        self.assertEqual(unknown["party_system"], "unknown")
+        self.assertIsNone(unknown["custom_party_allowed"])
+        unknown["party_selection_enabled"] = True
+        self.assertTrue(any("cannot enable party selection" in error for error in validate_profile(unknown)))
+
+    def test_required_single_party_needs_a_valid_id(self):
+        invalid = copy.deepcopy(self.fixtures["political_profiles"][1])
+        invalid["available_parties"] = [{"id": " "}]
+        errors = validate_profile(invalid)
+        self.assertTrue(any("non-empty ID" in error for error in errors))
+
+    def test_profile_requires_version_source_and_valid_source_date(self):
+        invalid = copy.deepcopy(self.fixtures["political_profiles"][0])
+        invalid["source_date"] = None
+        errors = validate_profile(invalid)
+        self.assertTrue(any("missing source_date" in error for error in errors))
+        self.assertTrue(any("source_date must be YYYY-MM-DD" in error for error in errors))
+
+    def test_multi_party_profile_needs_two_distinct_ids(self):
+        profile = copy.deepcopy(self.fixtures["political_profiles"][1])
+        profile["party_system"] = "multi_party"
+        profile["available_parties"].append(copy.deepcopy(profile["available_parties"][0]))
+        self.assertTrue(any("duplicate party ID" in error for error in validate_profile(profile)))
+        profile["available_parties"][1]["id"] = "test-party-second"
+        self.assertEqual(validate_profile(profile), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
