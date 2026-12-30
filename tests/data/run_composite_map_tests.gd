@@ -176,15 +176,10 @@ func _test_main_game_scene(directory: String) -> void:
 		and restored_poland_screen.distance_to(camera.camera_state.fit_rect.get_center()) < 2.0,
 		"older Poland saves keep their zoom and recenter safely on the new Europe map")
 	var state = camera.camera_state
-	var europe_center: Vector2 = state.fit_rect.get_center()
-	camera.restore_view(europe_center - state.map_bounds.get_center() * state.base_scale, 1.0)
-	var germany_screen := camera.map_to_screen(Vector2(2759.6840, 2663.9009))
-	var germany_hit: String = selection.get_hit_tester().find_region(camera.screen_to_map(germany_screen))
-	camera.click_requested.emit(germany_screen)
-	_check(selection.get_selected_region_id() == "DE-ADM1-DE3",
-		"Berlin ADM1 selection works in the live main scene (hit %s, selected %s)" % [
-			germany_hit, selection.get_selected_region_id()])
+	_check_berlin_selection_at_zoom(camera, selection, 1.0, "ADM0-DE")
 	_check(info_controller.is_open(), "foreign country opens the existing information panel")
+	_check_berlin_selection_at_zoom(camera, selection, 5.0, "DE-ADM1-DE3")
+	_check_berlin_selection_at_zoom(camera, selection, 1.0, "ADM0-DE")
 	state = camera.camera_state
 	var visible_bounds: Rect2 = renderer.get_camera_bounds()
 	var minimum_position: Vector2 = state.fit_rect.get_center() \
@@ -216,6 +211,18 @@ func _test_main_game_scene(directory: String) -> void:
 	_check(selection.get_selected_region_id() == "PL-ADM1-02", "map mode preserves the selected region")
 	_test_legacy_save(main, poland_bounds)
 	main.queue_free()
+
+
+func _check_berlin_selection_at_zoom(camera: CameraController, selection: Variant,
+		zoom: float, expected_id: String) -> void:
+	var berlin := Vector2(2759.6840, 2663.9009)
+	var state = camera.camera_state
+	var position: Vector2 = state.fit_rect.get_center() - berlin * state.base_scale * zoom
+	_check(camera.restore_view(position, zoom), "camera restores Berlin view at %.1fx" % zoom)
+	camera.click_requested.emit(camera.map_to_screen(berlin))
+	_check(selection.get_selected_region_id() == expected_id,
+		"Berlin click at %.1fx selects %s (got %s)" % [
+			zoom, expected_id, selection.get_selected_region_id()])
 
 
 func _test_adm1_fallbacks(source_directory: String) -> void:
@@ -275,6 +282,116 @@ func _test_adm1_fallbacks(source_directory: String) -> void:
 		_check(mesh_diagnostic, "corrupt ADM1 mesh produces a diagnostic")
 	_remove_test_tree(geometry_fixture)
 	_remove_test_tree(mesh_fixture)
+	_test_adm1_index_fallbacks(source_directory)
+
+
+func _test_adm1_index_fallbacks(source_directory: String) -> void:
+	var missing_fixture := _copy_adm1_index_fixture(source_directory, "missing-de")
+	var missing_index: Variant = _read_adm1_index(missing_fixture)
+	if missing_index is Dictionary and missing_index.get("countries") is Array:
+		var retained_entries: Array = []
+		for entry in missing_index.countries:
+			if not entry is Dictionary or entry.get("country_id") != "DE":
+				retained_entries.append(entry)
+		missing_index.countries = retained_entries
+		_check(_write_adm1_index(missing_fixture, missing_index),
+			"write ADM1 index fixture with a missing Germany entry")
+		_check_adm1_index_fallback(missing_fixture, "DE", "missing")
+	else:
+		_check(false, "read ADM1 index fixture for missing Germany entry")
+	_remove_test_tree(missing_fixture)
+
+	var empty_fixture := _copy_adm1_index_fixture(source_directory, "empty-cz")
+	var empty_index: Variant = _read_adm1_index(empty_fixture)
+	if empty_index is Dictionary and empty_index.get("countries") is Array:
+		for i in range(empty_index.countries.size()):
+			var entry: Variant = empty_index.countries[i]
+			if entry is Dictionary and entry.get("country_id") == "CZ":
+				empty_index.countries[i] = {"country_id": "CZ"}
+		_check(_write_adm1_index(empty_fixture, empty_index),
+			"write ADM1 index fixture with empty Czech metadata")
+		_check_adm1_index_fallback(empty_fixture, "CZ", "empty")
+	else:
+		_check(false, "read ADM1 index fixture for empty Czech metadata")
+	_remove_test_tree(empty_fixture)
+
+	var duplicate_fixture := _copy_adm1_index_fixture(source_directory, "duplicate-sk")
+	var duplicate_index: Variant = _read_adm1_index(duplicate_fixture)
+	if duplicate_index is Dictionary and duplicate_index.get("countries") is Array:
+		var duplicate_entry := {}
+		for entry in duplicate_index.countries:
+			if entry is Dictionary and entry.get("country_id") == "SK":
+				duplicate_entry = entry.duplicate(true)
+				break
+		_check(not duplicate_entry.is_empty(), "find Slovakia index entry for duplicate fixture")
+		if not duplicate_entry.is_empty():
+			duplicate_index.countries.append(duplicate_entry)
+			_check(_write_adm1_index(duplicate_fixture, duplicate_index),
+				"write ADM1 index fixture with a duplicate Slovakia entry")
+			_check_adm1_index_fallback(duplicate_fixture, "SK", "duplicate")
+	else:
+		_check(false, "read ADM1 index fixture for duplicate Slovakia entry")
+	_remove_test_tree(duplicate_fixture)
+
+
+func _copy_adm1_index_fixture(source_directory: String, suffix: String) -> String:
+	var fixture := "user://neighbor-adm1-index-%s-%d" % [suffix, Time.get_ticks_usec()]
+	for filename in ["region_catalog.json", "map_geometry.json", "map_meshes.json",
+			"country_spatial_index.json", "adm1_geometry_index.json"]:
+		_check(_copy_map_file(source_directory.path_join(filename), fixture.path_join(filename)),
+			"copy base map product for ADM1 index fixture: " + filename)
+	var source_index: Variant = _read_adm1_index(source_directory)
+	if source_index is Dictionary and source_index.get("countries") is Array:
+		for entry in source_index.countries:
+			if not entry is Dictionary:
+				continue
+			for filename in [entry.get("geometry_file", ""), entry.get("mesh_file", "")]:
+				if filename is String and not filename.is_empty():
+					_check(_copy_map_file(source_directory.path_join(filename), fixture.path_join(filename)),
+						"copy ADM1 index fixture resource: " + filename)
+	return fixture
+
+
+func _read_adm1_index(directory: String) -> Variant:
+	var file := FileAccess.open(directory.path_join("adm1_geometry_index.json"), FileAccess.READ)
+	return JSON.parse_string(file.get_as_text()) if file != null else null
+
+
+func _write_adm1_index(directory: String, index: Dictionary) -> bool:
+	var file := FileAccess.open(directory.path_join("adm1_geometry_index.json"), FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(index))
+	file.close()
+	return true
+
+
+func _check_adm1_index_fallback(directory: String, failed_country: String,
+		diagnostic_text: String) -> void:
+	var fallback := MapData.new()
+	var status: Error = fallback.load_from_directory(directory, "")
+	var region_ids := fallback.get_region_ids()
+	var failed_adm1_count := 0
+	for region_id in region_ids:
+		if region_id.begins_with(failed_country + "-ADM1-"):
+			failed_adm1_count += 1
+	_check(status == OK and region_ids.has("ADM0-" + failed_country) and failed_adm1_count == 0,
+			"%s ADM1 index entry keeps its ADM0 active" % failed_country)
+	var expected_counts := {"DE": 16, "CZ": 14, "SK": 8}
+	for country_id in expected_counts:
+		if country_id == failed_country:
+			continue
+		var loaded_count := 0
+		for region_id in region_ids:
+			if region_id.begins_with(country_id + "-ADM1-"):
+				loaded_count += 1
+		_check(loaded_count == expected_counts[country_id],
+			"%s ADM1 resources still load when %s index entry is invalid" % [country_id, failed_country])
+	var diagnostic_found := false
+	for diagnostic in fallback.get_load_diagnostics():
+		if str(diagnostic).contains(failed_country) and str(diagnostic).contains(diagnostic_text):
+			diagnostic_found = true
+	_check(diagnostic_found, "%s ADM1 index failure reports a diagnostic" % failed_country)
 
 
 func _copy_map_file(source_path: String, destination_path: String) -> bool:

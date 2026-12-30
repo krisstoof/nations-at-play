@@ -147,12 +147,34 @@ func _verify() -> void:
 		_fail("Berlin capital marker is missing from the package")
 		return
 	var camera: CameraController = main.get("camera")
-	var state = camera.camera_state
-	camera.restore_view(state.fit_rect.get_center() - state.map_bounds.get_center() * state.base_scale, 1.0)
+	var berlin := Vector2(2759.6840, 2663.9009)
 	var selection = main.get("selection_controller")
-	camera.click_requested.emit(camera.map_to_screen(Vector2(2759.6840, 2663.9009)))
+	var state = camera.camera_state
+	var position: Vector2 = state.fit_rect.get_center() - berlin * state.base_scale
+	if not camera.restore_view(position, 1.0):
+		_fail("could not restore the 1x Berlin view")
+		return
+	camera.click_requested.emit(camera.map_to_screen(berlin))
+	if selection.get_selected_region_id() != "ADM0-DE":
+		_fail("Berlin click at 1x did not select Germany")
+		return
+	state = camera.camera_state
+	position = state.fit_rect.get_center() - berlin * state.base_scale * 5.0
+	if not camera.restore_view(position, 5.0):
+		_fail("could not restore the 5x Berlin view")
+		return
+	camera.click_requested.emit(camera.map_to_screen(berlin))
 	if selection.get_selected_region_id() != "DE-ADM1-DE3":
-		_fail("Berlin ADM1 could not be selected")
+		_fail("Berlin click at 5x did not select the Berlin ADM1 region")
+		return
+	state = camera.camera_state
+	position = state.fit_rect.get_center() - berlin * state.base_scale
+	if not camera.restore_view(position, 1.0):
+		_fail("could not restore the 1x Berlin view after zooming in")
+		return
+	camera.click_requested.emit(camera.map_to_screen(berlin))
+	if selection.get_selected_region_id() != "ADM0-DE":
+		_fail("Berlin click after zooming back to 1x did not select Germany")
 		return
 	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | BDOT10k source and license verified | 101 rendered | 16 simulated | neighbor ADM1 available | Berlin capital visible")
 	main.queue_free()

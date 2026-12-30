@@ -443,79 +443,96 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 			_record_diagnostic("ADM1 %s index does not match map geometry; retaining ADM0" % country_id)
 		return {"regions": {}, "resources": {}}
 	var rows_by_country := {}
+	var duplicate_countries := {}
 	for entry in index.countries:
 		if not entry is Dictionary or not _strings(entry, ["country_id"]):
 			continue
 		var country_id: String = entry.country_id
-		if rows_by_country.has(country_id):
-			rows_by_country[country_id] = {}
+		if rows_by_country.has(country_id) or duplicate_countries.has(country_id):
+			rows_by_country.erase(country_id)
+			duplicate_countries[country_id] = true
 		else:
 			rows_by_country[country_id] = entry
 	var loaded_regions := {}
 	var loaded_resources := {}
 	for country_id in expected_countries:
-		var entry: Variant = rows_by_country.get(country_id, {})
+		if duplicate_countries.has(country_id):
+			_record_diagnostic("ADM1 %s index entry is duplicated; retaining ADM0" % country_id)
+			continue
+		if not rows_by_country.has(country_id):
+			_record_diagnostic("ADM1 %s index entry is missing; retaining ADM0" % country_id)
+			continue
+		var entry: Variant = rows_by_country[country_id]
+		if not entry is Dictionary or entry.size() <= 1:
+			_record_diagnostic("ADM1 %s index entry is empty; retaining ADM0" % country_id)
+			continue
 		var expected_ids: Array = expected_by_country[country_id]
-		var failure := "index entry is missing"
 		var resource_regions := {}
-		if entry is Dictionary and not entry.is_empty():
-			failure = "invalid index metadata"
-			if entry.get("base_region_id") != "ADM0-" + country_id \
-					or not base_geometry.has("ADM0-" + country_id) \
-					or not entry.get("region_ids") is Array or entry.region_ids != expected_ids \
-					or not _safe_country_resource_path(entry.get("geometry_file"), "adm1_geometry/") \
-					or not _safe_country_resource_path(entry.get("mesh_file"), "adm1_meshes/") \
-					or not _valid_digest(entry.get("geometry_sha256")) \
-					or not _valid_digest(entry.get("mesh_sha256")):
-				_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, failure])
+		var failure := "invalid index metadata"
+		if entry.get("base_region_id") != "ADM0-" + country_id \
+				or not base_geometry.has("ADM0-" + country_id) \
+				or not entry.get("region_ids") is Array or entry.region_ids != expected_ids \
+				or not _safe_country_resource_path(entry.get("geometry_file"), "adm1_geometry/") \
+				or not _safe_country_resource_path(entry.get("mesh_file"), "adm1_meshes/") \
+				or not _valid_digest(entry.get("geometry_sha256")) \
+				or not _valid_digest(entry.get("mesh_sha256")):
+			_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, failure])
+			continue
+		if _identity_registry != null:
+			var registry_ids := _identity_registry.get_adm1_region_ids(country_id)
+			if registry_ids != expected_ids or _identity_registry.get_coverage(country_id, "adm1").get("count") != expected_ids.size():
+				_record_diagnostic("ADM1 %s index differs from identity registry; retaining ADM0" % country_id)
 				continue
-			if _identity_registry != null:
-				var registry_ids := _identity_registry.get_adm1_region_ids(country_id)
-				if registry_ids != expected_ids or _identity_registry.get_coverage(country_id, "adm1").get("count") != expected_ids.size():
-					_record_diagnostic("ADM1 %s index differs from identity registry; retaining ADM0" % country_id)
-					continue
-			var geometry_path := path.path_join(entry.geometry_file)
-			if FileAccess.get_sha256(geometry_path) != entry.geometry_sha256:
-				_record_diagnostic("ADM1 %s geometry checksum failed; retaining ADM0" % country_id)
-				continue
-			var product := _read_package_json(geometry_path)
-			failure = "geometry resource header is invalid"
-			if product.get("schema_version") != 1 or product.get("country_id") != country_id \
-					or product.get("dataset_id") != data.get("adm1_source_dataset_id", "") \
-					or product.get("source_archive_sha256") != data.get("adm1_source_archive_sha256", "") \
-					or product.get("source_crs") != data.get("adm1_source_crs", "") \
-					or product.get("projected_crs") != data.get("projected_crs") \
-					or product.get("base_geometry_sha256") != base_hash \
-					or product.get("identity_reference_date") != data.get("nuts_2024_reference_date", "") \
-					or not product.get("regions") is Array or product.regions.size() != expected_ids.size():
-				_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, failure])
-				continue
-			var valid := true
-			for row in product.regions:
-				if not row is Dictionary or not _strings(row, ["region_id"]) \
-						or resource_regions.has(row.region_id) or not expected_ids.has(row.region_id) \
-						or catalog.get_region(row.region_id) == null or not _valid_geometry(row):
-					valid = false
-					break
-				var definition = catalog.get_region(row.region_id)
-				if definition.country_id != country_id or definition.admin_level != 1 \
-						or definition.parent_id != country_id:
-					valid = false
-					break
-				resource_regions[row.region_id] = row
-			if not valid or resource_regions.size() != expected_ids.size():
-				_record_diagnostic("ADM1 %s geometry records are invalid; retaining ADM0" % country_id)
-				continue
-			var after_audit: Variant = entry.get("reconciliation", {}).get("after_reconciliation", {})
-			if not after_audit is Dictionary or after_audit.get("coverage_valid") != true \
-					or not _number(after_audit.get("symmetric_difference_m2")) \
-					or after_audit.symmetric_difference_m2 > 0.1 \
-					or not _number(after_audit.get("boundary_hausdorff_m")) \
-					or after_audit.boundary_hausdorff_m > MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M \
-					or not _number(after_audit.get("maximum_boundary_hausdorff_m")) \
-					or after_audit.maximum_boundary_hausdorff_m != MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M:
-				_record_diagnostic("ADM1 %s reconciliation audit failed; retaining ADM0" % country_id)
-				continue
+		var geometry_path := path.path_join(entry.geometry_file)
+		if FileAccess.get_sha256(geometry_path) != entry.geometry_sha256:
+			_record_diagnostic("ADM1 %s geometry checksum failed; retaining ADM0" % country_id)
+			continue
+		var product := _read_package_json(geometry_path)
+		failure = "geometry resource header is invalid"
+		if product.get("schema_version") != 1 or product.get("country_id") != country_id \
+				or product.get("dataset_id") != data.get("adm1_source_dataset_id", "") \
+				or product.get("source_archive_sha256") != data.get("adm1_source_archive_sha256", "") \
+				or product.get("source_crs") != data.get("adm1_source_crs", "") \
+				or product.get("projected_crs") != data.get("projected_crs") \
+				or product.get("base_geometry_sha256") != base_hash \
+				or product.get("identity_reference_date") != data.get("nuts_2024_reference_date", "") \
+				or not product.get("regions") is Array or product.regions.size() != expected_ids.size():
+			_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, failure])
+			continue
+		var valid := true
+		for row in product.regions:
+			if not row is Dictionary or not _strings(row, ["region_id"]) \
+					or resource_regions.has(row.region_id) or not expected_ids.has(row.region_id) \
+					or catalog.get_region(row.region_id) == null or not _valid_geometry(row):
+				valid = false
+				break
+			var definition = catalog.get_region(row.region_id)
+			if definition.country_id != country_id or definition.admin_level != 1 \
+					or definition.parent_id != country_id:
+				valid = false
+				break
+			resource_regions[row.region_id] = row
+		if not valid or resource_regions.size() != expected_ids.size():
+			_record_diagnostic("ADM1 %s geometry records are invalid; retaining ADM0" % country_id)
+			continue
+		var after_audit: Variant = entry.get("reconciliation", {}).get("after_reconciliation", {})
+		if not after_audit is Dictionary or after_audit.get("coverage_valid") != true \
+				or not _number(after_audit.get("symmetric_difference_m2")) \
+				or after_audit.symmetric_difference_m2 > 0.1 \
+				or not _number(after_audit.get("boundary_hausdorff_m")) \
+				or after_audit.boundary_hausdorff_m > MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M \
+				or not _number(after_audit.get("maximum_boundary_hausdorff_m")) \
+				or after_audit.maximum_boundary_hausdorff_m != MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M:
+			_record_diagnostic("ADM1 %s reconciliation audit failed; retaining ADM0" % country_id)
+			continue
+		var complete := true
+		for region_id in expected_ids:
+			if not resource_regions.has(region_id):
+				complete = false
+				break
+		if not complete:
+			_record_diagnostic("ADM1 %s geometry records are incomplete; retaining ADM0" % country_id)
+			continue
 		for region_id in expected_ids:
 			loaded_regions[region_id] = resource_regions[region_id]
 		loaded_resources[country_id] = entry.duplicate(true)
