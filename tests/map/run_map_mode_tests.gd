@@ -11,6 +11,7 @@ const PopulationLoader = preload("res://scripts/data/population_data_loader.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
+const TerritorialControlMode = preload("res://scripts/map/modes/territorial_control_map_mode.gd")
 const ModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const RegionView = preload("res://scripts/map/region_map_view.gd")
@@ -30,8 +31,8 @@ class FakeRenderer extends Node:
 	func is_country_view() -> bool:
 		return country_view
 
-	func get_country_fill_color(_country_id: String) -> Color:
-		return Color("82a59a")
+	func get_country_fill_color(country_id: String) -> Color:
+		return Color("c95460") if country_id == "XX" else Color("82a59a")
 
 	func get_region_ids() -> Array[String]:
 		var ids: Array[String] = []
@@ -65,6 +66,13 @@ class ChangeReader extends RefCounted:
 	func get_last_region_migration(id: String) -> Dictionary:
 		return rows.get(id, {})
 
+
+class ControlReader extends RefCounted:
+	var controls := {}
+
+	func get_territorial_control(id: String) -> Dictionary:
+		return controls.get(id, {"found": false}).duplicate(true)
+
 var passed := 0
 var failed := 0
 var mode_changed_count := 0
@@ -80,6 +88,7 @@ func _initialize() -> void:
 	production_data_tests(catalog, renderer)
 	catalog_coverage_tests(catalog)
 	mode_transition_tests(catalog, renderer)
+	await territorial_control_mode_tests(catalog)
 	await country_level_mode_tests(catalog)
 	legend_data_tests()
 	await main_scene_integration_test()
@@ -410,6 +419,45 @@ func mode_transition_tests(catalog: WorldCatalog, renderer: FakeRenderer) -> voi
 		check(view.get_base_fill_color() == original_colors[id], "administrative color remains exact after mode switches " + id)
 		check((view.get_child(0) as MeshInstance2D).mesh == meshes[id], "mode switches preserve ArrayMesh " + id)
 	check(selected.is_selected(), "selection remains active through repeated mode changes")
+
+
+func territorial_control_mode_tests(catalog: WorldCatalog) -> void:
+	var renderer := _renderer_for_catalog(catalog)
+	var reader := ControlReader.new()
+	reader.controls = {
+		"PL-ADM1-14": {"found": true, "owner_country_id": "PL",
+			"controller_country_id": "PL", "is_disputed": false, "is_mixed": false},
+		"PL-ADM1-16": {"found": true, "owner_country_id": "PL",
+			"controller_country_id": "XX", "is_disputed": false, "is_mixed": false},
+		"PL-ADM1-18": {"found": true, "owner_country_id": "PL",
+			"controller_country_id": "XX", "is_disputed": true, "is_mixed": false},
+	}
+	var controller := ModeController.new()
+	check(controller.configure(catalog, renderer, reader) == OK, "territorial-control mode configures")
+	check(controller.set_mode(ModeController.Mode.TERRITORIAL_CONTROL) == OK,
+		"territorial-control mode activates")
+	check(renderer.get_region("PL-ADM1-14").get_base_fill_color() == Color("82a59a")
+		and renderer.get_region("PL-ADM1-16").get_base_fill_color() == Color("c95460"),
+		"territorial-control map colors a region by its actual controller")
+	check(renderer.get_region("PL-ADM1-18").get_base_fill_color() == TerritorialControlMode.DISPUTED_COLOR
+		and renderer.get_region("PL-ADM1-02").get_base_fill_color() == TerritorialControlMode.NO_DATA_COLOR,
+		"disputed and non-campaign regions remain visually distinct")
+	var selector := preload("res://scripts/ui/map_mode_selector.gd").new()
+	root.add_child(selector)
+	await process_frame
+	selector.set_active_mode(ModeController.Mode.TERRITORIAL_CONTROL)
+	selector.set_legend(controller.get_legend())
+	check(selector.get_mode_button(ModeController.Mode.TERRITORIAL_CONTROL) != null
+		and selector.get_legend_panel()._heading.text == "KONTROLA TERYTORIUM"
+		and selector.get_legend_panel()._map_level_note.visible,
+		"control mode has a visible button and explanation")
+	reader.controls["PL-ADM1-16"].controller_country_id = "PL"
+	check(controller.refresh() == OK
+		and renderer.get_region("PL-ADM1-16").get_base_fill_color() == Color("82a59a"),
+		"refresh reflects a new controller without changing the map geometry")
+	selector.queue_free()
+	await process_frame
+	renderer.free()
 
 
 func country_level_mode_tests(catalog: WorldCatalog) -> void:

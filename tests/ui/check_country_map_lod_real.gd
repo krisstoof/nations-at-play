@@ -546,7 +546,8 @@ func _test_foreign_adm1_selection_and_styles(main: Control, size: Vector2i) -> v
 	check(main.region_info_panel._manage_button.disabled
 		and not main.region_info_controller.is_management_panel_open(),
 		"foreign ADM1 preview has no investment management action")
-	for thematic_mode in [MapMode.Mode.POPULATION, MapMode.Mode.POPULATION_CHANGE]:
+	for thematic_mode in [MapMode.Mode.POPULATION, MapMode.Mode.POPULATION_CHANGE,
+			MapMode.Mode.TERRITORIAL_CONTROL]:
 		check(main.map_mode_controller.set_mode(thematic_mode) == OK,
 			"foreign preview enters thematic map mode %d" % thematic_mode)
 		var thematic_color: Color = de_region.get_base_fill_color()

@@ -3,11 +3,12 @@ class_name MapModeController
 
 signal mode_changed(previous_mode: int, current_mode: int)
 
-enum Mode { ADMINISTRATIVE = 0, POPULATION = 1, POPULATION_CHANGE = 2 }
+enum Mode { ADMINISTRATIVE = 0, POPULATION = 1, POPULATION_CHANGE = 2, TERRITORIAL_CONTROL = 3 }
 
 const AdministrativeMode = preload("res://scripts/map/modes/administrative_map_mode.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 const PopulationChangeMode = preload("res://scripts/map/modes/population_change_map_mode.gd")
+const TerritorialControlMode = preload("res://scripts/map/modes/territorial_control_map_mode.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 
@@ -18,6 +19,7 @@ var _configured := false
 var _administrative := AdministrativeMode.new()
 var _population := PopulationMode.new()
 var _population_change := PopulationChangeMode.new()
+var _territorial_control := TerritorialControlMode.new()
 var _legend: Dictionary = {}
 var _labels: Dictionary = {}
 var _reader
@@ -42,7 +44,7 @@ func get_current_mode() -> int:
 
 
 func get_available_modes() -> Array[int]:
-	return [Mode.ADMINISTRATIVE, Mode.POPULATION, Mode.POPULATION_CHANGE]
+	return [Mode.ADMINISTRATIVE, Mode.POPULATION, Mode.POPULATION_CHANGE, Mode.TERRITORIAL_CONTROL]
 
 
 func get_legend() -> Dictionary:
@@ -82,6 +84,8 @@ func _apply_mode(mode: int) -> Error:
 			pending = _population.prepare(_catalog, _renderer, _reader)
 		Mode.POPULATION_CHANGE:
 			pending = _population_change.prepare(_renderer, _reader)
+		Mode.TERRITORIAL_CONTROL:
+			pending = _territorial_control.prepare(_catalog, _renderer, _reader)
 	if not pending.get("ok", false):
 		return ERR_INVALID_DATA
 	var colors: Dictionary = pending.colors.duplicate()
@@ -106,6 +110,8 @@ func _apply_mode(mode: int) -> Error:
 					colors[region_id] = PopulationScale.NO_DATA_COLOR
 				Mode.POPULATION_CHANGE:
 					colors[region_id] = PopulationChangeMode.NO_DATA
+				Mode.TERRITORIAL_CONTROL:
+					continue
 		if mode != Mode.ADMINISTRATIVE:
 			legend["country_level_note"] = "Widok państw nie pokazuje wartości zagregowanych z niższych szczebli."
 	for region_id in region_ids:

@@ -478,6 +478,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if map_mode_controller.configure(data.get_catalog(), renderer, simulation_engine.get_reader()) != OK:
 		return ERR_INVALID_DATA
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
+	simulation_engine.territorial_control_changed.connect(_on_territorial_control_changed)
 	simulation_engine.date_changed.connect(_mark_campaign_dirty)
 	simulation_engine.ai_mandate_changed.connect(_mark_campaign_dirty)
 	simulation_engine.ai_decision_recorded.connect(_on_ai_decision_recorded)
@@ -544,6 +545,16 @@ func _on_simulation_regions_changed(region_ids: Array[String]) -> void:
 	if population_changed and map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION:
 		_queue_population_mode_refresh()
 	_on_decision_guide_campaign_changed()
+
+
+func _on_territorial_control_changed(_change: Dictionary) -> void:
+	_mark_campaign_dirty()
+	if map_mode_controller != null \
+			and map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.TERRITORIAL_CONTROL \
+			and map_mode_controller.refresh() == OK:
+		map_mode_selector.set_legend(map_mode_controller.get_legend())
+	if region_info_controller != null and region_info_controller.is_open():
+		region_info_controller.queue_refresh_selected_state()
 
 
 func _queue_finance_refresh(_source = null) -> void:

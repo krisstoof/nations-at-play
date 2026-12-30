@@ -6,6 +6,8 @@ class InvestmentReader:
 	var active_orders: Dictionary = {}
 	var infrastructure: Dictionary = {}
 	var economies: Dictionary = {}
+	var controls: Dictionary = {}
+	var control_history: Dictionary = {}
 
 	func get_region_population(region_id: String):
 		return 1234567 if region_id == "TEST-01" else null
@@ -28,6 +30,15 @@ class InvestmentReader:
 
 	func get_active_investment(region_id: String) -> Dictionary:
 		return active_orders.get(region_id, {}).duplicate(true)
+
+	func get_territorial_control(region_id: String) -> Dictionary:
+		return controls.get(region_id, {"found": false}).duplicate(true)
+
+	func get_control_change_history(region_id: String) -> Array[Dictionary]:
+		var result: Array[Dictionary] = []
+		for event in control_history.get(region_id, []):
+			result.append(event.duplicate(true))
+		return result
 
 
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
@@ -101,6 +112,7 @@ func _make_catalog(population: int = -1, synthetic := false, reference_date := "
 func _make_fixture_info_catalog() -> WorldCatalog:
 	var catalog := WorldCatalog.new()
 	catalog.add_country(Country.new("T", "Państwo testowe", "T"))
+	catalog.add_country(Country.new("XX", "Państwo okupujące", "XX"))
 	for definition in [[REGION_A, "Region testowy o wyjątkowo długiej nazwie administracyjnej", "01"], [REGION_B, "Region B", "02"]]:
 		var reference := GeometryReference.new("fixture", definition[2], "EPSG:4258", "2025-01-01")
 		catalog.add_region(Region.new(definition[0], definition[1], "T", "T", 1, definition[2], reference))
@@ -151,6 +163,37 @@ func view_model_tests() -> void:
 		_make_fixture_info_catalog(), REGION_B, employment_reader)
 	check(missing_employment_population.economy_text.contains("Udział pracujących: Brak danych"),
 		"employment share remains unavailable when population is unknown")
+	var control_catalog := _make_fixture_info_catalog()
+	var control_reader := InvestmentReader.new()
+	control_reader.controls[REGION_A] = {"found": true, "is_mixed": false,
+		"owner_country_id": "T", "controller_country_id": "XX", "is_disputed": true}
+	control_reader.control_history[REGION_A] = [{"region_id": REGION_A, "date": "2025-01-02",
+		"reason_id": "military_occupation",
+		"previous_control": {"owner_country_id": "T", "controller_country_id": "T",
+			"is_disputed": false},
+		"new_control": {"owner_country_id": "T", "controller_country_id": "XX",
+			"is_disputed": true}}]
+	var control_model := RegionInfoViewModel.new(control_catalog, REGION_A, control_reader)
+	check(control_model.has_territorial_control
+		and control_model.owner_country_name == "Państwo testowe"
+		and control_model.controller_country_name == "Państwo okupujące"
+		and control_model.territorial_control_status == "Sporny · okupowany",
+		"region details separate map geography, owner, controller, occupation, and dispute")
+	check(control_model.territorial_control_history_text.contains("02.01.2025 · military_occupation")
+		and control_model.territorial_control_history_text.contains(
+			"Poprzednio: właściciel Państwo testowe, kontroler Państwo testowe"),
+		"region details explain when the control changed, why, and its previous state")
+	control_reader.controls["T"] = {"found": true, "is_mixed": true, "region_count": 2,
+		"is_owner_mixed": false, "is_controller_mixed": true, "is_dispute_mixed": true,
+		"owner_country_id": "T"}
+	control_reader.control_history["T"] = control_reader.control_history[REGION_A]
+	var country_control_model := RegionInfoViewModel.new(control_catalog, "ADM0-T", control_reader)
+	check(country_control_model.owner_country_name == "Państwo testowe"
+		and country_control_model.controller_country_name == "Różni kontrolerzy"
+		and country_control_model.territorial_control_status == "Zróżnicowana kontrola i spór (2 regiony)"
+		and country_control_model.territorial_control_history_text.contains("Region testowy o wyjątkowo długiej nazwie administracyjnej")
+		and country_control_model.territorial_control_history_text.contains("02.01.2025 · military_occupation"),
+		"country details summarize mixed control and identify its latest change")
 	check(RegionInfoViewModel.format_population(1234) == "1" + NO_BREAK_SPACE + "234"
 		and RegionInfoViewModel.format_population(123456) == "123" + NO_BREAK_SPACE + "456"
 		and RegionInfoViewModel.format_population(1234567) == "1" + NO_BREAK_SPACE + "234" + NO_BREAK_SPACE + "567"
@@ -215,6 +258,17 @@ func panel_integration_tests() -> void:
 	_host.add_child(_info)
 	var catalog := _make_fixture_info_catalog()
 	check(_info.configure(catalog, _selection, _panel) == OK, "info controller configures from the indexed catalog")
+	var control_catalog := _make_fixture_info_catalog()
+	var control_reader := InvestmentReader.new()
+	control_reader.controls[REGION_A] = {"found": true, "is_mixed": false,
+		"owner_country_id": "T", "controller_country_id": "XX", "is_disputed": true}
+	var control_model := RegionInfoViewModel.new(control_catalog, REGION_A, control_reader)
+	_panel.set_view_model(control_model)
+	check(_panel._owner_value.text == "Państwo testowe"
+		and _panel._controller_value.text == "Państwo okupujące"
+		and _panel._control_status.text == "Sporny · okupowany",
+		"region panel renders the separate owner, controller, and dispute state")
+	_panel.set_view_model(null)
 	_info.panel_open_changed.connect(_on_test_panel_open_changed)
 	var report_requests: Array[String] = []
 	_panel.investment_report_requested.connect(func(report_id: String): report_requests.append(report_id))

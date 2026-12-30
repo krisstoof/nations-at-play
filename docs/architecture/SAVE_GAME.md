@@ -8,6 +8,10 @@ Zapis kampanii jest niezależnym od scen formatem danych. `SimulationEngine.expo
 
 Nie zapisuje się katalogu świata, geometrii, siatek, scen, węzłów, sygnałów, rendererów ani obiektów Godota. Bazowa geografia i historyczne migawki ludności pozostają niezmienione. Dynamiczne stany regionów są wiązane ze stabilnym `region_id`; nieaktywne ADM2 nie są odtwarzane.
 
+Stan terytorium w każdym aktywnym regionie zapisuje osobno właściciela, faktycznego kontrolera i oznaczenie sporu. `territorial_control_history` przechowuje uporządkowane zmiany z datą, stabilnym `reason_id` oraz poprzednim i nowym stanem. Odczyt sprawdza ciągłość historii od stanu początkowego scenariusza do stanu bieżącego przed zatwierdzeniem całej paczki regionów. Granice i ludność nie są przenoszone przez zmianę kontroli.
+
+Zapis sprzed #23 bez historii i pola sporu odtwarza brak sporu oraz pustą historię, jeżeli właściciel i kontroler każdego aktywnego regionu nadal odpowiadają stanowi początkowemu scenariusza. Zapis z nieudokumentowaną zmianą własności lub kontroli jest jawnie odrzucany bez częściowego odtworzenia.
+
 ## Format v1 i precyzja
 
 Plik ma rozszerzenie `.napsave`, jest tekstem JSON UTF-8 i zawiera `format_version`, `metadata`, `compatibility`, `payload` i `checksum`. Wersja v1 nie wykonuje fikcyjnych migracji; nieznana wersja zwraca `UNSUPPORTED_VERSION`. Jeden punkt (`SaveGameService`) będzie właścicielem przyszłych migracji.
@@ -44,7 +48,7 @@ Zegar przechowuje wersję konfiguracji, pauzę z migawki, poziom prędkości, mi
 
 Pozycja i przybliżenie kamery, tryb mapy, wybrany aktywny region i stan legendy są osobną częścią `payload.view`. Węzły, animacje, tooltipy, tymczasowe powiadomienia i formularze nie są odtwarzane.
 
-Format v1 akceptuje dodatkowo `map_mode: 2` dla warstwy **Zmiana ludności**. Starsze zapisy z trybem 0 lub 1 pozostają zgodne. Po odczycie legenda i kolory wynikają z zapisanego zamknięcia miesiąca oraz raportów migracji. Tymczasowe znaczniki inwestycji z poprzedniej sesji są czyszczone. Historyczny efekt można przywrócić z wybranego raportu. Wersje sprzed #79 nie rozpoznają trybu 2.
+Format v1 akceptuje `map_mode: 2` dla warstwy **Zmiana ludności** i `map_mode: 3` dla **Kontroli terytorium**. Starsze zapisy z trybem 0 lub 1 pozostają zgodne. Warstwa kontroli koloruje aktywne obszary według faktycznego kontrolera; spór, mieszana kontrola ADM1 i brak stanu kampanii mają osobne oznaczenia. Wersje sprzed #79 nie rozpoznają trybu 2, a wersje sprzed #23 nie rozpoznają trybu 3.
 
 Migawka raportu miesięcznego zapisywana jest w opcjonalnym polu `monthly_report_state`: wersja schematu, liczba dni, kompletność regionalnych liczników produkcji oraz ukończenia projektów z bieżącego miesiąca. Przy odczycie walidowane są regiony, daty, sumy gospodarki i powiązania projektu. Brak tego pola w starszym zapisie pozostaje zgodny; przy wznowieniu środka miesiąca brakujące wcześniejsze liczniki oznaczają niepełny następny raport. Zamknięte raporty zachowują własną migawkę i nie są odtwarzane z ograniczonego dziennika.
 
