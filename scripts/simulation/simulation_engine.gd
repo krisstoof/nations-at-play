@@ -294,12 +294,14 @@ func get_diplomatic_ai_recommendation(offer_id: String) -> Dictionary:
 func resolve_diplomatic_offer_for_ai(offer_id: String) -> Dictionary:
 	if _diplomacy_system == null:
 		return {"success": false, "reason": "uninitialized"}
-	var recommendation := _diplomacy_system.get_ai_recommendation(offer_id)
-	if not recommendation.get("success", false):
-		return recommendation
 	var offer := _diplomacy_system.get_offer(offer_id)
 	if offer.is_empty():
 		return {"success": false, "reason": "offer_not_pending"}
+	if offer.get("recipient_country_id") == _country_id:
+		return {"success": false, "reason": "ai_cannot_answer_for_player"}
+	var recommendation := _diplomacy_system.get_ai_recommendation(offer_id)
+	if not recommendation.get("success", false):
+		return recommendation
 	return _apply_diplomatic_response(offer_id, str(offer.recipient_country_id),
 		str(recommendation.response), recommendation.get("counter_terms", {}),
 		str(recommendation.get("reason_id", "")))

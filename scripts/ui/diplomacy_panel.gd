@@ -7,6 +7,7 @@ const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 var _engine
 var _catalog
 var _body: VBoxContainer
+var _control_keeper: Control
 var _country_select := OptionButton.new()
 var _cost_input := SpinBox.new()
 var _duration_input := SpinBox.new()
@@ -71,6 +72,13 @@ func _ready() -> void:
 	_notice_input.max_value = DiplomacySystem.MAX_EXIT_NOTICE_DAYS
 	_notice_input.step = 5
 	_notice_input.value = 30
+	_control_keeper = Control.new()
+	_control_keeper.name = "DiplomacyControlKeeper"
+	_control_keeper.hide()
+	_control_keeper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body.add_child(_control_keeper)
+	for control: Control in [_country_select, _cost_input, _duration_input, _notice_input]:
+		_control_keeper.add_child(control)
 	minimum_size_changed.connect(_queue_viewport_layout)
 	visibility_changed.connect(_queue_viewport_layout)
 	hide()
@@ -109,7 +117,10 @@ func refresh() -> void:
 	for control: Control in [_country_select, _cost_input, _duration_input, _notice_input]:
 		if control.get_parent() != null:
 			control.get_parent().remove_child(control)
+		_control_keeper.add_child(control)
 	for child in _body.get_children():
+		if child == _control_keeper:
+			continue
 		_body.remove_child(child)
 		child.queue_free()
 	var country_id := _selected_country_id
@@ -154,7 +165,7 @@ func _add_country_picker() -> void:
 	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(caption)
 	_country_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_country_select)
+	_move_control(_country_select, row)
 	_body.add_child(row)
 
 
@@ -229,7 +240,13 @@ func _add_form_field(container: GridContainer, label_text: String, input: Contro
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	container.add_child(label)
 	input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	container.add_child(input)
+	_move_control(input, container)
+
+
+func _move_control(control: Control, parent: Control) -> void:
+	if control.get_parent() != null:
+		control.get_parent().remove_child(control)
+	parent.add_child(control)
 
 
 func _send_offer(country_id: String) -> void:
@@ -301,6 +318,13 @@ func _add_offer_card(offer: Dictionary) -> void:
 		obligations_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.add_child(obligations_label)
 	if status == DiplomacySystem.OFFER_PENDING \
+			and str(offer.get("sender_country_id", "")) == _engine.get_country_id():
+		var resolve_outgoing := Button.new()
+		resolve_outgoing.name = "ResolveOutgoingDiplomaticOffer_" + str(offer.offer_id)
+		resolve_outgoing.text = "Poproś AI o odpowiedź"
+		resolve_outgoing.pressed.connect(_resolve_outgoing_offer.bind(str(offer.offer_id)))
+		card.add_child(resolve_outgoing)
+	if status == DiplomacySystem.OFFER_PENDING \
 			and str(offer.get("recipient_country_id", "")) == _engine.get_country_id():
 		var actions := HBoxContainer.new()
 		var accept := Button.new()
@@ -333,6 +357,15 @@ func _respond_to_offer(offer_id: String, response: String) -> void:
 		if not ai_response.is_empty():
 			response_text += " AI: " + _response_summary(str(ai_response.get("response", "")), ai_response)
 		_feedback.text = response_text
+	refresh()
+
+
+func _resolve_outgoing_offer(offer_id: String) -> void:
+	var result: Dictionary = _engine.resolve_diplomatic_offer_for_ai(offer_id)
+	if not result.get("success", false):
+		_feedback.text = _failure_name(str(result.get("reason", "")))
+	else:
+		_feedback.text = _response_summary(str(result.get("response", "")), result)
 	refresh()
 
 

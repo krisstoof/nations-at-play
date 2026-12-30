@@ -47,6 +47,14 @@ func _terms(cost: int, duration: int = 365, notice: int = 30) -> Dictionary:
 			DiplomacySystem.AGREEMENT_DEFENSE_PACT)}
 
 
+func _assert_invalid_restore(system: DiplomacySystem, snapshot: Dictionary,
+		current_date: String, description: String) -> void:
+	var before := system.export_save_state()
+	_check(system.restore_save_state(snapshot, current_date) == ERR_INVALID_DATA
+		and system.export_save_state() == before,
+		"%s is rejected without changing the active diplomacy state" % description)
+
+
 func _engine() -> SimulationEngine:
 	var catalog := Catalog.new()
 	catalog.add_country(Country.new("PL", "Polska", "PL"))
@@ -138,6 +146,34 @@ func _run() -> void:
 	_check(after_expiry_load.restore_save_state(expired_snapshot, "2026-01-02") == OK
 		and after_expiry_load.get_active_alliance_country_ids().is_empty(),
 		"an expired agreement stays inactive after another save and load")
+	var accepted_state_target := _system(catalog)
+	_check(accepted_state_target.restore_save_state(saved_after_agreement, "2025-01-02") == OK,
+		"a valid accepted offer and its active agreement restore together")
+	var party_mismatch := saved_after_agreement.duplicate(true)
+	party_mismatch.agreements[0].country_a_id = "DE"
+	_assert_invalid_restore(accepted_state_target, party_mismatch, "2025-01-02",
+		"an agreement whose parties differ from its accepted offer")
+	var payer_mismatch := saved_after_agreement.duplicate(true)
+	payer_mismatch.agreements[0].payer_country_id = "CZ"
+	_assert_invalid_restore(accepted_state_target, payer_mismatch, "2025-01-02",
+		"an agreement assigned to a payer other than the player")
+	var cost_mismatch := saved_after_agreement.duplicate(true)
+	cost_mismatch.agreements[0].cost_pln = 110_000_000
+	_assert_invalid_restore(accepted_state_target, cost_mismatch, "2025-01-02",
+		"an agreement whose cost differs from the accepted offer")
+	var type_mismatch := saved_after_agreement.duplicate(true)
+	type_mismatch.agreements[0].agreement_type = "NONAGGRESSION_PACT"
+	_assert_invalid_restore(accepted_state_target, type_mismatch, "2025-01-02",
+		"an agreement whose type differs from the accepted offer")
+	var duration_mismatch := saved_after_agreement.duplicate(true)
+	duration_mismatch.agreements[0].duration_days = 366
+	duration_mismatch.agreements[0].end_date = "2026-01-03"
+	_assert_invalid_restore(accepted_state_target, duration_mismatch, "2025-01-02",
+		"an agreement whose duration differs from the accepted offer")
+	var obligations_mismatch := saved_after_agreement.duplicate(true)
+	obligations_mismatch.agreements[0].obligations = []
+	_assert_invalid_restore(accepted_state_target, obligations_mismatch, "2025-01-02",
+		"an agreement whose obligations differ from the accepted offer")
 
 	var reject_system := _system(catalog)
 	var high_cost := reject_system.create_offer("PL", "CZ", _terms(2_000_000_000), "2025-01-01")
@@ -178,6 +214,32 @@ func _run() -> void:
 		and loaded_engine.get_active_alliance_country_ids() == ["CZ", "PL"]
 		and loaded_engine.get_current_month_finances("PL").diplomatic_expenses_pln == 100_000_000,
 		"the engine save stores the response, bilateral agreement, map state, and exact cost")
+	var pending_engine := _engine()
+	var pending_offer := pending_engine.create_diplomatic_offer("CZ", _terms(50_000_000, 180))
+	var pending_offer_id: String = pending_offer.get("offer", {}).get("offer_id", "")
+	var pending_save := pending_engine.export_save_state()
+	var restored_pending_engine := _engine()
+	var pending_restore_error := restored_pending_engine.restore_save_state(pending_save)
+	var resumed_response := restored_pending_engine.resolve_diplomatic_offer_for_ai(pending_offer_id)
+	_check(pending_restore_error == OK and resumed_response.get("success", false)
+		and resumed_response.get("response") == DiplomacySystem.OFFER_ACCEPTED
+		and restored_pending_engine.get_active_diplomatic_agreements().size() == 1,
+		"an outgoing offer remains resolvable by its foreign recipient after loading")
+	var guarded_engine := _engine()
+	var guard_offer := guarded_engine.create_diplomatic_offer("CZ", _terms(250_000_000))
+	var guard_counter := guarded_engine.resolve_diplomatic_offer_for_ai(
+		str(guard_offer.get("offer", {}).get("offer_id", "")))
+	var incoming_offer: Dictionary = guard_counter.get("counter_offer", {})
+	var before_guarded_ai_response := guarded_engine.export_save_state()
+	var forbidden_ai_recommendation := guarded_engine.get_diplomatic_ai_recommendation(
+		str(incoming_offer.get("offer_id", "")))
+	var forbidden_ai_response := guarded_engine.resolve_diplomatic_offer_for_ai(
+		str(incoming_offer.get("offer_id", "")))
+	_check(not forbidden_ai_recommendation.get("success", false)
+		and not forbidden_ai_response.get("success", false)
+		and forbidden_ai_response.get("reason") == "ai_cannot_answer_for_player"
+		and guarded_engine.export_save_state() == before_guarded_ai_response,
+		"the AI recommendation and response APIs cannot act for the player on an incoming offer")
 	for _day in 31:
 		if not loaded_engine.step().success:
 			_check(false, "diplomacy ledger survives each monthly simulation step")

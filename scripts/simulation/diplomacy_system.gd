@@ -99,7 +99,8 @@ func restore_save_state(snapshot: Variant, current_date: String) -> Error:
 			return ERR_INVALID_DATA
 		var source_offer: Variant = offer_by_id.get(row.offer_id)
 		if not source_offer is Dictionary or source_offer.get("status") != OFFER_ACCEPTED \
-				or source_offer.get("agreement_id") != row.agreement_id:
+				or source_offer.get("agreement_id") != row.agreement_id \
+				or not _accepted_offer_matches_agreement(source_offer, row):
 			return ERR_INVALID_DATA
 		agreement_by_id[row.agreement_id] = row
 		accepted_offer_ids[row.offer_id] = true
@@ -216,6 +217,8 @@ func get_ai_recommendation(offer_id: String) -> Dictionary:
 	var offer := _find_offer(offer_id)
 	if offer.is_empty() or offer.status != OFFER_PENDING:
 		return _failure("offer_not_pending")
+	if offer.recipient_country_id == _player_country_id:
+		return _failure("ai_cannot_answer_for_player")
 	var relationship := get_relationship(offer.sender_country_id, offer.recipient_country_id)
 	var trust: int = relationship.trust
 	var security: int = relationship.security
@@ -450,6 +453,28 @@ func _is_valid_agreement(row: Variant, current_date: String) -> bool:
 				or not entry.get("status") is String or not entry.get("reason_id") is String:
 			return false
 	return true
+
+
+func _accepted_offer_matches_agreement(offer: Dictionary, agreement: Dictionary) -> bool:
+	var terms: Dictionary = offer.get("terms", {})
+	var history: Array = offer.get("history", [])
+	if history.is_empty() or not history.back() is Dictionary:
+		return false
+	var acceptance: Dictionary = history.back()
+	return offer.get("status") == OFFER_ACCEPTED \
+		and offer.get("agreement_id") == agreement.get("agreement_id") \
+		and offer.get("sender_country_id") == agreement.get("country_a_id") \
+		and offer.get("recipient_country_id") == agreement.get("country_b_id") \
+		and agreement.get("payer_country_id") == _player_country_id \
+		and offer.get("agreement_type") == agreement.get("agreement_type") \
+		and terms.get("agreement_type") == agreement.get("agreement_type") \
+		and terms.get("cost_pln") == agreement.get("cost_pln") \
+		and terms.get("duration_days") == agreement.get("duration_days") \
+		and terms.get("exit_notice_days") == agreement.get("exit_notice_days") \
+		and terms.get("obligations") == agreement.get("obligations") \
+		and acceptance.get("status") == OFFER_ACCEPTED \
+		and acceptance.get("date") == agreement.get("start_date") \
+		and acceptance.get("actor_country_id") == offer.get("recipient_country_id")
 
 
 func _ensure_relationship(country_a_id: String, country_b_id: String, date: String) -> void:

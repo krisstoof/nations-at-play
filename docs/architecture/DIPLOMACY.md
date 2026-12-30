@@ -24,6 +24,8 @@ Aktywne umowy dostarczają posortowane ID państw sojuszu. Renderer tworzy dla n
 
 `diplomacy_state` w `SimulationEngine.export_save_state()` zawiera wersję schematu, bieżącą datę, liczniki ID, relacje z historią, oferty i odpowiedzi oraz umowy. Odczyt waliduje całą paczkę przed zatwierdzeniem. Zapis przed odpowiedzią zachowuje oczekującą ofertę, a zapis po akceptacji przywraca umowę i obrys sojuszu. Starsze zapisy bez `diplomacy_state` otrzymują pusty stan; nie dopisuje się im relacji ani kosztów historycznych.
 
+Po odczycie panel udostępnia rozstrzygnięcie oczekującej oferty wychodzącej przez AI odbiorcy. API rekomendacji i odpowiedzi AI odrzuca ofertę, której adresatem jest kraj gracza. Walidator wymaga, by zaakceptowana oferta i umowa miały te same strony, typ, koszt, okres, termin wypowiedzenia i zobowiązania, a płatnikiem był kraj gracza; niespójny stan zostaje odrzucony przed zatwierdzeniem.
+
 Ledger finansowy v3 dodaje `diplomatic_expenses_pln`. Wpisy ledger v2 i starsze podsumowania są normalizowane do v3 z zerowym kosztem dyplomatycznym. Walidacja sprawdza, czy koszty umów zawartych w danym miesiącu odpowiadają kwocie w księdze.
 
 ## Weryfikacja
