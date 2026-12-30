@@ -112,6 +112,8 @@ func _apply_mode(mode: int) -> Error:
 		var view = _renderer.get_region(region_id)
 		view.set_selection_tint_strength(0.22 if mode == Mode.ADMINISTRATIVE else 0.06)
 		view.set_fill_color(colors[region_id])
+	if _renderer.has_method("set_administrative_mode_active"):
+		_renderer.set_administrative_mode_active(mode == Mode.ADMINISTRATIVE)
 	_mode_refresh_count += 1
 	_legend = legend
 	_labels = pending.get("labels", {})

@@ -12,6 +12,7 @@ const Selection = preload("res://scripts/map/region_selection.gd")
 
 var _camera: CameraController
 var _renderer: MapRenderer
+var _data: MapData
 var _hit_tester: HitTester
 var _selection: Selection
 var _selected_point_region_id := ""
@@ -26,16 +27,11 @@ func configure(data: MapData, camera: CameraController, renderer: MapRenderer) -
 	if status != OK:
 		return status
 	var state := Selection.new()
-	var selectable_ids := data.get_region_ids()
-	for region_id in data.get_region_ids():
-		var country_id := tester.get_region_country_id(region_id)
-		var country_selection_id := "ADM0-" + country_id
-		if not country_id.is_empty() and not selectable_ids.has(country_selection_id):
-			selectable_ids.append(country_selection_id)
-	state.configure(selectable_ids)
+	_data = data
 	_camera = camera
 	_renderer = renderer
 	_hit_tester = tester
+	state.configure(_get_selectable_ids())
 	_selection = state
 	_camera.click_requested.connect(_on_click_requested)
 	_camera.clear_selection_requested.connect(_selection.clear)
@@ -44,6 +40,39 @@ func configure(data: MapData, camera: CameraController, renderer: MapRenderer) -
 	_selection.selection_changed.connect(_on_selection_changed)
 	return OK
 
+
+func refresh_geometry() -> Error:
+	if _data == null or _camera == null or _renderer == null or _hit_tester == null:
+		return ERR_INVALID_PARAMETER
+	if _hit_tester.configure(_data) != OK:
+		return ERR_INVALID_DATA
+	_selection.configure(_get_selectable_ids())
+	var selected_id := _selection.get_selected_region_id()
+	var rings: Array[PackedVector2Array] = []
+	if not selected_id.is_empty() and _renderer.needs_selection_geometry(selected_id):
+		rings = _hit_tester.get_region_rings(selected_id)
+	_renderer.set_selected_region(selected_id, _camera.get_effective_scale(), rings)
+	return OK
+
+
+func _get_selectable_ids() -> Array[String]:
+	var result := _data.get_region_ids() if _data != null else []
+	if _data == null:
+		return result
+	var resources := _data.get_adm1_geometry_resources()
+	for country_id in _data.get_adm1_country_ids():
+		var resource: Dictionary = resources.get(country_id, {})
+		for region_id in resource.get("region_ids", []):
+			if region_id is String and not result.has(region_id):
+				result.append(region_id)
+	if _hit_tester == null:
+		return result
+	for region_id in result.duplicate():
+		var country_id := _hit_tester.get_region_country_id(region_id)
+		var country_selection_id := "ADM0-" + country_id
+		if not country_id.is_empty() and not result.has(country_selection_id):
+			result.append(country_selection_id)
+	return result
 
 func get_selected_region_id() -> String:
 	return _selection.get_selected_region_id() if _selection != null else ""
@@ -76,7 +105,20 @@ func get_selected_map_point() -> Vector2:
 
 
 func is_selectable_region_id(region_id: String) -> bool:
-	return _selection != null and _selection.is_valid_id(region_id)
+	if _selection == null or _data == null:
+		return false
+	if _selection.is_valid_id(region_id):
+		return true
+	var definition = _data.get_catalog().get_region(region_id)
+	return definition != null and definition.admin_level == 1 \
+		and _data.get_adm1_country_ids().has(definition.country_id)
+
+
+func restore_selection(region_id: String) -> bool:
+	if not is_selectable_region_id(region_id):
+		return false
+	_selection.select(region_id)
+	return _selection.get_selected_region_id() == region_id
 
 
 func _on_click_requested(local_position: Vector2) -> void:

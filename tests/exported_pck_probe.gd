@@ -134,8 +134,13 @@ func _verify() -> void:
 		return
 	var renderer = main.get("renderer")
 	var engine = main.get("simulation_engine")
-	if renderer.get_region_ids().size() != 101 or engine.get_active_region_ids().size() != 16:
-		_fail("expected 101 rendered regions and 16 simulated regions")
+	var main_data: MapData = main.get("_map_data")
+	if engine.get_active_region_ids().size() != 16 \
+			or main_data.is_adm1_country_loaded("DE") \
+			or renderer.get_region("ADM0-DE") == null \
+			or renderer.get_region("PL-ADM1-02") == null \
+			or renderer.get_region("DE-ADM1-DE3") != null:
+		_fail("expected ADM0 overview with deferred foreign ADM1 and 16 simulated regions")
 		return
 	if not renderer.has_context_land() or not renderer.is_context_land_visible() \
 			or renderer.get_context_mesh_count() <= 0 \
@@ -176,7 +181,7 @@ func _verify() -> void:
 	if selection.get_selected_region_id() != "ADM0-DE":
 		_fail("Berlin click after zooming back to 1x did not select Germany")
 		return
-	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | BDOT10k source and license verified | 101 rendered | 16 simulated | neighbor ADM1 available | Berlin capital visible")
+	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | BDOT10k source and license verified | ADM0 overview | 16 simulated | neighbor ADM1 available | Berlin capital visible")
 	main.queue_free()
 	quit(0)
 

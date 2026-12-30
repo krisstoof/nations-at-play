@@ -5,6 +5,7 @@ const ScaleRuler = preload("res://scripts/ui/scale_ruler.gd")
 const Fixture = preload("res://tests/map/map_fixture.gd")
 const Renderer = preload("res://scripts/map/map_renderer.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
+const LodState = preload("res://scripts/map/map_lod_state.gd")
 
 var passed := 0
 var failed := 0
@@ -32,6 +33,7 @@ func _initialize() -> void:
 	pan_tests()
 	coordinate_tests()
 	resize_tests()
+	camera_scale_tests()
 	scale_tests()
 	await viewport_input_tests()
 	await integration_tests()
@@ -304,6 +306,35 @@ func resize_tests() -> void:
 	check(not camera.is_animating(), "reset clears zoom anchor")
 
 
+func camera_scale_tests() -> void:
+	for viewport_size in [Vector2(1600, 900), Vector2(1920, 1080)]:
+		var map_root := Node2D.new()
+		root.add_child(map_root)
+		var camera := CameraController.new()
+		camera.size = viewport_size
+		root.add_child(camera)
+		var bounds := Rect2(0, 0, 10000, 6000)
+		check(camera.configure(map_root, bounds, Rect2(), 1000.0),
+			"camera scale configures for %dx%d" % [int(viewport_size.x), int(viewport_size.y)])
+		var position: Vector2 = viewport_size * 0.5 - bounds.get_center() * camera.camera_state.base_scale * LodState.COUNTRY_EXIT_ZOOM
+		check(camera.restore_view(position, LodState.COUNTRY_EXIT_ZOOM),
+			"camera reaches the existing ADM1 entry zoom for %dx%d" % [int(viewport_size.x), int(viewport_size.y)])
+		var detail_threshold := camera.get_meters_per_pixel(LodState.COUNTRY_EXIT_ZOOM)
+		var actual_scale := camera.get_meters_per_pixel()
+		var visible := camera.get_visible_map_rect()
+		var stretch := camera.get_viewport().get_stretch_transform().get_scale()
+		var expected_scale := maxf(visible.size.x * 1000.0 / (viewport_size.x * stretch.x),
+			visible.size.y * 1000.0 / (viewport_size.y * stretch.y))
+		check(is_equal_approx(actual_scale, expected_scale)
+			and is_equal_approx(detail_threshold, actual_scale),
+			"m/px uses the actual camera extent and render pixels at %dx%d" % [int(viewport_size.x), int(viewport_size.y)])
+		print("Country LOD thresholds %dx%d: ADM1 <= %.3f m/px, ADM0 >= %.3f m/px" % [
+			int(viewport_size.x), int(viewport_size.y), detail_threshold,
+			detail_threshold * LodState.COUNTRY_MPP_EXIT_RATIO])
+		camera.queue_free()
+		map_root.queue_free()
+
+
 func scale_tests() -> void:
 	var overlay := ScaleRuler.new()
 	check(is_equal_approx(overlay._nice_distance(234500), 200000), "scale selects 1/2/5 distance")
@@ -327,6 +358,11 @@ func viewport_input_tests() -> void:
 	var map_root := Node2D.new()
 	area.add_child(map_root)
 	check(area.configure(map_root, Rect2(0, 0, 100, 100)), "viewport camera test setup")
+	var pan_view_updates: Array[bool] = []
+	area.view_changed.connect(func(_scale: float) -> void: pan_view_updates.append(true))
+	area.pan_by(Vector2(4, 0))
+	check(pan_view_updates.size() == 1,
+		"camera pan emits a view update so visible map packages can become ready")
 	check(not area.is_processing(), "camera process is initially disabled")
 	var state := area.get_camera_state()
 	state.zoom = 4.0
