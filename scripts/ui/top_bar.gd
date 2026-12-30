@@ -10,6 +10,7 @@ signal active_investments_requested
 signal region_comparison_requested
 signal development_program_requested
 signal political_assessment_requested
+signal decision_guide_requested
 
 const Money = preload("res://scripts/ui/finance_format.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
@@ -24,6 +25,7 @@ const NAV_ITEM_POLITICAL_ASSESSMENT := 102
 const NAV_ITEM_REGION_COMPARISON := 201
 const NAV_ITEM_ACTIVE_INVESTMENTS := 202
 const NAV_ITEM_EVENT_JOURNAL := 301
+const NAV_ITEM_DECISION_GUIDE := 401
 
 var _country := Label.new()
 var _brand_title := Label.new()
@@ -287,6 +289,9 @@ func _build_navigation_menu() -> void:
 	_add_navigation_heading("RAPORTY")
 	_add_navigation_item("res://assets/ui/journal.svg", "Dziennik i raporty",
 		NAV_ITEM_EVENT_JOURNAL, "Historia zdarzeń i raporty inwestycji (J)")
+	_add_navigation_heading("POMOC")
+	_add_navigation_item("res://assets/ui/help.svg", "Pierwsze decyzje",
+		NAV_ITEM_DECISION_GUIDE, "Otwórz ponownie przewodnik po decyzjach kampanii")
 
 
 func _add_navigation_heading(label_text: String) -> void:
@@ -351,6 +356,8 @@ func _on_navigation_menu_item_pressed(item_id: int) -> void:
 			active_investments_requested.emit()
 		NAV_ITEM_EVENT_JOURNAL:
 			event_journal_requested.emit()
+		NAV_ITEM_DECISION_GUIDE:
+			decision_guide_requested.emit()
 
 
 func close_navigation_menu() -> bool:

@@ -36,6 +36,7 @@ const AnnualCountryReport = preload("res://scripts/domain/world/annual_country_r
 const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
 const DevelopmentProgramPanel = preload("res://scripts/ui/development_program_panel.gd")
 const PoliticalAssessmentPanel = preload("res://scripts/ui/political_assessment_panel.gd")
+const DecisionGuidePanelScript = preload("res://scripts/ui/decision_guide_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
@@ -82,6 +83,7 @@ var _investment_dialog: InvestmentDialogScript
 var _region_comparison_panel: RegionComparisonPanelScript
 var _development_program_panel: DevelopmentProgramPanel
 var _political_assessment_panel: PoliticalAssessmentPanel
+var _decision_guide_panel: DecisionGuidePanelScript
 var _pending_investment_reports: Array[Dictionary] = []
 var _pending_investment_cancellation_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
@@ -269,6 +271,8 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_investment_dialog = InvestmentDialogScript.new()
 	add_child(_investment_dialog)
 	_investment_dialog.configure(simulation_engine, data.get_catalog())
+	_investment_dialog.get_investment_panel().quote_changed.connect(
+		func(_snapshot: Dictionary) -> void: _refresh_decision_guide_context())
 	region_management_panel.investment_dialog_requested.connect(_open_investment_dialog)
 	_investment_dialog.get_investment_panel().cancellation_requested.connect(
 		func(order_id: String) -> void: _request_investment_cancellation(order_id))
@@ -366,6 +370,31 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	$TopBar.political_assessment_requested.connect(_toggle_political_assessment_panel)
 	$TopBar.set_political_assessment(simulation_engine.get_internal_politics_state())
 	simulation_engine.political_assessment_changed.connect(_on_political_assessment_changed)
+	_decision_guide_panel = DecisionGuidePanelScript.new()
+	_decision_guide_panel.name = "DecisionGuidePanel"
+	_decision_guide_panel.anchor_left = 1.0
+	_decision_guide_panel.anchor_right = 1.0
+	_decision_guide_panel.anchor_top = 0.0
+	_decision_guide_panel.anchor_bottom = 1.0
+	_decision_guide_panel.offset_left = -360.0
+	_decision_guide_panel.offset_right = 0.0
+	add_child(_decision_guide_panel)
+	_decision_guide_panel.visibility_changed.connect(_on_decision_guide_visibility_changed)
+	_decision_guide_panel.compare_regions_requested.connect(_open_guide_region_comparison)
+	_decision_guide_panel.investment_quote_requested.connect(_open_guide_investment_quote)
+	_decision_guide_panel.active_investments_requested.connect(_open_guide_active_investments)
+	_decision_guide_panel.event_journal_requested.connect(_open_guide_event_journal)
+	_decision_guide_panel.monthly_report_requested.connect(_open_guide_monthly_report)
+	$TopBar.decision_guide_requested.connect(_toggle_decision_guide)
+	_layout_decision_guide_panel()
+	simulation_engine.investment_started.connect(func(_order: Dictionary) -> void:
+		_refresh_decision_guide_context())
+	simulation_engine.investment_progressed.connect(func(_order: Dictionary) -> void:
+		_refresh_decision_guide_context())
+	simulation_engine.investment_completed.connect(func(_order: Dictionary) -> void:
+		_refresh_decision_guide_context())
+	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
+		_refresh_decision_guide_context())
 	simulation_engine.regions_changed.connect(func(region_ids: Array[String]) -> void:
 		if not region_ids.is_empty():
 			_region_comparison_panel.queue_reader_refresh())
@@ -433,8 +462,11 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 			_active_investment_panel.queue_reader_refresh()
 		if _development_program_panel != null:
 			_development_program_panel.refresh_for_date()
+		_refresh_decision_guide_context()
 	)
-	simulation_engine.migration_changed.connect(func(_summary): region_info_controller.queue_refresh_selected_state())
+	simulation_engine.migration_changed.connect(func(_summary):
+		region_info_controller.queue_refresh_selected_state()
+		_refresh_decision_guide_context())
 	simulation_engine.month_closed.connect(_on_month_closed)
 	simulation_engine.annual_report_closed.connect(func(_report: Dictionary) -> void:
 		_sync_monthly_country_report())
@@ -485,6 +517,7 @@ func _on_simulation_regions_changed(region_ids: Array[String]) -> void:
 			_population_cache[id] = population
 	if population_changed and map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION:
 		_queue_population_mode_refresh()
+	_refresh_decision_guide_context()
 
 
 func _queue_finance_refresh(_source = null) -> void:
@@ -716,7 +749,8 @@ func get_map_exclusion_rects(include_management_panel := true) -> Array[Rect2]:
 		if notice_rect.has_area():
 			result.append(notice_rect)
 	for overlay in [_event_journal_panel, _monthly_country_report_panel, _active_investment_panel,
-			_region_comparison_panel, _development_program_panel, _political_assessment_panel]:
+			_region_comparison_panel, _development_program_panel, _political_assessment_panel,
+			_decision_guide_panel]:
 		if is_instance_valid(overlay) and overlay.is_visible_in_tree():
 			var overlay_rect: Rect2 = to_map_area * overlay.get_global_transform() * Rect2(Vector2.ZERO, overlay.size)
 			if overlay_rect.has_area():
@@ -737,8 +771,9 @@ func get_camera_exclusion_rects() -> Array[Rect2]:
 
 func get_camera_fit_rect() -> Rect2:
 	var right_edge := camera.size.x
-	if region_info_controller != null and region_info_controller.is_open() \
-			and is_instance_valid(region_info_panel):
+	var reserve_region_panel := region_info_controller != null and region_info_controller.is_open()
+	var reserve_guide_panel := _decision_guide_panel != null and _decision_guide_panel.visible
+	if (reserve_region_panel or reserve_guide_panel) and is_instance_valid(region_info_panel):
 		var to_map_area: Transform2D = camera.get_global_transform().affine_inverse()
 		var panel_rect: Rect2 = to_map_area * region_info_panel.get_global_transform() \
 			* Rect2(Vector2.ZERO, region_info_panel.size)
@@ -807,6 +842,7 @@ func _on_main_resized() -> void:
 		_apply_panel_layout(region_info_controller.is_open(), false,
 			_preserve_camera_for_region_comparison)
 	_layout_hud()
+	_layout_decision_guide_panel()
 	var ui_scale := _ui_scale_factor()
 	if _event_journal_panel != null:
 		_event_journal_panel.layout_in_viewport(size, ui_scale)
@@ -850,6 +886,8 @@ func _apply_ui_scale() -> void:
 
 	var controls: Array[Control] = [status, region_info_panel, region_management_panel,
 		map_mode_selector, $MapScaleOverlay]
+	if _decision_guide_panel != null:
+		controls.append(_decision_guide_panel)
 	for control in [_investment_notice_scroll, _event_journal_panel,
 			_monthly_country_report_panel, _active_investment_panel, _region_comparison_panel,
 			_development_program_panel, _political_assessment_panel]:
@@ -957,6 +995,9 @@ func _update_region_info_panel_bottom_inset() -> void:
 		bottom = ceilf(panel_height * _ui_scale_factor())
 	var available_height := maxf(0.0, size.y - top - bottom) / _ui_scale_factor()
 	region_info_panel.offset_bottom = top + available_height - size.y
+	_layout_decision_guide_panel()
+
+
 func _position_scale_overlay() -> void:
 	if not is_instance_valid(map_mode_selector) or not has_node("MapScaleOverlay"):
 		return
@@ -990,7 +1031,8 @@ func _apply_panel_layout(is_open: bool, reveal_on_open: bool = false,
 	_reveal_generation += 1
 	var width := _panel_width()
 	region_info_panel.set_panel_width(width)
-	atlas_overlay.set_reserved_right_width(width if is_open else 0.0)
+	var guide_open := _decision_guide_panel != null and _decision_guide_panel.visible
+	atlas_overlay.set_reserved_right_width(width if is_open or guide_open else 0.0)
 	camera.set_fit_rect(get_camera_fit_rect(), preserve_camera_view)
 	_queue_investment_notice_layout()
 	if is_open and reveal_on_open:
@@ -1027,7 +1069,9 @@ func _layout_investment_notices() -> void:
 	var factor := _ui_scale_factor()
 	var left := _main_local_rect(map_mode_selector).end.x + margin
 	var right := size.x - margin
-	if region_info_controller != null and region_info_controller.is_open():
+	if _decision_guide_panel != null and _decision_guide_panel.visible:
+		right = minf(right, _main_local_rect(_decision_guide_panel).position.x - margin)
+	elif region_info_controller != null and region_info_controller.is_open():
 		right = minf(right, _main_local_rect(region_info_panel).position.x - margin)
 	var top: float = _main_local_rect($TopBar).end.y + margin
 	var safe_bottom: float = _main_local_rect($MapScaleOverlay).position.y - margin
@@ -1036,7 +1080,7 @@ func _layout_investment_notices() -> void:
 	var obstacles: Array[Rect2] = []
 	for control in [status, region_management_panel, _event_journal_panel, _monthly_country_report_panel,
 			_active_investment_panel, _region_comparison_panel, _development_program_panel,
-			_political_assessment_panel]:
+			_political_assessment_panel, _decision_guide_panel]:
 		if is_instance_valid(control) and control.is_visible_in_tree() and control.size.x > 0.0 and control.size.y > 0.0:
 			obstacles.append(_main_local_rect(control))
 	var notice_rect := _largest_free_notice_rect(safe_rect, obstacles)
@@ -1096,12 +1140,159 @@ func _main_local_rect(control: Control) -> Rect2:
 func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
 	_reveal_generation += 1
 	_refresh_labels_after_layout()
+	_refresh_decision_guide_context()
 	if _suppress_selection_reveal:
 		return
 	_preserve_camera_for_region_comparison = false
 	if current_region_id.is_empty() or region_info_controller == null or not region_info_controller.is_open():
 		return
 	_schedule_selected_region_reveal()
+
+
+func show_decision_guide_introduction() -> void:
+	if _decision_guide_panel == null:
+		return
+	_decision_guide_panel.show_introduction(_build_decision_guide_context())
+
+
+func _toggle_decision_guide() -> void:
+	if _decision_guide_panel == null:
+		return
+	if _decision_guide_panel.visible:
+		_decision_guide_panel.close_panel()
+	else:
+		_decision_guide_panel.open_help(_build_decision_guide_context())
+
+
+func _refresh_decision_guide_context() -> void:
+	if _decision_guide_panel == null or not _decision_guide_panel.visible:
+		return
+	_decision_guide_panel.set_context(_build_decision_guide_context())
+
+
+func _build_decision_guide_context() -> Dictionary:
+	if simulation_engine == null or _map_data == null:
+		return {}
+	var reader = simulation_engine.get_reader()
+	var country_id := simulation_engine.get_country_id()
+	var catalog = _map_data.get_catalog()
+	var country = catalog.get_country(country_id)
+	var budget: Variant = reader.get_investment_budget(country_id)
+	var context := {
+		"country_name": country.name if country != null else country_id,
+		"current_date": simulation_engine.get_current_date(),
+		"investment_budget_pln": budget,
+		"region_id": "",
+		"region_name": "",
+		"region_summary": "",
+		"region_manageable": false,
+		"region_missing_data": false,
+		"regional_signals": [],
+		"active_orders": [],
+		"monthly_report_available": false,
+		"month_end_date": "",
+		"latest_completion_text": "",
+		"quote_snapshot": {},
+	}
+	var selected_region_id := selection_controller.get_selected_region_id() \
+		if selection_controller != null else ""
+	if not selected_region_id.is_empty():
+		var model: RegionInfoViewModelScript = RegionInfoViewModelScript.new(
+			catalog, selected_region_id, reader)
+		context.region_id = selected_region_id
+		context.region_name = model.region_name if model.is_available else ""
+		if model.is_available:
+			var details: Array[String] = []
+			if model.has_population:
+				var population_suffix := " · %s" % model.population_status \
+					if not model.population_status.is_empty() else ""
+				details.append("Ludność: %s osób%s" % [model.population_text, population_suffix])
+			else:
+				details.append("Ludność: Brak danych")
+			if model.has_infrastructure:
+				details.append("Infrastruktura: %d/100" % int(model.infrastructure_index))
+			else:
+				details.append("Infrastruktura: Brak danych")
+			var economy_available := model.economy_status == "Wartości modelowe"
+			details.append("Dane gospodarcze: wartości modelowe" if economy_available \
+				else "Dane gospodarcze: Brak danych")
+			context.region_summary = "\n".join(details)
+			context.region_manageable = model.can_manage_investment
+			context.region_missing_data = not model.has_population or not model.has_infrastructure \
+				or not economy_available
+		else:
+			context.region_missing_data = true
+	var relevant_signals: Array[String] = []
+	for signal_record: Dictionary in reader.get_regional_problem_signals():
+		var signal_region_id := str(signal_record.get("region_id", ""))
+		var signal_country_id := str(signal_record.get("country_id", ""))
+		var signal_scope := str(signal_record.get("scope", "region"))
+		var relevant := signal_scope == "country" and signal_country_id == country_id
+		if signal_scope == "region":
+			relevant = signal_region_id == selected_region_id and not selected_region_id.is_empty()
+		if not relevant:
+			continue
+		var signal_title := str(signal_record.get("title", signal_record.get("short_title", "Sygnał")))
+		var signal_context := str(signal_record.get("context", "")).strip_edges()
+		relevant_signals.append(signal_title if signal_context.is_empty() \
+			else "%s · %s" % [signal_title, signal_context])
+	context.regional_signals = relevant_signals
+	for order_value: Variant in reader.get_active_investments(country_id):
+		if not order_value is Dictionary:
+			continue
+		var order: Dictionary = order_value.duplicate(true)
+		order["region_name"] = simulation_engine.get_region_name(str(order.get("region_id", "")))
+		context.active_orders.append(order)
+	var monthly_summary: Dictionary = reader.get_last_month_summary()
+	context.monthly_report_available = MonthlyCountryReport.has_monthly_report(monthly_summary)
+	var month_end_date := str(monthly_summary.get("period_end_date", monthly_summary.get("end_date", "")))
+	if not month_end_date.is_empty():
+		context.month_end_date = RegionInfoViewModelScript.format_date(month_end_date)
+	if not selected_region_id.is_empty():
+		var completion: Dictionary = reader.get_latest_investment_completion_report(selected_region_id)
+		if not completion.is_empty():
+			var type_name: String = {
+				"TRANSPORT": "Transport",
+				"ECONOMIC_SITE": "Tereny inwestycyjne",
+				"HOUSING": "Mieszkalnictwo",
+			}.get(str(completion.get("investment_type_id", "")), "Inwestycja")
+			context.latest_completion_text = "%s · %s · koszt %s zł" % [
+				RegionInfoViewModelScript.format_date(str(completion.get("completion_date", ""))),
+				type_name,
+				RegionInfoViewModelScript.format_population(int(completion.get("cost_pln", 0))) ]
+	if _investment_dialog != null and _investment_dialog.visible:
+		var investment_panel = _investment_dialog.get_investment_panel()
+		if investment_panel != null and investment_panel.is_form_open():
+			context.quote_snapshot = investment_panel.get_current_quote_snapshot()
+	return context
+
+
+func _on_decision_guide_visibility_changed() -> void:
+	if camera == null or atlas_overlay == null:
+		return
+	var side_panel_open := _decision_guide_panel != null and _decision_guide_panel.visible
+	if region_info_controller != null and region_info_controller.is_open():
+		side_panel_open = true
+	atlas_overlay.set_reserved_right_width(_panel_width() if side_panel_open else 0.0)
+	camera.set_fit_rect(get_camera_fit_rect(), true)
+	_refresh_labels_after_layout()
+	_queue_investment_notice_layout()
+
+
+func _layout_decision_guide_panel() -> void:
+	if _decision_guide_panel == null or region_info_panel == null:
+		return
+	_decision_guide_panel.anchor_left = region_info_panel.anchor_left
+	_decision_guide_panel.anchor_right = region_info_panel.anchor_right
+	_decision_guide_panel.anchor_top = region_info_panel.anchor_top
+	_decision_guide_panel.anchor_bottom = region_info_panel.anchor_bottom
+	_decision_guide_panel.offset_left = region_info_panel.offset_left
+	_decision_guide_panel.offset_right = region_info_panel.offset_right
+	_decision_guide_panel.offset_top = region_info_panel.offset_top
+	_decision_guide_panel.offset_bottom = region_info_panel.offset_bottom
+	_decision_guide_panel.custom_minimum_size.x = region_info_panel.custom_minimum_size.x
+	_decision_guide_panel.scale = region_info_panel.scale
+	_decision_guide_panel.pivot_offset = region_info_panel.pivot_offset
 
 
 func _toggle_active_investment_panel() -> void:
@@ -1297,6 +1488,27 @@ func _open_monthly_country_report() -> void:
 	_monthly_country_report_panel.open_panel()
 
 
+func _open_guide_region_comparison() -> void:
+	_open_region_comparison_panel()
+
+
+func _open_guide_investment_quote(region_id: String, type_id: String, scale_id: String) -> void:
+	if not _open_investment_dialog(region_id, type_id, scale_id) and _decision_guide_panel != null:
+		_decision_guide_panel.open_help(_build_decision_guide_context())
+
+
+func _open_guide_active_investments() -> void:
+	_toggle_active_investment_panel()
+
+
+func _open_guide_event_journal() -> void:
+	_toggle_event_journal()
+
+
+func _open_guide_monthly_report() -> void:
+	_open_monthly_country_report()
+
+
 func _sync_monthly_country_report() -> void:
 	if _event_journal_panel == null or _monthly_country_report_panel == null \
 			or simulation_engine == null:
@@ -1316,6 +1528,7 @@ func _sync_monthly_country_report() -> void:
 func _on_month_closed(_summary: Dictionary) -> void:
 	_refresh_population_change()
 	_sync_monthly_country_report()
+	_refresh_decision_guide_context()
 	if _event_journal_panel != null:
 		_event_journal_panel.set_regional_signals(simulation_engine.get_regional_problem_signals())
 	if _region_comparison_panel != null:
@@ -1803,6 +2016,10 @@ func _input(event: InputEvent) -> void:
 		if $TopBar.close_navigation_menu():
 			get_viewport().set_input_as_handled()
 			return
+		if _decision_guide_panel != null and _decision_guide_panel.visible:
+			_decision_guide_panel.close_panel()
+			get_viewport().set_input_as_handled()
+			return
 		if _region_comparison_panel != null and _region_comparison_panel.visible:
 			_region_comparison_panel.close_panel()
 			get_viewport().set_input_as_handled()
@@ -1887,3 +2104,4 @@ func _on_game_loaded() -> void:
 		$TopBar.set_political_assessment(simulation_engine.get_internal_politics_state())
 		_political_assessment_panel.refresh()
 	_sync_monthly_country_report()
+	_refresh_decision_guide_context()

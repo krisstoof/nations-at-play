@@ -3,6 +3,7 @@ extends VBoxContainer
 signal cancellation_requested(order_id: String)
 signal investment_requested(region_id: String)
 signal close_requested
+signal quote_changed(snapshot: Dictionary)
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
@@ -45,6 +46,7 @@ var _quote: RichTextLabel
 var _details_toggle: Button
 var _details_text: Label
 var _details_expanded := false
+var _current_quote_snapshot: Dictionary = {}
 var _confirm: Button
 var _cancel_form: Button
 var _progress: Label
@@ -473,6 +475,10 @@ func get_quote_summary_text() -> String:
 	return _quote.get_parsed_text() if _quote != null else ""
 
 
+func get_current_quote_snapshot() -> Dictionary:
+	return _current_quote_snapshot.duplicate(true)
+
+
 func _append_quote_line(text: String, font_size: int, color: Color, bold: bool) -> void:
 	if _quote == null:
 		return
@@ -665,6 +671,7 @@ func refresh() -> void:
 	var value = reader.get_infrastructure_index(_region_id) if reader != null else null
 	visible = value != null
 	if value == null:
+		_set_current_quote_snapshot({})
 		_collapse_details()
 		if _cancel_order != null:
 			_cancel_order.hide()
@@ -694,6 +701,7 @@ func refresh() -> void:
 			_details_text.hide()
 		return
 	if _compact_mode:
+		_set_current_quote_snapshot({})
 		_refresh_launcher(reader, value)
 		return
 	_index.text = "%d / 100" % value
@@ -723,6 +731,7 @@ func refresh() -> void:
 	_cancel_form.visible = _form_open or not order.is_empty()
 	_cancel_form.text = "Wróć" if order.is_empty() else "Zamknij"
 	if not order.is_empty():
+		_set_current_quote_snapshot({})
 		var active_type_id: String = str(order.get("investment_type_id", "TRANSPORT"))
 		var active_type_name: String = TYPE_NAMES[TYPE_IDS.find(active_type_id)] \
 			if TYPE_IDS.has(active_type_id) else "Inwestycja"
@@ -738,6 +747,17 @@ func refresh() -> void:
 	elif _form_open:
 		_refresh_scale_quotes()
 		var quote: Dictionary = _engine.quote_infrastructure_investment(_command())
+		_set_current_quote_snapshot({
+			"region_id": _region_id,
+			"region_name": _region_name,
+			"project_type_id": TYPE_IDS[_selected_type],
+			"project_type_name": TYPE_NAMES[_selected_type],
+			"scale_id": SCALE_IDS[_selected_scale],
+			"scale_name": SCALE_NAMES[_selected_scale],
+			"quote": quote.duplicate(true),
+			"effect_text": _quote_effect_text(quote),
+			"reason_text": _reason(str(quote.get("reason", ""))) if not quote.get("available", false) else "",
+		})
 		_confirm.disabled = not quote.available
 		if quote.has("cost_pln"):
 			var scale_name: String = {"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża"}[SCALE_IDS[_selected_scale]]
@@ -781,6 +801,15 @@ func refresh() -> void:
 				_region_name, _reason(str(quote.get("reason", "")))], 14, QUOTE_WARNING, true)
 		if _details_expanded:
 			_refresh_details(quote)
+	else:
+		_set_current_quote_snapshot({})
+
+
+func _set_current_quote_snapshot(snapshot: Dictionary) -> void:
+	if _current_quote_snapshot == snapshot:
+		return
+	_current_quote_snapshot = snapshot.duplicate(true)
+	quote_changed.emit(_current_quote_snapshot.duplicate(true))
 
 
 func _reason(code: String) -> String:

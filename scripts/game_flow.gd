@@ -305,6 +305,7 @@ func start_new_game() -> void:
 	_main.set_shell_menu_open(false, false)
 	_current_page = "game"
 	_overlay.hide()
+	_main.show_decision_guide_introduction()
 
 
 func continue_latest_save() -> void:

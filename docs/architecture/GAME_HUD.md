@@ -8,6 +8,14 @@ Górny pasek pobiera nazwę państwa z katalogu i datę z silnika symulacji. Dat
 
 Przycisk **Panele** w lewej grupie górnego paska prowadzi do istniejących paneli państwa, regionów i raportów. Menu jest zakotwiczone bezpośrednio pod przyciskiem, zachowuje kompaktową szerokość, równe marginesy oraz wspólną szerokość nagłówków i wierszy. Zamyka się po wyborze, kliknięciu poza nim lub Escape. Kliknięcie poza menu jest obsłużone w `Main._input`, zanim zdarzenie może trafić do mapy. Licznik aktywnych inwestycji pozostaje widoczny przy przycisku i w menu. Dostępne zakończenia inwestycji oznaczają wiersz dziennika liczbą, a podpowiedź podaje datę. **Menu gry** pozostaje po prawej stronie. Porównanie sześciu rozmiarów i skal jest w [raporcie #182](../testing/HUD_NAVIGATION_182.md).
 
+## Opcjonalny przewodnik decyzji po #183
+
+Nowa kampania pokazuje krótkie wprowadzenie z przyciskiem **Pomiń wprowadzenie**. W menu **Panele → Pierwsze decyzje** można otworzyć przewodnik ponownie. Wczytanie starszego lub bieżącego zapisu nie otwiera go samo i nie wymaga nowych pól zapisu.
+
+Pięć kroków pokazuje bieżący stan państwa i zaznaczonego regionu, powiązane sygnały, istniejącą wycenę typu i skali, aktywne zlecenia oraz ostatni raport miesięczny i zakończony projekt. Odczyty pochodzą z `WorldStateReader`, `RegionInfoViewModel`, aktualnego snapshotu wyceny i istniejących raportów. Brak danych, blokada lub brak zlecenia pozostają jawne; przewodnik nie wylicza alternatywnej symulacji.
+
+Przyciski przewodnika otwierają istniejące porównanie regionów, wycenę, listę inwestycji, dziennik lub raport. Nie wybierają regionu, typu ani skali, nie zatwierdzają wydatku i nie sterują pauzą ani tempem. Escape zamyka przewodnik. Panel rezerwuje prawą część układu kamery i mapy, a test układu sprawdza 1600×900 i 1920×1080 przy skalach 0,8, 1,0 i 1,2. Scenariusz automatyczny i nierozstrzygnięte obserwacje gracza są w [raporcie #183](../testing/DECISION_GUIDE_183.md).
+
 ## Układ HUD po #117, przed #182
 
 ```text
