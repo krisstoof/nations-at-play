@@ -6,6 +6,7 @@ const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const DiplomacySystem = preload("res://scripts/simulation/diplomacy_system.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const EventJournalViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 
 var _checks := 0
 var _errors := 0
@@ -197,6 +198,7 @@ func _run() -> void:
 	var engine_offer := engine.create_diplomatic_offer("CZ", _terms(250_000_000))
 	var engine_ai_response := engine.resolve_diplomatic_offer_for_ai(engine_offer.offer.offer_id)
 	var live_counter: Dictionary = engine_ai_response.counter_offer
+	var diplomatic_ai_history: Array[Dictionary] = engine.get_strategic_ai_decision_history()
 	var live_acceptance := engine.respond_to_diplomatic_offer(live_counter.offer_id,
 		DiplomacySystem.OFFER_ACCEPTED)
 	var current_finances := engine.get_current_month_finances("PL")
@@ -207,6 +209,20 @@ func _run() -> void:
 		and current_finances.net_change_pln == -100_000_000
 		and current_finances.closing_balance_pln == original_budget - 100_000_000,
 		"the shared engine API charges an accepted counteroffer to the budget and finance ledger")
+	_check(diplomatic_ai_history.size() == 1
+		and diplomatic_ai_history[0].get("action_id") == "diplomacy_counter"
+		and diplomatic_ai_history[0].get("country_id") == "CZ"
+		and diplomatic_ai_history[0].get("outcome") == "EXECUTED"
+		and diplomatic_ai_history[0].get("source_id") == engine_offer.offer.offer_id
+		and diplomatic_ai_history[0].get("rationale", "") != "",
+		"the recipient AI decision records its country, goal, rationale, outcome, and source offer")
+	var journal := EventJournalViewModel.new()
+	var no_reports: Array[Dictionary] = []
+	journal.configure(no_reports, engine._catalog, no_reports, no_reports, diplomatic_ai_history)
+	_check(journal.get_entries().size() == 1
+		and journal.get_entries()[0].get("short_title", "").contains("Kontrpropozycja")
+		and journal.get_entries()[0].get("ai_decision", {}).get("source_id") == engine_offer.offer.offer_id,
+		"the diplomatic AI decision is presented as a journal event")
 	var engine_snapshot: Dictionary = engine.export_save_state()
 	var loaded_engine := _engine()
 	_check(loaded_engine.restore_save_state(engine_snapshot) == OK
@@ -220,11 +236,27 @@ func _run() -> void:
 	var pending_save := pending_engine.export_save_state()
 	var restored_pending_engine := _engine()
 	var pending_restore_error := restored_pending_engine.restore_save_state(pending_save)
+	var original_response := pending_engine.resolve_diplomatic_offer_for_ai(pending_offer_id)
 	var resumed_response := restored_pending_engine.resolve_diplomatic_offer_for_ai(pending_offer_id)
 	_check(pending_restore_error == OK and resumed_response.get("success", false)
 		and resumed_response.get("response") == DiplomacySystem.OFFER_ACCEPTED
-		and restored_pending_engine.get_active_diplomatic_agreements().size() == 1,
-		"an outgoing offer remains resolvable by its foreign recipient after loading")
+		and restored_pending_engine.get_active_diplomatic_agreements().size() == 1
+		and original_response.get("decision", {}) == resumed_response.get("decision", {})
+		and restored_pending_engine.get_strategic_ai_decision_history().size() == 1,
+		"an outgoing offer has a deterministic, saved AI decision when replayed after loading")
+	var no_funds_engine := _engine()
+	var no_funds_engine_offer := no_funds_engine.create_diplomatic_offer("CZ", _terms(50_000_000))
+	no_funds_engine._budget = 0
+	var no_funds_ai_response := no_funds_engine.resolve_diplomatic_offer_for_ai(
+		str(no_funds_engine_offer.get("offer", {}).get("offer_id", "")))
+	var duplicate_wait_response := no_funds_engine.resolve_diplomatic_offer_for_ai(
+		str(no_funds_engine_offer.get("offer", {}).get("offer_id", "")))
+	_check(no_funds_ai_response.get("reason") == "insufficient_resources"
+		and no_funds_ai_response.get("decision", {}).get("outcome") == "WAITED"
+		and no_funds_engine.get_diplomatic_offers()[0].get("status") == DiplomacySystem.OFFER_PENDING
+		and duplicate_wait_response.get("reason") == "ai_decision_already_recorded"
+		and no_funds_engine.get_strategic_ai_decision_history().size() == 1,
+		"an unaffordable AI acceptance waits once without retrying or duplicating a journal event")
 	var guarded_engine := _engine()
 	var guard_offer := guarded_engine.create_diplomatic_offer("CZ", _terms(250_000_000))
 	var guard_counter := guarded_engine.resolve_diplomatic_offer_for_ai(

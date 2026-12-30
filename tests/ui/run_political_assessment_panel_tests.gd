@@ -38,6 +38,16 @@ func _collect_text(node: Node) -> String:
 	return result
 
 
+func _find_button_by_text(node: Node, value: String) -> Button:
+	if node is Button and node.text == value:
+		return node
+	for child in node.get_children():
+		var found := _find_button_by_text(child, value)
+		if found != null:
+			return found
+	return null
+
+
 func _run() -> void:
 	var catalog := Catalog.new()
 	_check(catalog.add_country(Country.new("PL", "Polska", "PL")) == OK,
@@ -69,6 +79,7 @@ func _run() -> void:
 	var panel := PoliticalAssessmentPanel.new()
 	root.add_child(panel)
 	panel.configure(engine, catalog)
+	await _settle()
 	panel.layout_in_viewport(Vector2(1280.0, 720.0))
 	panel.open_panel()
 	await _settle()
@@ -83,6 +94,28 @@ func _run() -> void:
 		and text.contains("Stabilność") and text.contains("Źródło:")
 		and text.contains("0–100 pkt") and text.contains("ukończenie"),
 		"panel shows separate bounded measures, source, and dated forecast")
+	var delegate_button: Button = _find_button_by_text(panel, "Deleguj zadanie")
+	var mandate_region: OptionButton = panel.find_child("AiMandateRegion", true, false)
+	var mandate_executor: OptionButton = panel.find_child("AiMandateExecutor", true, false)
+	var mandate_limit: SpinBox = panel.find_child("AiMandateLimitPln", true, false)
+	var mandate_deadline: LineEdit = panel.find_child("AiMandateDeadline", true, false)
+	_check(delegate_button != null and mandate_region != null and mandate_executor != null
+		and mandate_limit != null and mandate_deadline != null,
+		"panel exposes goal, region, executor, spending limit, and deadline for delegation")
+	var delegation_budget: int = engine.get_investment_budget("PL")
+	if delegate_button != null:
+		delegate_button.pressed.emit()
+	var delegated_mandate: Dictionary = engine.get_strategic_ai_mandate()
+	_check(delegated_mandate.get("status") == "PENDING"
+		and delegated_mandate.get("region_id") == "R00"
+		and delegated_mandate.get("executor_id") == "housing_ministry"
+		and engine.get_investment_budget("PL") == delegation_budget,
+		"the visible delegate button saves its selected scope without spending")
+	engine.cancel_strategic_ai_mandate()
+	await _settle()
+	approve_button = panel.find_child("ApproveHousingDecision", true, false)
+	alternative_button = panel.find_child("ApproveTransportDecision", true, false)
+	unchanged_button = panel.find_child("LeaveDecisionUnchanged", true, false)
 	var before := engine.export_save_state()
 	var budget_before: int = engine.get_investment_budget("PL")
 	unchanged_button.pressed.emit()

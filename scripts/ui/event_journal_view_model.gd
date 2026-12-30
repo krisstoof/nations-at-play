@@ -11,6 +11,7 @@ const EffectPresentation = preload("res://scripts/ui/investment_effect_presentat
 const EVENT_INVESTMENT_COMPLETED := "INVESTMENT_COMPLETED"
 const EVENT_INVESTMENT_CANCELLED := "INVESTMENT_CANCELLED"
 const EVENT_REGIONAL_PROBLEM := "REGIONAL_PROBLEM"
+const EVENT_AI_DECISION := "AI_DECISION"
 const REGIONAL_SIGNAL_TYPES := ["negative_net_migration", "blocked_housing_capacity",
 	"infrastructure_gap", "unpaid_maintenance"]
 
@@ -18,6 +19,7 @@ var _entries: Array[Dictionary] = []
 var _reports_by_id: Dictionary = {}
 var _entries_by_event_id: Dictionary = {}
 var _regional_signal_entries_by_id: Dictionary = {}
+var _ai_decision_entries_by_id: Dictionary = {}
 var _sorted_cache: Dictionary = {}
 var _catalog
 var _revision := 0
@@ -25,16 +27,19 @@ var _revision := 0
 
 func configure(reports: Array[Dictionary], catalog,
 		cancellation_reports: Array[Dictionary] = [],
-		regional_signals: Array[Dictionary] = []) -> void:
+		regional_signals: Array[Dictionary] = [],
+		ai_decisions: Array[Dictionary] = []) -> void:
 	_revision += 1
 	_entries.clear()
 	_reports_by_id.clear()
 	_entries_by_event_id.clear()
 	_regional_signal_entries_by_id.clear()
+	_ai_decision_entries_by_id.clear()
 	_sorted_cache.clear()
 	_catalog = catalog
 	add_reports(reports, cancellation_reports)
 	set_regional_signals(regional_signals)
+	set_ai_decisions(ai_decisions)
 
 
 func add_reports(reports: Array[Dictionary], cancellation_reports: Array[Dictionary] = []) -> bool:
@@ -88,7 +93,7 @@ func get_entries() -> Array[Dictionary]:
 func get_report_dictionaries() -> Array[Dictionary]:
 	var reports: Array[Dictionary] = []
 	for entry: Dictionary in _entries:
-		if str(entry.get("event_type", "")) != EVENT_REGIONAL_PROBLEM:
+		if entry.has("report"):
 			reports.append(entry.report)
 	return reports
 
@@ -131,6 +136,95 @@ func get_entry_by_report_id(report_id: String) -> Dictionary:
 
 func get_entry_by_event_id(event_id: String) -> Dictionary:
 	return _entries_by_event_id.get(event_id, {})
+
+
+## AI decisions are durable simulation history. Replacing this bounded set also
+## keeps the journal in sync after loading a save.
+func set_ai_decisions(decisions: Array[Dictionary]) -> bool:
+	var next_by_id: Dictionary = {}
+	for decision: Dictionary in decisions:
+		var entry := build_ai_decision_entry(decision, _catalog)
+		if not entry.is_empty():
+			next_by_id[str(entry.event_id)] = entry
+	if next_by_id == _ai_decision_entries_by_id:
+		return false
+	var retained_entries: Array[Dictionary] = []
+	for entry: Dictionary in _entries:
+		if str(entry.get("event_type", "")) != EVENT_AI_DECISION:
+			retained_entries.append(entry)
+	_entries = retained_entries
+	for entry: Dictionary in next_by_id.values():
+		_entries.append(entry)
+	_ai_decision_entries_by_id = next_by_id
+	_entries_by_event_id.clear()
+	for entry: Dictionary in _entries:
+		_entries_by_event_id[str(entry.get("event_id", ""))] = entry
+	_revision += 1
+	_sorted_cache.clear()
+	return true
+
+
+func add_ai_decision(decision: Dictionary) -> Dictionary:
+	var entry := build_ai_decision_entry(decision, _catalog)
+	if entry.is_empty():
+		return {}
+	var event_id := str(entry.event_id)
+	if _ai_decision_entries_by_id.has(event_id):
+		return {}
+	_entries.append(entry)
+	_ai_decision_entries_by_id[event_id] = entry
+	_entries_by_event_id[event_id] = entry
+	_revision += 1
+	_sorted_cache.clear()
+	return entry
+
+
+static func build_ai_decision_entry(decision: Dictionary, catalog) -> Dictionary:
+	var decision_id := str(decision.get("decision_id", ""))
+	var occurrence_date := str(decision.get("date", ""))
+	var country_id := str(decision.get("country_id", ""))
+	var action_id := str(decision.get("action_id", ""))
+	var goal_id := str(decision.get("goal_id", ""))
+	var outcome := str(decision.get("outcome", ""))
+	if decision_id.is_empty() or not DomainDate.is_valid(occurrence_date) \
+			or country_id.is_empty() or action_id not in ["policy_housing", "policy_transport",
+			"diplomacy_accept", "diplomacy_reject", "diplomacy_counter", "wait"] \
+			or goal_id.is_empty() or outcome not in ["EXECUTED", "WAITED", "ESCALATED", "EXPIRED", "BLOCKED"]:
+		return {}
+	var region_id := str(decision.get("region_id", ""))
+	var region_name := "Kraj " + country_id
+	if catalog != null and not region_id.is_empty():
+		var region = catalog.get_region(region_id)
+		if region != null:
+			region_name = str(region.name).strip_edges()
+	var action_name := "Mieszkania" if action_id == "policy_housing" else \
+		"Transport" if action_id == "policy_transport" else \
+		"Przyjęcie oferty" if action_id == "diplomacy_accept" else \
+		"Odrzucenie oferty" if action_id == "diplomacy_reject" else \
+		"Kontrpropozycja" if action_id == "diplomacy_counter" else "Oczekiwanie"
+	var outcome_name := "wykonano" if outcome == "EXECUTED" else \
+		"przekazano graczowi" if outcome == "ESCALATED" else \
+		"wstrzymano" if outcome == "WAITED" else \
+		"wygasło" if outcome == "EXPIRED" else "zablokowano"
+	var rejected: Dictionary = decision.get("rejected_alternative", {})
+	var rejected_text := str(rejected.get("action_id", "brak"))
+	if rejected.has("reason"):
+		rejected_text += " (%s)" % str(rejected.reason)
+	var summary := "%s · cel %s · koszt %s zł · alternatywa %s · %s" % [
+		str(decision.get("rationale", "")), goal_id,
+		Formatter.format_population(int(decision.get("cost_pln", 0))), rejected_text, outcome_name]
+	return {"event_id": EVENT_AI_DECISION + ":" + decision_id,
+		"event_type": EVENT_AI_DECISION,
+		"occurrence_date": occurrence_date,
+		"occurrence_ordinal": DomainDate.ordinal_day(occurrence_date),
+		"country_id": country_id,
+		"region_id": region_id,
+		"region_name": region_name,
+		"short_title": "Decyzja AI · %s · %s" % [action_name, country_id],
+		"summary": summary,
+		"report_id": EVENT_AI_DECISION + ":" + decision_id,
+		"ai_decision": decision.duplicate(true),
+		"_normalized_region_name": Filter.normalize_search(region_name)}
 
 
 func get_sorted_entries(sort_order: String) -> Array[Dictionary]:
@@ -303,7 +397,9 @@ static func _precedes(a: Dictionary, b: Dictionary, order: String) -> bool:
 	var b_region_id := str(b.get("region_id", ""))
 	if a_region_id != b_region_id:
 		return a_region_id < b_region_id
-	return str(a.get("report_id", "")) < str(b.get("report_id", ""))
+	var a_report_id := str(a.get("report_id", a.get("event_id", "")))
+	var b_report_id := str(b.get("report_id", b.get("event_id", "")))
+	return a_report_id < b_report_id
 
 
 static func _merge_sorted(existing: Array[Dictionary], additions: Array[Dictionary],

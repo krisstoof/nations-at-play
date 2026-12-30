@@ -116,14 +116,15 @@ func _ready() -> void:
 func configure(catalog, reports: Array[Dictionary] = [], country_id: String = "",
 		active_region_ids: Array[String] = [], current_date: String = "",
 		cancellation_reports: Array[Dictionary] = [],
-		regional_signals: Array[Dictionary] = []) -> void:
+		regional_signals: Array[Dictionary] = [],
+		ai_decisions: Array[Dictionary] = []) -> void:
 	if visible:
 		close_panel()
 	_catalog = catalog
 	_country_id = country_id
 	_active_region_ids = active_region_ids.duplicate()
 	_active_region_ids.sort()
-	_view_model.configure(reports, catalog, cancellation_reports, regional_signals)
+	_view_model.configure(reports, catalog, cancellation_reports, regional_signals, ai_decisions)
 	_filter.clear()
 	_filter.current_date = current_date
 	_filtered_entries.clear()
@@ -203,6 +204,19 @@ func add_reports(reports: Array[Dictionary],
 	else:
 		_refresh_results(false, _selected_event_id, true, true)
 	_last_batch_update_usec = Time.get_ticks_usec() - started_usec
+
+
+func add_ai_decision(decision: Dictionary) -> void:
+	var previous_revision := _view_model.get_revision()
+	var entry := _view_model.add_ai_decision(decision)
+	if entry.is_empty():
+		return
+	_filter.add_entries_to_cache([entry], previous_revision, _view_model.get_revision())
+	_results_dirty = true
+	if visible:
+		_queue_results_refresh()
+	else:
+		_refresh_results(false, _selected_event_id)
 
 
 func set_regional_signals(signals: Array[Dictionary]) -> void:
@@ -742,6 +756,11 @@ func _list_text(entry: Dictionary) -> String:
 			Formatter.format_date(str(entry.get("occurrence_date", ""))),
 			str(entry.get("region_name", "Nieznany region")),
 			str(entry.get("short_title", "Sygnał regionalny"))]
+	if str(entry.get("event_type", "")) == ViewModel.EVENT_AI_DECISION:
+		return "%s · %s · %s" % [
+			Formatter.format_date(str(entry.get("occurrence_date", ""))),
+			str(entry.get("country_id", "Kraj")),
+			str(entry.get("short_title", "Decyzja AI"))]
 	var short_scale: String = {
 		"SMALL": "Mała", "MEDIUM": "Średnia", "LARGE": "Duża",
 	}.get(str(entry.investment_scale), "Inwestycja")
@@ -878,6 +897,10 @@ func _render_report(entry: Dictionary) -> void:
 		_render_regional_problem(entry)
 		_rendered_event_id = str(entry.event_id)
 		return
+	if str(entry.get("event_type", "")) == ViewModel.EVENT_AI_DECISION:
+		_render_ai_decision(entry)
+		_rendered_event_id = str(entry.event_id)
+		return
 	var report: Dictionary = entry.report
 	_detail_render_count += 1
 	_title.text = str(entry.short_title)
@@ -1005,6 +1028,49 @@ func _render_regional_problem(entry: Dictionary) -> void:
 	_investment_button.set_meta("preferred_type_id", preferred_type)
 
 
+func _render_ai_decision(entry: Dictionary) -> void:
+	_detail_render_count += 1
+	var decision: Dictionary = entry.get("ai_decision", {})
+	_title.text = str(entry.get("short_title", "Decyzja AI"))
+	var action_id := str(decision.get("action_id", ""))
+	var action_names := {"policy_housing": "Projekt mieszkaniowy",
+		"policy_transport": "Projekt transportowy", "diplomacy_accept": "Przyjęcie oferty",
+		"diplomacy_reject": "Odrzucenie oferty", "diplomacy_counter": "Kontrpropozycja",
+		"wait": "Oczekiwanie"}
+	_details.text = "Państwo: %s\nData decyzji: %s\nRegion: %s\nWynik: %s" % [
+		str(decision.get("country_id", entry.get("country_id", ""))),
+		Formatter.format_date(str(decision.get("date", ""))),
+		str(entry.get("region_name", "Kraj")), _ai_outcome_name(str(decision.get("outcome", "")))]
+	var rejected: Dictionary = decision.get("rejected_alternative", {})
+	var rows: Array[Array] = [
+		["Pole", "Wartość", "", ""],
+		["Cel", str(decision.get("goal_id", "")).replace("_", " "), "", ""],
+		["Działanie", str(action_names.get(action_id, action_id)), "", ""],
+		["Koszt", "%s zł" % Formatter.format_population(int(decision.get("cost_pln", 0))), "", ""],
+		["Alternatywa odrzucona", str(rejected.get("action_id", "brak")).replace("_", " ") \
+			+ (" · " + str(rejected.get("reason", "")) if rejected.has("reason") else ""), "", ""],
+	]
+	_fill_table(rows)
+	_impact.text = str(decision.get("rationale", "Brak zapisanego uzasadnienia."))
+	_show_region_button.disabled = not _can_navigate(entry)
+	_investment_button.hide()
+
+
+func _ai_outcome_name(outcome: String) -> String:
+	match outcome:
+		"EXECUTED":
+			return "Wykonano"
+		"WAITED":
+			return "Oczekiwanie"
+		"ESCALATED":
+			return "Przekazano graczowi"
+		"EXPIRED":
+			return "Wygasło"
+		"BLOCKED":
+			return "Zablokowano"
+	return "Brak wyniku"
+
+
 func _render_cancellation_report(entry: Dictionary, report: Dictionary) -> void:
 	_details.text = "%s\nData rozpoczęcia: %s\nData anulowania: %s\nKoszt poniesiony przy zleceniu: %s zł" % [
 		entry.scale_name, Formatter.format_date(str(report.start_date)),
@@ -1063,6 +1129,8 @@ func _show_region() -> void:
 		return
 	var navigation_report: Dictionary
 	if str(entry.get("event_type", "")) == ViewModel.EVENT_REGIONAL_PROBLEM:
+		navigation_report = entry.duplicate(true)
+	elif str(entry.get("event_type", "")) == ViewModel.EVENT_AI_DECISION:
 		navigation_report = entry.duplicate(true)
 	else:
 		navigation_report = entry.report.duplicate(true)

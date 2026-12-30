@@ -5,6 +5,7 @@ signal cancellation_requested(order_id: String)
 
 const Money = preload("res://scripts/ui/finance_format.gd")
 const PoliticalAssessment = preload("res://scripts/domain/politics/internal_policy_assessment.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 var _engine
 var _catalog
@@ -67,6 +68,10 @@ func configure(engine, catalog) -> void:
 	_catalog = catalog
 	if _engine != null and not _engine.political_assessment_changed.is_connected(_on_assessment_changed):
 		_engine.political_assessment_changed.connect(_on_assessment_changed)
+	if _engine != null and not _engine.ai_mandate_changed.is_connected(_on_assessment_changed):
+		_engine.ai_mandate_changed.connect(_on_assessment_changed)
+	if _engine != null and not _engine.ai_decision_recorded.is_connected(_on_assessment_changed):
+		_engine.ai_decision_recorded.connect(_on_assessment_changed)
 	refresh()
 
 
@@ -124,6 +129,7 @@ func refresh() -> void:
 		_add_decision_quote(quote)
 	else:
 		_add_text("Brak wykonalnej propozycji: " + _unavailable_reason(str(quote.get("reason", ""))))
+	_add_ai_delegation_panel(quote)
 	var history: Array[Dictionary] = _engine.get_administrative_decision_history()
 	if not history.is_empty():
 		_add_heading("Historia decyzji")
@@ -195,6 +201,149 @@ func _add_decision_quote(quote: Dictionary) -> void:
 	_add_text("Zatwierdzenie dowolnej opcji uruchamia istniejące polecenie inwestycji i księguje koszt raz. Anulowanie używa istniejącego wyliczenia zwrotu.")
 
 
+func _add_ai_delegation_panel(quote: Dictionary) -> void:
+	_add_heading("Delegowanie zadania do AI")
+	var mandate: Dictionary = _engine.get_strategic_ai_mandate()
+	var mandate_status := str(mandate.get("status", ""))
+	if mandate_status in ["PENDING", "WAITING_FOR_RESOURCES"]:
+		_add_text("Aktywny mandat · %s · cel %s · region %s · limit %s · termin %s." % [
+			"oczekuje na działanie" if mandate_status == "PENDING" else "czeka na środki",
+			str(mandate.get("goal_id", "")).replace("_", " "),
+			_region_name(str(mandate.get("region_id", ""))),
+			Money.exact(int(mandate.get("limit_pln", 0))), str(mandate.get("deadline_date", "—"))])
+		var cancel_button := Button.new()
+		cancel_button.name = "CancelAiMandate"
+		cancel_button.text = "Cofnij mandat"
+		cancel_button.pressed.connect(func() -> void:
+			var result: Dictionary = _engine.cancel_strategic_ai_mandate()
+			_feedback.text = "Mandat cofnięty." if result.get("success", false) else "Nie udało się cofnąć mandatu."
+			_feedback.show())
+		_body.add_child(cancel_button)
+		return
+	if not quote.get("available", false):
+		_add_text("Delegowanie jest niedostępne, dopóki nie ma legalnej wyceny działania.")
+		return
+	_add_text("AI wybierze działanie z bieżącej wyceny i prognozy. Limit, wykonawca, region oraz termin są sprawdzane przed wydatkiem.")
+	var profile: Dictionary = _engine.get_strategic_ai_profile(_engine.get_country_id())
+	var weights: Dictionary = profile.get("goal_weights", {})
+	var goal_select := OptionButton.new()
+	goal_select.name = "AiMandateGoal"
+	var goals := {"social_stability": "Stabilność społeczna",
+		"regional_development": "Rozwój regionalny",
+		"diplomatic_security": "Bezpieczeństwo dyplomatyczne"}
+	for goal_id in ["social_stability", "regional_development", "diplomatic_security"]:
+		goal_select.add_item(str(goals[goal_id]))
+		goal_select.set_item_metadata(goal_select.item_count - 1, goal_id)
+		if goal_id == _highest_weight_goal(weights):
+			goal_select.select(goal_select.item_count - 1)
+	var goal_row := HBoxContainer.new()
+	goal_row.add_child(_mandate_field_label("Cel"))
+	goal_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	goal_row.add_child(goal_select)
+	_body.add_child(goal_row)
+	var region_select := OptionButton.new()
+	region_select.name = "AiMandateRegion"
+	var region_costs := {}
+	var region_executors := {}
+	var region_options: Array[Dictionary] = [
+		{"region_id": str(quote.get("housing_region_id", "")),
+			"name": str(quote.get("housing_region_name", quote.get("housing_region_id", "A"))),
+			"cost": int(quote.get("housing_quote", {}).get("cost_pln", 0)),
+			"executor": "housing_ministry"},
+		{"region_id": str(quote.get("alternative_region_id", "")),
+			"name": str(quote.get("alternative_region_name", quote.get("alternative_region_id", "B"))),
+			"cost": int(quote.get("alternative_quote", {}).get("cost_pln", 0)),
+			"executor": "transport_ministry"},
+	]
+	for option: Dictionary in region_options:
+		region_select.add_item(str(option.name))
+		region_select.set_item_metadata(region_select.item_count - 1, str(option.region_id))
+		region_costs[str(option.region_id)] = int(option.cost)
+		region_executors[str(option.region_id)] = str(option.executor)
+	var executor_select := OptionButton.new()
+	executor_select.name = "AiMandateExecutor"
+	executor_select.add_item("Ministerstwo mieszkalnictwa")
+	executor_select.set_item_metadata(0, "housing_ministry")
+	executor_select.add_item("Ministerstwo transportu")
+	executor_select.set_item_metadata(1, "transport_ministry")
+	var limit_input := SpinBox.new()
+	limit_input.name = "AiMandateLimitPln"
+	limit_input.min_value = 0
+	limit_input.max_value = 9_000_000_000_000
+	limit_input.step = 1_000_000
+	limit_input.value = int(region_costs.get(str(region_select.get_item_metadata(0)), 0))
+	var region_row := HBoxContainer.new()
+	region_row.add_child(_mandate_field_label("Region"))
+	region_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	region_row.add_child(region_select)
+	_body.add_child(region_row)
+	var executor_row := HBoxContainer.new()
+	executor_row.add_child(_mandate_field_label("Wykonawca"))
+	executor_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	executor_row.add_child(executor_select)
+	_body.add_child(executor_row)
+	var limit_row := HBoxContainer.new()
+	limit_row.add_child(_mandate_field_label("Limit PLN"))
+	limit_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	limit_row.add_child(limit_input)
+	_body.add_child(limit_row)
+	executor_select.select(0 if region_select.get_item_metadata(0) == region_options[0].region_id \
+		and region_options[0].executor == "housing_ministry" else 1)
+	region_select.item_selected.connect(func(index: int) -> void:
+		var region_id := str(region_select.get_item_metadata(index))
+		limit_input.value = int(region_costs.get(region_id, 0))
+		var executor_id := str(region_executors.get(region_id, ""))
+		for executor_index in executor_select.item_count:
+			if str(executor_select.get_item_metadata(executor_index)) == executor_id:
+				executor_select.select(executor_index)
+				break)
+	var deadline_input := LineEdit.new()
+	deadline_input.name = "AiMandateDeadline"
+	deadline_input.text = DomainDate.add_days(_engine.get_current_date(), 30)
+	deadline_input.placeholder_text = "RRRR-MM-DD"
+	var deadline_row := HBoxContainer.new()
+	deadline_row.add_child(_mandate_field_label("Termin"))
+	deadline_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	deadline_row.add_child(deadline_input)
+	_body.add_child(deadline_row)
+	var delegate_button := Button.new()
+	delegate_button.name = "CreateAiMandate"
+	delegate_button.text = "Deleguj zadanie"
+	delegate_button.pressed.connect(func() -> void:
+		var deadline := deadline_input.text.strip_edges()
+		if not DomainDate.is_valid(deadline) or deadline < _engine.get_current_date():
+			_feedback.text = "Wpisz poprawny termin nie wcześniejszy niż bieżąca data."
+			_feedback.show()
+			return
+		var request := {"goal_id": str(goal_select.get_item_metadata(goal_select.selected)),
+			"region_id": str(region_select.get_item_metadata(region_select.selected)),
+			"executor_id": str(executor_select.get_item_metadata(executor_select.selected)),
+			"limit_pln": int(limit_input.value), "deadline_date": deadline}
+		var result: Dictionary = _engine.create_strategic_ai_mandate(request)
+		_feedback.text = "Mandat przekazany AI." if result.get("success", false) \
+			else "Nie przekazano mandatu: %s." % str(result.get("reason", "błąd"))
+		_feedback.show())
+	_body.add_child(delegate_button)
+
+
+func _mandate_field_label(value: String) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.custom_minimum_size.x = 95
+	return label
+
+
+func _highest_weight_goal(weights: Dictionary) -> String:
+	var selected_goal := "social_stability"
+	var selected_weight := -1
+	for goal_id in ["social_stability", "regional_development", "diplomatic_security"]:
+		var weight := int(weights.get(goal_id, 0))
+		if weight > selected_weight:
+			selected_goal = goal_id
+			selected_weight = weight
+	return selected_goal
+
+
 func _add_option_forecast(title: String, forecast: Dictionary) -> void:
 	_add_heading(title)
 	_add_text("Ukończenie %s · ocena rządu %.1f pkt · zaufanie po ukończeniu %.1f pkt · stabilność po 7 dniach %.1f pkt." % [
@@ -254,9 +403,10 @@ func _add_active_decision(decision: Dictionary) -> void:
 
 func _add_history(decision: Dictionary) -> void:
 	var result_name := _decision_status_name(str(decision.get("status", "")))
-	_add_text("Wybór %s · %s · autor: gracz · region: %s · koszt: %s · alternatywa: %s · wynik: %s · źródło: istniejąca komenda inwestycji." % [
+	_add_text("Wybór %s · %s · autor: %s · region: %s · koszt: %s · alternatywa: %s · wynik: %s · źródło: istniejąca komenda inwestycji." % [
 		str(decision.get("selected_option", "A")),
 		str(decision.get("date", "—")),
+		"AI" if str(decision.get("author", "player")) == "ai" else "gracz",
 		_region_name(str(decision.get("region_id", ""))),
 		Money.exact(int(decision.get("cost_pln", 0))),
 		_region_name(str(decision.get("alternative_region_id", ""))), result_name])

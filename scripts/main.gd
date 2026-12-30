@@ -472,6 +472,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
 	simulation_engine.date_changed.connect(_mark_campaign_dirty)
+	simulation_engine.ai_decision_recorded.connect(_on_ai_decision_recorded)
 	simulation_engine.investment_started.connect(_mark_campaign_dirty)
 	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
 		_mark_campaign_dirty())
@@ -600,6 +601,11 @@ func _flush_investment_report_batch() -> void:
 	_event_journal_panel.add_reports(reports, cancellation_reports)
 	if not reports.is_empty():
 		map_change_overlay.show_reports(reports)
+
+
+func _on_ai_decision_recorded(decision: Dictionary) -> void:
+	if _event_journal_panel != null:
+		_event_journal_panel.add_ai_decision(decision)
 
 
 func _expire_investment_notice(notice: Control) -> void:
@@ -1703,7 +1709,8 @@ func _sync_investment_reports() -> void:
 	_event_journal_panel.configure(simulation_engine._catalog, reports,
 		simulation_engine.get_country_id(), simulation_engine.get_active_region_ids(),
 		simulation_engine.get_current_date(), cancellation_reports,
-		simulation_engine.get_regional_problem_signals())
+		simulation_engine.get_regional_problem_signals(),
+		simulation_engine.get_strategic_ai_decision_history())
 	for child in _investment_notice.get_children():
 		child.queue_free()
 
