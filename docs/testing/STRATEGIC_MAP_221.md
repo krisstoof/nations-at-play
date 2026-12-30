@@ -36,6 +36,11 @@ Mediana synchronizacji przejścia LOD wyniosła 0,018 ms przy obu rozmiarach. W 
 
 Pakiet i kod bieżący zawierają nowszą geometrię, sąsiednie ADM1 i relief, więc różnica pamięci obejmuje te zmiany. Profil wykonano na zintegrowanym drzewie roboczym podczas równoległej pracy #25; zgłoszenie #221 ma osobny commit bez zmian dyplomacji. Surowe wyniki: [#28](../../artifacts/pr-28-map-performance/map-route-baseline.jsonl) · [bieżąca trasa](../../artifacts/pr-221-foreign-adm1/route-current-8500.jsonl).
 
+## Wyniki lokalnych testów
+
+- `tests/map/run_map_render_tests.gd`: 50 zaliczonych, 0 błędów.
+- `tests/ui/run_save_game_integration_tests.gd`: 269 zaliczonych, 0 błędów. Testy przywracają widoczność warstwy etykiet po zmianie LOD, dzięki czemu sprawdzają tekst i układ markerów zamiast odwoływać się do zwolnionych węzłów.
+
 ## Sprawdzenia integracyjne
 
 - Funkcja stylu rozpoznaje kraj kampanii po ID rodzica regionu. Zagraniczny kolor kraju ma nasycenie zmniejszone o 30%, a kolor regionu miesza 75% tego tonu z 25% przygaszonego odcienia regionu. Stabilne ID i sąsiedztwo wyznaczają warianty jasności.
