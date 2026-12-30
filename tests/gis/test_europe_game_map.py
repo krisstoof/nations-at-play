@@ -196,7 +196,20 @@ class CompositeEuropeMapTests(unittest.TestCase):
                           (self.geometry["origin_northing_m"] - north) / 1000)
             self.assertTrue(by_id[region_id].covers(point), region_id)
 
-        tripoint = Point(2870.316666996174, 2841.6008436048555)
+        country_shapes = {}
+        for country_id in ("PL", "DE", "CZ"):
+            prefix = "PL-ADM1-" if country_id == "PL" else f"{country_id}-ADM1-"
+            country_shapes[country_id] = sh.union_all([
+                geometry for region_id, geometry in by_id.items() if region_id.startswith(prefix)
+            ])
+        common_boundary = country_shapes["PL"].boundary.intersection(
+            country_shapes["DE"].boundary
+        ).intersection(country_shapes["CZ"].boundary)
+        tripoint_candidates = ([common_boundary] if common_boundary.geom_type == "Point"
+                               else [part for part in sh.get_parts(common_boundary)
+                                     if part.geom_type == "Point"])
+        self.assertTrue(tripoint_candidates, common_boundary.wkt)
+        tripoint = min(tripoint_candidates, key=lambda point: (point.x, point.y))
         hits = [region_id for region_id, geometry in by_id.items() if geometry.covers(tripoint)]
         self.assertEqual(len(hits), 3, hits)
         self.assertTrue(any(region_id.startswith("PL-ADM1-") for region_id in hits), hits)
