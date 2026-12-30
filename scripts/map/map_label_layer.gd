@@ -725,16 +725,20 @@ func _build_country_map_placements(definition: Dictionary, label: Label,
 	var font_sizes := _country_placement_font_sizes(definition)
 	var overview_by_font := {}
 	if bool(definition.get("overview_label", false)):
-		var overview_size := _measure_text("country", label.text, int(font_sizes[0]))
 		var overview_centers := _overview_country_centers(country_id, anchor,
-			overview_size, minimum_scale)
+			_measure_text("country", label.text, int(font_sizes[0])), minimum_scale)
+		var overview_maximum_scale := minf(maximum_scale,
+			base_scale * Style.COUNTRY_EXIT_ZOOM)
 		for font_size in font_sizes:
 			var screen_size := _measure_text("country", label.text, font_size)
 			var candidates: Array[Dictionary] = []
 			for map_center in overview_centers:
-				candidates.append({"map_center": map_center, "rect_size": screen_size,
-					"font_size": font_size, "minimum_effective_scale": 0.0,
-					"overview_only": true})
+				var minimum := _minimum_country_effective_scale(map_center, screen_size,
+					country_id, minimum_scale, overview_maximum_scale)
+				if is_finite(minimum):
+					candidates.append({"map_center": map_center, "rect_size": screen_size,
+						"font_size": font_size, "minimum_effective_scale": minimum,
+						"overview_only": true})
 			overview_by_font[font_size] = candidates
 	if _hit_tester.get_single_country_region_id(country_id).is_empty():
 		for font_size in font_sizes:

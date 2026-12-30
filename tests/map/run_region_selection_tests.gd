@@ -145,6 +145,22 @@ func input_and_renderer_tests() -> void:
 	check(controller.get_selected_region_id() == FIRST_REGION and not country_border.visible,
 		"click at ADM1 detail selects the clicked region instead of its country")
 	var view = renderer.get_region(FIRST_REGION)
+	var selection_outline := renderer.get_selection_overlay()
+	var selected_outline_instance := selection_outline.get_node("SelectionOutline") as MeshInstance2D
+	var selection_builds_before_lod := selection_outline.get_mesh_build_count()
+	var selected_region_mesh: Mesh = selected_outline_instance.mesh
+	renderer.set_lod_zoom(1.0)
+	check(controller.get_selected_region_id() == FIRST_REGION
+		and renderer._country_border_layer._selected_country_id == "T"
+		and not selection_outline.visible
+		and selected_outline_instance.mesh == selected_region_mesh,
+		"country view preserves the selected ADM1 ID and cached outline while highlighting its parent")
+	renderer.set_lod_zoom(3.2)
+	check(controller.get_selected_region_id() == FIRST_REGION and view.is_selected()
+		and selection_outline.visible
+		and selected_outline_instance.mesh == selected_region_mesh
+		and selection_outline.get_mesh_build_count() == selection_builds_before_lod,
+		"returning to ADM1 reuses and restores the selected outline")
 	var mesh_instance: MeshInstance2D = view.get_child(0)
 	var retained_mesh: ArrayMesh = mesh_instance.mesh
 	var base_color: Color = view.get_base_fill_color()

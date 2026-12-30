@@ -5,15 +5,19 @@ const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 const MapLabelStyle = preload("res://scripts/map/map_label_style.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
+const LodState = preload("res://scripts/map/map_lod_state.gd")
 const DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const CAPTURE_DIRECTORY := "res://artifacts/pr-151-coastal-map"
+const FOREIGN_CAPTURE_DIRECTORY := "res://artifacts/pr-221-foreign-adm1"
 
 var passed := 0
 var failed := 0
 var data_directory := DATA_DIRECTORY
 var capture_directory := CAPTURE_DIRECTORY
+var foreign_capture_directory := FOREIGN_CAPTURE_DIRECTORY
 var coastal_baseline := false
 var coastal_only := false
+var capture_221_only := false
 
 
 func _initialize() -> void:
@@ -28,6 +32,8 @@ func _run() -> void:
 			coastal_baseline = true
 		elif argument == "--coast-only":
 			coastal_only = true
+		elif argument == "--221-capture-only":
+			capture_221_only = true
 	if coastal_baseline:
 		capture_directory = CAPTURE_DIRECTORY.path_join("before")
 	else:
@@ -37,6 +43,9 @@ func _run() -> void:
 		var capture_path := ProjectSettings.globalize_path(capture_directory)
 		check(DirAccess.make_dir_recursive_absolute(capture_path) == OK,
 			"country LOD evidence directory is ready")
+		var foreign_capture_path := ProjectSettings.globalize_path(foreign_capture_directory)
+		check(DirAccess.make_dir_recursive_absolute(foreign_capture_path) == OK,
+			"foreign ADM1 evidence directory is ready")
 	var test_viewport := SubViewport.new()
 	test_viewport.size = Vector2i(1600, 900)
 	test_viewport.handle_input_locally = true
@@ -50,6 +59,23 @@ func _run() -> void:
 		await process_frame
 	check(main._data_initialized, "verified European composite data initialize the main scene")
 	if not main._data_initialized:
+		main.queue_free()
+		test_viewport.queue_free()
+		await process_frame
+		_finish()
+		return
+	if capture_221_only:
+		for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+			test_viewport.size = size
+			for _frame in 3:
+				await process_frame
+			var detail_threshold: float = main.camera.get_meters_per_pixel(
+				LodState.COUNTRY_EXIT_ZOOM)
+			print("Country LOD live thresholds %dx%d: ADM1 <= %.3f m/px, ADM0 >= %.3f m/px" % [
+				size.x, size.y, detail_threshold,
+				detail_threshold * LodState.COUNTRY_MPP_EXIT_RATIO])
+			await _capture_foreign_adm1_evidence(main, test_viewport, size)
+			await _test_foreign_adm1_selection_and_styles(main, size)
 		main.queue_free()
 		test_viewport.queue_free()
 		await process_frame
@@ -72,6 +98,10 @@ func _run() -> void:
 		test_viewport.size = size
 		for _frame in 3:
 			await process_frame
+		var detail_threshold: float = main.camera.get_meters_per_pixel(LodState.COUNTRY_EXIT_ZOOM)
+		print("Country LOD live thresholds %dx%d: ADM1 <= %.3f m/px, ADM0 >= %.3f m/px" % [
+			size.x, size.y, detail_threshold,
+			detail_threshold * LodState.COUNTRY_MPP_EXIT_RATIO])
 		await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 		check(main.map_label_layer._country_map_placement_build_count == placement_builds,
 			"changing to %dx%d reuses the map-space country cache" % [size.x, size.y])
@@ -95,6 +125,8 @@ func _run() -> void:
 		var poland_view = main.renderer.get_region("PL-ADM1-14")
 		await _set_view(main, poland_view.get_interior_anchor(), 3.2)
 		_test_region_view(main)
+		await _capture_foreign_adm1_evidence(main, test_viewport, size)
+		await _test_foreign_adm1_selection_and_styles(main, size)
 		await _test_strategic_zoom_levels(main)
 		await _set_view(main, poland_view.get_interior_anchor(), 3.2)
 		main.camera.click_requested.emit(main.camera.map_to_screen(poland_view.get_interior_anchor()))
@@ -149,23 +181,30 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 		"country borders use the loaded administrative geometries")
 	check(main.renderer.find_child("ADM2BorderLOD", true, false) == null, "county boundaries stay hidden at country zoom")
 	var province_ids: Array[String] = []
-	var country_feature_count := 0
+	var rendered_country_ids := {}
 	for region_id in main.renderer.get_region_ids():
 		var region = catalog.get_region(region_id)
 		if region.admin_level == 1 and region.country_id == "PL":
 			province_ids.append(region_id)
-		if region.admin_level == 0:
-			country_feature_count += 1
+		rendered_country_ids[region.country_id] = true
 	check(province_ids.size() == 16, "country overview keeps the same 16 Polish simulation regions")
 	var country_fill: Color = main.renderer.get_country_fill_color("PL")
 	var uniform_poland := true
 	for region_id in province_ids:
 		uniform_poland = uniform_poland and main.renderer.get_region(region_id).get_base_fill_color() == country_fill
 	check(uniform_poland, "political map draws Poland as one uniform country fill")
-	check(main.renderer.get_region("ADM0-DE").get_base_fill_color()
-		== main.renderer.get_country_fill_color("DE")
-		and main.renderer.get_country_fill_color("DE") != country_fill,
-		"country fills use distinct stable colors")
+	var germany_regions: Array[String] = catalog.get_region_ids_at_level("DE", 1)
+	var uniform_germany := not germany_regions.is_empty()
+	for region_id in germany_regions:
+		uniform_germany = uniform_germany and (
+			main.renderer.get_region(region_id).get_base_fill_color()
+			== main.renderer.get_country_fill_color("DE"))
+	if germany_regions.is_empty():
+		var germany_country = main.renderer.get_region("ADM0-DE")
+		uniform_germany = germany_country != null \
+			and germany_country.get_base_fill_color() == main.renderer.get_country_fill_color("DE")
+	check(uniform_germany and main.renderer.get_country_fill_color("DE") != country_fill,
+		"country fills stay uniform at ADM0 and use distinct stable colors")
 	var restrained_country_colors := true
 	for country_id in main.renderer._country_fill_colors:
 		var color: Color = main.renderer.get_country_fill_color(str(country_id))
@@ -190,8 +229,8 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 		"adjacent country fills keep a visible contrast (minimum RGB distance %.3f)" % minimum_neighbor_color_distance)
 	var country_labels: Array[Dictionary] = main.map_label_layer._definitions.filter(
 		func(row: Dictionary) -> bool: return row.kind == "country")
-	check(country_labels.size() == country_feature_count + 1,
-		"country names come from all rendered ADM0 definitions plus Poland")
+	check(country_labels.size() == rendered_country_ids.size(),
+		"country names cover ADM0 features and countries rendered from complete ADM1 sets")
 	var germany_label = main.map_label_layer._labels.get("DE:country")
 	var catalog_germany = catalog.get_country("DE")
 	check(germany_label != null and catalog_germany != null and germany_label.text == "Niemcy"
@@ -246,8 +285,8 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 
 func _test_country_to_adm1_transition(main: Control) -> void:
 	check(not main.renderer.is_country_view(), "zooming above 3x country LOD restores ADM1 geometry")
-	check(main.renderer._administrative_borders.visible and not main.renderer._country_border_layer.visible,
-		"ADM1 transition restores lower-level boundaries")
+	check(main.renderer._administrative_borders.visible and main.renderer._country_border_layer.visible,
+		"ADM1 transition shows regional and national boundaries together")
 	check(main.map_change_overlay.visible, "regional change markers return with ADM1")
 
 
@@ -460,6 +499,174 @@ func _test_region_view(main: Control) -> void:
 	_check_label_collisions(main, "country and province labels at 3.2x zoom")
 
 
+func _test_foreign_adm1_selection_and_styles(main: Control, size: Vector2i) -> void:
+	var catalog = main.simulation_engine._catalog
+	var de_region_ids: Array[String] = catalog.get_region_ids_at_level("DE", 1)
+	check(not de_region_ids.is_empty(), "the loaded map package exposes Germany ADM1 regions")
+	if de_region_ids.is_empty():
+		return
+	var de_region_id := de_region_ids[0]
+	var de_region = main.renderer.get_region(de_region_id)
+	check(de_region != null, "Germany ADM1 geometry is ready before the foreign-region click")
+	if de_region == null:
+		return
+	var pl_region = main.renderer.get_region("PL-ADM1-14")
+	var de_country_color: Color = main.renderer.get_country_fill_color("DE")
+	var de_foreign_color: Color = de_region.get_administrative_fill_color()
+	var pl_border_layer: Node2D = main.renderer._administrative_border_layers.get("PL")
+	var de_border_layer: Node2D = main.renderer._administrative_border_layers.get("DE")
+	check(main.renderer.get_player_country_id() == main.simulation_engine.get_country_id()
+		and pl_border_layer != null and de_border_layer != null
+		and is_equal_approx(pl_border_layer.modulate.a, 1.0)
+		and is_equal_approx(de_border_layer.modulate.a, 0.5),
+		"campaign country drives full player ADM1 borders and half-alpha foreign borders")
+	check(is_equal_approx(de_foreign_color.s, de_country_color.s * 0.70),
+		"foreign German ADM1 uses the desaturated Germany base color")
+	var original_campaign_country: String = main.simulation_engine.get_country_id()
+	var original_renderer_country: String = main.renderer.get_player_country_id()
+	var active_regions_before: Array[String] = main.simulation_engine.get_active_region_ids()
+	var budget_before: int = main.simulation_engine.get_investment_budget(original_campaign_country)
+	main.renderer.set_player_country_id("DE")
+	check(de_region.get_administrative_fill_color() != de_foreign_color
+		and is_equal_approx(pl_region.get_administrative_fill_color().s,
+			main.renderer.get_country_fill_color("PL").s * 0.70),
+		"switching the renderer campaign ID reverses own and foreign ADM1 styling")
+	main.renderer.set_player_country_id(original_renderer_country)
+	check(main.renderer.get_player_country_id() == original_renderer_country,
+		"restoring the renderer campaign ID reapplies the original administrative palette")
+
+	await _set_view(main, de_region.get_interior_anchor(), 3.2)
+	check(not main.renderer.is_country_view(), "foreign ADM1 is visible at detail scale")
+	main.camera.click_requested.emit(main.camera.map_to_screen(de_region.get_interior_anchor()))
+	await process_frame
+	check(main.selection_controller.get_selected_region_id() == de_region_id
+		and main.region_info_controller.is_open()
+		and main.region_info_panel._displayed_region_id == de_region_id,
+		"clicking foreign ADM1 opens its existing information preview")
+	check(main.region_info_panel._manage_button.disabled
+		and not main.region_info_controller.is_management_panel_open(),
+		"foreign ADM1 preview has no investment management action")
+	for thematic_mode in [MapMode.Mode.POPULATION, MapMode.Mode.POPULATION_CHANGE]:
+		check(main.map_mode_controller.set_mode(thematic_mode) == OK,
+			"foreign preview enters thematic map mode %d" % thematic_mode)
+		var thematic_color: Color = de_region.get_base_fill_color()
+		var thematic_legend: Dictionary = main.map_mode_controller.get_legend()
+		check(thematic_color == PopulationScale.NO_DATA_COLOR,
+			"foreign region keeps its no-data color in thematic mode %d" % thematic_mode)
+		main.renderer.set_player_country_id("DE")
+		check(de_region.get_base_fill_color() == thematic_color
+			and main.map_mode_controller.get_legend() == thematic_legend,
+			"campaign palette changes do not blend into thematic colors or replace their legend")
+		main.renderer.set_player_country_id(original_renderer_country)
+		check(de_region.get_base_fill_color() == thematic_color,
+			"restoring campaign colors leaves thematic mode %d unchanged" % thematic_mode)
+	check(main.map_mode_controller.set_mode(MapMode.Mode.ADMINISTRATIVE) == OK,
+		"political mode restores the administrative color function")
+
+	await _set_view(main, de_region.get_interior_anchor(), 1.0)
+	check(main.renderer.is_country_view()
+		and main.selection_controller.get_selected_region_id() == de_region_id
+		and main.renderer._country_border_layer._selected_country_id == "DE",
+		"zooming out preserves the selected German ADM1 ID and highlights its parent country")
+	await _set_view(main, de_region.get_interior_anchor(), 3.2)
+	check(not main.renderer.is_country_view()
+		and main.selection_controller.get_selected_region_id() == de_region_id
+		and de_region.is_selected() and main.renderer.get_selection_overlay().visible,
+		"zooming back restores the selected German ADM1 outline")
+
+	await _set_view(main, de_region.get_interior_anchor(), 1.0)
+	main.camera.click_requested.emit(main.camera.map_to_screen(de_region.get_interior_anchor()))
+	await process_frame
+	check(main.selection_controller.get_selected_region_id() == "ADM0-DE",
+		"clicking at country scale selects the German ADM0 feature")
+	await _set_view(main, de_region.get_interior_anchor(), 3.2)
+	check(main.selection_controller.get_selected_region_id() == "ADM0-DE",
+		"a country selection made by the user stays a country selection after zooming in")
+	check(main.simulation_engine.get_country_id() == original_campaign_country
+		and main.simulation_engine.get_active_region_ids() == active_regions_before
+		and main.simulation_engine.get_investment_budget(original_campaign_country) == budget_before,
+		"foreign preview and camera routes leave campaign, active regions and budget unchanged at %dx%d" % [
+		size.x, size.y])
+	main.selection_controller.get_selection_state().clear()
+
+
+func _capture_foreign_adm1_evidence(main: Control, viewport: SubViewport, size: Vector2i) -> void:
+	var anchors := _foreign_capture_anchors(main)
+	check(anchors.size() == 3, "Europe, PL-DE border and PL-DE-CZ tripoint capture anchors are available")
+	if anchors.size() != 3:
+		return
+	if DisplayServer.get_name() == "headless":
+		print("Skipping #221 screenshots in headless mode at %dx%d" % [size.x, size.y])
+		return
+	for context_name in ["europe", "pl-de-border", "pl-de-cz-tripoint"]:
+		for phase in [{"name": "before", "zoom": 3.0}, {"name": "after", "zoom": 3.2},
+				{"name": "close", "zoom": 8.0}]:
+			await _set_view(main, anchors[context_name], float(phase.zoom))
+			await _capture_to(viewport, "%s-%s-%dx%d.png" % [context_name, phase.name,
+				size.x, size.y], foreign_capture_directory)
+
+
+func _foreign_capture_anchors(main: Control) -> Dictionary:
+	var border_layer: Node = main.renderer._country_border_layer
+	var pl_de_segments := _shared_country_segments(border_layer, "PL", "DE")
+	var pl_cz_segments := _shared_country_segments(border_layer, "PL", "CZ")
+	var result := {"europe": main.renderer.get_map_bounds().get_center()}
+	if not pl_de_segments.is_empty():
+		result["pl-de-border"] = (pl_de_segments[0].start + pl_de_segments[0].end) * 0.5
+	if not pl_de_segments.is_empty() and not pl_cz_segments.is_empty():
+		var closest_point := Vector2.ZERO
+		var closest_distance := INF
+		for first_segment: Dictionary in pl_de_segments:
+			for second_segment: Dictionary in pl_cz_segments:
+				for first_endpoint: Vector2 in [first_segment.start, first_segment.end]:
+					for second_endpoint: Vector2 in [second_segment.start, second_segment.end]:
+						var distance := first_endpoint.distance_to(second_endpoint)
+						if distance < closest_distance:
+							closest_distance = distance
+							closest_point = (first_endpoint + second_endpoint) * 0.5
+		if closest_distance < 25000.0:
+			result["pl-de-cz-tripoint"] = closest_point
+		return result
+	return result
+
+
+func _shared_country_segments(border_layer: Node, first_country: String,
+		second_country: String) -> Array[Dictionary]:
+	var first_mesh: ArrayMesh = border_layer._country_selection_meshes.get(first_country)
+	var second_mesh: ArrayMesh = border_layer._country_selection_meshes.get(second_country)
+	var matches: Array[Dictionary] = []
+	if first_mesh == null or second_mesh == null:
+		return matches
+	var first_vertices: PackedVector2Array = first_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var second_vertices: PackedVector2Array = second_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var first_keys := {}
+	for index in range(0, first_vertices.size(), 2):
+		var start := first_vertices[index]
+		var end := first_vertices[index + 1]
+		first_keys[_capture_segment_key(start, end)] = {"start": start, "end": end}
+	for index in range(0, second_vertices.size(), 2):
+		var start := second_vertices[index]
+		var end := second_vertices[index + 1]
+		var key := _capture_segment_key(start, end)
+		if first_keys.has(key):
+			var segment: Dictionary = first_keys[key]
+			if segment not in matches:
+				matches.append(segment)
+	matches.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.start.distance_to(a.end) > b.start.distance_to(b.end))
+	return matches
+
+
+func _capture_segment_key(start: Vector2, end: Vector2) -> String:
+	var first := Vector2i(roundi(start.x * 10.0), roundi(start.y * 10.0))
+	var second := Vector2i(roundi(end.x * 10.0), roundi(end.y * 10.0))
+	if first.x > second.x or (first.x == second.x and first.y > second.y):
+		var swap := first
+		first = second
+		second = swap
+	return "%d,%d;%d,%d" % [first.x, first.y, second.x, second.y]
+
+
 func _test_region_labels_stay_inside_adm1(main: Control, require_visible := false) -> void:
 	var tester = main.selection_controller.get_hit_tester()
 	var visible_ids: Array[String] = main.map_label_layer.get_visible_label_ids()
@@ -554,7 +761,12 @@ func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport
 		"selecting a country uses its prepared outline without rebuilding geometry")
 	if DisplayServer.get_name() != "headless":
 		await _capture(test_viewport, "country-selection-poland-1600x900.png")
-	var germany = main.renderer.get_region("ADM0-DE")
+	var germany_regions: Array[String] = main.simulation_engine._catalog.get_region_ids_at_level("DE", 1)
+	var germany = main.renderer.get_region(germany_regions[0]) \
+		if not germany_regions.is_empty() else main.renderer.get_region("ADM0-DE")
+	if germany == null:
+		check(false, "Germany country geometry is available for far-view selection")
+		return
 	main.camera.click_requested.emit(main.camera.map_to_screen(germany.get_interior_anchor()))
 	await process_frame
 	check(main.selection_controller.get_selected_region_id() == "ADM0-DE",
@@ -612,6 +824,10 @@ func _set_view(main: Control, map_anchor: Vector2, zoom: float) -> void:
 
 
 func _capture(viewport: SubViewport, name: String) -> void:
+	await _capture_to(viewport, name, capture_directory)
+
+
+func _capture_to(viewport: SubViewport, name: String, directory: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		print("Skipping screenshot capture in headless mode: %s" % name)
 		return
@@ -621,7 +837,7 @@ func _capture(viewport: SubViewport, name: String) -> void:
 	if image == null or image.is_empty():
 		check(false, "capture has rendered pixels: " + name)
 		return
-	var path := ProjectSettings.globalize_path(capture_directory.path_join(name))
+	var path := ProjectSettings.globalize_path(directory.path_join(name))
 	check(image.save_png(path) == OK, "save rendered map capture: " + name)
 
 

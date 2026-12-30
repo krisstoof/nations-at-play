@@ -7,6 +7,8 @@ const BORDER_COLOR := Color("263b46")
 var _selection_mesh_instance: MeshInstance2D
 var _segment_count := 0
 var _country_neighbors := {}
+var _region_neighbors := {}
+var _administrative_vertices_by_country := {}
 var _country_selection_meshes := {}
 var _selected_country_id := ""
 
@@ -25,8 +27,6 @@ func build(data: MapData) -> Error:
 	var outlines := data.get_polish_outlines()
 	for region_id in data.get_region_ids():
 		var definition = data.get_catalog().get_region(region_id)
-		if not outlines.is_empty() and region_id.begins_with("PL-ADM1-"):
-			continue
 		var geometry: Dictionary = data.get_region_geometry(region_id)
 		if definition == null or not geometry.get("polygons") is Array:
 			return ERR_INVALID_DATA
@@ -37,14 +37,17 @@ func build(data: MapData) -> Error:
 
 func build_from_regions(regions: Array[Dictionary],
 		clip_boundary: PackedVector2Array = PackedVector2Array(), outlines: Dictionary = {}) -> Error:
-	var border_data := collect_country_border_data(regions, clip_boundary)
+	var excluded_country_ids := {"PL": true} if not outlines.is_empty() else {}
+	var border_data := collect_country_border_data(regions, clip_boundary, excluded_country_ids)
 	if border_data.is_empty():
 		return ERR_INVALID_DATA
 	var vertices: PackedVector2Array = border_data.vertices
 	var country_vertices: Dictionary = border_data.country_vertices
+	var administrative_vertices_by_country: Dictionary = border_data.administrative_vertices_by_country
 	if not outlines.is_empty():
 		vertices.append_array(outlines.country)
 		country_vertices["PL"] = outlines.country
+		administrative_vertices_by_country["PL"] = outlines.administrative
 		var polish_neighbors := {}
 		for country in outlines.neighbors:
 			polish_neighbors[country] = true
@@ -66,6 +69,8 @@ func build_from_regions(regions: Array[Dictionary],
 	borders.name = "CountryBorders"
 	add_child(borders)
 	_country_neighbors = border_data.neighbors
+	_region_neighbors = border_data.region_neighbors
+	_administrative_vertices_by_country = administrative_vertices_by_country
 	_country_selection_meshes = selection_meshes
 	_selection_mesh_instance = MeshInstance2D.new()
 	_selection_mesh_instance.name = "CountrySelectionBorder"
@@ -83,6 +88,14 @@ func get_segment_count() -> int:
 
 func get_country_neighbors() -> Dictionary:
 	return _country_neighbors.duplicate(true)
+
+
+func get_region_neighbors() -> Dictionary:
+	return _region_neighbors.duplicate(true)
+
+
+func get_administrative_vertices_by_country() -> Dictionary:
+	return _administrative_vertices_by_country.duplicate(true)
 
 
 func has_cached_selection_country(country_id: String) -> bool:
@@ -118,12 +131,15 @@ func set_selected_country_id(country_id: String) -> void:
 
 
 static func collect_country_border_vertices(regions: Array[Dictionary],
-		clip_boundary: PackedVector2Array = PackedVector2Array()) -> PackedVector2Array:
-	return collect_country_border_data(regions, clip_boundary).get("vertices", PackedVector2Array())
+		clip_boundary: PackedVector2Array = PackedVector2Array(),
+		excluded_country_ids: Dictionary = {}) -> PackedVector2Array:
+	return collect_country_border_data(regions, clip_boundary, excluded_country_ids).get(
+		"vertices", PackedVector2Array())
 
 
 static func collect_country_border_data(regions: Array[Dictionary],
-		clip_boundary: PackedVector2Array = PackedVector2Array()) -> Dictionary:
+		clip_boundary: PackedVector2Array = PackedVector2Array(),
+		excluded_country_ids: Dictionary = {}) -> Dictionary:
 	var segments := {}
 	var clip_segments := {}
 	for index in range(clip_boundary.size() - 1):
@@ -148,19 +164,46 @@ static func collect_country_border_data(regions: Array[Dictionary],
 	var vertices := PackedVector2Array()
 	var country_vertices := {}
 	var neighbors := {}
+	var region_neighbors := {}
+	var administrative_vertices_by_country := {}
 	for key in segments:
 		var entry: Dictionary = segments[key]
 		var region_ids: Dictionary = entry.region_ids
 		var country_ids: Dictionary = entry.country_ids
 		var ids: Array = country_ids.keys()
 		ids.sort()
+		var region_id_list: Array = region_ids.keys()
+		region_id_list.sort()
+		if region_id_list.size() > 1 and ids.size() == 1:
+			var country_id := str(ids[0])
+			if not excluded_country_ids.has(country_id):
+				var interior_vertices: PackedVector2Array = administrative_vertices_by_country.get(
+					country_id, PackedVector2Array())
+				interior_vertices.append(entry.start)
+				interior_vertices.append(entry.end)
+				administrative_vertices_by_country[country_id] = interior_vertices
+			for first_index in region_id_list.size():
+				var first_region_id := str(region_id_list[first_index])
+				var first_neighbors: Dictionary = region_neighbors.get(first_region_id, {})
+				for second_index in range(first_index + 1, region_id_list.size()):
+					var second_region_id := str(region_id_list[second_index])
+					first_neighbors[second_region_id] = true
+					var second_neighbors: Dictionary = region_neighbors.get(second_region_id, {})
+					second_neighbors[first_region_id] = true
+					region_neighbors[second_region_id] = second_neighbors
+				region_neighbors[first_region_id] = first_neighbors
 		# Hide borders shared by regions of the same country. Keep outer edges and
 		# borders shared by different countries, writing each shared edge once.
 		if region_ids.size() == 1 or country_ids.size() > 1:
-			vertices.append(entry.start)
-			vertices.append(entry.end)
+			var excluded := false
 			for country_id in ids:
-				_append_country_segment(country_vertices, str(country_id), entry.start, entry.end)
+				excluded = excluded or excluded_country_ids.has(country_id)
+			if not excluded:
+				vertices.append(entry.start)
+				vertices.append(entry.end)
+			for country_id in ids:
+				if not excluded_country_ids.has(country_id):
+					_append_country_segment(country_vertices, str(country_id), entry.start, entry.end)
 		if country_ids.size() > 1:
 			for first_index in ids.size():
 				var first_id := str(ids[first_index])
@@ -172,7 +215,9 @@ static func collect_country_border_data(regions: Array[Dictionary],
 					second_neighbors[first_id] = true
 					neighbors[second_id] = second_neighbors
 				neighbors[first_id] = first_neighbors
-	return {"vertices": vertices, "country_vertices": country_vertices, "neighbors": neighbors}
+	return {"vertices": vertices, "country_vertices": country_vertices, "neighbors": neighbors,
+		"region_neighbors": region_neighbors,
+		"administrative_vertices_by_country": administrative_vertices_by_country}
 
 
 static func _append_country_segment(country_vertices: Dictionary, country_id: String,

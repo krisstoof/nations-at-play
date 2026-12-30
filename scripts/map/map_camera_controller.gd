@@ -4,6 +4,7 @@ class_name MapCameraController
 ## The Control is MapArea. Camera math stays in MapCameraState; this node only
 ## translates local UI input and applies the resulting transform to MapRoot.
 signal view_changed(effective_scale: float)
+signal view_restored(effective_scale: float)
 signal zoom_target_changed(effective_scale: float)
 signal click_requested(local_position: Vector2)
 signal clear_selection_requested
@@ -14,6 +15,7 @@ const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const CLICK_DRAG_THRESHOLD := 5.0
 
 var camera_state: CameraState = CameraState.new()
+var _meters_per_map_unit := 1.0
 var _map_root: Node2D
 var _dragging := false
 var _last_pointer := Vector2.ZERO
@@ -37,8 +39,12 @@ func _ready() -> void:
 	resized.connect(_on_resized)
 
 
-func configure(map_root: Node2D, bounds: Rect2, visible_bounds: Rect2 = Rect2()) -> bool:
+func configure(map_root: Node2D, bounds: Rect2, visible_bounds: Rect2 = Rect2(),
+		meters_per_map_unit: float = 1.0) -> bool:
+	if not is_finite(meters_per_map_unit) or meters_per_map_unit <= 0.0:
+		return false
 	_map_root = map_root
+	_meters_per_map_unit = meters_per_map_unit
 	_configured = camera_state.configure(bounds, size, CameraState.FIT_MARGIN, visible_bounds)
 	set_process(camera_state.is_animating())
 	if _configured:
@@ -69,6 +75,7 @@ func restore_view(position: Vector2, zoom: float) -> bool:
 	_cancel_pending_click()
 	_apply_transform()
 	view_changed.emit(camera_state.get_effective_scale())
+	view_restored.emit(camera_state.get_effective_scale())
 	return true
 
 
@@ -169,6 +176,34 @@ func get_visible_map_rect() -> Rect2:
 
 func get_effective_scale() -> float:
 	return camera_state.get_effective_scale()
+
+
+## Measures the ground covered by a physical viewport pixel from the camera's
+## visible map extent. Pass a zoom to measure a threshold at another zoom while
+## keeping the current camera extent and render scale.
+func get_meters_per_pixel(zoom: float = -1.0) -> float:
+	if not _configured or camera_state.base_scale <= 0.0 \
+			or not is_finite(_meters_per_map_unit) or _meters_per_map_unit <= 0.0:
+		return INF
+	var measured_zoom := camera_state.zoom if not is_finite(zoom) or zoom <= 0.0 else zoom
+	var visible_rect := camera_state.get_visible_map_rect()
+	if not visible_rect.has_area():
+		return INF
+	if not is_equal_approx(measured_zoom, camera_state.zoom):
+		visible_rect.size *= camera_state.zoom / measured_zoom
+	var pixel_scale := Vector2.ONE
+	if is_inside_tree() and get_viewport() != null:
+		var stretch_scale := get_viewport().get_stretch_transform().get_scale()
+		if stretch_scale.is_finite() and stretch_scale.x > 0.0 and stretch_scale.y > 0.0:
+			pixel_scale = stretch_scale
+	var viewport_pixels := camera_state.viewport_size * pixel_scale
+	if viewport_pixels.x <= 0.0 or viewport_pixels.y <= 0.0:
+		return INF
+	var horizontal := visible_rect.size.x * _meters_per_map_unit / viewport_pixels.x
+	var vertical := visible_rect.size.y * _meters_per_map_unit / viewport_pixels.y
+	if not is_finite(horizontal) or not is_finite(vertical):
+		return INF
+	return maxf(horizontal, vertical)
 
 
 func is_dragging() -> bool:

@@ -9,6 +9,7 @@ const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MeshData = preload("res://scripts/data/map_mesh_loader.gd")
 const MapContextData = preload("res://scripts/data/map_context_data_loader.gd")
 const MapLabelData = preload("res://scripts/data/map_label_data_loader.gd")
+const MapLodState = preload("res://scripts/map/map_lod_state.gd")
 const UserPreferencesScript = preload("res://scripts/settings/user_preferences.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const MapLabelLayerScript = preload("res://scripts/map/map_label_layer.gd")
@@ -214,10 +215,16 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	if renderer.build(data, meshes, context_data) != OK:
 		return ERR_INVALID_DATA
+	var map_metadata := data.get_metadata()
+	_map_projected_crs = str(map_metadata.get("projected_crs", ""))
+	_meters_per_map_unit = float(map_metadata.get("meters_per_map_unit", 0.0))
+	renderer.set_player_country_id(simulation_engine.get_country_id())
 	renderer.terrain_relief.set_enabled(bool(_user_preferences.get("map", {}).get("terrain_relief", true)))
-	if not camera.configure(renderer, renderer.get_map_bounds(), renderer.get_camera_bounds()):
+	if not camera.configure(renderer, renderer.get_map_bounds(), renderer.get_camera_bounds(),
+			_meters_per_map_unit):
 		return ERR_INVALID_DATA
 	camera.view_changed.connect(_on_camera_view_changed)
+	camera.view_restored.connect(_on_camera_view_restored)
 	camera.transform_changed.connect(_update_terrain_relief_view)
 	camera.set_fit_rect(get_camera_fit_rect())
 	if data.get_metadata().get("composite_dataset_id", "") == "prg-pl-2025+natural-earth-europe-5.1.1":
@@ -482,9 +489,6 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	map_mode_selector.set_active_mode(map_mode_controller.get_current_mode())
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
 	selection_controller.selection_changed.connect(_on_region_selection_changed)
-	var metadata := data.get_metadata()
-	_map_projected_crs = str(metadata.get("projected_crs", ""))
-	_meters_per_map_unit = float(metadata.get("meters_per_map_unit", 0.0))
 	_update_terrain_relief_view(camera.get_effective_scale())
 	_on_camera_view_changed(camera.get_effective_scale())
 	_apply_panel_layout(false)
@@ -618,10 +622,12 @@ func _update_terrain_relief_view(effective_scale: float) -> void:
 		_meters_per_map_unit / pixels_per_unit, camera.get_visible_map_rect())
 
 
-func _on_camera_view_changed(effective_scale: float) -> void:
+func _on_camera_view_changed(effective_scale: float, reset_visibility: bool = false) -> void:
 	if renderer != null and camera != null and camera.camera_state != null:
 		var zoom := camera.camera_state.zoom
-		var country_view_changed := renderer.set_lod_zoom(zoom)
+		var country_view_changed := renderer.set_lod_scale(zoom,
+			camera.get_meters_per_pixel(),
+			camera.get_meters_per_pixel(MapLodState.COUNTRY_EXIT_ZOOM), reset_visibility)
 		if country_view_changed:
 			var country_view := renderer.is_country_view()
 			if map_label_layer != null:
@@ -635,10 +641,15 @@ func _on_camera_view_changed(effective_scale: float) -> void:
 		$MapScaleOverlay.set_view_scale(effective_scale, _meters_per_map_unit, zoom)
 
 
+func _on_camera_view_restored(effective_scale: float) -> void:
+	_on_camera_view_changed(effective_scale, true)
+
+
 func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
 		labels: Array[Dictionary]) -> Array[Dictionary]:
 	var result := labels.duplicate(true)
 	var existing_country_labels := {}
+	var regional_candidates := {}
 	for definition in result:
 		if definition.get("kind", "") == "country":
 			var country_id := str(definition.get("country_id", ""))
@@ -649,21 +660,46 @@ func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
 					_country_label_font_size(int(definition.get("priority", 50))))
 	for region_id in map_renderer.get_region_ids():
 		var region = data.get_catalog().get_region(region_id)
-		if region == null or region.admin_level != 0 or existing_country_labels.has(region.country_id):
+		if region == null or existing_country_labels.has(region.country_id):
 			continue
 		var view = map_renderer.get_region(region_id)
 		var anchor: Variant = view.get_interior_anchor() if view != null else null
 		if not anchor is Vector2 or not anchor.is_finite():
 			continue
-		var priority := _country_label_priority(data.get_projected_area_m2(region_id))
-		var overview_label := COUNTRY_OVERVIEW_LABEL_IDS.has(region.country_id)
-		result.append({"id": region.country_id + ":country", "kind": "country",
-			"country_id": region.country_id, "region_id": "", "map_position": [anchor.x, anchor.y],
-			"priority": priority, "font_size": maxi(14, _country_label_font_size(priority)) \
-				if overview_label else _country_label_font_size(priority),
-			"overview_label": overview_label})
-		existing_country_labels[region.country_id] = true
+		var area_m2: float = data.get_projected_area_m2(region_id)
+		if region.admin_level == 0:
+			var country_definition := _country_label_definition(region.country_id, anchor, area_m2)
+			result.append(country_definition)
+			existing_country_labels[region.country_id] = true
+		elif region.admin_level == 1:
+			var candidate: Dictionary = regional_candidates.get(region.country_id, {
+				"anchor": anchor, "largest_region_area_m2": area_m2, "country_area_m2": 0.0,
+			})
+			candidate["country_area_m2"] = float(candidate.country_area_m2) + area_m2
+			if area_m2 > float(candidate.largest_region_area_m2):
+				candidate["anchor"] = anchor
+				candidate["largest_region_area_m2"] = area_m2
+			regional_candidates[region.country_id] = candidate
+	var regional_country_ids: Array = regional_candidates.keys()
+	regional_country_ids.sort()
+	for country_id_value in regional_country_ids:
+		var country_id := str(country_id_value)
+		if existing_country_labels.has(country_id):
+			continue
+		var candidate: Dictionary = regional_candidates[country_id]
+		result.append(_country_label_definition(country_id, candidate.anchor,
+			float(candidate.country_area_m2)))
 	return result
+
+
+func _country_label_definition(country_id: String, anchor: Vector2, area_m2: float) -> Dictionary:
+	var priority := _country_label_priority(area_m2)
+	var overview_label := COUNTRY_OVERVIEW_LABEL_IDS.has(country_id)
+	return {"id": country_id + ":country", "kind": "country",
+		"country_id": country_id, "region_id": "", "map_position": [anchor.x, anchor.y],
+		"priority": priority, "font_size": maxi(14, _country_label_font_size(priority)) \
+			if overview_label else _country_label_font_size(priority),
+		"overview_label": overview_label}
 
 
 func _country_label_priority(area_m2: float) -> int:

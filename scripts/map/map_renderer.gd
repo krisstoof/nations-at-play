@@ -9,6 +9,7 @@ const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd"
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
 const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const MapLodState = preload("res://scripts/map/map_lod_state.gd")
+const RegionStyle = preload("res://scripts/map/map_region_style.gd")
 const TerrainRelief = preload("res://scripts/map/terrain_relief.gd")
 
 # Stable IDs choose swatches independently of the source feature order.
@@ -33,6 +34,12 @@ var _hydrography_segment_counts: Array[int] = []
 var _context_land_layer: ContextLandLayer
 var _country_fill_colors := {}
 var _region_country_ids := {}
+var _region_admin_levels := {}
+var _administrative_fill_colors := {}
+var _administrative_border_layers := {}
+var _player_country_id := ""
+var _administrative_mode_active := true
+var _selected_effective_scale := 1.0
 var _lod_state := MapLodState.new()
 var terrain_relief: TerrainRelief
 
@@ -93,6 +100,25 @@ func get_country_fill_color(country_id: String) -> Color:
 	return _country_fill_colors.get(country_id, Color("647b87"))
 
 
+func get_player_country_id() -> String:
+	return _player_country_id
+
+
+func set_player_country_id(country_id: String) -> void:
+	if _player_country_id == country_id and not _views.is_empty():
+		return
+	_player_country_id = country_id
+	_refresh_administrative_styles()
+
+
+func set_administrative_mode_active(active: bool) -> void:
+	if _administrative_mode_active == active:
+		return
+	_administrative_mode_active = active
+	if active:
+		_apply_current_administrative_view_colors()
+
+
 func get_country_border_segment_count() -> int:
 	return _country_border_layer.get_segment_count() if _country_border_layer != null else 0
 
@@ -105,16 +131,18 @@ func get_hydrography_segment_count(lod: int) -> int:
 	return _hydrography_segment_counts[lod] if lod >= 0 and lod < _hydrography_segment_counts.size() else 0
 
 
-func set_lod_zoom(zoom: float) -> bool:
+func set_lod_scale(zoom: float, meters_per_pixel: float,
+		detail_enter_meters_per_pixel: float, reset_visibility: bool = false) -> bool:
 	var was_country_view := _lod_state.country_view
 	var previous_level := _lod_state.level
-	_lod_state.update_country_view(zoom)
+	_lod_state.update_country_view_meters_per_pixel(meters_per_pixel,
+		detail_enter_meters_per_pixel, reset_visibility)
 	var level := _lod_state.update_zoom(zoom)
 	if was_country_view != _lod_state.country_view:
-		if _country_border_layer != null:
-			_country_border_layer.visible = _lod_state.country_view
 		if _administrative_borders != null:
 			_administrative_borders.visible = not _lod_state.country_view
+		if _administrative_mode_active:
+			_apply_current_administrative_view_colors()
 		_apply_selected_region_visibility()
 	if previous_level != level:
 		for i in _hydrography_layers.size():
@@ -122,62 +150,27 @@ func set_lod_zoom(zoom: float) -> bool:
 	return was_country_view != _lod_state.country_view
 
 
+## Compatibility helper for tests and callers that only have the map zoom.
+## The live camera path supplies measured m/px through set_lod_scale().
+func set_lod_zoom(zoom: float) -> bool:
+	if not is_finite(zoom) or zoom <= 0.0:
+		return set_lod_scale(zoom, INF, 1.0)
+	return set_lod_scale(zoom, MapLodState.COUNTRY_EXIT_ZOOM / zoom, 1.0)
+
+
 func needs_selection_geometry(id: String) -> bool:
 	return _views.has(id) and _selection_overlay != null and not _selection_overlay.has_cached_region(id)
 
 
 func set_selected_region(id: String, effective_scale: float, rings: Array[PackedVector2Array] = []) -> void:
-	var country_id := _country_id_from_selection(id)
-	var hidden_at_country_level := _lod_state.country_view and id.begins_with("PL-ADM1-")
-	if _selected_id == id:
-		if not country_id.is_empty():
-			_set_country_regions_selected(country_id, true)
-			_country_border_layer.set_selected_country_id(country_id)
-			if _views.has(id):
-				(_views[id] as RegionView).set_selected(true)
-				_selection_overlay.clear_selection()
-				_selection_overlay.visible = false
-			else:
-				_selection_overlay.visible = false
-				_selection_overlay.clear_selection()
-			return
-		if _views.has(id):
-			(_views[id] as RegionView).set_selected(not hidden_at_country_level)
-		if _selection_overlay != null:
-			_selection_overlay.visible = not hidden_at_country_level
-			if hidden_at_country_level:
-				_selection_overlay.show_outline(
-					_selection_overlay.get_outline_mesh(id, rings), effective_scale)
-			elif not id.is_empty():
-				_selection_overlay.show_region(id, rings, effective_scale)
-		return
-	_clear_selected_visuals()
-	_selected_id = id if _views.has(id) or not country_id.is_empty() \
-		and _country_fill_colors.has(country_id) else ""
-	if _selected_id.is_empty():
-		_selection_overlay.visible = true
-		_selection_overlay.clear_selection()
-		return
-	country_id = _country_id_from_selection(_selected_id)
-	if not country_id.is_empty():
-		_set_country_regions_selected(country_id, true)
-		_country_border_layer.set_selected_country_id(country_id)
-		if _views.has(_selected_id):
-			(_views[_selected_id] as RegionView).set_selected(true)
-			_selection_overlay.clear_selection()
-			_selection_overlay.visible = false
-		else:
-			_selection_overlay.clear_selection()
-			_selection_overlay.visible = false
-		return
-	hidden_at_country_level = _lod_state.country_view and _selected_id.begins_with("PL-ADM1-")
-	(_views[_selected_id] as RegionView).set_selected(not hidden_at_country_level)
-	_selection_overlay.visible = not hidden_at_country_level
-	if hidden_at_country_level:
-		_selection_overlay.get_outline_mesh(_selected_id, rings)
-		_selection_overlay.clear_selection()
-	else:
-		_selection_overlay.show_region(_selected_id, rings, effective_scale)
+	_selected_effective_scale = effective_scale
+	var selected_country_id := _country_id_for_selection(id)
+	var valid_id := _views.has(id) or _is_country_selection(id) \
+		and _country_fill_colors.has(selected_country_id)
+	if id != _selected_id:
+		_clear_selected_visuals()
+		_selected_id = id if valid_id else ""
+	_sync_selected_region_visuals(rings)
 
 
 func fit(area: Vector2, margin: float = 24.0) -> void:
@@ -189,12 +182,6 @@ func fit(area: Vector2, margin: float = 24.0) -> void:
 	scale = Vector2.ONE * factor
 	position = area * 0.5 - _bounds.get_center() * factor
 	show()
-
-
-func _append_ring(ring: Array, vertices: PackedVector2Array) -> void:
-	for i in ring.size() - 1:
-		vertices.append(Vector2(ring[i][0], ring[i][1]))
-		vertices.append(Vector2(ring[i + 1][0], ring[i + 1][1]))
 
 
 func _build_country_colors(data: MapData, meshes: MeshData, country_neighbors: Dictionary) -> Dictionary:
@@ -234,36 +221,88 @@ func _country_color_distance(first: Color, second: Color) -> float:
 	return sqrt(red_delta * red_delta + green_delta * green_delta + blue_delta * blue_delta)
 
 
+func _refresh_administrative_styles() -> void:
+	if _views.is_empty():
+		return
+	var palette: Array[Color] = []
+	for color_hex in PALETTE:
+		palette.append(Color(color_hex))
+	_administrative_fill_colors = RegionStyle.build_administrative_colors(
+		get_region_ids(), _region_country_ids, _region_admin_levels,
+		_country_fill_colors, _player_country_id, palette,
+		_country_border_layer.get_region_neighbors() if _country_border_layer != null else {})
+	for region_id in _views:
+		var view: RegionView = _views[region_id]
+		view.set_administrative_fill_color(_administrative_fill_colors.get(
+			region_id, get_country_fill_color(str(_region_country_ids.get(region_id, "")))))
+	for country_id in _administrative_border_layers:
+		var border_layer: Node2D = _administrative_border_layers[country_id]
+		border_layer.modulate = Color(1.0, 1.0, 1.0,
+			1.0 if str(country_id) == _player_country_id else 0.5)
+	if _administrative_mode_active:
+		_apply_current_administrative_view_colors()
+
+
+func _apply_current_administrative_view_colors() -> void:
+	if _lod_state.country_view:
+		for region_id in _views:
+			var view: RegionView = _views[region_id]
+			view.set_fill_color(get_country_fill_color(
+				str(_region_country_ids.get(region_id, ""))))
+	else:
+		_apply_administrative_fill_colors()
+
+
+func _apply_administrative_fill_colors() -> void:
+	for region_id in _administrative_fill_colors:
+		if _views.has(region_id):
+			(_views[region_id] as RegionView).set_fill_color(_administrative_fill_colors[region_id])
+
+
 func _apply_selected_region_visibility() -> void:
-	var country_id := _country_id_from_selection(_selected_id)
-	if not country_id.is_empty():
-		_set_country_regions_selected(country_id, true)
-		_country_border_layer.set_selected_country_id(country_id)
-		if _views.has(_selected_id):
-			(_views[_selected_id] as RegionView).set_selected(true)
-			_selection_overlay.clear_selection()
-			_selection_overlay.visible = false
-		else:
-			_selection_overlay.visible = false
-		return
-	if not _views.has(_selected_id):
-		return
-	var hidden_at_country_level := _lod_state.country_view and _selected_id.begins_with("PL-ADM1-")
-	(_views[_selected_id] as RegionView).set_selected(not hidden_at_country_level)
-	if _selection_overlay != null:
-		_selection_overlay.visible = not hidden_at_country_level
-	if _country_border_layer != null:
-		_country_border_layer.set_selected_country_id("")
+	_sync_selected_region_visuals()
 
 
 func _clear_selected_visuals() -> void:
-	var country_id := _country_id_from_selection(_selected_id)
-	if not country_id.is_empty():
-		_set_country_regions_selected(country_id, false)
+	if _is_country_selection(_selected_id):
+		_set_country_regions_selected(_country_id_from_selection(_selected_id), false)
 	elif _views.has(_selected_id):
 		(_views[_selected_id] as RegionView).set_selected(false)
 	if _country_border_layer != null:
 		_country_border_layer.set_selected_country_id("")
+	if _selection_overlay != null:
+		_selection_overlay.visible = false
+		_selection_overlay.clear_selection()
+
+
+func _sync_selected_region_visuals(rings: Array[PackedVector2Array] = []) -> void:
+	if _selection_overlay == null or _country_border_layer == null:
+		return
+	if _selected_id.is_empty():
+		_selection_overlay.visible = false
+		_country_border_layer.set_selected_country_id("")
+		return
+	if _is_country_selection(_selected_id):
+		var selected_country_id := _country_id_from_selection(_selected_id)
+		_set_country_regions_selected(selected_country_id, true)
+		_country_border_layer.set_selected_country_id(selected_country_id)
+		_selection_overlay.visible = false
+		_selection_overlay.clear_selection()
+		return
+	if not _views.has(_selected_id):
+		return
+	var parent_country_id := _country_id_for_selection(_selected_id)
+	var hidden_at_country_level := _lod_state.country_view \
+		and _should_hide_selected_detail_region(_selected_id)
+	var selected_view: RegionView = _views[_selected_id]
+	selected_view.set_selected(not hidden_at_country_level)
+	if hidden_at_country_level:
+		_country_border_layer.set_selected_country_id(parent_country_id)
+		_selection_overlay.visible = false
+	else:
+		_country_border_layer.set_selected_country_id("")
+		_selection_overlay.show_region(_selected_id, rings, _selected_effective_scale)
+		_selection_overlay.visible = true
 
 
 func _set_country_regions_selected(country_id: String, selected: bool) -> void:
@@ -274,6 +313,34 @@ func _set_country_regions_selected(country_id: String, selected: bool) -> void:
 
 func _country_id_from_selection(id: String) -> String:
 	return id.trim_prefix("ADM0-") if id.begins_with("ADM0-") else ""
+
+
+func _country_id_for_selection(id: String) -> String:
+	if _is_country_selection(id):
+		return _country_id_from_selection(id)
+	return str(_region_country_ids.get(id, ""))
+
+
+func _should_hide_selected_detail_region(id: String) -> bool:
+	var country_id := str(_region_country_ids.get(id, ""))
+	if country_id.is_empty() or int(_region_admin_levels.get(id, 0)) <= 0:
+		return false
+	var detail_region_count := 0
+	for region_id in _views:
+		if str(_region_country_ids.get(region_id, "")) != country_id:
+			continue
+		var admin_level := int(_region_admin_levels.get(region_id, 0))
+		if admin_level == 0:
+			return true
+		if admin_level > 0:
+			detail_region_count += 1
+			if detail_region_count > 1:
+				return true
+	return false
+
+
+func _is_country_selection(id: String) -> bool:
+	return id.begins_with("ADM0-")
 
 
 func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> Error:
@@ -293,12 +360,11 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		pending.add_child(pending_context)
 	var views := {}
 	var region_country_ids := {}
+	var region_admin_levels := {}
 	var pending_country_borders := CountryBorderLayer.new()
-	var vertices := PackedVector2Array()
 	var outlines := data.get_polish_outlines()
 	var hydrography_layers: Array[Node2D] = []
 	var hydrography_segment_counts: Array[int] = []
-	var polish_region_index := 0
 	if pending_country_borders.build(data) != OK:
 		pending.free()
 		pending_country_borders.free()
@@ -308,9 +374,31 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	pending_country_borders.visible = true
 	pending_country_borders.z_index = 1
 	pending.add_child(pending_country_borders)
+	var pending_administrative_borders := Node2D.new()
+	pending_administrative_borders.name = "AdministrativeBorders"
+	pending_administrative_borders.visible = false
+	pending_administrative_borders.z_index = 1
+	var administrative_border_layers := {}
+	var internal_border_vertices: Dictionary = pending_country_borders.get_administrative_vertices_by_country()
+	var border_country_ids: Array = internal_border_vertices.keys()
+	border_country_ids.sort()
+	for border_country_id in border_country_ids:
+		var vertices: PackedVector2Array = internal_border_vertices[border_country_id]
+		if vertices.is_empty():
+			continue
+		if vertices.size() < 2 or vertices.size() % 2 != 0:
+			pending.free()
+			return ERR_INVALID_DATA
+		var border_layer := BorderTiles.build(vertices, CountryBorderLayer.BORDER_COLOR)
+		if border_layer == null:
+			pending.free()
+			return ERR_CANT_CREATE
+		border_layer.name = "ADM1Borders-" + str(border_country_id)
+		border_layer.modulate = Color(1.0, 1.0, 1.0, 0.5)
+		pending_administrative_borders.add_child(border_layer)
+		administrative_border_layers[border_country_id] = border_layer
+	pending.add_child(pending_administrative_borders)
 	if not outlines.is_empty():
-		vertices.append_array(outlines.country)
-		vertices.append_array(outlines.administrative)
 		for lines: PackedVector2Array in outlines.hydrography:
 			var hydrography := BorderTiles.build(lines, CountryBorderLayer.BORDER_COLOR)
 			if hydrography == null:
@@ -328,32 +416,13 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		if definition == null:
 			pending.free()
 			return ERR_INVALID_DATA
-		var color: Color
-		if id.begins_with("PL-ADM1-"):
-			color = Color(PALETTE[polish_region_index % PALETTE.size()])
-			polish_region_index += 1
-		else:
-			color = country_colors.get(definition.country_id, Color("647b87"))
+		var color: Color = country_colors.get(definition.country_id, Color("647b87"))
 		if view.build(id, meshes.get_region_mesh_data(id), color) != OK:
 			pending.free()
 			return ERR_CANT_CREATE
 		views[id] = view
 		region_country_ids[id] = definition.country_id
-		if not outlines.is_empty() and id.begins_with("PL-ADM1-"):
-			continue
-		var source_geometry: Dictionary = data.get_region_geometry(id)
-		for polygon in source_geometry.polygons:
-			_append_ring(polygon.exterior, vertices)
-			for hole in polygon.holes:
-				_append_ring(hole, vertices)
-	# Opaque, single-pixel GL lines. Coincident edges cannot accumulate opacity.
-	var borders := BorderTiles.build(vertices, Color("263b46"))
-	if borders == null:
-		pending.free()
-		return ERR_CANT_CREATE
-	borders.name = "AdministrativeBorders"
-	borders.visible = false
-	pending.add_child(borders)
+		region_admin_levels[id] = definition.admin_level
 	if _layer != null:
 		_layer.free()
 	if _selection_overlay != null:
@@ -365,17 +434,20 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	_layer.add_child(terrain_relief)
 	_views = views
 	_region_country_ids = region_country_ids
+	_region_admin_levels = region_admin_levels
 	_country_fill_colors = country_colors
+	_administrative_border_layers = administrative_border_layers
 	_bounds = data.get_map_bounds()
 	_camera_bounds = _bounds.merge(context.get_camera_bounds()) if context != null else _bounds
 	add_child(_layer)
 	_context_land_layer = pending_context
 	_country_border_layer = pending_country_borders
-	_administrative_borders = borders
+	_administrative_borders = pending_administrative_borders
 	_hydrography_layers = hydrography_layers
 	_hydrography_segment_counts = hydrography_segment_counts
 	_lod_state.reset()
 	set_lod_zoom(1.0)
+	_refresh_administrative_styles()
 	_selection_overlay = SelectionOverlay.new()
 	_selection_overlay.name = "RegionSelectionOverlay"
 	_selection_overlay.z_index = 2
