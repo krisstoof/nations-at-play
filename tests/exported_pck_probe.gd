@@ -49,9 +49,18 @@ func _verify() -> void:
 		if not FileAccess.file_exists(directory.path_join(product)):
 			_fail("required map product is missing from PCK: " + product)
 			return
-	for build_input in ["res://data/raw/ne_10m_admin_1_states_provinces.zip", "res://data/raw/NUTS_AT_2024.csv"]:
+	for build_input in [
+		"res://data/raw/ne_10m_admin_1_states_provinces.zip",
+		"res://data/raw/NUTS_AT_2024.csv",
+		"res://data/generated/natural-earth-admin1-5.1.1/DE.json",
+		"res://data/generated/natural-earth-admin1-5.1.1/CZ.json",
+		"res://data/generated/natural-earth-admin1-5.1.1/SK.json",
+		"res://data/generated/europe-5.1.1/countries.json",
+		"res://data/generated/europe-5.1.1/geometry/DE.json",
+		"res://data/generated/prg-pl-2025/map_geometry.json",
+	]:
 		if FileAccess.file_exists(build_input):
-			_fail("build-only ADM1 source is unexpectedly included in PCK: " + build_input)
+			_fail("unneeded build input is unexpectedly included in PCK: " + build_input)
 			return
 	var index_file := FileAccess.open(directory.path_join("adm1_geometry_index.json"), FileAccess.READ)
 	var adm1_index: Variant = JSON.parse_string(index_file.get_as_text()) if index_file != null else null
