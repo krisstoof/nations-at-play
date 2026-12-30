@@ -246,7 +246,7 @@ static func _is_valid_saved_mandate(mandate: Dictionary, country_id: String,
 
 static func _is_valid_decision_record(record: Dictionary, profiles: Dictionary,
 		active_region_ids: Array[String], current_date: String) -> bool:
-	if record.size() not in [14, 15] or not record.has_all(["decision_id", "date", "country_id",
+	if record.size() not in [14, 15, 16] or not record.has_all(["decision_id", "date", "country_id",
 			"goal_id", "action_id", "region_id", "rationale", "rejected_alternative",
 			"cost_pln", "outcome", "mandate_id", "selected_score", "rng_state_before",
 			"rng_state_after"]):
@@ -270,7 +270,10 @@ static func _is_valid_decision_record(record: Dictionary, profiles: Dictionary,
 			or not record.rng_state_after is int or record.rng_state_after < 1 \
 			or record.rng_state_after >= RNG_MODULUS \
 			or (record.has("source_id") and (not record.source_id is String \
-				or record.source_id.is_empty())):
+				or record.source_id.is_empty())) \
+			or (record.has("wait_signature") and (not record.wait_signature is String \
+				or record.wait_signature.is_empty() or record.outcome != "WAITED" \
+				or not record.has("source_id"))):
 		return false
 	return true
 

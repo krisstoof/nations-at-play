@@ -735,6 +735,38 @@ func _run() -> void:
 	main._campaign_dirty = true
 	main._input(quicksave_key)
 	_check(not main.has_unsaved_changes(), "successful F5 quicksave clears unsaved campaign state")
+	var clean_paused_save: Dictionary = main.save_campaign_for_exit()
+	_check(clean_paused_save.get("success", false) and main.is_clock_paused()
+		and not main.has_unsaved_changes(),
+		"saving the paused campaign clears the dirty state before a mandate change")
+	main.simulation_engine.ai_mandate_changed.emit({"status": "PENDING",
+		"mandate_id": "ai-mandate-test"})
+	_check(main.is_clock_paused() and main.has_unsaved_changes(),
+		"delegating while paused marks the saved campaign as modified")
+	var saved_paused_mandate: Dictionary = main.save_campaign_for_exit()
+	_check(saved_paused_mandate.get("success", false) and main.is_clock_paused()
+		and not main.has_unsaved_changes(),
+		"saving the paused mandate clears the campaign dirty state")
+	main.simulation_engine.ai_mandate_changed.emit({"status": "CANCELLED",
+		"mandate_id": "ai-mandate-test"})
+	_check(main.is_clock_paused() and main.has_unsaved_changes(),
+		"revoking a mandate while paused marks the saved campaign as modified")
+	var saved_after_revocation: Dictionary = main.save_campaign_for_exit()
+	_check(saved_after_revocation.get("success", false) and main.is_clock_paused()
+		and not main.has_unsaved_changes(),
+		"saving after a paused mandate revocation clears the campaign dirty state")
+	var recorded_ai_decision: Dictionary = main.simulation_engine._append_strategic_ai_decision(
+		main.simulation_engine.get_country_id(), "social_stability", {"action_id": "wait"},
+		"WAITED", "Paused test decision", {}, 0, 50, 1, 1)
+	main.simulation_engine.ai_decision_recorded.emit(recorded_ai_decision)
+	_check(not recorded_ai_decision.is_empty() and main.is_clock_paused()
+		and main.has_unsaved_changes(),
+		"recording an AI decision while paused marks the saved campaign as modified")
+	var saved_after_ai_decision: Dictionary = main.save_campaign_for_exit()
+	_check(saved_after_ai_decision.get("success", false) and main.is_clock_paused()
+		and not main.has_unsaved_changes()
+		and main.simulation_engine.get_strategic_ai_decision_history().size() == 1,
+		"saving a paused AI decision clears dirty state and preserves its history")
 
 	await _test_hud_scale_layout(main)
 	await _test_unsaved_exit(flow, main)

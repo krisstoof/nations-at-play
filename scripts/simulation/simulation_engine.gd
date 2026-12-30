@@ -387,10 +387,16 @@ func resolve_diplomatic_offer_for_ai(offer_id: String) -> Dictionary:
 		return {"success": false, "reason": "ai_cannot_answer_for_player"}
 	if offer.get("status") != DiplomacySystem.OFFER_PENDING:
 		return {"success": false, "reason": "offer_not_pending"}
-	for saved_decision: Dictionary in get_strategic_ai_decision_history():
+	var previous_decision: Dictionary = {}
+	var decision_history: Array[Dictionary] = get_strategic_ai_decision_history()
+	for history_index in range(decision_history.size() - 1, -1, -1):
+		var saved_decision: Dictionary = decision_history[history_index]
 		if str(saved_decision.get("source_id", "")) == offer_id:
-			return {"success": false, "reason": "ai_decision_already_recorded",
-				"decision": saved_decision}
+			previous_decision = saved_decision
+			break
+	if not previous_decision.is_empty() and str(previous_decision.get("outcome", "")) != "WAITED":
+		return {"success": false, "reason": "ai_decision_already_recorded",
+			"decision": previous_decision}
 	var recommendation := _diplomacy_system.get_ai_recommendation(offer_id)
 	if not recommendation.get("success", false):
 		return recommendation
@@ -404,6 +410,13 @@ func resolve_diplomatic_offer_for_ai(offer_id: String) -> Dictionary:
 		str(recommendation.get("reason_id", "")))
 	var accepted_cost := int(offer.get("terms", {}).get("cost_pln", 0)) \
 		if response == DiplomacySystem.OFFER_ACCEPTED else 0
+	var profile: Dictionary = get_strategic_ai_profile(str(offer.recipient_country_id))
+	var wait_signature := _diplomatic_ai_wait_signature(offer, recommendation,
+		profile, accepted_cost)
+	if previous_decision.get("outcome", "") == "WAITED" \
+			and str(previous_decision.get("wait_signature", "")) == wait_signature:
+		return {"success": false, "reason": "ai_decision_waiting", "pending": true,
+			"decision": previous_decision}
 	var candidate := {"action_id": action_id, "region_id": "",
 		"executor_id": "foreign_ministry", "cost_pln": accepted_cost,
 		"permitted": true, "risk_score": 10,
@@ -415,7 +428,6 @@ func resolve_diplomatic_offer_for_ai(offer_id: String) -> Dictionary:
 			StrategicAiPolicy.GOAL_REGIONAL_DEVELOPMENT: 50,
 			StrategicAiPolicy.GOAL_DIPLOMATIC_SECURITY: 50}}
 	var country_id := str(offer.get("recipient_country_id", ""))
-	var profile: Dictionary = get_strategic_ai_profile(country_id)
 	var rng_before: int = int(_strategic_ai_state.get("rng_state", 1))
 	var plan := StrategicAiPolicy.plan(profile, [candidate, wait_action], _budget,
 		{}, _current_date, rng_before)
@@ -434,25 +446,43 @@ func resolve_diplomatic_offer_for_ai(offer_id: String) -> Dictionary:
 			"cost_pln": accepted_cost}
 		var waited_decision := _append_strategic_ai_decision(country_id, goal_id,
 			wait_action, "WAITED", rationale, alternative, 0, int(selected.get("score", 0)),
-			rng_before, rng_after, "", offer_id)
+			rng_before, rng_after, "", offer_id, wait_signature)
 		if not waited_decision.is_empty():
 			ai_decision_recorded.emit(waited_decision.duplicate(true))
-		return {"success": false, "reason": wait_reason, "decision": waited_decision}
+		return {"success": false, "reason": wait_reason, "pending": true,
+			"decision": waited_decision}
 	var applied := _apply_diplomatic_response(offer_id, country_id, response,
 		recommendation.get("counter_terms", {}), str(recommendation.get("reason_id", "")))
 	var outcome := "EXECUTED" if applied.get("success", false) else "BLOCKED"
 	var applied_reason := str(applied.get("reason", ""))
-	if not applied.get("success", false) and applied_reason == "insufficient_funds":
-		outcome = "WAITED"
+	if not applied.get("success", false):
+		var remaining_offer: Dictionary = _diplomacy_system.get_offer(offer_id)
+		if remaining_offer.get("status", "") == DiplomacySystem.OFFER_PENDING:
+			outcome = "WAITED"
 	var decision := _append_strategic_ai_decision(country_id, goal_id, selected,
 		outcome, rationale if applied.get("success", false) else
 			"%s Wspólne polecenie odmówiło działania: %s." % [rationale, applied_reason],
 		alternative, accepted_cost if outcome == "EXECUTED" else 0,
-		int(selected.get("score", 0)), rng_before, rng_after, "", offer_id)
+		int(selected.get("score", 0)), rng_before, rng_after, "", offer_id,
+		wait_signature if outcome == "WAITED" else "")
 	if not decision.is_empty():
 		ai_decision_recorded.emit(decision.duplicate(true))
 		applied["decision"] = decision
 	return applied
+
+
+func _process_pending_strategic_ai_diplomatic_offers() -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	if _diplomacy_system == null:
+		return results
+	for offer: Dictionary in _diplomacy_system.get_offers():
+		if offer.get("status", "") != DiplomacySystem.OFFER_PENDING \
+				or str(offer.get("recipient_country_id", "")) == _country_id:
+			continue
+		var result := resolve_diplomatic_offer_for_ai(str(offer.get("offer_id", "")))
+		if str(result.get("reason", "")) != "ai_decision_waiting":
+			results.append({"offer_id": str(offer.get("offer_id", "")), "result": result})
+	return results
 
 
 func respond_to_diplomatic_offer(offer_id: String, response: String,
@@ -2944,11 +2974,68 @@ func _diplomatic_ai_rationale(goal_id: String, recommendation: Dictionary,
 		str(recommendation.get("reason_id", "brak dodatkowego uzasadnienia")).replace("_", " ")]
 
 
+func _diplomatic_ai_wait_signature(offer: Dictionary, recommendation: Dictionary,
+		profile: Dictionary, action_cost_pln: int) -> String:
+	var relationship := _diplomacy_system.get_relationship(
+		str(offer.get("sender_country_id", "")), str(offer.get("recipient_country_id", "")))
+	var active_agreement_ids: Array[String] = []
+	var offer_terms := _canonical_diplomatic_terms(offer.get("terms", {}))
+	var offer_countries: Array[String] = [str(offer.get("sender_country_id", "")),
+		str(offer.get("recipient_country_id", ""))]
+	offer_countries.sort()
+	for agreement: Dictionary in _diplomacy_system.get_active_agreements():
+		var agreement_countries: Array[String] = [str(agreement.get("country_a_id", "")),
+			str(agreement.get("country_b_id", ""))]
+		agreement_countries.sort()
+		if agreement_countries == offer_countries \
+				and str(agreement.get("agreement_type", "")) == str(offer_terms.agreement_type):
+			active_agreement_ids.append(str(agreement.get("agreement_id", "")))
+	active_agreement_ids.sort()
+	var goal_weights := {}
+	for goal_id in StrategicAiPolicy.GOAL_IDS:
+		goal_weights[goal_id] = int(profile.get("goal_weights", {}).get(goal_id, 0))
+	var can_afford := action_cost_pln <= _budget
+	var signature_data := {
+		"offer_id": str(offer.get("offer_id", "")),
+		"sender_country_id": str(offer.get("sender_country_id", "")),
+		"recipient_country_id": str(offer.get("recipient_country_id", "")),
+		"counter_round": int(offer.get("counter_round", 0)),
+		"terms": offer_terms,
+		"active_agreement_ids": active_agreement_ids,
+		"relationship": {"trust": int(relationship.get("trust", 0)),
+			"security": int(relationship.get("security", 0))},
+		"goal_weights": goal_weights,
+		"risk_tolerance": int(profile.get("risk_tolerance", 0)),
+		"response": str(recommendation.get("response", "")),
+		"reason_id": str(recommendation.get("reason_id", "")),
+		"counter_terms": _canonical_diplomatic_terms(
+			recommendation.get("counter_terms", {})),
+		"can_afford": can_afford,
+		"affordable_budget_pln": _budget if can_afford and action_cost_pln > 0 else 0,
+	}
+	return JSON.stringify(signature_data).sha256_text()
+
+
+func _canonical_diplomatic_terms(value: Variant) -> Dictionary:
+	if not value is Dictionary:
+		return {}
+	var obligations: Array[String] = []
+	var obligation_values: Variant = value.get("obligations", [])
+	if obligation_values is Array:
+		for obligation in obligation_values:
+			obligations.append(str(obligation))
+	return {"agreement_type": str(value.get("agreement_type", "")),
+		"cost_pln": int(value.get("cost_pln", 0)),
+		"duration_days": int(value.get("duration_days", 0)),
+		"exit_notice_days": int(value.get("exit_notice_days", 0)),
+		"obligations": obligations}
+
+
 func _append_strategic_ai_decision(country_id: String, goal_id: String,
 		action: Dictionary, outcome: String, rationale: String,
 		rejected_alternative: Dictionary, cost_pln: int, selected_score: int,
 		rng_before: int, rng_after: int, mandate_id: String = "",
-		source_id: String = "") -> Dictionary:
+		source_id: String = "", wait_signature: String = "") -> Dictionary:
 	var sequence: int = int(_strategic_ai_state.get("decision_sequence", 0)) + 1
 	if sequence > 99999999:
 		return {}
@@ -2968,6 +3055,8 @@ func _append_strategic_ai_decision(country_id: String, goal_id: String,
 		"rng_state_after": StrategicAiPolicy.normalize_seed(rng_after)}
 	if not source_id.is_empty():
 		decision["source_id"] = source_id
+	if outcome == "WAITED" and not source_id.is_empty() and not wait_signature.is_empty():
+		decision["wait_signature"] = wait_signature
 	var decision_history: Array = _strategic_ai_state.get("decision_history", []).duplicate(true)
 	decision_history.append(decision.duplicate(true))
 	while decision_history.size() > StrategicAiPolicy.MAX_DECISION_HISTORY:
@@ -3644,6 +3733,9 @@ func execute_command(command: Dictionary) -> Dictionary:
 	var ai_result := _process_strategic_ai_mandate()
 	if not ai_result.is_empty():
 		result["strategic_ai"] = ai_result.duplicate(true)
+	var diplomatic_ai_results := _process_pending_strategic_ai_diplomatic_offers()
+	if not diplomatic_ai_results.is_empty():
+		result["strategic_ai_diplomacy"] = diplomatic_ai_results
 	return result
 
 

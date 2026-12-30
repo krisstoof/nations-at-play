@@ -244,6 +244,30 @@ func _run() -> void:
 		and repeated_wait.get("decision", {}).is_empty()
 		and waiting_engine.get_strategic_ai_mandate().get("status") == "WAITING_FOR_RESOURCES",
 		"insufficient funds write one wait event and repeated checks do not duplicate it")
+	var cancellation_fixture := _make_engine()
+	var cancellation_engine: SimulationEngine = cancellation_fixture.engine
+	var cancellation_quote: Dictionary = cancellation_engine.quote_administrative_decision()
+	var cancellation_request := {"goal_id": "social_stability", "region_id": "R00",
+		"executor_id": "housing_ministry",
+		"limit_pln": int(cancellation_quote.housing_quote.cost_pln),
+		"deadline_date": "2025-01-03"}
+	var cancellation_created := cancellation_engine.create_strategic_ai_mandate(
+		cancellation_request)
+	var cancellation_budget: int = cancellation_engine.get_investment_budget("PL")
+	var cancellation_result := cancellation_engine.cancel_strategic_ai_mandate()
+	var cancellation_snapshot: Dictionary = cancellation_engine.export_save_state()
+	var cancellation_replay := SimulationEngine.new()
+	var cancellation_replay_ready: Error = cancellation_replay.initialize(
+		cancellation_fixture.catalog, cancellation_fixture.config)
+	var cancellation_replay_restore: Error = cancellation_replay.restore_save_state(
+		cancellation_snapshot)
+	_check(cancellation_created.get("success", false)
+		and cancellation_result.get("success", false)
+		and cancellation_engine.get_strategic_ai_mandate().get("status") == "CANCELLED"
+		and cancellation_engine.get_investment_budget("PL") == cancellation_budget
+		and cancellation_replay_ready == OK and cancellation_replay_restore == OK
+		and cancellation_replay.get_strategic_ai_mandate().get("status") == "CANCELLED",
+		"revoking a mandate spends nothing and persists its terminal status through save and load")
 
 	if _errors == 0:
 		print("Strategic AI tests: %d checks passed" % _checks)

@@ -472,6 +472,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	simulation_engine.regions_changed.connect(_on_simulation_regions_changed)
 	simulation_engine.date_changed.connect(_mark_campaign_dirty)
+	simulation_engine.ai_mandate_changed.connect(_mark_campaign_dirty)
 	simulation_engine.ai_decision_recorded.connect(_on_ai_decision_recorded)
 	simulation_engine.investment_started.connect(_mark_campaign_dirty)
 	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
@@ -604,6 +605,7 @@ func _flush_investment_report_batch() -> void:
 
 
 func _on_ai_decision_recorded(decision: Dictionary) -> void:
+	_mark_campaign_dirty()
 	if _event_journal_panel != null:
 		_event_journal_panel.add_ai_decision(decision)
 
