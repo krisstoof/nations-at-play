@@ -1,0 +1,701 @@
+extends RefCounted
+
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
+
+const STATUS_AWAITING_GOVERNMENT := "awaiting_government_decision"
+const STATUS_ACTIVE := "active"
+const STATUS_HALTED := "halted"
+const STATUS_COMPLETED := "completed"
+const POLITICAL_UNRESOLVED := "unresolved"
+const POLITICAL_SUCCESS := "success"
+const POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE := "ceasefire_without_objective"
+const MAX_PERSONNEL := 10_000_000
+const MAX_COST_PLN := 9_000_000_000_000_000
+
+var _catalog
+var _player_country_id := ""
+var _active_region_lookup := {}
+var _conflict := {}
+var _commanders := {}
+var _force_profile := {}
+var _region_profiles := {}
+var _state := {}
+
+
+func initialize(catalog, player_country_id: String, active_region_ids: Array[String],
+		config: Dictionary = {}) -> Error:
+	if _catalog != null:
+		return ERR_ALREADY_IN_USE
+	if catalog == null or catalog.get_country(player_country_id) == null:
+		return ERR_INVALID_PARAMETER
+	_catalog = catalog
+	_player_country_id = player_country_id
+	for region_id in active_region_ids:
+		if not region_id is String or region_id.is_empty() or _active_region_lookup.has(region_id):
+			return ERR_INVALID_PARAMETER
+		_active_region_lookup[region_id] = true
+	if config.is_empty():
+		_state = {"schema_version": 1, "conflict_id": "", "next_order_sequence": 1,
+			"available_personnel": 0, "available_supply_person_days": 0, "orders": []}
+		return OK
+	var validation := _validate_config(config)
+	if not validation.success:
+		return ERR_INVALID_PARAMETER
+	_conflict = validation.conflict
+	_force_profile = validation.force_profile
+	_commanders = validation.commanders
+	_region_profiles = validation.region_profiles
+	_state = _new_state()
+	return OK
+
+
+func is_configured() -> bool:
+	return not _conflict.is_empty()
+
+
+func _validate_config(config: Dictionary) -> Dictionary:
+	if not config.has_all(["conflict_id", "title", "opponent_country_id", "theater_region_ids",
+			"commanders", "force_profile", "regions", "government_cost_limit_pln"]):
+		return {"success": false}
+	var conflict_id: Variant = config.get("conflict_id")
+	var title: Variant = config.get("title")
+	var opponent: Variant = config.get("opponent_country_id")
+	var theater: Variant = config.get("theater_region_ids")
+	var commanders_value: Variant = config.get("commanders")
+	var force_value: Variant = config.get("force_profile")
+	var regions_value: Variant = config.get("regions")
+	var government_limit: Variant = config.get("government_cost_limit_pln")
+	if not conflict_id is String or conflict_id.strip_edges().is_empty() or conflict_id.length() > 128 \
+			or not title is String or title.strip_edges().is_empty() or title.length() > 160 \
+			or not opponent is String or opponent == _player_country_id \
+			or _catalog.get_country(opponent) == null or not theater is Array \
+			or theater.is_empty() or not commanders_value is Array or commanders_value.is_empty() \
+			or not force_value is Dictionary or not regions_value is Dictionary \
+			or not government_limit is int or government_limit < 0 or government_limit > MAX_COST_PLN:
+		return {"success": false}
+	var theater_lookup := {}
+	var normalized_theater: Array[String] = []
+	for region_id_value in theater:
+		if not region_id_value is String or region_id_value.is_empty() \
+				or theater_lookup.has(region_id_value) or not _active_region_lookup.has(region_id_value):
+			return {"success": false}
+		var definition = _catalog.get_region(region_id_value)
+		if definition == null or definition.country_id != opponent or definition.admin_level != 1:
+			return {"success": false}
+		theater_lookup[region_id_value] = true
+		normalized_theater.append(region_id_value)
+	normalized_theater.sort()
+	if regions_value.size() != normalized_theater.size():
+		return {"success": false}
+	var regions := {}
+	for region_id in normalized_theater:
+		var row: Variant = regions_value.get(region_id)
+		if not _is_valid_region_profile(row):
+			return {"success": false}
+		regions[region_id] = row.duplicate(true)
+	var force_profile := _normalize_force_profile(force_value)
+	if force_profile.is_empty():
+		return {"success": false}
+	var commanders := {}
+	for commander_value in commanders_value:
+		if not commander_value is Dictionary or not commander_value.has_all(["id", "name", "skill_bps"]):
+			return {"success": false}
+		var commander_id: Variant = commander_value.get("id")
+		var commander_name: Variant = commander_value.get("name")
+		var skill: Variant = commander_value.get("skill_bps")
+		if not commander_id is String or commander_id.strip_edges().is_empty() \
+				or commander_id.length() > 128 or commanders.has(commander_id) \
+				or not commander_name is String or commander_name.strip_edges().is_empty() \
+				or commander_name.length() > 160 or not skill is int or skill < 0 or skill > 20_000:
+			return {"success": false}
+		commanders[commander_id] = {"id": commander_id, "name": commander_name, "skill_bps": skill}
+	return {"success": true,
+		"conflict": {"conflict_id": conflict_id, "title": title,
+			"opponent_country_id": opponent, "theater_region_ids": normalized_theater,
+			"government_cost_limit_pln": government_limit},
+		"commanders": commanders, "force_profile": force_profile, "region_profiles": regions}
+
+
+func _normalize_force_profile(value: Dictionary) -> Dictionary:
+	var keys := ["initial_personnel", "equipment_bps", "readiness_bps", "training_bps",
+		"morale_bps", "supply_person_days", "cost_per_person_day_pln",
+		"supply_cost_per_person_day_pln"]
+	if not value.has_all(keys):
+		return {}
+	for key in keys:
+		if not value.get(key) is int or value[key] < 0:
+			return {}
+	if value.initial_personnel < 1 or value.initial_personnel > MAX_PERSONNEL \
+			or value.equipment_bps > 20_000 or value.readiness_bps > 20_000 \
+			or value.training_bps > 20_000 or value.morale_bps > 10_000 \
+			or value.supply_person_days > MAX_PERSONNEL * 365 \
+			or value.cost_per_person_day_pln > 1_000_000 \
+			or value.supply_cost_per_person_day_pln > 1_000_000:
+		return {}
+	return value.duplicate(true)
+
+
+func _is_valid_region_profile(value: Variant) -> bool:
+	if not value is Dictionary or not value.has_all(["terrain_id", "attack_modifier_bps",
+			"defense_modifier_bps", "defender_personnel", "defender_equipment_bps",
+			"defender_readiness_bps", "defender_training_bps", "defender_morale_bps",
+			"defense_rating_bps"]):
+		return false
+	if not value.get("terrain_id") is String or value.terrain_id.strip_edges().is_empty():
+		return false
+	for key in ["attack_modifier_bps", "defense_modifier_bps", "defender_personnel",
+			"defender_equipment_bps", "defender_readiness_bps", "defender_training_bps",
+			"defender_morale_bps", "defense_rating_bps"]:
+		if not value.get(key) is int or value[key] < 0:
+			return false
+	return value.attack_modifier_bps <= 20_000 and value.defense_modifier_bps <= 20_000 \
+		and value.defender_personnel <= MAX_PERSONNEL and value.defender_equipment_bps <= 20_000 \
+		and value.defender_readiness_bps <= 20_000 and value.defender_training_bps <= 20_000 \
+		and value.defender_morale_bps <= 10_000 and value.defense_rating_bps <= 20_000
+
+
+func _new_state() -> Dictionary:
+	return {"schema_version": 1, "conflict_id": str(_conflict.conflict_id),
+		"next_order_sequence": 1,
+		"available_personnel": int(_force_profile.initial_personnel),
+		"available_supply_person_days": int(_force_profile.supply_person_days),
+		"orders": []}
+
+
+func get_public_configuration() -> Dictionary:
+	if not is_configured():
+		return {"configured": false, "conflict_id": "", "commanders": [], "targets": []}
+	var commanders: Array[Dictionary] = []
+	var commander_ids: Array = _commanders.keys()
+	commander_ids.sort()
+	for commander_id in commander_ids:
+		commanders.append(_commanders[commander_id].duplicate(true))
+	var targets: Array[Dictionary] = []
+	for region_id in _conflict.theater_region_ids:
+		var definition = _catalog.get_region(region_id)
+		targets.append({"region_id": region_id, "name": str(definition.name) if definition != null else region_id,
+			"terrain_id": str(_region_profiles[region_id].terrain_id)})
+	var player = _catalog.get_country(_player_country_id)
+	var opponent = _catalog.get_country(_conflict.opponent_country_id)
+	return {"configured": true, "conflict_id": _conflict.conflict_id,
+		"title": _conflict.title, "player_country_id": _player_country_id,
+		"player_country_name": str(player.name) if player != null else _player_country_id,
+		"opponent_country_id": _conflict.opponent_country_id,
+		"opponent_country_name": str(opponent.name) if opponent != null else _conflict.opponent_country_id,
+		"government_cost_limit_pln": int(_conflict.government_cost_limit_pln),
+		"available_personnel": int(_state.get("available_personnel", 0)),
+		"available_supply_person_days": int(_state.get("available_supply_person_days", 0)),
+		"equipment_bps": int(_force_profile.equipment_bps),
+		"readiness_bps": int(_force_profile.readiness_bps),
+		"training_bps": int(_force_profile.training_bps),
+		"morale_bps": int(_force_profile.morale_bps),
+		"commanders": commanders, "targets": targets}
+
+
+func get_orders() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for order: Dictionary in _state.get("orders", []):
+		result.append(order.duplicate(true))
+	return result
+
+
+func get_front_orders() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for order: Dictionary in _state.get("orders", []):
+		if order.get("status", "") in [STATUS_AWAITING_GOVERNMENT, STATUS_ACTIVE, STATUS_HALTED]:
+			result.append(order.duplicate(true))
+	return result
+
+
+func get_state() -> Dictionary:
+	var result := get_public_configuration()
+	result["orders"] = get_orders()
+	result["front_orders"] = get_front_orders()
+	result["next_order_sequence"] = int(_state.get("next_order_sequence", 1))
+	return result
+
+
+func quote_operation(command: Dictionary, controller_country_id: String) -> Dictionary:
+	if not is_configured():
+		return _unavailable("conflict_not_configured")
+	if command.get("type") != "start_operational_order" \
+			or not command.get("target_region_id") is String \
+			or not command.get("political_objective_id") is String \
+			or command.political_objective_id != "restore_control" \
+			or not command.get("commander_id") is String \
+			or not command.get("force_people") is int \
+			or not command.get("supply_person_days") is int \
+			or not command.get("stop_conditions") is Dictionary:
+		return _unavailable("invalid_order")
+	var region_id: String = command.target_region_id
+	if not _region_profiles.has(region_id) or not _active_region_lookup.has(region_id):
+		return _unavailable("target_not_in_theater")
+	if controller_country_id != str(_conflict.opponent_country_id):
+		return _unavailable("target_not_enemy_controlled")
+	var commander_id: String = command.commander_id
+	if not _commanders.has(commander_id):
+		return _unavailable("unknown_commander")
+	if _commander_is_reserved(commander_id):
+		return _unavailable("commander_already_assigned")
+	var force_people: int = command.force_people
+	var supply_person_days: int = command.supply_person_days
+	if force_people < 1 or force_people > int(_state.available_personnel) \
+			or force_people > MAX_PERSONNEL:
+		return _unavailable("insufficient_available_forces")
+	if supply_person_days < 0 or supply_person_days > int(_state.available_supply_person_days):
+		return _unavailable("insufficient_supplies")
+	var stop_conditions: Variant = command.stop_conditions
+	if not _is_valid_stop_conditions(stop_conditions, force_people):
+		return _unavailable("invalid_stop_conditions")
+	if _has_active_or_pending_order():
+		return _unavailable("another_operation_is_in_progress")
+	var commander: Dictionary = _commanders[commander_id]
+	var profile: Dictionary = _region_profiles[region_id]
+	var combat := _combat_snapshot(force_people, int(_force_profile.morale_bps),
+		int(supply_person_days), profile, int(commander.skill_bps))
+	var estimated_days: int = maxi(1, int(ceil(10_000.0 / float(combat.progress_per_day_bps))))
+	var daily_cost := force_people * int(_force_profile.cost_per_person_day_pln)
+	if supply_person_days > 0:
+		daily_cost += force_people * int(_force_profile.supply_cost_per_person_day_pln)
+	var forecast_cost := daily_cost * estimated_days
+	if forecast_cost > MAX_COST_PLN:
+		return _unavailable("cost_forecast_overflow")
+	var limit: int = int(_conflict.government_cost_limit_pln)
+	return {"available": true, "reason": "", "target_region_id": region_id,
+		"commander_id": commander_id, "commander_name": commander.name,
+		"force_people": force_people, "supply_person_days": supply_person_days,
+		"supply_coverage_days": int(floor(float(supply_person_days) / float(force_people))),
+		"stop_conditions": stop_conditions.duplicate(true),
+		"terrain_id": profile.terrain_id, "attack_strength": combat.attack_strength,
+		"defense_strength": combat.defense_strength,
+		"progress_per_day_bps": combat.progress_per_day_bps,
+		"estimated_days": estimated_days, "daily_cost_pln": daily_cost,
+		"forecast_cost_pln": forecast_cost, "government_cost_limit_pln": limit,
+		"requires_government_decision": forecast_cost > limit}
+
+
+func _unavailable(reason: String) -> Dictionary:
+	return {"available": false, "reason": reason}
+
+
+func _is_valid_stop_conditions(value: Variant, force_people: int) -> bool:
+	if not value is Dictionary or not value.has_all(["max_losses_people", "minimum_morale_bps",
+			"halt_on_supply_exhaustion"]):
+		return false
+	return value.max_losses_people is int and value.max_losses_people >= 1 \
+		and value.max_losses_people <= force_people \
+		and value.minimum_morale_bps is int and value.minimum_morale_bps >= 0 \
+		and value.minimum_morale_bps <= 10_000 \
+		and value.halt_on_supply_exhaustion is bool
+
+
+func _commander_is_reserved(commander_id: String) -> bool:
+	for order: Dictionary in _state.get("orders", []):
+		if order.get("commander_id", "") == commander_id \
+				and order.get("resources_returned", true) == false:
+			return true
+	return false
+
+
+func _has_active_or_pending_order() -> bool:
+	for order: Dictionary in _state.get("orders", []):
+		if order.get("status", "") in [STATUS_ACTIVE, STATUS_AWAITING_GOVERNMENT]:
+			return true
+	return false
+
+
+func _apply_factor(value: int, factor_bps: int) -> int:
+	return int(floor(float(value) * float(factor_bps) / 10_000.0))
+
+
+func _combat_snapshot(force_people: int, morale_bps: int, supply_person_days: int,
+		region_profile: Dictionary, commander_skill_bps: int) -> Dictionary:
+	var supply_factor := 3_500 if supply_person_days <= 0 else 10_000
+	var attack := force_people
+	for factor in [int(_force_profile.equipment_bps), int(_force_profile.readiness_bps),
+			int(_force_profile.training_bps), morale_bps, commander_skill_bps, supply_factor,
+			int(region_profile.attack_modifier_bps)]:
+		attack = _apply_factor(attack, factor)
+	var defense := int(region_profile.defender_personnel)
+	for factor in [int(region_profile.defender_equipment_bps),
+			int(region_profile.defender_readiness_bps), int(region_profile.defender_training_bps),
+			int(region_profile.defender_morale_bps), int(region_profile.defense_rating_bps),
+			int(region_profile.defense_modifier_bps)]:
+		defense = _apply_factor(defense, factor)
+	var pressure := float(attack) / maxf(float(attack + defense), 1.0)
+	var progress := clampi(200 + int(round(pressure * 1_200.0)), 100, 1_600)
+	return {"attack_strength": attack, "defense_strength": defense,
+		"progress_per_day_bps": progress, "attacker_pressure": pressure}
+
+
+func start_operation(command: Dictionary, current_date: String,
+		controller_country_id: String) -> Dictionary:
+	if not DomainDate.is_valid(current_date):
+		return {"success": false, "reason": "invalid_date"}
+	var quote := quote_operation(command, controller_country_id)
+	if not quote.available:
+		return {"success": false, "reason": quote.reason, "quote": quote}
+	var sequence := int(_state.next_order_sequence)
+	if sequence > 99_999_999:
+		return {"success": false, "reason": "operation_id_limit"}
+	var operation_id := "operation-%08d" % sequence
+	var awaiting := bool(quote.requires_government_decision)
+	var order := {"operation_id": operation_id,
+		"conflict_id": str(_conflict.conflict_id),
+		"target_region_id": str(quote.target_region_id),
+		"political_objective_id": str(command.political_objective_id),
+		"commander_id": str(quote.commander_id),
+		"force_people": int(quote.force_people),
+		"supply_person_days_initial": int(quote.supply_person_days),
+		"supply_person_days_remaining": int(quote.supply_person_days),
+		"stop_conditions": quote.stop_conditions.duplicate(true),
+		"status": STATUS_AWAITING_GOVERNMENT if awaiting else STATUS_ACTIVE,
+		"halt_reason": "forecast_exceeds_government_limit" if awaiting else "",
+		"created_date": current_date, "last_updated_date": current_date,
+		"completed_date": "", "halted_date": "", "progress_basis_points": 0,
+		"attacker_losses_people": 0, "defender_losses_people": 0,
+		"current_morale_bps": int(_force_profile.morale_bps),
+		"forecast_cost_pln": int(quote.forecast_cost_pln),
+		"government_cost_limit_pln": int(quote.government_cost_limit_pln),
+		"approved_cost_limit_pln": 0 if awaiting else int(quote.government_cost_limit_pln),
+		"daily_cost_pln": int(quote.daily_cost_pln),
+		"cost_incurred_pln": 0, "objective_complete": false,
+		"ceasefire_signed": false, "political_status": POLITICAL_UNRESOLVED,
+		"resources_returned": false}
+	_state.available_personnel = int(_state.available_personnel) - int(quote.force_people)
+	_state.available_supply_person_days = int(_state.available_supply_person_days) \
+		- int(quote.supply_person_days)
+	_state.next_order_sequence = sequence + 1
+	_state.orders.append(order)
+	return {"success": true, "order": order.duplicate(true), "quote": quote}
+
+
+func approve_cost_overrun(operation_id: String, approved_limit_pln: int, current_date: String) -> Dictionary:
+	var order := _find_order(operation_id)
+	if order.is_empty() or order.status != STATUS_AWAITING_GOVERNMENT:
+		return {"success": false, "reason": "operation_not_awaiting_government"}
+	if not DomainDate.is_valid(current_date) or current_date < order.created_date \
+			or approved_limit_pln < int(order.forecast_cost_pln) or approved_limit_pln > MAX_COST_PLN:
+		return {"success": false, "reason": "approved_limit_below_forecast"}
+	order.approved_cost_limit_pln = approved_limit_pln
+	order.government_cost_limit_pln = approved_limit_pln
+	order.status = STATUS_ACTIVE
+	order.halt_reason = ""
+	order.government_approval_date = current_date
+	return {"success": true, "order": order.duplicate(true)}
+
+
+func stop_operation(operation_id: String, current_date: String) -> Dictionary:
+	var order := _find_order(operation_id)
+	if order.is_empty() or order.status != STATUS_ACTIVE:
+		return {"success": false, "reason": "operation_not_active"}
+	if not DomainDate.is_valid(current_date) or current_date < order.created_date:
+		return {"success": false, "reason": "invalid_date"}
+	_halt_order(order, "player_ordered_stop", current_date)
+	return {"success": true, "order": order.duplicate(true)}
+
+
+func sign_ceasefire(operation_id: String, current_date: String) -> Dictionary:
+	var order := _find_order(operation_id)
+	if order.is_empty() or order.status == STATUS_AWAITING_GOVERNMENT:
+		return {"success": false, "reason": "operation_not_ready_for_ceasefire"}
+	if not DomainDate.is_valid(current_date) or current_date < order.created_date:
+		return {"success": false, "reason": "invalid_date"}
+	order.ceasefire_signed = true
+	if bool(order.objective_complete):
+		order.political_status = POLITICAL_SUCCESS
+	else:
+		order.political_status = POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE
+		if order.status == STATUS_ACTIVE:
+			_halt_order(order, "ceasefire_signed_before_objective", current_date)
+	return {"success": true, "order": order.duplicate(true),
+		"political_success": order.political_status == POLITICAL_SUCCESS}
+
+
+func _find_order(operation_id: String) -> Dictionary:
+	for order: Dictionary in _state.get("orders", []):
+		if order.get("operation_id", "") == operation_id:
+			return order
+	return {}
+
+
+func _halt_order(order: Dictionary, reason: String, current_date: String) -> void:
+	order.status = STATUS_HALTED
+	order.halt_reason = reason
+	order.halted_date = current_date
+	_return_resources(order)
+
+
+func _complete_order(order: Dictionary, current_date: String) -> void:
+	order.status = STATUS_COMPLETED
+	order.halt_reason = "objective_achieved"
+	order.completed_date = current_date
+	order.objective_complete = true
+	if bool(order.ceasefire_signed):
+		order.political_status = POLITICAL_SUCCESS
+	_return_resources(order)
+
+
+func _return_resources(order: Dictionary) -> void:
+	if bool(order.get("resources_returned", false)):
+		return
+	var survivors := maxi(0, int(order.force_people) - int(order.attacker_losses_people))
+	_state.available_personnel = int(_state.available_personnel) + survivors
+	_state.available_supply_person_days = int(_state.available_supply_person_days) \
+		+ int(order.supply_person_days_remaining)
+	order.supply_person_days_remaining = 0
+	order.resources_returned = true
+
+
+func preview_day(current_date: String, controller_by_region: Dictionary) -> Dictionary:
+	if not is_configured():
+		return {"success": true, "state": _state.duplicate(true), "control_updates": {}, "changed": false}
+	if not DomainDate.is_valid(current_date):
+		return {"success": false, "reason": "invalid_date"}
+	var next_state: Dictionary = _state.duplicate(true)
+	var control_updates := {}
+	var any_changed := false
+	for order in next_state.orders:
+		if order.status != STATUS_ACTIVE:
+			continue
+		var target_id: String = order.target_region_id
+		var current_controller: String = str(controller_by_region.get(target_id, ""))
+		if current_controller == _player_country_id:
+			order.progress_basis_points = 10_000
+			_complete_order(order, current_date)
+			any_changed = true
+			continue
+		if current_controller != str(_conflict.opponent_country_id):
+			order.status = STATUS_HALTED
+			order.halt_reason = "target_control_changed_by_other_actor"
+			order.halted_date = current_date
+			_return_resources_from_state(next_state, order)
+			any_changed = true
+			continue
+		var profile: Dictionary = _region_profiles[target_id]
+		var commander: Dictionary = _commanders[str(order.commander_id)]
+		var supply_left := int(order.supply_person_days_remaining)
+		var force_people := int(order.force_people)
+		var has_supply := supply_left > 0
+		var combat := _combat_snapshot(force_people, int(order.current_morale_bps),
+			1 if has_supply else 0, profile, int(commander.skill_bps))
+		var progress_rate := int(combat.progress_per_day_bps)
+		var remaining_days := maxi(1, int(ceil(float(10_000 - int(order.progress_basis_points)) \
+			/ float(progress_rate))))
+		var daily_cost := force_people * int(_force_profile.cost_per_person_day_pln)
+		if has_supply:
+			daily_cost += force_people * int(_force_profile.supply_cost_per_person_day_pln)
+		var projected_cost := int(order.cost_incurred_pln) + daily_cost * remaining_days
+		order.forecast_cost_pln = projected_cost
+		if projected_cost > int(order.approved_cost_limit_pln):
+			order.status = STATUS_AWAITING_GOVERNMENT
+			order.halt_reason = "forecast_exceeds_government_limit"
+			order.last_updated_date = current_date
+			any_changed = true
+			continue
+		order.cost_incurred_pln = int(order.cost_incurred_pln) + daily_cost
+		order.last_updated_date = current_date
+		var pressure: float = float(combat.attacker_pressure)
+		var attacker_loss_rate_bps := 15 + int(round((1.0 - pressure) * 100.0))
+		var defender_loss_rate_bps := 20 + int(round(pressure * 70.0))
+		var attacker_losses := mini(force_people - int(order.attacker_losses_people),
+			maxi(1, int(ceil(float(force_people * attacker_loss_rate_bps) / 10_000.0))))
+		var defender_people := int(profile.defender_personnel)
+		var defender_losses := maxi(1, int(ceil(float(defender_people * defender_loss_rate_bps) / 10_000.0))) \
+			if defender_people > 0 else 0
+		order.attacker_losses_people = int(order.attacker_losses_people) + maxi(0, attacker_losses)
+		order.defender_losses_people = int(order.defender_losses_people) + defender_losses
+		var morale_drop := 20 if has_supply else 90
+		order.current_morale_bps = maxi(0, int(order.current_morale_bps) - morale_drop \
+			- int(round(float(attacker_losses) * 10_000.0 / float(maxi(1, force_people)))))
+		order.progress_basis_points = mini(10_000,
+			int(order.progress_basis_points) + progress_rate)
+		if has_supply:
+			order.supply_person_days_remaining = maxi(0, supply_left - force_people)
+		if int(order.attacker_losses_people) >= int(order.stop_conditions.max_losses_people):
+			order.halt_reason = "maximum_losses_reached"
+			order.status = STATUS_HALTED
+			order.halted_date = current_date
+			_return_resources_from_state(next_state, order)
+		elif int(order.current_morale_bps) <= int(order.stop_conditions.minimum_morale_bps):
+			order.halt_reason = "minimum_morale_reached"
+			order.status = STATUS_HALTED
+			order.halted_date = current_date
+			_return_resources_from_state(next_state, order)
+		elif int(order.supply_person_days_remaining) <= 0 \
+				and bool(order.stop_conditions.halt_on_supply_exhaustion):
+			order.halt_reason = "supply_exhausted"
+			order.status = STATUS_HALTED
+			order.halted_date = current_date
+			_return_resources_from_state(next_state, order)
+		elif int(order.progress_basis_points) >= 10_000:
+			order.progress_basis_points = 10_000
+			_complete_order_in_state(next_state, order, current_date)
+			control_updates[target_id] = _player_country_id
+		any_changed = true
+	return {"success": true, "state": next_state,
+		"control_updates": control_updates, "changed": any_changed}
+
+
+func _return_resources_from_state(state: Dictionary, order: Dictionary) -> void:
+	if bool(order.get("resources_returned", false)):
+		return
+	state.available_personnel = int(state.available_personnel) \
+		+ maxi(0, int(order.force_people) - int(order.attacker_losses_people))
+	state.available_supply_person_days = int(state.available_supply_person_days) \
+		+ int(order.supply_person_days_remaining)
+	order.supply_person_days_remaining = 0
+	order.resources_returned = true
+
+
+func _complete_order_in_state(state: Dictionary, order: Dictionary, current_date: String) -> void:
+	order.status = STATUS_COMPLETED
+	order.halt_reason = "objective_achieved"
+	order.completed_date = current_date
+	order.objective_complete = true
+	if bool(order.ceasefire_signed):
+		order.political_status = POLITICAL_SUCCESS
+	_return_resources_from_state(state, order)
+
+
+func apply_preview(preview: Dictionary) -> void:
+	if preview.get("success", false) and preview.get("state") is Dictionary:
+		_state = preview.state.duplicate(true)
+
+
+func export_save_state() -> Dictionary:
+	return _state.duplicate(true)
+
+
+func prepare_restore(snapshot: Variant, current_date: String,
+		controller_by_region: Dictionary) -> Dictionary:
+	var candidate := _new_state() if is_configured() else {
+		"schema_version": 1, "conflict_id": "", "next_order_sequence": 1,
+		"available_personnel": 0, "available_supply_person_days": 0, "orders": []}
+	if snapshot == null:
+		return {"success": true, "state": candidate}
+	if not snapshot is Dictionary or not snapshot.has_all(["schema_version", "conflict_id",
+			"next_order_sequence", "available_personnel", "available_supply_person_days", "orders"]):
+		return {"success": false, "reason": "invalid_operational_warfare_state"}
+	if not snapshot.schema_version is int or snapshot.schema_version != 1 \
+			or not snapshot.conflict_id is String or snapshot.conflict_id != str(_conflict.get("conflict_id", "")) \
+			or not snapshot.next_order_sequence is int or snapshot.next_order_sequence < 1 \
+			or not snapshot.available_personnel is int or snapshot.available_personnel < 0 \
+			or not snapshot.available_supply_person_days is int or snapshot.available_supply_person_days < 0 \
+			or not snapshot.orders is Array:
+		return {"success": false, "reason": "invalid_operational_warfare_state"}
+	if not is_configured():
+		if snapshot.available_personnel != 0 or snapshot.available_supply_person_days != 0 \
+				or not snapshot.orders.is_empty() or snapshot.conflict_id != "":
+			return {"success": false, "reason": "unexpected_operational_warfare_state"}
+		return {"success": true, "state": snapshot.duplicate(true)}
+	if snapshot.available_personnel > int(_force_profile.initial_personnel) \
+			or snapshot.available_supply_person_days > int(_force_profile.supply_person_days):
+		return {"success": false, "reason": "invalid_operational_resources"}
+	var seen_ids := {}
+	var reserved_force := 0
+	var reserved_supply := 0
+	var largest_sequence := 0
+	var reserved_commanders := {}
+	var active_count := 0
+	var orders: Array[Dictionary] = []
+	for row in snapshot.orders:
+		if not _is_valid_saved_order(row, current_date):
+			return {"success": false, "reason": "invalid_operational_order"}
+		var order: Dictionary = row.duplicate(true)
+		if seen_ids.has(order.operation_id) or order.conflict_id != _conflict.conflict_id \
+				or not _region_profiles.has(order.target_region_id) \
+				or not _commanders.has(order.commander_id):
+			return {"success": false, "reason": "invalid_operational_order_reference"}
+		var sequence := _operation_sequence(order.operation_id)
+		if sequence < 1:
+			return {"success": false, "reason": "invalid_operational_order_id"}
+		largest_sequence = maxi(largest_sequence, sequence)
+		seen_ids[order.operation_id] = true
+		if not bool(order.resources_returned):
+			reserved_force += int(order.force_people)
+			reserved_supply += int(order.supply_person_days_remaining)
+			if reserved_commanders.has(order.commander_id):
+				return {"success": false, "reason": "duplicate_reserved_commander"}
+			reserved_commanders[order.commander_id] = true
+		if order.status in [STATUS_ACTIVE, STATUS_AWAITING_GOVERNMENT]:
+			active_count += 1
+		if bool(order.objective_complete) \
+				and str(controller_by_region.get(order.target_region_id, "")) != _player_country_id:
+			return {"success": false, "reason": "objective_control_mismatch"}
+		if order.political_status == POLITICAL_SUCCESS \
+				and (not bool(order.ceasefire_signed) or not bool(order.objective_complete)):
+			return {"success": false, "reason": "political_success_without_both_conditions"}
+		orders.append(order)
+	if active_count > 1 or largest_sequence >= snapshot.next_order_sequence \
+			or snapshot.available_personnel + reserved_force > int(_force_profile.initial_personnel) \
+			or snapshot.available_supply_person_days + reserved_supply > int(_force_profile.supply_person_days):
+		return {"success": false, "reason": "invalid_operational_resource_balance"}
+	candidate = snapshot.duplicate(true)
+	candidate.orders = orders
+	return {"success": true, "state": candidate}
+
+
+func _operation_sequence(operation_id: Variant) -> int:
+	if not operation_id is String or not operation_id.begins_with("operation-"):
+		return -1
+	var sequence: int = operation_id.trim_prefix("operation-").to_int()
+	return sequence if sequence >= 1 and "operation-%08d" % sequence == operation_id else -1
+
+
+func _is_valid_saved_order(value: Variant, current_date: String) -> bool:
+	if not value is Dictionary or not value.has_all(["operation_id", "conflict_id",
+			"target_region_id", "political_objective_id", "commander_id", "force_people",
+			"supply_person_days_initial", "supply_person_days_remaining", "stop_conditions",
+			"status", "halt_reason", "created_date", "last_updated_date", "completed_date",
+			"halted_date", "progress_basis_points", "attacker_losses_people",
+			"defender_losses_people", "current_morale_bps", "forecast_cost_pln",
+			"government_cost_limit_pln", "approved_cost_limit_pln", "daily_cost_pln",
+			"cost_incurred_pln", "objective_complete", "ceasefire_signed", "political_status",
+			"resources_returned"]):
+		return false
+	for key in ["operation_id", "conflict_id", "target_region_id", "political_objective_id",
+			"commander_id", "status", "halt_reason", "created_date", "last_updated_date",
+			"completed_date", "halted_date", "political_status"]:
+		if not value.get(key) is String:
+			return false
+	for key in ["force_people", "supply_person_days_initial", "supply_person_days_remaining",
+			"progress_basis_points", "attacker_losses_people", "defender_losses_people",
+			"current_morale_bps", "forecast_cost_pln", "government_cost_limit_pln",
+			"approved_cost_limit_pln", "daily_cost_pln", "cost_incurred_pln"]:
+		if not value.get(key) is int or value[key] < 0 or value[key] > MAX_COST_PLN:
+			return false
+	if value.force_people < 1 or value.force_people > MAX_PERSONNEL \
+			or value.supply_person_days_remaining > value.supply_person_days_initial \
+			or value.attacker_losses_people > value.force_people \
+			or value.progress_basis_points > 10_000 or value.current_morale_bps > 10_000 \
+			or value.government_cost_limit_pln > MAX_COST_PLN \
+			or value.approved_cost_limit_pln > MAX_COST_PLN \
+			or value.daily_cost_pln > MAX_COST_PLN or value.cost_incurred_pln > MAX_COST_PLN \
+			or not value.get("objective_complete") is bool or not value.get("ceasefire_signed") is bool \
+			or not value.get("resources_returned") is bool \
+			or value.status not in [STATUS_AWAITING_GOVERNMENT, STATUS_ACTIVE, STATUS_HALTED, STATUS_COMPLETED] \
+			or value.political_status not in [POLITICAL_UNRESOLVED, POLITICAL_SUCCESS,
+				POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE] \
+			or value.political_objective_id != "restore_control" \
+			or not DomainDate.is_valid(value.created_date) or value.created_date > current_date \
+			or not DomainDate.is_valid(value.last_updated_date) or value.last_updated_date > current_date:
+		return false
+	if not value.completed_date.is_empty() and (not DomainDate.is_valid(value.completed_date)
+			or value.completed_date > current_date):
+		return false
+	if not value.halted_date.is_empty() and (not DomainDate.is_valid(value.halted_date)
+			or value.halted_date > current_date):
+		return false
+	if not _is_valid_stop_conditions(value.stop_conditions, value.force_people):
+		return false
+	if value.status == STATUS_COMPLETED and (not value.objective_complete \
+			or value.completed_date.is_empty() or not value.resources_returned):
+		return false
+	if value.objective_complete and value.progress_basis_points != 10_000:
+		return false
+	if value.political_status == POLITICAL_SUCCESS and (not value.ceasefire_signed or not value.objective_complete):
+		return false
+	if not value.resources_returned and value.status in [STATUS_HALTED, STATUS_COMPLETED]:
+		return false
+	return true

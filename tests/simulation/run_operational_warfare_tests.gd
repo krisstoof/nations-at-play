@@ -1,0 +1,276 @@
+extends SceneTree
+
+const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
+const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
+const Region = preload("res://scripts/domain/geography/region_definition.gd")
+const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const OperationalWarfare = preload("res://scripts/simulation/operational_warfare_system.gd")
+const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+
+const PLAYER_REGION := "PL-ADM1-01"
+const TARGET_REGION := "CZ-ADM1-01"
+const START_DATE := "2025-01-01"
+
+var _checks := 0
+var _errors := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(condition: bool, message: String) -> void:
+	_checks += 1
+	if not condition:
+		_errors += 1
+		printerr("FAIL: ", message)
+
+
+func _catalog() -> Catalog:
+	var catalog := Catalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	catalog.add_country(Country.new("CZ", "Czechy", "CZ"))
+	catalog.add_region(Region.new(PLAYER_REGION, "Region gracza", "PL", "PL", 1, "01",
+		Geometry.new("fixture", "PL-01", "EPSG:4258", "2025-01-01")))
+	catalog.add_region(Region.new(TARGET_REGION, "Region celu", "CZ", "CZ", 1, "01",
+		Geometry.new("fixture", "CZ-01", "EPSG:4258", "2025-01-01")))
+	return catalog
+
+
+func _configuration(government_limit_pln: int = 1_000_000_000,
+		attack_modifier_bps: int = 10_000, defense_modifier_bps: int = 10_000,
+		defender_personnel: int = 20_000, initial_personnel: int = 40_000,
+		supply_person_days: int = 1_000_000) -> Dictionary:
+	return {"conflict_id": "test-border-conflict", "title": "Testowa obrona granicy",
+		"opponent_country_id": "CZ", "theater_region_ids": [TARGET_REGION],
+		"commanders": [{"id": "GEN-01", "name": "Gen. Testowy", "skill_bps": 10_000}],
+		"force_profile": {"initial_personnel": initial_personnel,
+			"equipment_bps": 8_000, "readiness_bps": 8_000, "training_bps": 7_000,
+			"morale_bps": 8_000, "supply_person_days": supply_person_days,
+			"cost_per_person_day_pln": 100, "supply_cost_per_person_day_pln": 25},
+		"regions": {TARGET_REGION: {"terrain_id": "hills",
+			"attack_modifier_bps": attack_modifier_bps,
+			"defense_modifier_bps": defense_modifier_bps,
+			"defender_personnel": defender_personnel,
+			"defender_equipment_bps": 7_000, "defender_readiness_bps": 7_000,
+			"defender_training_bps": 7_000, "defender_morale_bps": 7_000,
+			"defense_rating_bps": 10_000}},
+		"government_cost_limit_pln": government_limit_pln}
+
+
+func _system(config: Dictionary) -> OperationalWarfare:
+	var system := OperationalWarfare.new()
+	_check(system.initialize(_catalog(), "PL", [PLAYER_REGION, TARGET_REGION], config) == OK,
+		"two-country operational conflict initializes from validated aggregate force profiles")
+	return system
+
+
+func _command(supply_person_days: int = 1_000_000,
+		stop_conditions: Dictionary = {}) -> Dictionary:
+	if stop_conditions.is_empty():
+		stop_conditions = {"max_losses_people": 20_000, "minimum_morale_bps": 0,
+			"halt_on_supply_exhaustion": false}
+	return {"type": "start_operational_order", "target_region_id": TARGET_REGION,
+		"political_objective_id": "restore_control", "commander_id": "GEN-01",
+		"force_people": 20_000, "supply_person_days": supply_person_days,
+		"stop_conditions": stop_conditions}
+
+
+func _apply_day(system: OperationalWarfare, day_offset: int,
+		controller: String = "CZ") -> Dictionary:
+	var date: String = DomainDate.add_days(START_DATE, day_offset)
+	var preview: Dictionary = system.preview_day(date, {TARGET_REGION: controller})
+	if preview.get("success", false):
+		system.apply_preview(preview)
+	return preview
+
+
+func _run() -> void:
+	_test_order_and_aggregate_force_validation()
+	_test_supply_terrain_and_defense_change_the_outcome()
+	_test_cost_approval_and_stop_conditions()
+	_test_operational_and_political_success_are_separate()
+	_test_stopped_state_round_trip_and_rejection()
+	_test_engine_step_control_transfer_and_save_load()
+	print("Operational warfare checks: %d passed, %d failed" % [_checks - _errors, _errors])
+	quit(1 if _errors > 0 else 0)
+
+
+func _test_order_and_aggregate_force_validation() -> void:
+	var system := _system(_configuration())
+	var invalid_target := _command()
+	invalid_target.target_region_id = PLAYER_REGION
+	var before := system.export_save_state()
+	var rejected: Dictionary = system.start_operation(invalid_target, START_DATE, "CZ")
+	_check(not rejected.success and system.export_save_state() == before,
+		"an operation cannot target an allied region and rejected orders do not mutate state")
+	var started: Dictionary = system.start_operation(_command(), START_DATE, "CZ")
+	_check(started.success and started.order.status == OperationalWarfare.STATUS_ACTIVE
+		and started.order.political_objective_id == "restore_control"
+		and started.order.force_people == 20_000
+		and started.order.commander_id == "GEN-01"
+		and started.order.stop_conditions.max_losses_people == 20_000,
+		"the persisted operational order includes objective, aggregate force, commander, and stop conditions")
+	_check(system.get_public_configuration().available_personnel == 20_000
+		and system.get_public_configuration().available_supply_person_days == 0,
+		"assigned personnel and supplies are reserved as aggregates")
+
+
+func _test_supply_terrain_and_defense_change_the_outcome() -> void:
+	var supplied := _system(_configuration())
+	var unsupplied := _system(_configuration())
+	var hill_config := _configuration()
+	hill_config.regions[TARGET_REGION].attack_modifier_bps = 5_000
+	var hills := _system(hill_config)
+	var fortified_config := _configuration()
+	fortified_config.regions[TARGET_REGION].defense_rating_bps = 20_000
+	var fortified := _system(fortified_config)
+	_check(supplied.start_operation(_command(600_000), START_DATE, "CZ").success
+		and unsupplied.start_operation(_command(0), START_DATE, "CZ").success
+		and hills.start_operation(_command(600_000), START_DATE, "CZ").success
+		and fortified.start_operation(_command(600_000), START_DATE, "CZ").success,
+		"controlled supply and terrain scenarios accept the same operation order")
+	_apply_day(supplied, 1)
+	_apply_day(unsupplied, 1)
+	_apply_day(hills, 1)
+	_apply_day(fortified, 1)
+	var supplied_order: Dictionary = supplied.get_orders()[0]
+	var unsupplied_order: Dictionary = unsupplied.get_orders()[0]
+	var hills_order: Dictionary = hills.get_orders()[0]
+	var fortified_order: Dictionary = fortified.get_orders()[0]
+	_check(supplied_order.progress_basis_points > unsupplied_order.progress_basis_points
+		and supplied_order.daily_cost_pln > unsupplied_order.daily_cost_pln,
+		"logistics increase operational progress and add a visible daily supply cost")
+	_check(hills_order.progress_basis_points < supplied_order.progress_basis_points
+		and fortified_order.progress_basis_points < supplied_order.progress_basis_points,
+		"attacker terrain and defender preparation both reduce operational progress")
+	_check(supplied_order.attacker_losses_people > 0
+		and supplied_order.defender_losses_people > 0
+		and supplied_order.current_morale_bps < 8_000,
+		"daily simulation records aggregate losses and morale changes")
+
+
+func _test_cost_approval_and_stop_conditions() -> void:
+	var quote_system := _system(_configuration())
+	var quote: Dictionary = quote_system.quote_operation(_command(), "CZ")
+	_check(quote.available and quote.forecast_cost_pln > 0,
+		"operation quotes report a deterministic cost forecast before acceptance")
+	var exact_limit := _system(_configuration(int(quote.forecast_cost_pln)))
+	var exact_start: Dictionary = exact_limit.start_operation(_command(), START_DATE, "CZ")
+	_check(exact_start.success and exact_start.order.status == OperationalWarfare.STATUS_ACTIVE
+		and exact_start.order.government_cost_limit_pln == exact_start.order.forecast_cost_pln,
+		"a forecast exactly equal to the government limit is permitted")
+	var over_limit := _system(_configuration(int(quote.forecast_cost_pln) - 1))
+	var pending: Dictionary = over_limit.start_operation(_command(), START_DATE, "CZ")
+	_check(pending.success and pending.order.status == OperationalWarfare.STATUS_AWAITING_GOVERNMENT
+		and pending.order.halt_reason == "forecast_exceeds_government_limit",
+		"a forecast above the government limit suspends the order for a decision")
+	var approved: Dictionary = over_limit.approve_cost_overrun(pending.order.operation_id,
+		int(pending.order.forecast_cost_pln), START_DATE)
+	_check(approved.success and approved.order.status == OperationalWarfare.STATUS_ACTIVE,
+		"an explicit government decision authorizes an over-limit forecast")
+	var stop_system := _system(_configuration())
+	var stop_conditions := {"max_losses_people": 1, "minimum_morale_bps": 0,
+		"halt_on_supply_exhaustion": false}
+	var started: Dictionary = stop_system.start_operation(_command(100_000, stop_conditions), START_DATE, "CZ")
+	var halted_preview: Dictionary = _apply_day(stop_system, 1)
+	var halted: Dictionary = stop_system.get_orders()[0]
+	_check(started.success and halted_preview.success and halted.status == OperationalWarfare.STATUS_HALTED
+		and halted.halt_reason == "maximum_losses_reached",
+		"the operation halts at its chosen aggregate loss condition with an explicit reason")
+
+
+func _test_operational_and_political_success_are_separate() -> void:
+	var system := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000, 1_000,
+		100_000, 5_000_000))
+	var started: Dictionary = system.start_operation(_command(5_000_000), START_DATE, "CZ")
+	var controller := "CZ"
+	for day in range(1, 150):
+		var preview: Dictionary = _apply_day(system, day, controller)
+		if not preview.success:
+			break
+		if preview.control_updates.has(TARGET_REGION):
+			controller = str(preview.control_updates[TARGET_REGION])
+			break
+	var order: Dictionary = system.get_orders()[0] if not system.get_orders().is_empty() else {}
+	_check(started.success and controller == "PL" and order.get("objective_complete", false)
+		and order.get("status", "") == OperationalWarfare.STATUS_COMPLETED
+		and order.get("political_status", "") == OperationalWarfare.POLITICAL_UNRESOLVED,
+		"recovering territorial control completes the operation but leaves political success unresolved")
+	var ceasefire: Dictionary = system.sign_ceasefire(str(order.get("operation_id", "")), "2025-06-01")
+	_check(ceasefire.success and ceasefire.political_success
+		and ceasefire.order.political_status == OperationalWarfare.POLITICAL_SUCCESS,
+		"political success is recorded only after a ceasefire follows the operational objective")
+
+
+func _test_stopped_state_round_trip_and_rejection() -> void:
+	var system := _system(_configuration())
+	var started: Dictionary = system.start_operation(_command(100_000,
+		{"max_losses_people": 1, "minimum_morale_bps": 0,
+		"halt_on_supply_exhaustion": false}), START_DATE, "CZ")
+	_apply_day(system, 1)
+	var saved := system.export_save_state()
+	var restored := _system(_configuration())
+	var prepared: Dictionary = restored.prepare_restore(saved, "2025-01-02", {TARGET_REGION: "CZ"})
+	_check(started.success and prepared.success and prepared.state.orders[0].status == OperationalWarfare.STATUS_HALTED,
+		"a save made while an operation is stopped restores its hold reason and aggregate reports")
+	var invalid: Dictionary = saved.duplicate(true)
+	invalid.orders[0].political_status = OperationalWarfare.POLITICAL_SUCCESS
+	var rejected := restored.prepare_restore(invalid, "2025-01-02", {TARGET_REGION: "CZ"})
+	_check(not rejected.success,
+		"save validation rejects political success without both control restoration and ceasefire")
+
+
+func _engine(config: Dictionary) -> SimulationEngine:
+	var engine := SimulationEngine.new()
+	var engine_config := {"scenario_id": "test-operational-warfare", "country_id": "PL",
+		"start_date": START_DATE, "admin_level": 1, "infrastructure_index": 25,
+		"expected_region_count": 2, "active_region_ids": [PLAYER_REGION, TARGET_REGION],
+		"operational_warfare": config}
+	_check(engine.initialize(_catalog(), engine_config) == OK,
+		"the engine initializes a two-country conflict without creating individual soldier objects")
+	return engine
+
+
+func _test_engine_step_control_transfer_and_save_load() -> void:
+	var engine := _engine(_configuration(9_000_000_000_000_000, 20_000, 5_000,
+		1_000, 100_000, 5_000_000))
+	var start := engine.execute_command(_command(5_000_000))
+	var controller_before = engine.get_reader().get_region_state(TARGET_REGION).territorial_control
+	var completed: Dictionary = {}
+	for _day in 150:
+		var result: Dictionary = engine.step()
+		if not result.success:
+			break
+		var control = engine.get_reader().get_region_state(TARGET_REGION).territorial_control
+		if control.controller_country_id == "PL":
+			completed = result
+			break
+	var controller_after = engine.get_reader().get_region_state(TARGET_REGION).territorial_control
+	var orders: Array[Dictionary] = engine.get_operational_warfare_orders()
+	_check(start.success and controller_before.owner_country_id == "CZ"
+		and controller_before.controller_country_id == "CZ"
+		and controller_after.owner_country_id == "CZ"
+		and controller_after.controller_country_id == "PL"
+		and not orders.is_empty() and orders[0].objective_complete
+		and orders[0].political_status == OperationalWarfare.POLITICAL_UNRESOLVED,
+		"SimulationEngine applies the operation atomically as control, not ownership, and leaves peace unresolved")
+	var ceasefire := engine.execute_command({"type": "sign_operational_ceasefire",
+		"operation_id": str(orders[0].operation_id)})
+	_check(ceasefire.success and ceasefire.political_success,
+		"the engine records political success only after the explicit ceasefire command")
+
+	var stopped_engine := _engine(_configuration())
+	var stopped_start := stopped_engine.execute_command(_command(100_000,
+		{"max_losses_people": 1, "minimum_morale_bps": 0,
+		"halt_on_supply_exhaustion": false}))
+	var stopped_step := stopped_engine.step()
+	var stopped_save := stopped_engine.export_save_state()
+	var loaded_engine := _engine(_configuration())
+	var restore_result := loaded_engine.restore_save_state(stopped_save)
+	_check(stopped_start.success and stopped_step.success and restore_result == OK
+		and loaded_engine.get_operational_warfare_orders()[0].status == OperationalWarfare.STATUS_HALTED
+		and loaded_engine.export_save_state().operational_warfare_state
+		== stopped_engine.export_save_state().operational_warfare_state,
+		"engine save/load preserves a stopped order, logistics, losses, and its reason exactly")

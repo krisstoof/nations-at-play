@@ -39,6 +39,9 @@ var _region_country_ids := {}
 var _region_admin_levels := {}
 var _administrative_fill_colors := {}
 var _administrative_border_layers := {}
+var _operational_front_orders: Array[Dictionary] = []
+var _operational_front_overlays: Dictionary = {}
+var _operational_front_effective_scale := 1.0
 var _player_country_id := ""
 var _administrative_mode_active := true
 var _selected_effective_scale := 1.0
@@ -140,6 +143,7 @@ func _rebuild_loaded_regions() -> void:
 		terrain_relief.set_enabled(relief_enabled)
 	if not selected_id.is_empty():
 		set_selected_region(selected_id, selected_scale, _get_region_rings(selected_id))
+	_sync_operational_front_overlays()
 
 
 func _get_region_rings(region_id: String) -> Array[PackedVector2Array]:
@@ -162,6 +166,79 @@ func _get_region_rings(region_id: String) -> Array[PackedVector2Array]:
 
 func get_selection_overlay() -> SelectionOverlay:
 	return _selection_overlay
+
+
+func get_operational_front_region_ids() -> Array[String]:
+	var result: Array[String] = []
+	for order: Dictionary in _operational_front_orders:
+		var region_id := str(order.get("target_region_id", ""))
+		if not region_id.is_empty() and not result.has(region_id):
+			result.append(region_id)
+	return result
+
+
+func set_operational_fronts(orders: Array[Dictionary], effective_scale: float) -> bool:
+	_operational_front_orders.clear()
+	for order: Dictionary in orders:
+		_operational_front_orders.append(order.duplicate(true))
+	_operational_front_effective_scale = effective_scale if effective_scale > 0.0 else 1.0
+	var loaded_any := false
+	if _map_data != null and _mesh_data != null and _map_data.get_catalog() != null:
+		for order: Dictionary in _operational_front_orders:
+			var region_id := str(order.get("target_region_id", ""))
+			var definition = _map_data.get_catalog().get_region(region_id)
+			if definition == null or definition.admin_level != 1 \
+					or _map_data.is_adm1_country_loaded(definition.country_id):
+				continue
+			if _map_data.load_adm1_country(definition.country_id) == OK \
+					and _mesh_data.load_adm1_country(definition.country_id, _map_data) == OK:
+				loaded_any = true
+	if loaded_any:
+		_rebuild_loaded_regions()
+	else:
+		_sync_operational_front_overlays()
+	return loaded_any
+
+
+func set_operational_front_effective_scale(effective_scale: float) -> void:
+	if effective_scale <= 0.0:
+		return
+	_operational_front_effective_scale = effective_scale
+	for overlay: SelectionOverlay in _operational_front_overlays.values():
+		overlay.set_effective_scale(effective_scale)
+
+
+func _sync_operational_front_overlays() -> void:
+	var wanted := {}
+	for order: Dictionary in _operational_front_orders:
+		var operation_id := str(order.get("operation_id", ""))
+		var region_id := str(order.get("target_region_id", ""))
+		if operation_id.is_empty() or region_id.is_empty() or not _views.has(region_id):
+			continue
+		wanted[operation_id] = true
+		var overlay: SelectionOverlay = _operational_front_overlays.get(operation_id)
+		if overlay == null or not is_instance_valid(overlay):
+			overlay = SelectionOverlay.new()
+			overlay.name = "OperationalFront_" + operation_id
+			overlay.z_index = 4
+			add_child(overlay)
+			_operational_front_overlays[operation_id] = overlay
+		var color := Color("e05b53")
+		match str(order.get("status", "")):
+			"awaiting_government_decision":
+				color = Color("f2c66d")
+			"halted":
+				color = Color("ed994e")
+		var mesh: ArrayMesh = _selection_overlay.get_outline_mesh(region_id, _get_region_rings(region_id)) \
+			if _selection_overlay != null else null
+		overlay.show_outline(mesh, _operational_front_effective_scale, color, 5.0)
+	for operation_id in _operational_front_overlays.keys():
+		if wanted.has(operation_id):
+			continue
+		var overlay: SelectionOverlay = _operational_front_overlays[operation_id]
+		if is_instance_valid(overlay):
+			overlay.queue_free()
+		_operational_front_overlays.erase(operation_id)
 
 
 func is_country_view() -> bool:
@@ -571,6 +648,7 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	_map_data = data
 	_mesh_data = meshes
 	_context_data = context
+	_sync_operational_front_overlays()
 	return OK
 
 

@@ -16,6 +16,7 @@ signal migration_changed(summary: Dictionary)
 signal development_program_changed(program: Dictionary)
 signal political_assessment_changed(assessment: Dictionary)
 signal diplomacy_changed(state: Dictionary)
+signal operational_warfare_changed(state: Dictionary)
 signal ai_mandate_changed(mandate: Dictionary)
 signal ai_decision_recorded(decision: Dictionary)
 
@@ -44,6 +45,7 @@ const RegionalProblemSignalMonitor = preload("res://scripts/simulation/regional_
 const PoliticalAssessment = preload("res://scripts/domain/politics/internal_policy_assessment.gd")
 const DiplomacySystem = preload("res://scripts/simulation/diplomacy_system.gd")
 const StrategicAiPolicy = preload("res://scripts/simulation/strategic_ai_policy.gd")
+const OperationalWarfareSystem = preload("res://scripts/simulation/operational_warfare_system.gd")
 
 const POLICY_HOUSING_SCALE := "MEDIUM"
 const POLICY_ALTERNATIVE_SCALE := "LARGE"
@@ -75,6 +77,7 @@ var _development_program := {}
 var _development_program_sequence := 0
 var _political_assessment_state := {}
 var _diplomacy_system: DiplomacySystem
+var _operational_warfare_system: OperationalWarfareSystem
 var _strategic_ai_state := {}
 var _processing_strategic_ai_mandate := false
 var _economy_config := {}
@@ -113,13 +116,15 @@ func initialize(catalog, config: Dictionary,
 	var housing_overrides: Variant = config.get("housing_capacity_overrides", {})
 	var strategic_ai_seed: Variant = config.get("strategic_ai_seed", 1)
 	var strategic_ai_profile_overrides: Variant = config.get("strategic_ai_profiles", {})
+	var operational_warfare_config: Variant = config.get("operational_warfare", {})
 	var normalized_migration: Dictionary = {}
 	if migration_values is Dictionary:
 		normalized_migration = MigrationConfig.normalize(migration_values)
 	if normalized_migration.is_empty() or not housing_overrides is Dictionary \
 			or not regional_signal_values is Dictionary \
 			or not RegionalProblemSignalMonitor.is_valid_config(regional_signal_values) \
-			or not strategic_ai_seed is int or not strategic_ai_profile_overrides is Dictionary:
+			or not strategic_ai_seed is int or not strategic_ai_profile_overrides is Dictionary \
+			or not operational_warfare_config is Dictionary:
 		return ERR_INVALID_PARAMETER
 	for override_id in housing_overrides:
 		if not override_id is String or not housing_overrides[override_id] is int \
@@ -191,6 +196,10 @@ func initialize(catalog, config: Dictionary,
 	_strategic_ai_state = candidate_strategic_ai_state
 	_diplomacy_system = DiplomacySystem.new()
 	if _diplomacy_system.initialize(_catalog, _country_id, _current_date) != OK:
+		return ERR_INVALID_DATA
+	_operational_warfare_system = OperationalWarfareSystem.new()
+	if _operational_warfare_system.initialize(_catalog, _country_id, active_ids,
+			operational_warfare_config) != OK:
 		return ERR_INVALID_DATA
 	_reader = Reader.new(_world, self)
 	return OK
@@ -358,6 +367,37 @@ func get_active_diplomatic_agreements() -> Array[Dictionary]:
 func get_active_alliance_country_ids() -> Array[String]:
 	return _diplomacy_system.get_active_alliance_country_ids() \
 		if _diplomacy_system != null else []
+
+
+func get_operational_warfare_configuration() -> Dictionary:
+	return _operational_warfare_system.get_public_configuration() \
+		if _operational_warfare_system != null else {"configured": false}
+
+
+func get_operational_warfare_state() -> Dictionary:
+	return _operational_warfare_system.get_state() \
+		if _operational_warfare_system != null else {"configured": false, "orders": [], "front_orders": []}
+
+
+func get_operational_warfare_orders() -> Array[Dictionary]:
+	return _operational_warfare_system.get_orders() \
+		if _operational_warfare_system != null else []
+
+
+func get_operational_front_orders() -> Array[Dictionary]:
+	return _operational_warfare_system.get_front_orders() \
+		if _operational_warfare_system != null else []
+
+
+func quote_operational_order(command: Dictionary) -> Dictionary:
+	if _operational_warfare_system == null or _world == null:
+		return {"available": false, "reason": "conflict_not_configured"}
+	var target_id: Variant = command.get("target_region_id")
+	var target_state: RegionState = _world.get_region_state(target_id) \
+		if target_id is String else null
+	var controller := target_state.territorial_control.controller_country_id \
+		if target_state != null else ""
+	return _operational_warfare_system.quote_operation(command, controller)
 
 
 func create_diplomatic_offer(recipient_country_id: String, terms: Dictionary) -> Dictionary:
@@ -912,6 +952,7 @@ func export_save_state() -> Dictionary:
 		"political_assessment_state": PoliticalAssessment.canonicalize(_political_assessment_state),
 		"strategic_ai_state": _strategic_ai_state.duplicate(true),
 		"diplomacy_state": _diplomacy_system.export_save_state(),
+		"operational_warfare_state": _operational_warfare_system.export_save_state(),
 		"regions": regions,
 		"investment_completion_reports": get_investment_completion_reports(),
 		"investment_cancellation_reports": get_investment_cancellation_reports()}
@@ -1287,6 +1328,16 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			and candidate_diplomacy.get_costs_for_period(last_period_key) \
 			!= normalized_last_finances.get("diplomatic_expenses_pln", 0):
 		return ERR_INVALID_DATA
+	var controller_by_region := {}
+	for region_id in candidate_regions:
+		var candidate_region: RegionState = candidate_regions[region_id]
+		controller_by_region[region_id] = candidate_region.territorial_control.controller_country_id
+	var saved_warfare_state: Variant = snapshot.get("operational_warfare_state") \
+		if snapshot.has("operational_warfare_state") else null
+	var candidate_warfare_restore := _operational_warfare_system.prepare_restore(
+		saved_warfare_state, current_date, controller_by_region)
+	if not candidate_warfare_restore.get("success", false):
+		return ERR_INVALID_DATA
 	var country_ids: Array[String] = _catalog.get_country_ids()
 	var candidate_strategic_ai_state := StrategicAiPolicy.create_state(country_ids,
 		int(_strategic_ai_state.get("seed", 1)))
@@ -1301,6 +1352,8 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		candidate_strategic_ai_state = saved_ai_state.duplicate(true)
 	if _world.replace_region_states(replacements) != OK:
 		return ERR_INVALID_DATA
+	_operational_warfare_system.apply_preview({"success": true,
+		"state": candidate_warfare_restore.state})
 	_step_index = step
 	_start_date = start_date
 	_current_date = current_date
@@ -1317,6 +1370,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_political_assessment_state = PoliticalAssessment.canonicalize(saved_political_assessment)
 	_strategic_ai_state = candidate_strategic_ai_state
 	_diplomacy_system = candidate_diplomacy
+	operational_warfare_changed.emit(_operational_warfare_system.get_state())
 	_month_finances = normalized_finances
 	_last_month_finances = normalized_last_finances
 	if not _last_month_finances.is_empty():
@@ -3163,6 +3217,55 @@ func _finish_strategic_ai_mandate(mandate: Dictionary, action: Dictionary,
 	return decision
 
 
+func _execute_operational_command(command: Dictionary, result: Dictionary) -> Dictionary:
+	if _operational_warfare_system == null:
+		result.error = ERR_UNCONFIGURED
+		result["reason"] = "conflict_not_configured"
+		return result
+	var command_type: String = str(command.get("type", ""))
+	var outcome: Dictionary
+	match command_type:
+		"start_operational_order":
+			var target_id: Variant = command.get("target_region_id")
+			var target_state: RegionState = _world.get_region_state(target_id) \
+				if target_id is String else null
+			var controller := target_state.territorial_control.controller_country_id \
+				if target_state != null else ""
+			outcome = _operational_warfare_system.start_operation(command, _current_date, controller)
+			if outcome.get("success", false):
+				result["operation"] = outcome.order.duplicate(true)
+				result["quote"] = outcome.quote.duplicate(true)
+		"approve_operational_cost_overrun":
+			outcome = _operational_warfare_system.approve_cost_overrun(
+				str(command.get("operation_id", "")), int(command.get("approved_limit_pln", -1)),
+				_current_date)
+			if outcome.get("success", false):
+				result["operation"] = outcome.order.duplicate(true)
+		"stop_operational_order":
+			outcome = _operational_warfare_system.stop_operation(
+				str(command.get("operation_id", "")), _current_date)
+			if outcome.get("success", false):
+				result["operation"] = outcome.order.duplicate(true)
+		"sign_operational_ceasefire":
+			outcome = _operational_warfare_system.sign_ceasefire(
+				str(command.get("operation_id", "")), _current_date)
+			if outcome.get("success", false):
+				result["operation"] = outcome.order.duplicate(true)
+				result["political_success"] = bool(outcome.get("political_success", false))
+		_:
+			outcome = {"success": false, "reason": "unknown_operational_command"}
+	if not outcome.get("success", false):
+		result.error = ERR_INVALID_PARAMETER
+		result["reason"] = outcome.get("reason", "operational_order_rejected")
+		if outcome.get("quote") is Dictionary:
+			result["quote"] = outcome.quote.duplicate(true)
+		return result
+	result.success = true
+	result["operational_warfare_state"] = _operational_warfare_system.get_state()
+	operational_warfare_changed.emit(_operational_warfare_system.get_state())
+	return result
+
+
 func execute_command(command: Dictionary) -> Dictionary:
 	var changed_region_ids: Array[String] = []
 	var result := {"success": false, "error": OK, "step_index": _step_index,
@@ -3172,6 +3275,10 @@ func execute_command(command: Dictionary) -> Dictionary:
 		result.error = ERR_UNCONFIGURED
 		return result
 	var command_type: Variant = command.get("type")
+	if command_type is String and command_type in ["start_operational_order",
+			"approve_operational_cost_overrun", "stop_operational_order",
+			"sign_operational_ceasefire"]:
+		return _execute_operational_command(command, result)
 	if command_type is String and command_type == "start_development_program":
 		var quote := quote_development_program(command)
 		if not quote.available:
@@ -3693,6 +3800,27 @@ func execute_command(command: Dictionary) -> Dictionary:
 			result["reason"] = annual_append.get("error", "annual_report_failed")
 			return result
 		candidate_annual_accumulator = annual_append.accumulator
+	var controller_by_region := {}
+	for region_id in candidate_states:
+		var candidate_region: RegionState = candidate_states[region_id]
+		controller_by_region[region_id] = candidate_region.territorial_control.controller_country_id
+	var operational_warfare_preview := _operational_warfare_system.preview_day(next, controller_by_region)
+	if not operational_warfare_preview.get("success", false):
+		result.error = ERR_INVALID_DATA
+		result["reason"] = operational_warfare_preview.get("reason", "operational_warfare_step_failed")
+		return result
+	for region_id in operational_warfare_preview.get("control_updates", {}):
+		var control_target: RegionState = candidate_states.get(region_id)
+		if control_target == null:
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "operational_target_outside_active_regions"
+			return result
+		var controller_country_id: String = str(operational_warfare_preview.control_updates[region_id])
+		candidate_states[region_id] = RegionState.new(region_id,
+			TerritorialControl.new(control_target.territorial_control.owner_country_id,
+				controller_country_id), control_target.infrastructure_index,
+			control_target.population, control_target.active_order_ids,
+			control_target.employment_bonus_bps)
 	for id in candidate_states:
 		var replacement: RegionState = candidate_states[id]
 		var original: RegionState = _world.get_region_state(id)
@@ -3701,6 +3829,10 @@ func execute_command(command: Dictionary) -> Dictionary:
 	if _world.replace_region_states(replacements) != OK:
 		result.error = ERR_INVALID_DATA
 		return result
+	if operational_warfare_preview.get("changed", false):
+		_operational_warfare_system.apply_preview(operational_warfare_preview)
+		result["operational_warfare_state"] = _operational_warfare_system.get_state()
+		operational_warfare_changed.emit(_operational_warfare_system.get_state())
 	_demography_states = candidate_demography
 	for replacement in replacements:
 		changed_region_ids.append(replacement.region_id)
