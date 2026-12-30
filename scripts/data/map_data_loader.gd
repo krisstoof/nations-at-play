@@ -515,7 +515,11 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 		if not valid or resource_regions.size() != expected_ids.size():
 			_record_diagnostic("ADM1 %s geometry records are invalid; retaining ADM0" % country_id)
 			continue
-		var after_audit: Variant = entry.get("reconciliation", {}).get("after_reconciliation", {})
+		var reconciliation: Variant = entry.get("reconciliation", {})
+		if not reconciliation is Dictionary:
+			_record_diagnostic("ADM1 %s reconciliation metadata is invalid; retaining ADM0" % country_id)
+			continue
+		var after_audit: Variant = reconciliation.get("after_reconciliation", {})
 		if not after_audit is Dictionary or after_audit.get("coverage_valid") != true \
 				or not _number(after_audit.get("symmetric_difference_m2")) \
 				or after_audit.symmetric_difference_m2 > 0.1 \

@@ -333,6 +333,42 @@ func _test_adm1_index_fallbacks(source_directory: String) -> void:
 		_check(false, "read ADM1 index fixture for duplicate Slovakia entry")
 	_remove_test_tree(duplicate_fixture)
 
+	var null_fixture := _copy_adm1_index_fixture(source_directory, "null-reconciliation-de")
+	var null_index: Variant = _read_adm1_index(null_fixture)
+	var null_entry_found := false
+	if null_index is Dictionary and null_index.get("countries") is Array:
+		for entry in null_index.countries:
+			if entry is Dictionary and entry.get("country_id") == "DE":
+				entry["reconciliation"] = null
+				null_entry_found = true
+				break
+		_check(null_entry_found, "find Germany index entry for null reconciliation fixture")
+		if null_entry_found:
+			_check(_write_adm1_index(null_fixture, null_index),
+				"write ADM1 index fixture with null reconciliation metadata")
+			_check_adm1_index_fallback(null_fixture, "DE", "reconciliation metadata")
+	else:
+		_check(false, "read ADM1 index fixture for null reconciliation metadata")
+	_remove_test_tree(null_fixture)
+
+	var array_fixture := _copy_adm1_index_fixture(source_directory, "array-reconciliation-cz")
+	var array_index: Variant = _read_adm1_index(array_fixture)
+	var array_entry_found := false
+	if array_index is Dictionary and array_index.get("countries") is Array:
+		for entry in array_index.countries:
+			if entry is Dictionary and entry.get("country_id") == "CZ":
+				entry["reconciliation"] = []
+				array_entry_found = true
+				break
+		_check(array_entry_found, "find Czech index entry for array reconciliation fixture")
+		if array_entry_found:
+			_check(_write_adm1_index(array_fixture, array_index),
+				"write ADM1 index fixture with array reconciliation metadata")
+			_check_adm1_index_fallback(array_fixture, "CZ", "reconciliation metadata")
+	else:
+		_check(false, "read ADM1 index fixture for array reconciliation metadata")
+	_remove_test_tree(array_fixture)
+
 
 func _copy_adm1_index_fixture(source_directory: String, suffix: String) -> String:
 	var fixture := "user://neighbor-adm1-index-%s-%d" % [suffix, Time.get_ticks_usec()]
