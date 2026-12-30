@@ -60,6 +60,7 @@ func _run() -> void:
 	var capture_label := ""
 	if "--capture-after" in args:
 		capture_label = "after"
+	var capture_guide := "--capture-guide" in args
 
 	var fixture := Fixture.new()
 	if fixture.setup() != OK or fixture.load_mesh(fixture.source) != OK:
@@ -127,6 +128,21 @@ func _run() -> void:
 			_check(not top._finance_button.get_global_rect().intersects(top._navigation_menu_button.get_global_rect())
 				and not top._navigation_menu_button.get_global_rect().intersects(top._game_menu.get_global_rect()),
 				"finance and menu controls do not collide at %s and %.1f UI scale" % [resolution, ui_scale])
+			main._decision_guide_panel.open_help(main._build_decision_guide_context(), true)
+			await _settle()
+			var guide_rect: Rect2 = main._decision_guide_panel.get_global_rect()
+			_check(viewport.get_visible_rect().encloses(guide_rect)
+				and not guide_rect.intersects(top.get_global_rect()),
+				"decision guide fits below the top bar at %s and %.1f UI scale" % [resolution, ui_scale])
+			if capture_guide and is_equal_approx(ui_scale, 1.0):
+				var directory := "res://artifacts/pr-183-decision-guide"
+				_check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory)) == OK,
+					"create decision guide screenshot directory")
+				var guide_path := "%s/guide-%dx%d.png" % [directory, resolution.x, resolution.y]
+				_check(viewport.get_texture().get_image().save_png(guide_path) == OK,
+					"save decision guide layout at %s" % resolution)
+			main._decision_guide_panel.close_panel()
+			await _settle()
 			if not capture_label.is_empty():
 				var directory := "res://artifacts/pr-182-hud-navigation/%s" % capture_label
 				_check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(directory)) == OK,
@@ -153,7 +169,7 @@ func _run() -> void:
 				and is_equal_approx(first_heading_rect.end.x, first_item_rect.end.x)
 				and absf(menu_left_inset - menu_right_inset) <= 1.0,
 				"menu headings and rows share aligned, even margins at %s and %.1f UI scale" % [resolution, ui_scale])
-			for item_id in [101, 102, 202, 201, 301]:
+			for item_id in [101, 102, 202, 201, 301, 401]:
 				var nav_item: Button = top.get_navigation_item_button(item_id)
 				_check(nav_item.icon.get_width() == 24 and nav_item.icon.get_height() == 24,
 					"navigation row icons use equal dimensions so text aligns at %s and %.1f UI scale" % [resolution, ui_scale])
@@ -288,6 +304,23 @@ func _run() -> void:
 		"clicking a menu item closes the dropdown and opens the requested panel")
 	_push_key(viewport, KEY_ESCAPE)
 	await _settle()
+	var guide_pause_before: bool = main.simulation_runner.clock.is_paused()
+	var guide_date_before: String = top._date.text
+	var guide_center_before: Vector2 = main.camera.screen_to_map(main.camera.size * 0.5)
+	top._toggle_navigation_menu()
+	await _settle()
+	var guide_item: Button = top.get_navigation_item_button(401)
+	await _push_click(viewport, guide_item.get_global_rect().get_center())
+	await _settle()
+	_check(not top.navigation_menu_is_open() and main._decision_guide_panel.visible,
+		"Panels menu reopens the optional decision guide")
+	_push_key(viewport, KEY_ESCAPE)
+	await _settle()
+	_check(not main._decision_guide_panel.visible
+		and main.simulation_runner.clock.is_paused() == guide_pause_before
+		and top._date.text == guide_date_before
+		and main.camera.screen_to_map(main.camera.size * 0.5).is_equal_approx(guide_center_before),
+		"Escape dismisses the guide without changing pause, date, or map position")
 
 	main.simulation_runner.set_process(true)
 	if live_window:

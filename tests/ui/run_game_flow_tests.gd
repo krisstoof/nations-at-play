@@ -233,6 +233,29 @@ func _run() -> void:
 		and main._event_journal_panel.get_reports().is_empty(),
 		"fresh campaign starts on scenario date with no inherited reports")
 	_check(main.simulation_runner.clock.is_paused(), "new campaign starts paused")
+	var guide = main._decision_guide_panel
+	var initial_speed: int = main.simulation_runner.clock.get_speed()
+	_check(guide.visible and guide.is_introduction()
+		and guide.get_dismiss_button().text == "Pomiń wprowadzenie",
+		"new campaign offers an optional introduction with an explicit skip")
+	guide.get_action_button().pressed.emit()
+	await _settle()
+	_check(guide.visible and not guide.is_introduction()
+		and guide.get_body_text().contains("należą do Ciebie")
+		and main.simulation_runner.clock.is_paused()
+		and main.simulation_runner.clock.get_speed() == initial_speed,
+		"guide opens without changing campaign pause or speed and leaves choices to the player")
+	guide.get_dismiss_button().pressed.emit()
+	await _settle()
+	_check(not guide.visible, "guide can be skipped and closed")
+	main.get_node("TopBar")._toggle_navigation_menu()
+	main.get_node("TopBar").get_navigation_item_button(401).pressed.emit()
+	await _settle()
+	_check(guide.visible and not guide.is_introduction(),
+		"a skipped guide can be reopened from Panels")
+	guide.close_panel()
+	main.get_node("TopBar").close_navigation_menu()
+	await _settle()
 	await _test_actual_display_rendering(flow, main)
 	await _capture_screen("game-hud-1600.png")
 	await _capture_screen("game-hud-1920.png", Vector2i(1920, 1080))
