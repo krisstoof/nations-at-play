@@ -14,6 +14,7 @@ var _camera: CameraController
 var _renderer: MapRenderer
 var _hit_tester: HitTester
 var _selection: Selection
+var _detailed_adm1_countries := {}
 var _selected_point_region_id := ""
 var _selected_map_point := Vector2.ZERO
 
@@ -27,6 +28,7 @@ func configure(data: MapData, camera: CameraController, renderer: MapRenderer) -
 		return status
 	var state := Selection.new()
 	var selectable_ids := data.get_region_ids()
+	_detailed_adm1_countries = data.get_adm1_geometry_resources()
 	for region_id in data.get_region_ids():
 		var country_id := tester.get_region_country_id(region_id)
 		var country_selection_id := "ADM0-" + country_id
@@ -84,8 +86,9 @@ func _on_click_requested(local_position: Vector2) -> void:
 	var region_id := _hit_tester.find_region(map_position)
 	if not region_id.is_empty() and _renderer.is_country_view():
 		var country_id := _hit_tester.get_region_country_id(region_id)
-		if not country_id.is_empty():
-			region_id = "ADM0-" + country_id
+		var country_region_id := "ADM0-" + country_id
+		if not country_id.is_empty() and not _detailed_adm1_countries.has(country_id):
+			region_id = country_region_id
 	if region_id.is_empty():
 		_selected_point_region_id = ""
 		_selected_map_point = Vector2.ZERO

@@ -13,7 +13,7 @@ Plik `data/europe/country_catalog.json` zawiera identyfikatory, źródłowe kody
 | Zakres | Dostępność w katalogu | Znaczenie |
 |---|---:|---|
 | ADM0 | 51 krajów | Obrysy z europejskiego wycinka Natural Earth. |
-| ADM1 | Polska, 16 województw | Dla pozostałych 50 pozycji nie ma włączonego źródła ADM1. `no_data` nie oznacza, że szczebel nie istnieje. |
+| ADM1 | Polska 16, Niemcy 16, Czechy 14, Słowacja 8 | Pozostałe 47 pozycji mają `no_data`; nie oznacza to, że szczebel nie istnieje. |
 | ADM2 | `not_applicable` w katalogu mapy | PRG i TERYT 2025-01-01 pozostają źródłami offline do agregacji. |
 | Symulacja | Polska, 16 jednostek ADM1 | Populacja GUS ma datę referencyjną 2024-12-31. Wartość zero pozostaje poprawną wartością danych. |
 | Sandbox | Polska | Obecny inicjalizator potrafi uruchomić symulację 16 regionów bez profilu politycznego. |
@@ -28,6 +28,8 @@ Kategorie polityczno-geograficzne opisują rekordy zakresu gry, nie roszczenia p
 | Zbiór | Wersja i data | CRS | Prawa i atrybucja |
 |---|---|---|---|
 | Natural Earth, kraje Europy | 5.1.1; źródło nie podaje daty granic ani migawki geometrii | źródło EPSG:4326, produkt regionalny EPSG:3035 | Public domain według warunków Natural Earth. Katalog zachowuje zalecaną atrybucję. |
+| Natural Earth, stany i prowincje | 5.1.1; dokładna data granic i migawki geometrii nieopublikowana | źródło EPSG:4326, produkt EPSG:3035 | Public domain. Rejestr 38 kodów ADM1 łączy geometrię z identyfikatorami NUTS 2024. |
+| Eurostat, rejestr NUTS | NUTS 2024, obowiązuje od 2024-01-01 | tabela kodów i nazw; bez geometrii i CRS | Wybrane rekordy DE/CZ/SK służą wyłącznie do identyfikacji i nazw. Atrybucja Eurostat. |
 | GUGiK, PRG Polska | edycja 2025, podział 2025-01-01; dokładna data geometrii nieustalona | EPSG:4258 | Osobna licencja nie jest wskazana w metadanych. Dystrybucja danych pochodnych wymaga atrybucji GUGiK oraz podania daty produkcji, pozyskania i przetworzenia zgodnie z warunkami ponownego użycia. |
 | TERYT, powiaty | wydanie 2025-01-01 | brak geometrii, CRS nie dotyczy | Brak osobnej licencji w lokalnym manifeście. Zasady ponownego użycia GUS wymagają wskazania źródła, czasu wytworzenia i pozyskania oraz informacji o przetworzeniu. |
 | GUS, Rocznik Demograficzny 2025, tabela II | publikacja 2025; populacja na 2024-12-31, dane pozyskane 2026-12-15 | brak geometrii, CRS nie dotyczy | Zasady GUS wymagają wskazania źródła, czasu wytworzenia i pozyskania oraz informacji o przetworzeniu. Osobna licencja nie jest wskazana w metadanych. |
@@ -36,7 +38,9 @@ Warunki GUGiK są zapisane na [stronie ponownego wykorzystania informacji public
 
 ## Walidacja
 
-Generator czyta wersjonowane manifesty i rejestr 16 województw. Osobno raportuje pokrycie ADM0 i ADM1 oraz dostępność symulacji, sandboxu i kampanii. Indeks ADM1 zwraca stabilne ID według państwa bez odczytu geometrii.
+Generator czyta wersjonowane manifesty oraz rejestry 16 polskich i 38 sąsiednich jednostek ADM1. Osobno raportuje pokrycie ADM0 i ADM1 oraz dostępność symulacji, sandboxu i kampanii. Indeks ADM1 zwraca stabilne ID według państwa bez odczytu geometrii.
+
+Szczegóły importu geometrii Niemiec, Czech i Słowacji, uzgodnienia z ADM0 oraz awaryjnego powrotu do ADM0 opisuje [Neighbor ADM1](NEIGHBOR_ADM1.md).
 
 ```powershell
 .\.venv\Scripts\python.exe tools\country_catalog.py

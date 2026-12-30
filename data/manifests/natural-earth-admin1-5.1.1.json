@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "dataset_id": "natural-earth-admin1-5.1.1",
+  "source": "Natural Earth",
+  "source_release": "5.1.1",
+  "boundary_reference_date": null,
+  "geometry_snapshot_date": null,
+  "boundary_date_note": "Natural Earth does not publish an exact boundary reference date or geometry snapshot date for this release. The separate NUTS 2024 code register is effective from 2024-01-01 and is used only to verify regional identities.",
+  "download_url": "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_1_states_provinces.zip",
+  "sha256": "efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05",
+  "source_crs": "EPSG:4326",
+  "target_crs": "EPSG:3035",
+  "license": "Public domain",
+  "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
+  "redistribution_scope": "May be used, modified, and distributed in any manner, including commercial and electronic distribution. Attribution is not required; this project retains it. Source archives are acquisition inputs and are not included in the game package.",
+  "attribution": "Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.",
+  "expected_release_marker": "5.1.1",
+  "expected_feature_counts": {"DE": 16, "CZ": 14, "SK": 8},
+  "stable_identity_fields": ["country_id", "nuts_2024_code"],
+  "source_identity_fields": ["adm1_code", "iso_3166_2"]
+}

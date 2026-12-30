@@ -12,16 +12,20 @@ const PROVENANCE := [
 	"schema_version", "dataset_id", "source_crs", "source_archive_sha256",
 	"administrative_reference_date", "geometry_snapshot_date"
 ]
+const MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M := 125.0
 
 var _catalog: WorldCatalog
 var _identity_registry: CountryRegistry
 var _geometry := {}
+var _base_geometry := {}
+var _adm1_geometry_resources := {}
 var _spatial_bounds := {}
 var _bounds := Rect2()
 var _error := ""
 var _metadata := {}
 var _population_error := ""
 var _polish_outlines := {}
+var _diagnostics: Array[String] = []
 
 
 func get_polish_outlines() -> Dictionary:
@@ -91,6 +95,42 @@ func get_region_ids() -> Array[String]:
 	return ids
 
 
+func get_base_region_ids() -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(_base_geometry.keys())
+	ids.sort()
+	return ids
+
+
+func get_base_component_count(id: String) -> int:
+	return _base_geometry[id].polygons.size() if _base_geometry.has(id) else 0
+
+
+func get_adm1_geometry_resources() -> Dictionary:
+	return _adm1_geometry_resources.duplicate(true)
+
+
+func get_load_diagnostics() -> Array[String]:
+	return _diagnostics.duplicate()
+
+
+func fallback_country_to_adm0(country_id: String, reason: String) -> void:
+	var base_id := "ADM0-" + country_id
+	if not _base_geometry.has(base_id):
+		return
+	var resource: Dictionary = _adm1_geometry_resources.get(country_id, {})
+	for region_id in resource.get("region_ids", []):
+		_geometry.erase(region_id)
+	_geometry[base_id] = _base_geometry[base_id]
+	_adm1_geometry_resources.erase(country_id)
+	_record_diagnostic("ADM1 %s package unavailable; retaining ADM0: %s" % [country_id, reason])
+
+
+func _record_diagnostic(message: String) -> void:
+	_diagnostics.append(message)
+	push_warning(message)
+
+
 func get_map_bounds() -> Rect2:
 	return _bounds
 
@@ -156,6 +196,9 @@ func _header(data: Dictionary) -> bool:
 
 func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 	var snapshot: Variant = data.geometry_snapshot_date
+	var external_adm1_countries: Array = []
+	if data.get("adm1_resource_countries") is Array:
+		external_adm1_countries = data.adm1_resource_countries
 	if not data.get("countries") is Array or data.countries.is_empty():
 		return false
 	var country_names_pl := CountryDisplayNames.load_names()
@@ -207,9 +250,29 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 				_error = "Region identity or source mapping differs from the metadata registry: " + row.id
 				return false
 		var ref: Variant = row.get("geometry_reference")
-		if not ref is Dictionary or not _strings(ref, ["feature_id"]) or ref.feature_id != row.source_code:
+		var source_feature_matches := false
+		if ref is Dictionary and ref.get("feature_id") == row.source_code:
+			source_feature_matches = true
+		elif ref is Dictionary and row.get("source_ids") is Array:
+			for source_id in row.source_ids:
+				if source_id is Dictionary and source_id.get("dataset_id") == ref.get("dataset_id") \
+						and source_id.get("value") == ref.get("feature_id"):
+					source_feature_matches = true
+					break
+		if not ref is Dictionary or not _strings(ref, ["feature_id"]) or not source_feature_matches:
 			_error = "Invalid geometry feature reference for " + row.id
 			return false
+		if _identity_registry != null:
+			var registry_region := _identity_registry.get_region(row.id)
+			var registry_feature_matches: bool = ref.feature_id == row.source_code
+			for source_id in registry_region.get("source_ids", []):
+				if source_id.get("dataset_id") == ref.get("dataset_id") \
+						and source_id.get("value") == ref.feature_id:
+					registry_feature_matches = true
+					break
+			if not registry_feature_matches:
+				_error = "Geometry feature differs from the identity registry for " + row.id
+				return false
 		if not ref.has_all(["dataset_id", "source_crs", "administrative_reference_date", "geometry_snapshot_date"]):
 			_error = "Incomplete geometry reference for " + row.id
 			return false
@@ -221,7 +284,7 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 					or ref.administrative_reference_date != "" or ref.geometry_snapshot_date != "":
 				_error = "Invalid ADM0 metadata for " + row.id
 				return false
-		else:
+		elif not external_adm1_countries.has(row.country_id):
 			if unit_type == "country":
 				_error = "ADM1 cannot use country type: " + row.id
 				return false
@@ -229,6 +292,16 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 				if not is_same(ref[field], data[field]):
 					_error = "Mismatched geometry provenance for " + row.id + ": " + field
 					return false
+		else:
+			var expected_snapshot: Variant = data.get("adm1_geometry_snapshot_date")
+			var snapshot_text := "" if expected_snapshot == null else str(expected_snapshot)
+			if unit_type == "country" \
+					or ref.dataset_id != data.get("adm1_source_dataset_id", "") \
+					or ref.source_crs != data.get("adm1_source_crs", "") \
+					or ref.administrative_reference_date != data.get("adm1_administrative_reference_date", "") \
+					or ref.geometry_snapshot_date != snapshot_text:
+				_error = "Mismatched neighboring ADM1 geometry provenance for " + row.id
+				return false
 		var reference := GeometryReference.new(
 			ref.dataset_id, ref.feature_id, ref.source_crs, ref.administrative_reference_date,
 			"" if snapshot == null else snapshot
@@ -287,6 +360,173 @@ func _valid_geometry(row: Dictionary) -> bool:
 	return bounds == row.bbox
 
 
+func _read_package_json(file_path: String) -> Dictionary:
+	var file := FileAccess.open(file_path, FileAccess.READ)
+	if file == null:
+		return {}
+	var parser := JSON.new()
+	if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
+		return {}
+	return parser.data
+
+
+func _safe_country_resource_path(value: Variant, prefix: String) -> bool:
+	return value is String and value.begins_with(prefix) and value.ends_with(".json") \
+		and not value.contains("..") and not value.contains("\\") and not value.begins_with("/")
+
+
+func _valid_digest(value: Variant) -> bool:
+	return value is String and value.length() == 64 and value.is_valid_hex_number(false) \
+		and value[0] not in ["+", "-"]
+
+
+func _expected_adm1_by_country(admin: Dictionary) -> Dictionary:
+	var result := {}
+	for row in admin.get("regions", []):
+		if not row is Dictionary or row.get("admin_level") != 1:
+			continue
+		var country_id: String = str(row.get("country_id", ""))
+		if country_id == "PL" or country_id.is_empty():
+			continue
+		if not result.has(country_id):
+			result[country_id] = []
+		result[country_id].append(row.get("id", ""))
+	for country_id in result:
+		result[country_id].sort()
+	return result
+
+
+func _available_registry_adm1_countries() -> Array[String]:
+	var result: Array[String] = []
+	if _identity_registry == null:
+		return result
+	for country_id in _identity_registry.get_country_ids():
+		if country_id == "PL" or _identity_registry.get_coverage(country_id, "adm1").get("status") != "available":
+			continue
+		if not _identity_registry.get_adm1_region_ids(country_id).is_empty():
+			result.append(country_id)
+	result.sort()
+	return result
+
+
+func _expected_base_region_ids(admin: Dictionary) -> Array[String]:
+	var ids: Array[String] = []
+	var external_adm1_countries: Array = admin.get("adm1_resource_countries", [])
+	for row in admin.get("regions", []):
+		if not row is Dictionary:
+			continue
+		var level := int(row.get("admin_level", -1))
+		var country_id := str(row.get("country_id", ""))
+		if (level == 0 and country_id != "PL") \
+				or (level == 1 and not external_adm1_countries.has(country_id)):
+			ids.append(str(row.get("id", "")))
+	ids.sort()
+	return ids
+
+
+func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
+		catalog: WorldCatalog, base_geometry: Dictionary, base_hash: String) -> Dictionary:
+	var expected_by_country := _expected_adm1_by_country(admin)
+	var expected_countries: Array[String] = []
+	expected_countries.assign(expected_by_country.keys())
+	expected_countries.sort()
+	var index_path := path.path_join("adm1_geometry_index.json")
+	var index := _read_package_json(index_path)
+	if index.is_empty():
+		var missing := expected_countries if not expected_countries.is_empty() else _available_registry_adm1_countries()
+		for country_id in missing:
+			_record_diagnostic("ADM1 %s index is missing; retaining ADM0" % country_id)
+		return {"regions": {}, "resources": {}}
+	if index.get("schema_version") != 1 or index.get("projected_crs") != data.get("projected_crs") \
+			or index.get("source_geometry_sha256") != base_hash or not index.get("countries") is Array:
+		for country_id in expected_countries:
+			_record_diagnostic("ADM1 %s index does not match map geometry; retaining ADM0" % country_id)
+		return {"regions": {}, "resources": {}}
+	var rows_by_country := {}
+	for entry in index.countries:
+		if not entry is Dictionary or not _strings(entry, ["country_id"]):
+			continue
+		var country_id: String = entry.country_id
+		if rows_by_country.has(country_id):
+			rows_by_country[country_id] = {}
+		else:
+			rows_by_country[country_id] = entry
+	var loaded_regions := {}
+	var loaded_resources := {}
+	for country_id in expected_countries:
+		var entry: Variant = rows_by_country.get(country_id, {})
+		var expected_ids: Array = expected_by_country[country_id]
+		var failure := "index entry is missing"
+		var resource_regions := {}
+		if entry is Dictionary and not entry.is_empty():
+			failure = "invalid index metadata"
+			if entry.get("base_region_id") != "ADM0-" + country_id \
+					or not base_geometry.has("ADM0-" + country_id) \
+					or not entry.get("region_ids") is Array or entry.region_ids != expected_ids \
+					or not _safe_country_resource_path(entry.get("geometry_file"), "adm1_geometry/") \
+					or not _safe_country_resource_path(entry.get("mesh_file"), "adm1_meshes/") \
+					or not _valid_digest(entry.get("geometry_sha256")) \
+					or not _valid_digest(entry.get("mesh_sha256")):
+				_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, failure])
+				continue
+			if _identity_registry != null:
+				var registry_ids := _identity_registry.get_adm1_region_ids(country_id)
+				if registry_ids != expected_ids or _identity_registry.get_coverage(country_id, "adm1").get("count") != expected_ids.size():
+					_record_diagnostic("ADM1 %s index differs from identity registry; retaining ADM0" % country_id)
+					continue
+			var geometry_path := path.path_join(entry.geometry_file)
+			if FileAccess.get_sha256(geometry_path) != entry.geometry_sha256:
+				_record_diagnostic("ADM1 %s geometry checksum failed; retaining ADM0" % country_id)
+				continue
+			var product := _read_package_json(geometry_path)
+			failure = "geometry resource header is invalid"
+			if product.get("schema_version") != 1 or product.get("country_id") != country_id \
+					or product.get("dataset_id") != data.get("adm1_source_dataset_id", "") \
+					or product.get("source_archive_sha256") != data.get("adm1_source_archive_sha256", "") \
+					or product.get("source_crs") != data.get("adm1_source_crs", "") \
+					or product.get("projected_crs") != data.get("projected_crs") \
+					or product.get("base_geometry_sha256") != base_hash \
+					or product.get("identity_reference_date") != data.get("nuts_2024_reference_date", "") \
+					or not product.get("regions") is Array or product.regions.size() != expected_ids.size():
+				_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, failure])
+				continue
+			var valid := true
+			for row in product.regions:
+				if not row is Dictionary or not _strings(row, ["region_id"]) \
+						or resource_regions.has(row.region_id) or not expected_ids.has(row.region_id) \
+						or catalog.get_region(row.region_id) == null or not _valid_geometry(row):
+					valid = false
+					break
+				var definition = catalog.get_region(row.region_id)
+				if definition.country_id != country_id or definition.admin_level != 1 \
+						or definition.parent_id != country_id:
+					valid = false
+					break
+				resource_regions[row.region_id] = row
+			if not valid or resource_regions.size() != expected_ids.size():
+				_record_diagnostic("ADM1 %s geometry records are invalid; retaining ADM0" % country_id)
+				continue
+			var after_audit: Variant = entry.get("reconciliation", {}).get("after_reconciliation", {})
+			if not after_audit is Dictionary or after_audit.get("coverage_valid") != true \
+					or not _number(after_audit.get("symmetric_difference_m2")) \
+					or after_audit.symmetric_difference_m2 > 0.1 \
+					or not _number(after_audit.get("boundary_hausdorff_m")) \
+					or after_audit.boundary_hausdorff_m > MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M \
+					or not _number(after_audit.get("maximum_boundary_hausdorff_m")) \
+					or after_audit.maximum_boundary_hausdorff_m != MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M:
+				_record_diagnostic("ADM1 %s reconciliation audit failed; retaining ADM0" % country_id)
+				continue
+		for region_id in expected_ids:
+			loaded_regions[region_id] = resource_regions[region_id]
+		loaded_resources[country_id] = entry.duplicate(true)
+	for country_id in _available_registry_adm1_countries():
+		if expected_countries.has(country_id) and not loaded_resources.has(country_id):
+			continue
+		if not expected_countries.has(country_id):
+			_record_diagnostic("ADM1 %s metadata has no geometry index entry; retaining ADM0" % country_id)
+	return {"regions": loaded_regions, "resources": loaded_resources}
+
+
 func _map_header(data: Dictionary) -> bool:
 	return (
 		_header(data) and _strings(data, ["projected_crs"]) and data.projected_crs in ["EPSG:2180", "EPSG:3035"]
@@ -298,6 +538,8 @@ func _map_header(data: Dictionary) -> bool:
 
 func load_from_directory(path: String, population_metadata_path: String = "",
 		country_registry_path: String = "") -> Error:
+	_diagnostics.clear()
+	_adm1_geometry_resources.clear()
 	var admin := _read(path.path_join("region_catalog.json"))
 	if admin.is_empty():
 		return ERR_FILE_CANT_READ
@@ -322,22 +564,25 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 		if not is_same(data[field], admin[field]):
 			_error = "Map and catalog disagree on " + field
 			return ERR_INVALID_DATA
-	if data.regions.size() != admin.regions.size():
+	if data.regions.size() != _expected_base_region_ids(admin).size():
 		return ERR_INVALID_DATA
-	var pending := {}
+	var base_pending := {}
 	var pending_spatial_bounds := {}
-	var bounds := [INF, INF, -INF, -INF]
 	for row in data.regions:
 		if not row is Dictionary or not _strings(row, ["region_id"]):
 			return ERR_INVALID_DATA
 		var id: String = row.region_id
 		_error = "Unknown, duplicate or invalid geometry: " + id
-		if pending.has(id) or catalog.get_region(id) == null or not _valid_geometry(row):
+		if base_pending.has(id) or catalog.get_region(id) == null or not _valid_geometry(row):
 			return ERR_INVALID_DATA
-		pending[id] = row
-		for i in 2:
-			bounds[i] = minf(bounds[i], row.bbox[i])
-			bounds[i+2] = maxf(bounds[i+2], row.bbox[i+2])
+		base_pending[id] = row
+	var expected_base_ids := _expected_base_region_ids(admin)
+	var actual_base_ids: Array[String] = []
+	actual_base_ids.assign(base_pending.keys())
+	actual_base_ids.sort()
+	if actual_base_ids != expected_base_ids:
+		_error = "Base geometry region IDs do not match the catalog"
+		return ERR_INVALID_DATA
 	var spatial_path := path.path_join("country_spatial_index.json")
 	if data.get("projected_crs") == "EPSG:3035" and FileAccess.file_exists(spatial_path):
 		var spatial_file := FileAccess.open(spatial_path, FileAccess.READ)
@@ -351,24 +596,37 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 		if spatial.get("projected_crs") != "EPSG:3035" or not boxes is Dictionary:
 			_error = "Invalid country spatial index header"
 			return ERR_INVALID_DATA
-		for id in pending:
+		for id in base_pending:
 			if not id.begins_with("ADM0-"):
 				continue
 			var box: Variant = boxes.get(id)
-			var row_box: Array = pending[id].bbox
+			var row_box: Array = base_pending[id].bbox
 			if not _numbers(box, 4) or box != row_box:
 				_error = "Country spatial index does not match geometry: " + id
 				return ERR_INVALID_DATA
 			pending_spatial_bounds[id] = Rect2(box[0], box[1], box[2] - box[0], box[3] - box[1])
+	var geometry_hash := FileAccess.get_sha256(path.path_join("map_geometry.json"))
+	if geometry_hash.is_empty():
+		_error = "Cannot hash map_geometry.json"
+		return ERR_FILE_CANT_READ
+	var adm1_resources := _load_adm1_resources(path, data, admin, catalog, base_pending, geometry_hash)
+	var pending: Dictionary = base_pending.duplicate(true)
+	for country_id in adm1_resources.resources:
+		pending.erase("ADM0-" + country_id)
+		for region_id in adm1_resources.regions:
+			if region_id in adm1_resources.resources[country_id].get("region_ids", []):
+				pending[region_id] = adm1_resources.regions[region_id]
+	var bounds := [INF, INF, -INF, -INF]
+	for row in pending.values():
+		for i in 2:
+			bounds[i] = minf(bounds[i], row.bbox[i])
+			bounds[i+2] = maxf(bounds[i+2], row.bbox[i+2])
 	if bounds != data.map_bounds:
 		_error = "Inconsistent map bounds"
 		return ERR_INVALID_DATA
 	var metadata := data.duplicate()
 	metadata.erase("regions")
-	metadata.source_geometry_sha256 = FileAccess.get_sha256(path.path_join("map_geometry.json"))
-	if metadata.source_geometry_sha256.is_empty():
-		_error = "Cannot hash map_geometry.json"
-		return ERR_FILE_CANT_READ
+	metadata.source_geometry_sha256 = geometry_hash
 	var outlines := {}
 	var outlines_path := path.path_join("map_polish_outlines.json")
 	if FileAccess.file_exists(outlines_path):
@@ -386,6 +644,8 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 	catalog.seal()
 	_catalog = catalog
 	_geometry = pending
+	_base_geometry = base_pending
+	_adm1_geometry_resources = adm1_resources.resources
 	_polish_outlines = outlines
 	_spatial_bounds = pending_spatial_bounds
 	_bounds = Rect2(0, 0, bounds[2], bounds[3])
