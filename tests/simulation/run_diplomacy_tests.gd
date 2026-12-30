@@ -212,6 +212,8 @@ func _run() -> void:
 	var engine := _engine()
 	var original_budget: int = engine.get_investment_budget("PL")
 	var engine_offer := engine.create_diplomatic_offer("CZ", _terms(250_000_000))
+	var engine_ai_recommendation := engine.get_diplomatic_ai_recommendation(
+		str(engine_offer.offer.offer_id))
 	var engine_ai_response := engine.resolve_diplomatic_offer_for_ai(engine_offer.offer.offer_id)
 	var live_counter: Dictionary = engine_ai_response.counter_offer
 	var diplomatic_ai_history: Array[Dictionary] = engine.get_strategic_ai_decision_history()
@@ -239,6 +241,22 @@ func _run() -> void:
 		and journal.get_entries()[0].get("short_title", "").contains("Kontrpropozycja")
 		and journal.get_entries()[0].get("ai_decision", {}).get("source_id") == engine_offer.offer.offer_id,
 		"the diplomatic AI decision is presented as a journal event")
+	var decision_goal_id := str(diplomatic_ai_history[0].get("goal_id", "")) \
+		if not diplomatic_ai_history.is_empty() else ""
+	var expected_goal_name := engine._strategic_ai_goal_name(decision_goal_id)
+	var expected_reason_name := DiplomacySystem.reason_name(
+		str(engine_ai_recommendation.get("reason_id", "")))
+	var actual_rationale := str(diplomatic_ai_history[0].get("rationale", "")) \
+		if not diplomatic_ai_history.is_empty() else ""
+	var journal_summary := str(journal.get_entries()[0].get("summary", "")) \
+		if not journal.get_entries().is_empty() else ""
+	_check(engine_ai_recommendation.get("reason_id") == "cost_or_duration_needs_revision"
+		and actual_rationale.contains("Cel " + expected_goal_name)
+		and actual_rationale.contains(expected_reason_name)
+		and not actual_rationale.contains(decision_goal_id)
+		and not actual_rationale.contains("cost_or_duration_needs_revision")
+		and journal_summary.contains(actual_rationale),
+		"the journal shows the diplomatic rationale with Polish goal and recommendation names")
 	var engine_snapshot: Dictionary = engine.export_save_state()
 	var loaded_engine := _engine()
 	_check(loaded_engine.restore_save_state(engine_snapshot) == OK

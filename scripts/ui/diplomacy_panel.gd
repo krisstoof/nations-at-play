@@ -469,36 +469,7 @@ func _status_name(status: String) -> String:
 
 
 func _reason_name(reason: String) -> String:
-	match reason:
-		"scenario_baseline":
-			return "wartość początkowa scenariusza"
-		"offer_sent":
-			return "wysłano ofertę"
-		"cost_or_duration_needs_revision":
-			return "AI proponuje niższy koszt, krótszy czas lub krótsze wypowiedzenie"
-		"mutual_security_benefit":
-			return "oczekiwane wzajemne korzyści bezpieczeństwa"
-		"insufficient_trust_or_security":
-			return "zaufanie lub współpraca bezpieczeństwa są zbyt niskie"
-		"cost_exceeds_diplomatic_limit":
-			return "koszt przekracza limit akceptowany przez AI"
-		"counteroffer_received":
-			return "AI przedstawiła kontrpropozycję"
-		"agreement_entered_into_force":
-			return "umowa weszła w życie"
-		"term_completed":
-			return "upłynął czas obowiązywania umowy"
-		"offer_rejected":
-			return "odrzucenie oferty obniżyło zaufanie"
-		"responded_by_player":
-			return "decyzja gracza"
-		"accepted_by_recipient":
-			return "przyjęto warunki partnera"
-		"rejected_by_recipient":
-			return "odrzucono warunki partnera"
-		"terms_proposed_for_revision":
-			return "zaproponowano zmianę warunków"
-	return "odpowiedź: " + reason.replace("_", " ") if not reason.is_empty() else "brak szczegółów"
+	return DiplomacySystem.reason_name(reason)
 
 
 func _failure_name(reason: String) -> String:

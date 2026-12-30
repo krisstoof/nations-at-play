@@ -3054,9 +3054,12 @@ func _diplomatic_ai_rationale(goal_id: String, recommendation: Dictionary,
 	var response_name := "przyjęcie" if selected.get("action_id") == "diplomacy_accept" else \
 		"odrzucenie" if selected.get("action_id") == "diplomacy_reject" else \
 		"kontrpropozycję" if selected.get("action_id") == "diplomacy_counter" else "oczekiwanie"
+	var reason_id := str(recommendation.get("reason_id", ""))
+	var reason_name := DiplomacySystem.reason_name(reason_id)
+	if reason_id.is_empty():
+		reason_name = "brak dodatkowego uzasadnienia"
 	return "Cel %s. AI wybrało %s na podstawie widocznych warunków oferty i relacji. Uzasadnienie rekomendacji: %s." % [
-		goal_id.replace("_", " "), response_name,
-		str(recommendation.get("reason_id", "brak dodatkowego uzasadnienia")).replace("_", " ")]
+		_strategic_ai_goal_name(goal_id), response_name, reason_name]
 
 
 func _diplomatic_ai_wait_signature(offer: Dictionary, recommendation: Dictionary,
