@@ -162,6 +162,21 @@ def copy_project(destination: Path, include_generated: bool) -> None:
         stream.write(project_text)
 
 
+def install_data_package(source: Path, destination: Path) -> None:
+    """Replace a package in the temporary project copy without touching its source."""
+    source = source.resolve()
+    destination = destination.resolve()
+    if source == destination:
+        raise ValueError("Package source and temporary destination must be different")
+
+    if destination.is_symlink() or destination.is_file():
+        destination.unlink()
+    elif destination.exists():
+        shutil.rmtree(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, destination)
+
+
 def real_data_available(data_directory: Path = ROOT / "data/generated/prg-pl-2025") -> bool:
     try:
         names = {path.name for path in data_directory.iterdir()}
@@ -457,10 +472,10 @@ def main() -> int:
             args.real and prg_data_directory is None, args.include_generated, generated_data_available())
         copy_project(project, include_generated)
         if map_data_directory is not None:
-            shutil.copytree(map_data_directory, project / "data/generated/europe-game-5.1.1-prg-2025",
-                            dirs_exist_ok=True)
+            install_data_package(Path(map_data_directory),
+                                 project / "data/generated/europe-game-5.1.1-prg-2025")
         if prg_data_directory is not None:
-            shutil.copytree(prg_data_directory, project / "data/generated/prg-pl-2025", dirs_exist_ok=True)
+            install_data_package(prg_data_directory, project / "data/generated/prg-pl-2025")
         game_map_path = "res://data/generated/europe-game-5.1.1-prg-2025" if map_data_directory else None
         godot_environment = (
             build_godot_environment(temp_root, project, godot_version)
