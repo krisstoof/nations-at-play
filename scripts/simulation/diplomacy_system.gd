@@ -243,6 +243,25 @@ func get_ai_recommendation(offer_id: String) -> Dictionary:
 		"reason_id": "mutual_security_benefit", "counter_terms": {}}
 
 
+static func reason_name(reason_id: String) -> String:
+	return {
+		"scenario_baseline": "wartość początkowa scenariusza",
+		"offer_sent": "wysłano ofertę",
+		"cost_or_duration_needs_revision": "AI proponuje niższy koszt, krótszy czas lub krótsze wypowiedzenie",
+		"mutual_security_benefit": "oczekiwane wzajemne korzyści bezpieczeństwa",
+		"insufficient_trust_or_security": "zaufanie lub współpraca bezpieczeństwa są zbyt niskie",
+		"cost_exceeds_diplomatic_limit": "koszt przekracza limit akceptowany przez AI",
+		"counteroffer_received": "AI przedstawiła kontrpropozycję",
+		"agreement_entered_into_force": "umowa weszła w życie",
+		"term_completed": "upłynął czas obowiązywania umowy",
+		"offer_rejected": "odrzucenie oferty obniżyło zaufanie",
+		"responded_by_player": "decyzja gracza",
+		"accepted_by_recipient": "przyjęto warunki partnera",
+		"rejected_by_recipient": "odrzucono warunki partnera",
+		"terms_proposed_for_revision": "zaproponowano zmianę warunków",
+	}.get(reason_id, "brak szczegółów" if reason_id.is_empty() else "inne uzasadnienie")
+
+
 func respond_to_offer(offer_id: String, actor_country_id: String, response: String,
 		current_date: String, available_budget_pln: int, counter_terms: Dictionary = {},
 		reason_id: String = "") -> Dictionary:

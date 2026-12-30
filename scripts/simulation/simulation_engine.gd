@@ -16,6 +16,8 @@ signal migration_changed(summary: Dictionary)
 signal development_program_changed(program: Dictionary)
 signal political_assessment_changed(assessment: Dictionary)
 signal diplomacy_changed(state: Dictionary)
+signal ai_mandate_changed(mandate: Dictionary)
+signal ai_decision_recorded(decision: Dictionary)
 
 const Initializer = preload("res://scripts/simulation/scenario_initializer.gd")
 const Reader = preload("res://scripts/simulation/world_state_reader.gd")
@@ -41,6 +43,7 @@ const DevelopmentProgram = preload("res://scripts/domain/world/development_progr
 const RegionalProblemSignalMonitor = preload("res://scripts/simulation/regional_problem_signal_monitor.gd")
 const PoliticalAssessment = preload("res://scripts/domain/politics/internal_policy_assessment.gd")
 const DiplomacySystem = preload("res://scripts/simulation/diplomacy_system.gd")
+const StrategicAiPolicy = preload("res://scripts/simulation/strategic_ai_policy.gd")
 
 const POLICY_HOUSING_SCALE := "MEDIUM"
 const POLICY_ALTERNATIVE_SCALE := "LARGE"
@@ -72,6 +75,8 @@ var _development_program := {}
 var _development_program_sequence := 0
 var _political_assessment_state := {}
 var _diplomacy_system: DiplomacySystem
+var _strategic_ai_state := {}
+var _processing_strategic_ai_mandate := false
 var _economy_config := {}
 var _maintenance_config := {}
 var _migration_config := {}
@@ -106,12 +111,15 @@ func initialize(catalog, config: Dictionary,
 	var regional_signal_values: Variant = config.get("regional_problem_signals",
 		RegionalProblemSignalMonitor.defaults())
 	var housing_overrides: Variant = config.get("housing_capacity_overrides", {})
+	var strategic_ai_seed: Variant = config.get("strategic_ai_seed", 1)
+	var strategic_ai_profile_overrides: Variant = config.get("strategic_ai_profiles", {})
 	var normalized_migration: Dictionary = {}
 	if migration_values is Dictionary:
 		normalized_migration = MigrationConfig.normalize(migration_values)
 	if normalized_migration.is_empty() or not housing_overrides is Dictionary \
 			or not regional_signal_values is Dictionary \
-			or not RegionalProblemSignalMonitor.is_valid_config(regional_signal_values):
+			or not RegionalProblemSignalMonitor.is_valid_config(regional_signal_values) \
+			or not strategic_ai_seed is int or not strategic_ai_profile_overrides is Dictionary:
 		return ERR_INVALID_PARAMETER
 	for override_id in housing_overrides:
 		if not override_id is String or not housing_overrides[override_id] is int \
@@ -142,6 +150,19 @@ func initialize(catalog, config: Dictionary,
 	for override_id in housing_overrides:
 		if not active_ids.has(override_id):
 			return ERR_INVALID_PARAMETER
+	var country_ids: Array[String] = catalog.get_country_ids()
+	var candidate_strategic_ai_state := StrategicAiPolicy.create_state(country_ids,
+		strategic_ai_seed)
+	if candidate_strategic_ai_state.is_empty():
+		return ERR_INVALID_PARAMETER
+	var ai_profiles: Dictionary = candidate_strategic_ai_state.profiles
+	for country_id_value in strategic_ai_profile_overrides:
+		if not country_id_value is String or not ai_profiles.has(country_id_value) \
+				or not StrategicAiPolicy.is_valid_profile(strategic_ai_profile_overrides[country_id_value]) \
+				or strategic_ai_profile_overrides[country_id_value].country_id != country_id_value:
+			return ERR_INVALID_PARAMETER
+		ai_profiles[country_id_value] = strategic_ai_profile_overrides[country_id_value].duplicate(true)
+	candidate_strategic_ai_state["profiles"] = ai_profiles
 	_world = initialized_world
 	_catalog = catalog
 	_investment_scale_catalog = investment_scale_catalog
@@ -167,6 +188,7 @@ func initialize(catalog, config: Dictionary,
 	_annual_report_state = AnnualCountryReport.create_state(
 		_current_date.substr(0, 4).to_int(), _current_date, _budget, opening_regions)
 	_political_assessment_state = _create_political_assessment_state()
+	_strategic_ai_state = candidate_strategic_ai_state
 	_diplomacy_system = DiplomacySystem.new()
 	if _diplomacy_system.initialize(_catalog, _country_id, _current_date) != OK:
 		return ERR_INVALID_DATA
@@ -218,6 +240,70 @@ func get_scenario_id() -> String:
 
 func get_country_id() -> String:
 	return _country_id
+
+
+func get_strategic_ai_profile(country_id: String) -> Dictionary:
+	return _strategic_ai_state.get("profiles", {}).get(country_id, {}).duplicate(true)
+
+
+func get_strategic_ai_profiles() -> Dictionary:
+	return _strategic_ai_state.get("profiles", {}).duplicate(true)
+
+
+func get_strategic_ai_mandate() -> Dictionary:
+	return _strategic_ai_state.get("active_mandate", {}).duplicate(true)
+
+
+func get_strategic_ai_decision_history() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for decision: Dictionary in _strategic_ai_state.get("decision_history", []):
+		result.append(decision.duplicate(true))
+	return result
+
+
+func create_strategic_ai_mandate(mandate: Dictionary) -> Dictionary:
+	if _world == null or _strategic_ai_state.is_empty():
+		return {"success": false, "reason": "uninitialized"}
+	if mandate.size() != 5 or not mandate.has_all(["goal_id", "region_id", "executor_id",
+			"limit_pln", "deadline_date"]):
+		return {"success": false, "reason": "invalid_mandate"}
+	var current: Dictionary = get_strategic_ai_mandate()
+	if current.get("status", "") in ["PENDING", "WAITING_FOR_RESOURCES"]:
+		return {"success": false, "reason": "mandate_already_active"}
+	var profile: Dictionary = get_strategic_ai_profile(_country_id)
+	var candidate := mandate.duplicate(true)
+	if not StrategicAiPolicy.is_valid_mandate(candidate, profile, _current_date) \
+			or candidate.deadline_date < _current_date:
+		return {"success": false, "reason": "invalid_mandate"}
+	var quote := quote_administrative_decision()
+	if not quote.get("available", false) \
+			or candidate.region_id not in [str(quote.get("housing_region_id", "")),
+				str(quote.get("alternative_region_id", ""))]:
+		return {"success": false, "reason": "region_not_available"}
+	var mandate_sequence: int = int(_strategic_ai_state.get("mandate_sequence", 0)) + 1
+	if mandate_sequence > 99999999:
+		return {"success": false, "reason": "mandate_id_limit"}
+	candidate["mandate_id"] = "ai-mandate-%08d" % mandate_sequence
+	candidate["country_id"] = _country_id
+	candidate["created_date"] = _current_date
+	candidate["status"] = "PENDING"
+	candidate["last_wait_reason"] = ""
+	candidate["decision_id"] = ""
+	_strategic_ai_state["mandate_sequence"] = mandate_sequence
+	_strategic_ai_state["active_mandate"] = candidate
+	ai_mandate_changed.emit(candidate.duplicate(true))
+	return {"success": true, "mandate": candidate.duplicate(true)}
+
+
+func cancel_strategic_ai_mandate() -> Dictionary:
+	var mandate: Dictionary = get_strategic_ai_mandate()
+	if mandate.get("status", "") not in ["PENDING", "WAITING_FOR_RESOURCES"]:
+		return {"success": false, "reason": "no_active_mandate"}
+	mandate["status"] = "CANCELLED"
+	mandate["last_wait_reason"] = "cancelled_by_player"
+	_strategic_ai_state["active_mandate"] = mandate
+	ai_mandate_changed.emit(mandate.duplicate(true))
+	return {"success": true, "mandate": mandate.duplicate(true)}
 
 
 func get_development_program() -> Dictionary:
@@ -299,12 +385,116 @@ func resolve_diplomatic_offer_for_ai(offer_id: String) -> Dictionary:
 		return {"success": false, "reason": "offer_not_pending"}
 	if offer.get("recipient_country_id") == _country_id:
 		return {"success": false, "reason": "ai_cannot_answer_for_player"}
+	if offer.get("status") != DiplomacySystem.OFFER_PENDING:
+		return {"success": false, "reason": "offer_not_pending"}
+	var previous_decision: Dictionary = {}
+	var decision_history: Array[Dictionary] = get_strategic_ai_decision_history()
+	for history_index in range(decision_history.size() - 1, -1, -1):
+		var saved_decision: Dictionary = decision_history[history_index]
+		if str(saved_decision.get("source_id", "")) == offer_id:
+			previous_decision = saved_decision
+			break
+	if not previous_decision.is_empty() and str(previous_decision.get("outcome", "")) != "WAITED":
+		return {"success": false, "reason": "ai_decision_already_recorded",
+			"decision": previous_decision}
 	var recommendation := _diplomacy_system.get_ai_recommendation(offer_id)
 	if not recommendation.get("success", false):
 		return recommendation
-	return _apply_diplomatic_response(offer_id, str(offer.recipient_country_id),
-		str(recommendation.response), recommendation.get("counter_terms", {}),
+	var response := str(recommendation.get("response", ""))
+	var action_id := "diplomacy_accept" if response == DiplomacySystem.OFFER_ACCEPTED else \
+		"diplomacy_reject" if response == DiplomacySystem.OFFER_REJECTED else \
+		"diplomacy_counter" if response == "COUNTEROFFER" else ""
+	if action_id.is_empty():
+		return {"success": false, "reason": "invalid_ai_recommendation"}
+	var goal_impacts := _diplomatic_ai_goal_impacts(response,
 		str(recommendation.get("reason_id", "")))
+	var accepted_cost := int(offer.get("terms", {}).get("cost_pln", 0)) \
+		if response == DiplomacySystem.OFFER_ACCEPTED else 0
+	var profile: Dictionary = get_strategic_ai_profile(str(offer.recipient_country_id))
+	var candidate := {"action_id": action_id, "region_id": "",
+		"executor_id": "foreign_ministry", "cost_pln": accepted_cost,
+		"permitted": true, "risk_score": 10,
+		"goal_impacts": goal_impacts, "response": response,
+		"counter_terms": recommendation.get("counter_terms", {}).duplicate(true)}
+	var wait_action := {"action_id": "wait", "region_id": "", "cost_pln": 0,
+		"permitted": true, "risk_score": 0,
+		"goal_impacts": {StrategicAiPolicy.GOAL_SOCIAL_STABILITY: 50,
+			StrategicAiPolicy.GOAL_REGIONAL_DEVELOPMENT: 50,
+			StrategicAiPolicy.GOAL_DIPLOMATIC_SECURITY: 50}}
+	var country_id := str(offer.get("recipient_country_id", ""))
+	var rng_before: int = int(_strategic_ai_state.get("rng_state", 1))
+	var plan := StrategicAiPolicy.plan(profile, [candidate, wait_action], _budget,
+		{}, _current_date, rng_before)
+	if not plan.get("success", false):
+		return {"success": false, "reason": "invalid_ai_plan"}
+	var selected: Dictionary = plan.get("selected_action", {})
+	var rng_after: int = int(plan.get("rng_state", rng_before))
+	var goal_id := str(plan.get("goal_id", ""))
+	var rationale := _diplomatic_ai_rationale(goal_id, recommendation, selected)
+	var alternative: Dictionary = plan.get("rejected_alternative", {})
+	var wait_signature := ""
+	var decision_rng_after := rng_after
+	if selected.get("action_id", "") == "wait":
+		var wait_reason := "insufficient_resources" \
+			if candidate.cost_pln > _budget else "lower_score_than_wait"
+		wait_signature = _diplomatic_ai_wait_signature(offer, recommendation,
+			wait_reason)
+		if previous_decision.get("outcome", "") == "WAITED" \
+				and str(previous_decision.get("wait_signature", "")) == wait_signature:
+			return {"success": false, "reason": "ai_decision_waiting", "pending": true,
+				"decision": previous_decision}
+		alternative = {"action_id": action_id, "reason": wait_reason,
+			"cost_pln": accepted_cost}
+		var waited_decision := _append_strategic_ai_decision(country_id, goal_id,
+			wait_action, "WAITED", rationale, alternative, 0, int(selected.get("score", 0)),
+			rng_before, rng_before, "", offer_id, wait_signature)
+		if not waited_decision.is_empty():
+			ai_decision_recorded.emit(waited_decision.duplicate(true))
+		return {"success": false, "reason": wait_reason, "pending": true,
+			"decision": waited_decision}
+	var applied := _apply_diplomatic_response(offer_id, country_id, response,
+		recommendation.get("counter_terms", {}), str(recommendation.get("reason_id", "")))
+	var outcome := "EXECUTED" if applied.get("success", false) else "BLOCKED"
+	var applied_reason := str(applied.get("reason", ""))
+	if not applied.get("success", false):
+		var remaining_offer: Dictionary = _diplomacy_system.get_offer(offer_id)
+		if remaining_offer.get("status", "") == DiplomacySystem.OFFER_PENDING:
+			outcome = "WAITED"
+			wait_signature = _diplomatic_ai_wait_signature(offer, recommendation,
+				applied_reason if not applied_reason.is_empty() else "action_not_applied")
+			if previous_decision.get("outcome", "") == "WAITED" \
+					and str(previous_decision.get("wait_signature", "")) == wait_signature:
+				return {"success": false, "reason": "ai_decision_waiting", "pending": true,
+					"decision": previous_decision}
+			decision_rng_after = rng_before
+	if outcome != "WAITED":
+		_strategic_ai_state["rng_state"] = rng_after
+	var decision_rationale := rationale
+	if not applied.get("success", false):
+		decision_rationale += " %s" % _diplomatic_ai_wait_reason_text(applied_reason)
+	var decision := _append_strategic_ai_decision(country_id, goal_id, selected,
+		outcome, decision_rationale,
+		alternative, accepted_cost if outcome == "EXECUTED" else 0,
+		int(selected.get("score", 0)), rng_before, decision_rng_after, "", offer_id,
+		wait_signature)
+	if not decision.is_empty():
+		ai_decision_recorded.emit(decision.duplicate(true))
+		applied["decision"] = decision
+	return applied
+
+
+func _process_pending_strategic_ai_diplomatic_offers() -> Array[Dictionary]:
+	var results: Array[Dictionary] = []
+	if _diplomacy_system == null:
+		return results
+	for offer: Dictionary in _diplomacy_system.get_offers():
+		if offer.get("status", "") != DiplomacySystem.OFFER_PENDING \
+				or str(offer.get("recipient_country_id", "")) == _country_id:
+			continue
+		var result := resolve_diplomatic_offer_for_ai(str(offer.get("offer_id", "")))
+		if str(result.get("reason", "")) != "ai_decision_waiting":
+			results.append({"offer_id": str(offer.get("offer_id", "")), "result": result})
+	return results
 
 
 func respond_to_diplomatic_offer(offer_id: String, response: String,
@@ -720,6 +910,7 @@ func export_save_state() -> Dictionary:
 		"development_program": _development_program.duplicate(true),
 		"development_program_sequence": _development_program_sequence,
 		"political_assessment_state": PoliticalAssessment.canonicalize(_political_assessment_state),
+		"strategic_ai_state": _strategic_ai_state.duplicate(true),
 		"diplomacy_state": _diplomacy_system.export_save_state(),
 		"regions": regions,
 		"investment_completion_reports": get_investment_completion_reports(),
@@ -1096,6 +1287,18 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 			and candidate_diplomacy.get_costs_for_period(last_period_key) \
 			!= normalized_last_finances.get("diplomatic_expenses_pln", 0):
 		return ERR_INVALID_DATA
+	var country_ids: Array[String] = _catalog.get_country_ids()
+	var candidate_strategic_ai_state := StrategicAiPolicy.create_state(country_ids,
+		int(_strategic_ai_state.get("seed", 1)))
+	if candidate_strategic_ai_state.is_empty():
+		return ERR_INVALID_DATA
+	candidate_strategic_ai_state["profiles"] = _strategic_ai_state.get("profiles", {}).duplicate(true)
+	if snapshot.has("strategic_ai_state"):
+		var saved_ai_state: Variant = snapshot.get("strategic_ai_state")
+		if not StrategicAiPolicy.is_valid_state(saved_ai_state, country_ids, _country_id,
+				ids, current_date):
+			return ERR_INVALID_DATA
+		candidate_strategic_ai_state = saved_ai_state.duplicate(true)
 	if _world.replace_region_states(replacements) != OK:
 		return ERR_INVALID_DATA
 	_step_index = step
@@ -1112,6 +1315,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_development_program = saved_program.duplicate(true)
 	_development_program_sequence = saved_program_sequence
 	_political_assessment_state = PoliticalAssessment.canonicalize(saved_political_assessment)
+	_strategic_ai_state = candidate_strategic_ai_state
 	_diplomacy_system = candidate_diplomacy
 	_month_finances = normalized_finances
 	_last_month_finances = normalized_last_finances
@@ -2572,6 +2776,393 @@ func _execute_investment_start(command: Dictionary, result: Dictionary,
 	return result
 
 
+func _build_ai_policy_candidate(option_id: String, quote: Dictionary) -> Dictionary:
+	var is_housing := option_id == "A"
+	var forecast: Dictionary = quote.get("forecast", {}).get(
+		"option_a" if is_housing else "option_b", {})
+	var selected_quote: Dictionary = quote.get("housing_quote", {}) if is_housing \
+		else quote.get("alternative_quote", {})
+	var region_id := str(quote.get("housing_region_id", "")) if is_housing \
+		else str(quote.get("alternative_region_id", ""))
+	var regional_satisfaction := 50.0
+	for group: Dictionary in forecast.get("groups", []):
+		if group.get("group_id") == PoliticalAssessment.REGIONAL_GROUP_ID:
+			regional_satisfaction = float(group.get("after_satisfaction", 50.0))
+	var approval := float(forecast.get("approval_after_decision", 50.0))
+	var stability := float(forecast.get("stability_after_seven_tension_days", 50.0))
+	return {"action_id": "policy_housing" if is_housing else "policy_transport",
+		"option_id": option_id,
+		"region_id": region_id,
+		"executor_id": "housing_ministry" if is_housing else "transport_ministry",
+		"cost_pln": int(selected_quote.get("cost_pln", 0)),
+		"permitted": true,
+		"risk_score": 35 if bool(forecast.get("alternative_delayed_by_choice", false)) else 10,
+		"goal_impacts": {
+			StrategicAiPolicy.GOAL_SOCIAL_STABILITY: roundi((approval + stability) * 0.5),
+			StrategicAiPolicy.GOAL_REGIONAL_DEVELOPMENT: roundi(
+				(regional_satisfaction + approval) * 0.5),
+			StrategicAiPolicy.GOAL_DIPLOMATIC_SECURITY: 50,
+		},
+		"public_basis": {"cost_pln": int(selected_quote.get("cost_pln", 0)),
+			"completion_date": str(selected_quote.get("end_date", "")),
+			"approval_after_decision": approval,
+			"stability_after_seven_tension_days": stability,
+			"regional_satisfaction_after": regional_satisfaction}}
+
+
+func _process_strategic_ai_mandate() -> Dictionary:
+	if _strategic_ai_state.is_empty():
+		return {}
+	var mandate: Dictionary = get_strategic_ai_mandate()
+	if mandate.get("status", "") not in ["PENDING", "WAITING_FOR_RESOURCES"]:
+		return {}
+	var profile: Dictionary = get_strategic_ai_profile(_country_id)
+	var rng_before: int = int(_strategic_ai_state.get("rng_state", 1))
+	if _current_date > str(mandate.get("deadline_date", "")):
+		return {"decision": _finish_strategic_ai_mandate(mandate, {}, "EXPIRED",
+			"Termin mandatu minął przed wykonaniem działania.",
+			{"action_id": "wait", "reason": "mandate_expired"}, 0, 0,
+			rng_before, rng_before)}
+	var quote := quote_administrative_decision()
+	if not quote.get("available", false):
+		var unavailable_reason := str(quote.get("reason", "decision_unavailable"))
+		if unavailable_reason == "insufficient_funds" \
+				or unavailable_reason == "alternative_unavailable:insufficient_funds":
+			return _wait_for_strategic_ai_resources(mandate,
+				{"action_id": "policy_options", "reason": unavailable_reason}, 0,
+				rng_before, rng_before)
+		return {"decision": _finish_strategic_ai_mandate(mandate, {}, "BLOCKED",
+			"Nie ma legalnego działania: aktualna wycena inwestycji jest niedostępna. Mandat zakończono bez wydatku.",
+			{"action_id": "wait", "reason": unavailable_reason}, 0, 0,
+			rng_before, rng_before)}
+	var actions: Array[Dictionary] = [
+		_build_ai_policy_candidate("A", quote),
+		_build_ai_policy_candidate("B", quote),
+		{"action_id": "wait", "cost_pln": 0, "permitted": true, "risk_score": 0,
+			"goal_impacts": {StrategicAiPolicy.GOAL_SOCIAL_STABILITY: 50,
+				StrategicAiPolicy.GOAL_REGIONAL_DEVELOPMENT: 50,
+				StrategicAiPolicy.GOAL_DIPLOMATIC_SECURITY: 50}},
+	]
+	var plan := StrategicAiPolicy.plan(profile, actions, _budget, mandate,
+		_current_date, rng_before)
+	if not plan.get("success", false):
+		return {"decision": _finish_strategic_ai_mandate(mandate, {}, "BLOCKED",
+			"AI nie mogło ocenić dostępnych inwestycji. Mandat zakończono bez wydatku.",
+			{"action_id": "wait", "reason": str(plan.get("reason", "invalid_plan"))},
+			0, 0, rng_before, rng_before)}
+	var rng_after: int = int(plan.get("rng_state", rng_before))
+	_strategic_ai_state["rng_state"] = rng_after
+	var selected: Dictionary = plan.get("selected_action", {})
+	if selected.get("action_id", "") == "wait":
+		var legal_actions: Array[Dictionary] = []
+		for scored_action: Dictionary in plan.get("scored_actions", []):
+			if str(scored_action.get("action_id", "")) != "wait":
+				legal_actions.append(scored_action)
+		var rejected_actions: Array = plan.get("rejected_actions", [])
+		var relevant_rejection := _strategic_ai_mandate_rejection(
+			rejected_actions, str(mandate.get("region_id", "")))
+		var wait_score := int(selected.get("score", 0))
+		if legal_actions.is_empty():
+			var blocked_reason := str(relevant_rejection.get("reason", ""))
+			if blocked_reason == "insufficient_resources":
+				return _wait_for_strategic_ai_resources(mandate, relevant_rejection,
+					wait_score, rng_before, rng_after)
+			if blocked_reason in ["mandate_limit_exceeded", "executor_not_authorized"]:
+				var escalation_rationale := _strategic_ai_escalation_rationale(
+					str(mandate.get("goal_id", "")), blocked_reason, relevant_rejection, mandate)
+				return {"decision": _finish_strategic_ai_mandate(mandate, {}, "ESCALATED",
+					escalation_rationale,
+					{"action_id": str(relevant_rejection.get("action_id", "")),
+						"reason": blocked_reason,
+						"cost_pln": int(relevant_rejection.get("cost_pln", 0))},
+					0, wait_score, rng_before, rng_after)}
+			var rejected: Dictionary = relevant_rejection
+			if rejected.is_empty() and not rejected_actions.is_empty():
+				rejected = rejected_actions[0].duplicate(true)
+			if rejected.is_empty():
+				rejected = {"action_id": "wait", "reason": "no_legal_action"}
+			return {"decision": _finish_strategic_ai_mandate(mandate, selected, "BLOCKED",
+				_strategic_ai_no_legal_action_rationale(str(mandate.get("goal_id", ""))),
+				rejected, 0, wait_score, rng_before, rng_after)}
+		var best_legal_action: Dictionary = plan.get("rejected_alternative", {})
+		return {"decision": _finish_strategic_ai_mandate(mandate, selected, "WAITED",
+			_strategic_ai_wait_rationale(str(mandate.get("goal_id", "")),
+				selected, best_legal_action),
+			best_legal_action, 0, wait_score, rng_before, rng_after)}
+	var option_id := "A" if selected.action_id == "policy_housing" else "B"
+	_processing_strategic_ai_mandate = true
+	var command_result: Dictionary = execute_command({
+		"type": "commit_administrative_decision",
+		"decision_id": PoliticalAssessment.DECISION_ID,
+		"option_id": option_id,
+		"actor": "ai"})
+	_processing_strategic_ai_mandate = false
+	if not command_result.get("success", false):
+		if str(command_result.get("reason", "")) == "insufficient_funds":
+			return _wait_for_strategic_ai_resources(mandate, selected,
+				int(selected.get("score", 0)), rng_before, rng_after)
+		return {"decision": _finish_strategic_ai_mandate(mandate, {}, "BLOCKED",
+			"Wspólne polecenie nie zatwierdziło inwestycji. Mandat zakończono bez wydatku.",
+			{"action_id": str(selected.get("action_id", "")),
+				"reason": str(command_result.get("reason", "unknown"))},
+			0, int(selected.get("score", 0)), rng_before, rng_after)}
+	var alternative: Dictionary = plan.get("rejected_alternative", {})
+	var rationale := _strategic_ai_rationale(str(plan.get("goal_id", "")), selected)
+	var decision := _finish_strategic_ai_mandate(mandate, selected, "EXECUTED",
+		rationale, alternative, int(selected.get("cost_pln", 0)),
+		int(selected.get("score", 0)), rng_before, rng_after)
+	var latest: Dictionary = get_last_administrative_decision()
+	if not latest.is_empty() and str(command_result.get("decision", {}).get("decision_id", "")) \
+			== str(latest.get("decision_id", "")):
+		latest["ai_decision_id"] = str(decision.get("decision_id", ""))
+		latest["ai_goal_id"] = str(decision.get("goal_id", ""))
+		latest["ai_rationale"] = rationale
+		latest["ai_rejected_alternative"] = alternative.duplicate(true)
+		_political_assessment_state = PoliticalAssessment.replace_decision(
+			_political_assessment_state, str(latest.decision_id), latest)
+		_refresh_political_assessment(false)
+	return {"decision": decision, "command": command_result}
+
+
+func _wait_for_strategic_ai_resources(mandate: Dictionary,
+		rejected_action: Dictionary, selected_score: int,
+		rng_before: int, rng_after: int) -> Dictionary:
+	var changed: bool = mandate.get("status") != "WAITING_FOR_RESOURCES" \
+		or str(mandate.get("last_wait_reason", "")) != "insufficient_resources"
+	var decision: Dictionary = {}
+	var needs_wait_record := str(mandate.get("decision_id", "")).is_empty()
+	if needs_wait_record:
+		var recorded_rejection := rejected_action.duplicate(true)
+		if recorded_rejection.is_empty():
+			recorded_rejection = {"action_id": "policy_options", "reason": "insufficient_resources"}
+		var wait_action := {"action_id": "wait", "region_id": str(mandate.get("region_id", ""))}
+		var action_name := _strategic_ai_action_name(
+			str(recorded_rejection.get("action_id", "policy_options")))
+		var action_cost := int(recorded_rejection.get("cost_pln", 0))
+		var resource_detail := "Dostępny budżet wynosi %d PLN, ale nie wystarcza na wycenę wymaganych inwestycji." % _budget
+		if action_cost > 0:
+			resource_detail = "Koszt %s wynosi %d PLN, a dostępny budżet %d PLN." % [
+				action_name, action_cost, _budget]
+		var wait_rationale := "Cel %s. Brakuje środków: %s AI będzie czekać na budżet; nie zlecono wydatku." % [
+			_strategic_ai_goal_name(str(mandate.get("goal_id", ""))), resource_detail]
+		decision = _append_strategic_ai_decision(_country_id,
+			str(mandate.get("goal_id", "")), wait_action, "WAITED", wait_rationale,
+			recorded_rejection, 0, selected_score, rng_before, rng_after,
+			str(mandate.get("mandate_id", "")))
+		if not decision.is_empty():
+			mandate["decision_id"] = str(decision.get("decision_id", ""))
+	mandate["status"] = "WAITING_FOR_RESOURCES"
+	mandate["last_wait_reason"] = "insufficient_resources"
+	_strategic_ai_state["active_mandate"] = mandate
+	if changed or needs_wait_record:
+		ai_mandate_changed.emit(mandate.duplicate(true))
+	if not decision.is_empty():
+		ai_decision_recorded.emit(decision.duplicate(true))
+	return {"waiting": true, "reason": "insufficient_resources", "decision": decision}
+
+
+func _strategic_ai_rationale(goal_id: String, action: Dictionary) -> String:
+	var breakdown: Dictionary = action.get("score_breakdown", {})
+	return "Cel %s. Ocena %d, korzyść %d, kara kosztu %d, kara ryzyka %d. AI wykorzystało bieżącą wycenę i prognozę widoczną graczowi." % [
+		_strategic_ai_goal_name(goal_id), int(action.get("score", 0)),
+		int(breakdown.get("benefit_score", 0)), int(breakdown.get("cost_penalty", 0)),
+		int(breakdown.get("risk_penalty", 0))]
+
+
+func _strategic_ai_goal_name(goal_id: String) -> String:
+	return {
+		StrategicAiPolicy.GOAL_SOCIAL_STABILITY: "stabilność społeczna",
+		StrategicAiPolicy.GOAL_REGIONAL_DEVELOPMENT: "rozwój regionalny",
+		StrategicAiPolicy.GOAL_DIPLOMATIC_SECURITY: "bezpieczeństwo dyplomatyczne",
+	}.get(goal_id, "cel strategiczny")
+
+
+func _strategic_ai_action_name(action_id: String) -> String:
+	return {
+		"policy_housing": "inwestycja mieszkaniowa",
+		"policy_transport": "inwestycja transportowa",
+		"policy_options": "wymagane inwestycje",
+	}.get(action_id, "inwestycja")
+
+
+func _strategic_ai_wait_rationale(goal_id: String, wait_action: Dictionary,
+		best_legal_action: Dictionary) -> String:
+	var goal_name := _strategic_ai_goal_name(goal_id)
+	if best_legal_action.is_empty():
+		return "Cel %s. Nie ma legalnego działania inwestycyjnego w zakresie mandatu. Mandat zakończono bez wydatku." % goal_name
+	var breakdown: Dictionary = best_legal_action.get("score_breakdown", {})
+	var action_score := int(best_legal_action.get("score", 0))
+	var wait_score := int(wait_action.get("score", 0))
+	var comparison := "niższą ocenę niż oczekiwanie" if action_score < wait_score \
+		else "taką samą ocenę co oczekiwanie"
+	return "Cel %s. Najlepsze legalne działanie (%s) uzyskało %d pkt: korzyść %d, kara kosztu %d, kara ryzyka %d. Oczekiwanie uzyskało %d pkt; inwestycja miała %s, więc AI jej nie zleciło." % [
+		goal_name,
+		_strategic_ai_action_name(str(best_legal_action.get("action_id", ""))),
+		action_score,
+		int(breakdown.get("benefit_score", 0)),
+		int(breakdown.get("cost_penalty", 0)),
+		int(breakdown.get("risk_penalty", 0)),
+		wait_score, comparison]
+
+
+func _strategic_ai_no_legal_action_rationale(goal_id: String) -> String:
+	return "Cel %s. Nie ma legalnego działania inwestycyjnego w zakresie mandatu. Mandat zakończono bez wydatku." % _strategic_ai_goal_name(goal_id)
+
+
+func _strategic_ai_mandate_rejection(rejected_actions: Array,
+		region_id: String) -> Dictionary:
+	for reason in ["insufficient_resources", "executor_not_authorized", "mandate_limit_exceeded"]:
+		for rejection_value in rejected_actions:
+			if not rejection_value is Dictionary:
+				continue
+			if str(rejection_value.get("region_id", "")) == region_id \
+					and str(rejection_value.get("reason", "")) == reason:
+				return rejection_value.duplicate(true)
+	return {}
+
+
+func _strategic_ai_escalation_rationale(goal_id: String, reason: String,
+		rejection: Dictionary, mandate: Dictionary) -> String:
+	var goal_name := _strategic_ai_goal_name(goal_id)
+	var action_name := _strategic_ai_action_name(str(rejection.get("action_id", "")))
+	if reason == "mandate_limit_exceeded":
+		return "Cel %s. Koszt %s (%d PLN) przekracza limit mandatu (%d PLN). Sprawa wróciła do gracza przed wydatkiem." % [
+			goal_name, action_name, int(rejection.get("cost_pln", 0)),
+			int(mandate.get("limit_pln", 0))]
+	return "Cel %s. Wskazany wykonawca nie ma uprawnień do realizacji: %s. Sprawa wróciła do gracza przed wydatkiem." % [
+		goal_name, action_name]
+
+
+func _diplomatic_ai_goal_impacts(response: String, reason_id: String) -> Dictionary:
+	if response == DiplomacySystem.OFFER_ACCEPTED:
+		return {StrategicAiPolicy.GOAL_SOCIAL_STABILITY: 65,
+			StrategicAiPolicy.GOAL_REGIONAL_DEVELOPMENT: 60,
+			StrategicAiPolicy.GOAL_DIPLOMATIC_SECURITY: 80}
+	if response == "COUNTEROFFER":
+		return {StrategicAiPolicy.GOAL_SOCIAL_STABILITY: 60,
+			StrategicAiPolicy.GOAL_REGIONAL_DEVELOPMENT: 55,
+			StrategicAiPolicy.GOAL_DIPLOMATIC_SECURITY: 75}
+	var security_impact := 80 if reason_id in ["insufficient_trust_or_security",
+		"cost_exceeds_diplomatic_limit"] else 45
+	return {StrategicAiPolicy.GOAL_SOCIAL_STABILITY: 55,
+		StrategicAiPolicy.GOAL_REGIONAL_DEVELOPMENT: 50,
+		StrategicAiPolicy.GOAL_DIPLOMATIC_SECURITY: security_impact}
+
+
+func _diplomatic_ai_rationale(goal_id: String, recommendation: Dictionary,
+		selected: Dictionary) -> String:
+	var response_name := "przyjęcie" if selected.get("action_id") == "diplomacy_accept" else \
+		"odrzucenie" if selected.get("action_id") == "diplomacy_reject" else \
+		"kontrpropozycję" if selected.get("action_id") == "diplomacy_counter" else "oczekiwanie"
+	var reason_id := str(recommendation.get("reason_id", ""))
+	var reason_name := DiplomacySystem.reason_name(reason_id)
+	if reason_id.is_empty():
+		reason_name = "brak dodatkowego uzasadnienia"
+	return "Cel %s. AI wybrało %s na podstawie widocznych warunków oferty i relacji. Uzasadnienie rekomendacji: %s." % [
+		_strategic_ai_goal_name(goal_id), response_name, reason_name]
+
+
+func _diplomatic_ai_wait_signature(offer: Dictionary, recommendation: Dictionary,
+		wait_reason: String) -> String:
+	var signature_data := {
+		"offer_id": str(offer.get("offer_id", "")),
+		"counter_round": int(offer.get("counter_round", 0)),
+		"terms": _canonical_diplomatic_terms(offer.get("terms", {})),
+		"response": str(recommendation.get("response", "")),
+		"recommendation_reason": str(recommendation.get("reason_id", "")),
+		"counter_terms": _canonical_diplomatic_terms(
+			recommendation.get("counter_terms", {})),
+		"wait_reason": wait_reason,
+	}
+	return JSON.stringify(signature_data).sha256_text()
+
+
+func _diplomatic_ai_wait_reason_text(reason: String) -> String:
+	match reason:
+		"insufficient_funds":
+			return "Budżet nie wystarcza na koszt tej umowy."
+		"already_in_force":
+			return "Umowa tego typu już obowiązuje."
+		"invalid_date":
+			return "Nie można wyznaczyć prawidłowego terminu umowy."
+		_:
+			return "Umowa pozostała nierozstrzygnięta i zostanie oceniona ponownie."
+
+
+func _canonical_diplomatic_terms(value: Variant) -> Dictionary:
+	if not value is Dictionary:
+		return {}
+	var obligations: Array[String] = []
+	var obligation_values: Variant = value.get("obligations", [])
+	if obligation_values is Array:
+		for obligation in obligation_values:
+			obligations.append(str(obligation))
+	return {"agreement_type": str(value.get("agreement_type", "")),
+		"cost_pln": int(value.get("cost_pln", 0)),
+		"duration_days": int(value.get("duration_days", 0)),
+		"exit_notice_days": int(value.get("exit_notice_days", 0)),
+		"obligations": obligations}
+
+
+func _append_strategic_ai_decision(country_id: String, goal_id: String,
+		action: Dictionary, outcome: String, rationale: String,
+		rejected_alternative: Dictionary, cost_pln: int, selected_score: int,
+		rng_before: int, rng_after: int, mandate_id: String = "",
+		source_id: String = "", wait_signature: String = "") -> Dictionary:
+	var sequence: int = int(_strategic_ai_state.get("decision_sequence", 0)) + 1
+	if sequence > 99999999:
+		return {}
+	var decision := {"decision_id": "ai-decision-%08d" % sequence,
+		"date": _current_date,
+		"country_id": country_id,
+		"goal_id": goal_id,
+		"action_id": str(action.get("action_id", "wait")),
+		"region_id": str(action.get("region_id", "")),
+		"rationale": rationale,
+		"rejected_alternative": rejected_alternative.duplicate(true),
+		"cost_pln": maxi(0, cost_pln),
+		"outcome": outcome,
+		"mandate_id": mandate_id,
+		"selected_score": selected_score,
+		"rng_state_before": StrategicAiPolicy.normalize_seed(rng_before),
+		"rng_state_after": StrategicAiPolicy.normalize_seed(rng_after)}
+	if not source_id.is_empty():
+		decision["source_id"] = source_id
+	if outcome == "WAITED" and not source_id.is_empty() and not wait_signature.is_empty():
+		decision["wait_signature"] = wait_signature
+	var decision_history: Array = _strategic_ai_state.get("decision_history", []).duplicate(true)
+	decision_history.append(decision.duplicate(true))
+	while decision_history.size() > StrategicAiPolicy.MAX_DECISION_HISTORY:
+		decision_history.pop_front()
+	_strategic_ai_state["decision_sequence"] = sequence
+	_strategic_ai_state["decision_history"] = decision_history
+	return decision
+
+
+func _finish_strategic_ai_mandate(mandate: Dictionary, action: Dictionary,
+		outcome: String, rationale: String, rejected_alternative: Dictionary,
+		cost_pln: int, selected_score: int, rng_before: int, rng_after: int) -> Dictionary:
+	var recorded_action := action.duplicate(true)
+	if recorded_action.is_empty():
+		recorded_action = {"action_id": "wait", "region_id": str(mandate.get("region_id", ""))}
+	elif str(recorded_action.get("region_id", "")).is_empty():
+		recorded_action["region_id"] = str(mandate.get("region_id", ""))
+	var decision := _append_strategic_ai_decision(_country_id,
+		str(mandate.get("goal_id", "")), recorded_action, outcome, rationale,
+		rejected_alternative, cost_pln, selected_score, rng_before, rng_after,
+		str(mandate.get("mandate_id", "")))
+	if decision.is_empty():
+		return {}
+	mandate["status"] = {"EXECUTED": "COMPLETED", "WAITED": "COMPLETED",
+		"ESCALATED": "ESCALATED", "EXPIRED": "EXPIRED", "BLOCKED": "BLOCKED"}.get(outcome, "BLOCKED")
+	mandate["last_wait_reason"] = outcome.to_lower()
+	mandate["decision_id"] = decision.decision_id
+	_strategic_ai_state["active_mandate"] = mandate
+	ai_mandate_changed.emit(mandate.duplicate(true))
+	ai_decision_recorded.emit(decision.duplicate(true))
+	return decision
+
+
 func execute_command(command: Dictionary) -> Dictionary:
 	var changed_region_ids: Array[String] = []
 	var result := {"success": false, "error": OK, "step_index": _step_index,
@@ -2617,7 +3208,15 @@ func execute_command(command: Dictionary) -> Dictionary:
 		development_program_changed.emit(_development_program.duplicate(true))
 		return result
 	if command_type is String and command_type == "commit_administrative_decision":
-		if command.size() != 3 or not command.get("decision_id") is String \
+		var actor := "player"
+		if command.size() == 4 and command.get("actor") == "ai" \
+				and _processing_strategic_ai_mandate:
+			actor = "ai"
+		elif command.size() != 3:
+			result.error = ERR_INVALID_PARAMETER
+			result["reason"] = "invalid_decision"
+			return result
+		if not command.get("decision_id") is String \
 				or command.decision_id != PoliticalAssessment.DECISION_ID \
 				or not command.get("option_id") is String or command.option_id not in ["A", "B"]:
 			result.error = ERR_INVALID_PARAMETER
@@ -2656,7 +3255,7 @@ func execute_command(command: Dictionary) -> Dictionary:
 			"choice_id": PoliticalAssessment.DECISION_ID,
 			"selected_option": option_id,
 			"date": _current_date,
-			"author": "player",
+			"author": actor,
 			"region_id": selected_region_id,
 			"investment_order_id": "investment-%08d" % _next_order_id,
 			"investment_type_id": selected_type_id,
@@ -3204,6 +3803,12 @@ func execute_command(command: Dictionary) -> Dictionary:
 		migration_changed.emit(_last_month_summary.migration.duplicate(true))
 	if result.year_closed:
 		year_closed.emit(previous.substr(0, 4).to_int())
+	var ai_result := _process_strategic_ai_mandate()
+	if not ai_result.is_empty():
+		result["strategic_ai"] = ai_result.duplicate(true)
+	var diplomatic_ai_results := _process_pending_strategic_ai_diplomatic_offers()
+	if not diplomatic_ai_results.is_empty():
+		result["strategic_ai_diplomacy"] = diplomatic_ai_results
 	return result
 
 

@@ -290,6 +290,31 @@ func _run() -> void:
 	_check(model.get_entries().size() == 1 and model.get_entries()[0].region_id == "R2"
 		and model.get_entries()[0].infrastructure_delta == 10,
 		"configuring another campaign replaces same-ID history with its own data")
+	var ai_record := {"decision_id": "ai-decision-00000001", "date": "2025-03-02",
+		"country_id": "T", "goal_id": "social_stability", "action_id": "policy_housing",
+		"region_id": "R1", "rationale": "Public forecast improved social stability.",
+		"rejected_alternative": {"action_id": "wait", "reason": "lower_score"},
+		"cost_pln": 100, "outcome": "EXECUTED"}
+	var ai_model := ViewModel.new()
+	ai_model.configure([next_campaign], catalog, [], [], [ai_record])
+	var ai_entries := ai_model.get_entries()
+	var ai_filter := Filter.new()
+	ai_filter.search_text = "stabilność"
+	var ai_filtered := ai_filter.filter_entries(ai_model.get_sorted_entries(Filter.SORT_NEWEST),
+		ai_model.get_revision())
+	_check(ai_entries.size() == 2 and ai_entries[0].event_type == ViewModel.EVENT_INVESTMENT_COMPLETED
+		and ai_entries[1].event_type == ViewModel.EVENT_AI_DECISION
+		and ai_entries[1].summary.contains("stabilność społeczna")
+		and ai_entries[1].summary.contains("ocena niższa od oczekiwania")
+		and not ai_entries[1].summary.contains("social_stability")
+		and not ai_entries[1].summary.contains("lower_score")
+		and ai_filtered.size() == 1 and ai_filtered[0].event_type == ViewModel.EVENT_AI_DECISION,
+		"AI decisions share the event journal, retain rationale, and support text filtering")
+	_check(ai_model.get_report_dictionaries().size() == 1
+		and ai_model.add_ai_decision(ai_record).is_empty()
+		and ai_model.set_ai_decisions([])
+		and ai_model.get_entries().size() == 1,
+		"AI history deduplicates replayed entries and can refresh from a loaded save")
 
 	for count in [0, 1, 99, 100, 101, 200, 201, 1000]:
 		var sample: Array[Dictionary] = []

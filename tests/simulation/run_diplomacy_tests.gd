@@ -5,7 +5,9 @@ const Country = preload("res://scripts/domain/geography/country_definition.gd")
 const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
 const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const DiplomacySystem = preload("res://scripts/simulation/diplomacy_system.gd")
+const InvestmentConfig = preload("res://scripts/simulation/infrastructure_investment_config.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const EventJournalViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 
 var _checks := 0
 var _errors := 0
@@ -59,6 +61,7 @@ func _engine() -> SimulationEngine:
 	var catalog := Catalog.new()
 	catalog.add_country(Country.new("PL", "Polska", "PL"))
 	catalog.add_country(Country.new("CZ", "Czechy", "CZ"))
+	catalog.add_country(Country.new("DE", "Niemcy", "DE"))
 	var region := Region.new("PL-ADM1-01", "Region testowy", "PL", "PL", 1, "01",
 		Geometry.new("fixture", "01", "EPSG:4258", "2025-01-01"))
 	_check(catalog.add_region(region) == OK, "engine fixture region registers")
@@ -69,6 +72,20 @@ func _engine() -> SimulationEngine:
 	_check(engine.initialize(catalog, config) == OK,
 		"simulation engine initializes diplomacy with its country catalog")
 	return engine
+
+
+func _credit_test_funds(engine: SimulationEngine, amount_pln: int) -> void:
+	engine._budget += amount_pln
+	engine._month_finances["investment_income_pln"] += amount_pln
+	engine._month_finances["net_change_pln"] += amount_pln
+	engine._month_finances["closing_balance_pln"] = engine._budget
+
+
+func _spend_test_funds(engine: SimulationEngine, amount_pln: int) -> void:
+	engine._budget -= amount_pln
+	engine._month_finances["investment_expenses_pln"] += amount_pln
+	engine._month_finances["net_change_pln"] -= amount_pln
+	engine._month_finances["closing_balance_pln"] = engine._budget
 
 
 func _run() -> void:
@@ -195,8 +212,11 @@ func _run() -> void:
 	var engine := _engine()
 	var original_budget: int = engine.get_investment_budget("PL")
 	var engine_offer := engine.create_diplomatic_offer("CZ", _terms(250_000_000))
+	var engine_ai_recommendation := engine.get_diplomatic_ai_recommendation(
+		str(engine_offer.offer.offer_id))
 	var engine_ai_response := engine.resolve_diplomatic_offer_for_ai(engine_offer.offer.offer_id)
 	var live_counter: Dictionary = engine_ai_response.counter_offer
+	var diplomatic_ai_history: Array[Dictionary] = engine.get_strategic_ai_decision_history()
 	var live_acceptance := engine.respond_to_diplomatic_offer(live_counter.offer_id,
 		DiplomacySystem.OFFER_ACCEPTED)
 	var current_finances := engine.get_current_month_finances("PL")
@@ -207,6 +227,36 @@ func _run() -> void:
 		and current_finances.net_change_pln == -100_000_000
 		and current_finances.closing_balance_pln == original_budget - 100_000_000,
 		"the shared engine API charges an accepted counteroffer to the budget and finance ledger")
+	_check(diplomatic_ai_history.size() == 1
+		and diplomatic_ai_history[0].get("action_id") == "diplomacy_counter"
+		and diplomatic_ai_history[0].get("country_id") == "CZ"
+		and diplomatic_ai_history[0].get("outcome") == "EXECUTED"
+		and diplomatic_ai_history[0].get("source_id") == engine_offer.offer.offer_id
+		and diplomatic_ai_history[0].get("rationale", "") != "",
+		"the recipient AI decision records its country, goal, rationale, outcome, and source offer")
+	var journal := EventJournalViewModel.new()
+	var no_reports: Array[Dictionary] = []
+	journal.configure(no_reports, engine._catalog, no_reports, no_reports, diplomatic_ai_history)
+	_check(journal.get_entries().size() == 1
+		and journal.get_entries()[0].get("short_title", "").contains("Kontrpropozycja")
+		and journal.get_entries()[0].get("ai_decision", {}).get("source_id") == engine_offer.offer.offer_id,
+		"the diplomatic AI decision is presented as a journal event")
+	var decision_goal_id := str(diplomatic_ai_history[0].get("goal_id", "")) \
+		if not diplomatic_ai_history.is_empty() else ""
+	var expected_goal_name := engine._strategic_ai_goal_name(decision_goal_id)
+	var expected_reason_name := DiplomacySystem.reason_name(
+		str(engine_ai_recommendation.get("reason_id", "")))
+	var actual_rationale := str(diplomatic_ai_history[0].get("rationale", "")) \
+		if not diplomatic_ai_history.is_empty() else ""
+	var journal_summary := str(journal.get_entries()[0].get("summary", "")) \
+		if not journal.get_entries().is_empty() else ""
+	_check(engine_ai_recommendation.get("reason_id") == "cost_or_duration_needs_revision"
+		and actual_rationale.contains("Cel " + expected_goal_name)
+		and actual_rationale.contains(expected_reason_name)
+		and not actual_rationale.contains(decision_goal_id)
+		and not actual_rationale.contains("cost_or_duration_needs_revision")
+		and journal_summary.contains(actual_rationale),
+		"the journal shows the diplomatic rationale with Polish goal and recommendation names")
 	var engine_snapshot: Dictionary = engine.export_save_state()
 	var loaded_engine := _engine()
 	_check(loaded_engine.restore_save_state(engine_snapshot) == OK
@@ -220,11 +270,120 @@ func _run() -> void:
 	var pending_save := pending_engine.export_save_state()
 	var restored_pending_engine := _engine()
 	var pending_restore_error := restored_pending_engine.restore_save_state(pending_save)
+	var original_response := pending_engine.resolve_diplomatic_offer_for_ai(pending_offer_id)
 	var resumed_response := restored_pending_engine.resolve_diplomatic_offer_for_ai(pending_offer_id)
 	_check(pending_restore_error == OK and resumed_response.get("success", false)
 		and resumed_response.get("response") == DiplomacySystem.OFFER_ACCEPTED
-		and restored_pending_engine.get_active_diplomatic_agreements().size() == 1,
-		"an outgoing offer remains resolvable by its foreign recipient after loading")
+		and restored_pending_engine.get_active_diplomatic_agreements().size() == 1
+		and original_response.get("decision", {}) == resumed_response.get("decision", {})
+		and restored_pending_engine.get_strategic_ai_decision_history().size() == 1,
+		"an outgoing offer has a deterministic, saved AI decision when replayed after loading")
+	var no_funds_engine := _engine()
+	var no_funds_engine_offer := no_funds_engine.create_diplomatic_offer("CZ", _terms(50_000_000))
+	no_funds_engine._budget = 0
+	var no_funds_ai_response := no_funds_engine.resolve_diplomatic_offer_for_ai(
+		str(no_funds_engine_offer.get("offer", {}).get("offer_id", "")))
+	var duplicate_wait_response := no_funds_engine.resolve_diplomatic_offer_for_ai(
+		str(no_funds_engine_offer.get("offer", {}).get("offer_id", "")))
+	_check(no_funds_ai_response.get("reason") == "insufficient_resources"
+		and no_funds_ai_response.get("decision", {}).get("outcome") == "WAITED"
+		and no_funds_engine.get_diplomatic_offers()[0].get("status") == DiplomacySystem.OFFER_PENDING
+		and duplicate_wait_response.get("reason") == "ai_decision_waiting"
+		and no_funds_engine.get_strategic_ai_decision_history().size() == 1,
+		"an unaffordable AI acceptance remains pending without duplicating an unchanged wait")
+	var gradual_budget_engine := _engine()
+	var gradual_budget_offer := gradual_budget_engine.create_diplomatic_offer("DE",
+		_terms(50_000_000))
+	var gradual_budget_offer_id := str(gradual_budget_offer.get("offer", {}).get("offer_id", ""))
+	_spend_test_funds(gradual_budget_engine,
+		gradual_budget_engine._budget - 50_000_000)
+	var gradual_first_wait := gradual_budget_engine.resolve_diplomatic_offer_for_ai(
+		gradual_budget_offer_id)
+	var gradual_budget_before_days: int = gradual_budget_engine._budget
+	var gradual_steps_succeeded := true
+	for _day in 5:
+		_credit_test_funds(gradual_budget_engine, 1_000_000)
+		var gradual_step := gradual_budget_engine.step()
+		gradual_steps_succeeded = gradual_steps_succeeded and gradual_step.get("success", false)
+	var gradual_budget_after_days: int = gradual_budget_engine._budget
+	var gradual_wait_history := gradual_budget_engine.get_strategic_ai_decision_history()
+	var gradual_wait_reason := str(gradual_wait_history[0].get(
+		"rejected_alternative", {}).get("reason", "")) if not gradual_wait_history.is_empty() else ""
+	var gradual_expenses_before_unlock := int(gradual_budget_engine.get_current_month_finances("PL")
+		.get("diplomatic_expenses_pln", 0))
+	var gradual_funds_to_unlock := maxi(0,
+		InvestmentConfig.INITIAL_BUDGET_PLN - gradual_budget_engine._budget)
+	_credit_test_funds(gradual_budget_engine, gradual_funds_to_unlock)
+	var gradual_unlock_step := gradual_budget_engine.step()
+	var gradual_final_history := gradual_budget_engine.get_strategic_ai_decision_history()
+	var gradual_expenses_after_unlock := int(gradual_budget_engine.get_current_month_finances("PL")
+		.get("diplomatic_expenses_pln", 0))
+	_check(gradual_first_wait.get("decision", {}).get("outcome") == "WAITED"
+		and gradual_wait_reason == "lower_score_than_wait" and gradual_steps_succeeded
+		and gradual_budget_after_days > gradual_budget_before_days
+		and gradual_wait_history.size() == 1,
+		"five days of increasing affordable budget and unchanged evaluation retain one WAITED entry")
+	_check(gradual_unlock_step.get("success", false) and gradual_final_history.size() == 2
+		and gradual_final_history[1].get("outcome") == "EXECUTED"
+		and gradual_expenses_before_unlock == 0
+		and gradual_expenses_after_unlock == 50_000_000,
+		"a later budget increase records one execution and one diplomatic expense")
+	var recovery_engine := _engine()
+	var recovery_offer := recovery_engine.create_diplomatic_offer("DE", _terms(50_000_000))
+	var funding_offer: Dictionary = recovery_engine._diplomacy_system._new_offer("CZ", "PL",
+		_terms(InvestmentConfig.INITIAL_BUDGET_PLN), recovery_engine.get_current_date(),
+		0, "", "test_funding_offer")
+	recovery_engine._diplomacy_system._offers.append(funding_offer)
+	var funding_response := recovery_engine.respond_to_diplomatic_offer(
+		str(funding_offer.get("offer_id", "")), DiplomacySystem.OFFER_ACCEPTED)
+	var recovery_offer_id := str(recovery_offer.get("offer", {}).get("offer_id", ""))
+	var first_resource_wait := recovery_engine.resolve_diplomatic_offer_for_ai(recovery_offer_id)
+	var same_condition_wait := recovery_engine.resolve_diplomatic_offer_for_ai(recovery_offer_id)
+	var waited_snapshot: Dictionary = recovery_engine.export_save_state()
+	var replay_after_wait := _engine()
+	var replay_wait_validation: Error = replay_after_wait.validate_save_state(waited_snapshot)
+	var replay_wait_restore: Error = replay_after_wait.restore_save_state(waited_snapshot)
+	var replay_same_condition_wait := replay_after_wait.resolve_diplomatic_offer_for_ai(recovery_offer_id)
+	_check(recovery_offer.get("success", false) and funding_response.get("success", false)
+		and recovery_engine.get_investment_budget("PL") == 0
+		and first_resource_wait.get("decision", {}).get("outcome") == "WAITED",
+		"the test recovers a valid unaffordable pending offer")
+	_check(same_condition_wait.get("reason") == "ai_decision_waiting"
+		and recovery_engine.get_strategic_ai_decision_history().size() == 1,
+		"an unchanged unaffordable offer does not add another wait event")
+	_check(replay_wait_validation == OK and replay_wait_restore == OK
+		and replay_same_condition_wait.get("reason") == "ai_decision_waiting"
+		and replay_after_wait.get_strategic_ai_decision_history()
+			== recovery_engine.get_strategic_ai_decision_history(),
+		"a saved waiting offer restores its decision and suppresses a duplicate wait")
+	var expenses_before_recovery := int(recovery_engine.get_current_month_finances("PL")
+		.get("diplomatic_expenses_pln", 0))
+	_credit_test_funds(recovery_engine, InvestmentConfig.INITIAL_BUDGET_PLN)
+	_credit_test_funds(replay_after_wait, InvestmentConfig.INITIAL_BUDGET_PLN)
+	var automatic_recovery_step := recovery_engine.step()
+	var replayed_recovery_step := replay_after_wait.step()
+	var recovered_history := recovery_engine.get_strategic_ai_decision_history()
+	var replayed_recovered_history := replay_after_wait.get_strategic_ai_decision_history()
+	var recovered_offer := recovery_engine.get_diplomatic_offers().filter(
+		func(row: Dictionary) -> bool: return row.get("offer_id") == recovery_offer_id)
+	var expenses_after_recovery := int(recovery_engine.get_current_month_finances("PL")
+		.get("diplomatic_expenses_pln", 0))
+	var repeated_cycle := recovery_engine.step()
+	_check(automatic_recovery_step.get("success", false)
+		and replayed_recovery_step.get("success", false)
+		and recovered_history.size() == 2 and replayed_recovered_history == recovered_history
+		and recovered_history[0].get("outcome") == "WAITED"
+		and recovered_history[1].get("outcome") == "EXECUTED",
+		"the saved simulation cycle retries after funds recover with a deterministic decision")
+	_check(recovered_offer.size() == 1
+		and recovered_offer[0].get("status") == DiplomacySystem.OFFER_ACCEPTED
+		and expenses_after_recovery - expenses_before_recovery == 50_000_000,
+		"the restored pending offer accepts once and charges its agreement cost")
+	_check(repeated_cycle.get("success", false)
+		and recovery_engine.get_strategic_ai_decision_history().size() == 2
+		and recovery_engine.get_current_month_finances("PL").get("diplomatic_expenses_pln")
+			== expenses_after_recovery,
+		"a later cycle neither repeats the decision nor charges its cost again")
 	var guarded_engine := _engine()
 	var guard_offer := guarded_engine.create_diplomatic_offer("CZ", _terms(250_000_000))
 	var guard_counter := guarded_engine.resolve_diplomatic_offer_for_ai(

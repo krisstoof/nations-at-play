@@ -311,7 +311,9 @@ func _matches_non_time_filters(entry: Dictionary, query: String) -> bool:
 	var normalized_region_name := str(entry.get("_normalized_region_name", ""))
 	if normalized_region_name.is_empty():
 		normalized_region_name = normalize_search(str(entry.get("region_name", "")))
-	return normalized_region_name.contains(query)
+	var searchable_text := normalize_search("%s %s %s" % [
+		str(entry.get("short_title", "")), str(entry.get("summary", "")), normalized_region_name])
+	return searchable_text.contains(query)
 
 
 func _entry_ordinal(entry: Dictionary) -> int:
