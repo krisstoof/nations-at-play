@@ -58,6 +58,7 @@ def game_map(projected, metadata):
     regions = []
     for key, g in sorted(projected.items()):
         local = sh.transform(g, lambda xy: (xy - [west, north]) / [SCALE, -SCALE])
+        local = sh.orient_polygons(local, exterior_cw=True)
         validate(key, local)
         polygons = [dict(exterior=list(p.exterior.coords),
                          holes=[list(r.coords) for r in p.interiors]) for p in sh.get_parts(local)]

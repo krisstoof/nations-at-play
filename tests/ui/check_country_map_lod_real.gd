@@ -95,7 +95,7 @@ func _run() -> void:
 		var poland_view = main.renderer.get_region("PL-ADM1-14")
 		await _set_view(main, poland_view.get_interior_anchor(), 3.2)
 		_test_region_view(main)
-		await _test_adm2_zoom_levels(main)
+		await _test_strategic_zoom_levels(main)
 		await _set_view(main, poland_view.get_interior_anchor(), 3.2)
 		main.camera.click_requested.emit(main.camera.map_to_screen(poland_view.get_interior_anchor()))
 		await process_frame
@@ -147,7 +147,7 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 		"country overview shows ADM0 borders and hides ADM1/ADM2 borders")
 	check(main.renderer.get_country_border_segment_count() > 0,
 		"country borders use the loaded administrative geometries")
-	check(main.renderer.get_active_adm2_lod() == 0, "county boundaries stay hidden at country zoom")
+	check(main.renderer.find_child("ADM2BorderLOD", true, false) == null, "county boundaries stay hidden at country zoom")
 	var province_ids: Array[String] = []
 	var country_feature_count := 0
 	for region_id in main.renderer.get_region_ids():
@@ -512,22 +512,13 @@ func _test_city_labels_at_close_zoom(main: Control, size: Vector2i) -> void:
 	_check_label_collisions(main, "close city labels %dx%d" % [size.x, size.y])
 
 
-func _test_adm2_zoom_levels(main: Control) -> void:
-	if main.renderer.get_adm2_segment_count(1) == 0:
-		check(main.renderer.get_active_adm2_lod() == 0,
-			"missing ADM2 data leaves county boundaries disabled")
-		return
+func _test_strategic_zoom_levels(main: Control) -> void:
 	var center: Vector2 = main.renderer.get_map_bounds().get_center()
-	await _set_view(main, center, 4.0)
-	check(main.renderer.get_active_adm2_lod() == 1, "4x zoom activates simplified ADM2 borders")
-	await _set_view(main, center, 8.0)
-	check(main.renderer.get_active_adm2_lod() == 2, "8x zoom activates detailed ADM2 borders")
-	await _set_view(main, center, 7.1)
-	check(main.renderer.get_active_adm2_lod() == 2, "ADM2 detail stays stable inside the return hysteresis band")
-	await _set_view(main, center, 6.99)
-	check(main.renderer.get_active_adm2_lod() == 1, "zooming below 7x restores simplified ADM2 borders")
-	await _set_view(main, center, 3.49)
-	check(main.renderer.get_active_adm2_lod() == 0, "zooming below 3.5x hides ADM2 borders")
+	for zoom in [4.0, 8.0, 16.0, 7.5, 6.99, 3.49]:
+		await _set_view(main, center, zoom)
+		check(not main.renderer.is_country_view()
+			and main.renderer.find_child("ADM2BorderLOD", true, false) == null,
+			"ADM1 remains the most detailed map level at %sx" % zoom)
 
 
 func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport) -> void:

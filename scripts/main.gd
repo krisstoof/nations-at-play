@@ -60,7 +60,6 @@ var simulation_engine: SimulationEngine
 var simulation_runner: SimulationRunner
 var data_directory := DEFAULT_DATA_DIRECTORY
 var _map_data: MapData
-var _adm2_warning_displayed := ""
 var _data_initialized := false
 var _map_projected_crs := ""
 var _user_preferences: Dictionary = UserPreferencesScript.default_settings()
@@ -145,9 +144,6 @@ func _ready() -> void:
 	if not data.get_population_error().is_empty():
 		unavailable_layers.append("ludność")
 		optional_layer_warnings.append("Dane ludnościowe są niedostępne: " + data.get_population_error())
-	if not data.get_adm2_warning().is_empty():
-		unavailable_layers.append("powiaty")
-		optional_layer_warnings.append("Granice powiatów są wyłączone: %s." % data.get_adm2_warning())
 	if meshes.load_from_directory(data_directory, data) != OK:
 		_failed(meshes.get_last_error())
 		campaign_initialization_finished.emit(false)
@@ -194,7 +190,6 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	if _data_initialized or data == null or meshes == null:
 		return ERR_INVALID_PARAMETER
 	_map_data = data
-	_adm2_warning_displayed = data.get_adm2_warning()
 	var ids := data.get_region_ids()
 	if ids.is_empty():
 		return ERR_INVALID_DATA
@@ -587,12 +582,6 @@ func _on_camera_view_changed(effective_scale: float) -> void:
 	if renderer != null and camera != null and camera.camera_state != null:
 		var zoom := camera.camera_state.zoom
 		var country_view_changed := renderer.set_lod_zoom(zoom)
-		var adm2_warning := _map_data.get_adm2_warning() if _map_data != null else ""
-		if not adm2_warning.is_empty() and adm2_warning != _adm2_warning_displayed:
-			_adm2_warning_displayed = adm2_warning
-			var message := "Nie wczytano części szczegółów granic powiatów: %s." % adm2_warning
-			push_warning(message)
-			status.show_warning("Ograniczone szczegóły powiatów", message)
 		if country_view_changed:
 			var country_view := renderer.is_country_view()
 			if map_label_layer != null:

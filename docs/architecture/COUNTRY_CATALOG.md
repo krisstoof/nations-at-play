@@ -6,7 +6,7 @@ Plik `data/europe/country_catalog.json` zawiera identyfikatory, źródłowe kody
 
 - ID kraju zachowuje używany przez mapę kod ISO alpha-2 znormalizowany przez importer. Wyjątki `FRA → FR`, `NOR → NO` i `KOS → XK` są zapisane w manifeście Natural Earth. Rejestr wskazuje pola importowane `iso_alpha2` i `iso_alpha3` obok każdego kraju.
 - ID ADM0 ma postać `ADM0-<country_id>`. ID niższego szczebla ma postać `<country_id>-ADM<level>-<source_code>`. Lokalny kod zawsze jest kwalifikowany krajem i poziomem.
-- Powiaty zachowują ID `PL-ADM2-<czterocyfrowy kod TERYT>`, rodzica `PL-ADM1-<dwucyfrowy kod województwa>` i typ `land_county` albo `city_with_county_rights`.
+- W danych do przetwarzania offline powiaty zachowują ID `PL-ADM2-<czterocyfrowy kod TERYT>`, rodzica `PL-ADM1-<dwucyfrowy kod województwa>` i typ `land_county` albo `city_with_county_rights`.
 
 ## Pokrycie M3
 
@@ -14,7 +14,7 @@ Plik `data/europe/country_catalog.json` zawiera identyfikatory, źródłowe kody
 |---|---:|---|
 | ADM0 | 51 krajów | Obrysy z europejskiego wycinka Natural Earth. |
 | ADM1 | Polska, 16 województw | Dla pozostałych 50 pozycji nie ma włączonego źródła ADM1. `no_data` nie oznacza, że szczebel nie istnieje. |
-| ADM2 | Polska, 380 powiatów | Dane powiatów i ich rodziców pochodzą z PRG oraz TERYT z datą referencyjną 2025-01-01. |
+| ADM2 | `not_applicable` w katalogu mapy | PRG i TERYT 2025-01-01 pozostają źródłami offline do agregacji. |
 | Symulacja | Polska, 16 jednostek ADM1 | Populacja GUS ma datę referencyjną 2024-12-31. Wartość zero pozostaje poprawną wartością danych. |
 | Sandbox | Polska | Obecny inicjalizator potrafi uruchomić symulację 16 regionów bez profilu politycznego. |
 | Kampania polityczna | Brak profilu dla 51 krajów | Brak profilu jest luką. Nie oznacza systemu bezpartyjnego. Interfejs kampanii i procedury należą do kolejnych zadań. |
@@ -36,7 +36,7 @@ Warunki GUGiK są zapisane na [stronie ponownego wykorzystania informacji public
 
 ## Walidacja
 
-Generator czyta wersjonowane manifesty, rejestr 16 województw i zachowane archiwum TERYT. Porównuje sumę archiwum i oczekuje dokładnie 380 powiatów. Raport obejmuje osobno liczbę krajów i jednostek dla ADM0/1/2, symulacji, sandboxu i kampanii.
+Generator czyta wersjonowane manifesty i rejestr 16 województw. Osobno raportuje pokrycie ADM0 i ADM1 oraz dostępność symulacji, sandboxu i kampanii. Indeks ADM1 zwraca stabilne ID według państwa bez odczytu geometrii.
 
 ```powershell
 .\.venv\Scripts\python.exe tools\country_catalog.py

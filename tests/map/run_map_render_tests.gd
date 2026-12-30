@@ -99,11 +99,10 @@ func synthetic(f: Fixture, renderer: Renderer) -> bool:
 	f._write("map_geometry.json", "{}")
 	check(f.load_mesh(f.source) != OK, "disk hash changed")
 	check(renderer.build(f.data, f.meshes) == OK, "build after failure")
-	check(renderer.get_adm2_segment_count(1) == 0 and renderer.get_active_adm2_lod() == 0,
-		"map without optional ADM2 products keeps county boundaries unavailable")
-	renderer.set_lod_zoom(8.0)
-	check(renderer.get_active_adm2_lod() == 0,
-		"map without optional ADM2 products remains usable at high zoom")
+	for zoom in [1.0, 4.0, 8.0, 24.0]:
+		renderer.set_lod_zoom(zoom)
+		check(renderer.find_child("ADM2BorderLOD", true, false) == null,
+			"county borders are absent at zoom %sx" % zoom)
 	renderer.set_lod_zoom(1.0)
 	var view := renderer.get_region(Fixture.ID)
 	if view == null:
@@ -144,10 +143,8 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 			"offline context mesh matches active-map provenance: " + context.get_last_error())
 	if renderer.build(f.data, f.meshes, context) != OK:
 		return false
-	check(f.data.has_adm2(), "real ADM2 package loads: " + f.data.get_adm2_warning())
-	check(renderer.get_adm2_segment_count(1) == 0 and renderer.get_adm2_segment_count(2) == 0
-		and not f.data.is_adm2_lod_loaded(1) and not f.data.is_adm2_lod_loaded(2),
-		"real internal border LODs remain unloaded after map construction")
+	check(f.data.get_catalog().get_region_ids_at_level("PL", 2).is_empty(),
+		"no ADM2 in the real renderer catalog")
 	var parts := 0
 	var surfaces := 0
 	var indices := 0
@@ -208,22 +205,17 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 		check(indices > 0 and surfaces < 1000, "Europe mesh indices, bounded nodes")
 	else:
 		check(f.meshes.get_region_ids().size() == 16 and parts == 18, "complete Poland map")
-		check(indices == 1243629 and surfaces < 1000, "Poland mesh indices, bounded nodes")
+		check(indices > 0 and indices < 1243629 and surfaces < 1000, "Poland mesh indices, bounded nodes")
 	var preserved_view := renderer.get_region("PL-ADM1-02")
 	var preserved_mesh: Mesh = preserved_view.get_child(0).mesh
-	renderer.set_lod_zoom(4.0)
-	check(renderer.get_active_adm2_lod() == 1 and renderer.get_adm2_segment_count(1) > 0
-		and renderer.get_adm2_segment_count(2) == 0 and f.data.is_adm2_lod_loaded(1)
-		and not f.data.is_adm2_lod_loaded(2), "LOD1 details load at the first detailed zoom")
-	renderer.set_lod_zoom(8.0)
-	check(renderer.get_active_adm2_lod() == 2 and renderer.get_adm2_segment_count(2) > 0
-		and f.data.is_adm2_lod_loaded(2), "LOD2 details load only at the closer zoom")
-	renderer.set_lod_zoom(16.0)
-	check(renderer.get_active_adm2_lod() == 2 and renderer.get_region("PL-ADM1-02") == preserved_view
-		and preserved_view.get_child(0).mesh == preserved_mesh,
-		"real LOD transition reuses ADM1 view and ArrayMesh")
+	for zoom in [4.0, 8.0, 16.0, 24.0]:
+		renderer.set_lod_zoom(zoom)
+		check(not renderer.is_country_view() and renderer.find_child("ADM2BorderLOD", true, false) == null
+			and renderer.get_region("PL-ADM1-02") == preserved_view
+			and preserved_view.get_child(0).mesh == preserved_mesh,
+			"real zoom %sx preserves ADM1 and reuses its mesh" % zoom)
 	renderer.set_lod_zoom(1.0)
-	check(renderer.get_active_adm2_lod() == 0, "real direct return to LOD0")
+	check(renderer.is_country_view(), "real direct return to ADM0 overview")
 	print("Fill surfaces: ", surfaces, " triangles: ", indices / 3)
 	return true
 

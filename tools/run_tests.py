@@ -126,7 +126,7 @@ def python_gis_available(executable: str, cwd: Path) -> bool:
 
 
 def copy_project(destination: Path, include_generated: bool) -> None:
-    excluded = {".git", ".godot", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache", "saves"}
+    excluded = {".git", ".godot", ".venv", ".worktrees", "__pycache__", ".pytest_cache", ".mypy_cache", "saves"}
 
     def ignore(directory: str, names: list[str]) -> set[str]:
         relative = Path(directory).resolve().relative_to(ROOT)
@@ -162,8 +162,22 @@ def copy_project(destination: Path, include_generated: bool) -> None:
         stream.write(project_text)
 
 
-def real_data_available() -> bool:
-    data_directory = ROOT / "data/generated/prg-pl-2025"
+def install_data_package(source: Path, destination: Path) -> None:
+    """Replace a package in the temporary project copy without touching its source."""
+    source = source.resolve()
+    destination = destination.resolve()
+    if source == destination:
+        raise ValueError("Package source and temporary destination must be different")
+
+    if destination.is_symlink() or destination.is_file():
+        destination.unlink()
+    elif destination.exists():
+        shutil.rmtree(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, destination)
+
+
+def real_data_available(data_directory: Path = ROOT / "data/generated/prg-pl-2025") -> bool:
     try:
         names = {path.name for path in data_directory.iterdir()}
     except OSError:
@@ -383,6 +397,8 @@ def main() -> int:
                         help="Copy available generated map products without enabling optional real-data suites")
     parser.add_argument("--map-data", metavar="DIR",
                         help="Run map integration checks against this external generated package (including context meshes)")
+    parser.add_argument("--prg-data", type=Path, metavar="DIR",
+                        help="Use this standalone PRG package for --real")
     parser.add_argument("--benchmarks", action="store_true", help="Run slower simulation benchmarks")
     parser.add_argument("--suite", action="append", metavar="tests/.../run_NAME_tests.gd",
                         help="Run only selected Godot suites after import. Repeat for more suites.")
@@ -392,6 +408,9 @@ def main() -> int:
     except (FileNotFoundError, ValueError) as error:
         print(f"FAIL {error}")
         return 1
+    prg_data_directory = args.prg_data.resolve() if args.prg_data else None
+    if prg_data_directory is not None and (not args.real or not real_data_available(prg_data_directory)):
+        parser.error("--prg-data requires --real and a complete generated PRG package")
     suites = sorted(path.relative_to(ROOT).as_posix()
                     for path in (ROOT / "tests").rglob("run_*_tests.gd"))
     if args.suite:
@@ -450,8 +469,14 @@ def main() -> int:
         temp_root = Path(temporary)
         project = temp_root / "project"
         include_generated = should_include_generated_data(
-            args.real, args.include_generated, generated_data_available())
+            args.real and prg_data_directory is None, args.include_generated, generated_data_available())
         copy_project(project, include_generated)
+        if map_data_directory is not None:
+            install_data_package(Path(map_data_directory),
+                                 project / "data/generated/europe-game-5.1.1-prg-2025")
+        if prg_data_directory is not None:
+            install_data_package(prg_data_directory, project / "data/generated/prg-pl-2025")
+        game_map_path = "res://data/generated/europe-game-5.1.1-prg-2025" if map_data_directory else None
         godot_environment = (
             build_godot_environment(temp_root, project, godot_version)
             if godot is not None
@@ -477,7 +502,7 @@ def main() -> int:
                 smoke_log = temp_root / "godot-main-smoke.log"
                 _, ok = run_process("main-scene smoke (120 frames)", [godot, "--headless", "--path", str(project),
                     "--quit-after", "120", "--log-file", str(smoke_log)], project, smoke_log,
-                    env=environment_with_map_data(godot_environment, map_data_directory))
+                    env=environment_with_map_data(godot_environment, game_map_path))
                 passed += int(ok)
                 failed += int(not ok)
 
@@ -485,10 +510,10 @@ def main() -> int:
                 log = temp_root / (relative.replace("/", "_") + ".log")
                 tests_run += 1
                 suite_environment = godot_environment
-                if map_data_directory is not None and relative in MAP_DATA_INTEGRATION_SUITES:
-                    suite_environment = environment_with_map_data(godot_environment, map_data_directory)
+                if game_map_path is not None and relative in MAP_DATA_INTEGRATION_SUITES:
+                    suite_environment = environment_with_map_data(godot_environment, game_map_path)
                 _, ok = run_process(relative, godot_suite_command(
-                    godot, project, relative, log, map_data_directory), project, log,
+                    godot, project, relative, log, game_map_path), project, log,
                     env=suite_environment)
                 passed += int(ok)
                 failed += int(not ok)
@@ -498,7 +523,7 @@ def main() -> int:
                 return final_exit_code(failed, tests_run)
 
             if args.real:
-                if not real_data_available():
+                if not real_data_available(project / "data/generated/prg-pl-2025"):
                     print("SKIP --real Godot suites (data/generated/prg-pl-2025 is absent)")
                     skipped += len(REAL_GODOT_TESTS)
                 else:

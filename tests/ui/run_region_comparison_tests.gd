@@ -863,6 +863,8 @@ func _test_panel_and_main_integration() -> void:
 			return
 		fixture.remove_map_labels()
 		main.data_directory = fixture.directory
+	else:
+		main.data_directory = main.LEGACY_POLAND_DATA_DIRECTORY
 	viewport.add_child(main)
 	await _settle()
 	if not main._data_initialized:

@@ -23,6 +23,7 @@ from tools.gis.geometry_validation import (
     AREA_TOLERANCE_M2, POSITION_TOLERANCE_M, compare, counts, coverage, require, validate,
 )
 from tools.gis.prg_source import acquire, digest, match, match_adm2, read_layer, read_terc_archive, registry
+from tools.gis.strategic_geometry import STRATEGIC_TOLERANCE_M, simplify_internal_edges
 
 ADM1_FILES = ("boundaries.geojson", "region_catalog.json", "map_geometry.json", "map_meshes.json",
               "map_labels.json")
@@ -126,7 +127,11 @@ def build(stage, archive, manifest, rows, city_source_path, terc_archive=None, i
     projected = converter.project_collection(collection)
     del collection
     require(list(projected) == list(units), "GeoJSON IDs differ from catalog")
-    save(game, converter.game_map(projected, metadata))
+    strategic, strategic_audit = simplify_internal_edges(projected, STRATEGIC_TOLERANCE_M)
+    game_map = converter.game_map(strategic, metadata)
+    for row in game_map["regions"]:
+        row["projected_area_m2"] = projected[row["region_id"]].area
+    save(game, game_map)
     exported = read(game)
     require(all(exported[key] == value for key, value in metadata.items()), "Map header mismatch")
     label_data = map_label_data.build(metadata, country, projected,
@@ -141,7 +146,10 @@ def build(stage, archive, manifest, rows, city_source_path, terc_archive=None, i
         print(f"Validating {label} coverage", flush=True)
         metrics[label] = coverage(country, geometries)
         geometry_counts[label] = counts(geometries)
-        compare(source_map, geometries, metrics["source"], metrics[label])
+        if label == "game":
+            compare(strategic, geometries, coverage(country, strategic), metrics[label])
+        else:
+            compare(source_map, geometries, metrics["source"], metrics[label])
     print("Building constrained meshes", flush=True)
     mesh_data, mesh_stats = mesh_builder.build_meshes(exported, digest(game))
     require([r["region_id"] for r in mesh_data["regions"]] == list(units), "Mesh IDs differ")
@@ -191,6 +199,7 @@ def build(stage, archive, manifest, rows, city_source_path, terc_archive=None, i
         for lod_metrics in adm2_stats["lod"].values():
             warnings.extend(lod_metrics["topology_errors"])
     return dict(**metadata, mesh=mesh_stats, labels=labels_stats, adm2=adm2_stats,
+                strategic_geometry=strategic_audit,
                 coverage=metrics, geometry_counts=geometry_counts, warnings=warnings,
                 validation_status="source_review_required" if warnings else "passed")
 
@@ -203,8 +212,9 @@ def run(args):
             and manifest["reference_date"] == "2025-01-01" and manifest["geometry_snapshot_date"] is None,
             "Expected historical PRG 2025 manifest")
     archive = args.archive or ROOT / "data/raw" / (dataset + ".zip")
-    terc_archive = args.terc_archive or ROOT / "data/raw/terc"
-    if not args.adm1_only and not terc_archive.is_file():
+    terc_archive = args.terc_archive
+    include_adm2 = terc_archive is not None and not args.adm1_only
+    if include_adm2 and not terc_archive.is_file():
         raise ValueError(f"Missing official TERC 2025 archive at {terc_archive}; use --adm1-only or --terc-archive PATH")
     output = args.output_dir or ROOT / "data/generated" / dataset
     rows = registry(args.registry)
@@ -214,7 +224,7 @@ def run(args):
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".prg-") as temp:
         stage = Path(temp) / "dataset"
         stage.mkdir()
-        report = build(stage, archive, manifest, rows, args.city_source, terc_archive, not args.adm1_only)
+        report = build(stage, archive, manifest, rows, args.city_source, terc_archive, include_adm2)
         report.update(
             source_manifest=args.manifest.name, manifest_sha256=digest(args.manifest),
             registry_sha256=digest(args.registry),
@@ -242,10 +252,10 @@ def arguments(argv=None):
     parser.add_argument("--registry", type=Path, default=ROOT / "docs/data/PL_ADM1_REGISTRY.csv")
     parser.add_argument("--city-source", type=Path, default=ROOT / "docs/data/PRNG_CAPITALS.json",
                         help="Curated official PRNG WFS records for the 18 voivodeship capitals")
-    parser.add_argument("--terc-archive", type=Path, default=ROOT / "data/raw/terc",
-                        help="Official TERC 2025 ZIP (SHA-256 verified); obtain via GUS eTERYT")
+    parser.add_argument("--terc-archive", type=Path,
+                        help="Also generate offline ADM2 products using the official TERC 2025 ZIP")
     parser.add_argument("--adm1-only", action="store_true",
-                        help="Generate the complete ADM1 map without requiring TERC or ADM2 products")
+                        help="Generate the complete ADM1 map even if a TERC archive was supplied (default map scope)")
     parser.add_argument("--output-dir", type=Path, help="Dedicated dataset directory")
     return parser.parse_args(argv)
 

@@ -79,9 +79,9 @@ func _test_invalid_optional_package(scenario: String) -> void:
 		await process_frame
 
 	check(main._data_initialized, scenario + ": invalid optional ADM2 does not stop main.tscn")
-	check(main.status.visible and main.status.text.contains("Warstwy opcjonalne")
-		and main.status.text.contains("Granice powiatów są wyłączone"),
-		scenario + ": ADM2 rejected with a readable warning")
+	check(not main.status.text.contains("Granice powiat?w")
+		and main.renderer.find_child("ADM2BorderLOD", true, false) == null,
+		scenario + ": unused legacy data does not produce a warning or a layer")
 	check(main.renderer.get_region(Fixture.ID) != null,
 		scenario + ": ADM1 catalog and geometry remain active")
 	check(main.camera.camera_state != null and main.selection_controller != null

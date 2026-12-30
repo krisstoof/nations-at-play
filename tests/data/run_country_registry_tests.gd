@@ -17,10 +17,11 @@ func _initialize() -> void:
 		"maps the Natural Earth Kosovo source feature to the stable project ID")
 	_check(registry.resolve_region_id("PL", 1, "prg-pl-2025", "JPT_KOD_JE", "14") == "PL-ADM1-14",
 		"preserves the existing voivodeship ID")
-	_check(registry.resolve_region_id("PL", 2, "terc-pl-2025", "WOJ+POW", "0201") == "PL-ADM2-0201",
-		"resolves a county by country, level and local source code")
-	_check(registry.get_region("PL-ADM2-0201").get("parent_id") == "PL-ADM1-02",
-		"preserves the county parent")
+	_check(registry.get_adm1_region_ids("PL").size() == 16
+		and registry.get_adm1_region_ids("DE").is_empty(), "indexes map ADM1 independently of scenario coverage")
+	_check(registry.get_region("PL-ADM2-0201").is_empty()
+		and registry.get_coverage("PL", "adm2").get("status") == "not_applicable",
+		"current strategic catalog ends at ADM1")
 	_check(registry.get_coverage("PL", "simulation").get("count") == 16,
 		"reports dated simulation coverage separately")
 	_check(registry.get_coverage("AD", "adm1").get("status") == "no_data",

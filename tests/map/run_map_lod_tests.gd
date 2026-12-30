@@ -1,7 +1,6 @@
 extends SceneTree
 
 const LodState = preload("res://scripts/map/map_lod_state.gd")
-const BorderLayer = preload("res://scripts/map/adm2_border_layer.gd")
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
 const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const SelectionOverlay = preload("res://scripts/map/region_selection_overlay.gd")
@@ -15,7 +14,6 @@ func _initialize() -> void:
 	_test_thresholds_and_hysteresis()
 	_test_country_view_hysteresis()
 	_test_direct_jumps()
-	_test_single_cached_render_variant()
 	_test_country_border_suppression()
 	_test_border_tiles_preserve_edges()
 	_test_selection_outline_cache()
@@ -65,29 +63,6 @@ func _test_country_view_hysteresis() -> void:
 	state.update_country_view(3.16)
 	check(state.update_country_view(1.0), "direct zoom-out returns from ADM1 to country view")
 	check(state.update_country_view(NAN), "non-finite country zoom preserves the current level")
-
-
-func _test_single_cached_render_variant() -> void:
-	var layer := BorderLayer.new()
-	root.add_child(layer)
-	var lod1 := PackedVector2Array([Vector2(1, 0), Vector2(1, 2)])
-	var lod2 := PackedVector2Array([Vector2(1, 0), Vector2(1, 1), Vector2(1, 1), Vector2(1, 2)])
-	check(layer.build_from_vertices(lod1, lod2) == OK, "build both border buffers once")
-	var mesh1 := layer.get_mesh(1)
-	var mesh2 := layer.get_mesh(2)
-	check(mesh1 != null and mesh2 != null and mesh1.get_surface_count() == 1
-		and mesh2.get_surface_count() == 1, "cache ArrayMesh resources per LOD")
-	layer.set_active_lod(1)
-	check(layer.get_active_lod() == 1 and layer.is_lod_visible(1) and not layer.is_lod_visible(2),
-		"only LOD1 is rendered")
-	layer.set_active_lod(2)
-	check(layer.get_active_lod() == 2 and not layer.is_lod_visible(1) and layer.is_lod_visible(2),
-		"only LOD2 is rendered")
-	check(layer.get_mesh(1) == mesh1 and layer.get_mesh(2) == mesh2,
-		"switching LOD preserves the existing ArrayMesh objects")
-	layer.set_active_lod(0)
-	check(not layer.is_lod_visible(1) and not layer.is_lod_visible(2), "LOD0 hides county borders")
-	layer.free()
 
 
 func _test_country_border_suppression() -> void:

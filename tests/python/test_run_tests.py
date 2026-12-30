@@ -189,6 +189,32 @@ class TestRunnerDiagnostics(unittest.TestCase):
 
 
 class TestRunnerPathsAndSkips(unittest.TestCase):
+    def test_external_package_replaces_stale_files_without_mutating_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "new-package"
+            destination = root / "temporary-project" / "data/generated/package"
+            source.mkdir(parents=True)
+            destination.mkdir(parents=True)
+
+            (source / "region_catalog.json").write_text("new catalog", encoding="utf-8")
+            (source / "map_geometry.json").write_text("new geometry", encoding="utf-8")
+            (destination / "region_catalog.json").write_text("old catalog", encoding="utf-8")
+            (destination / "map_geometry.json").write_text("old geometry", encoding="utf-8")
+            (destination / "map_labels.json").write_text("stale labels", encoding="utf-8")
+            (destination / "map_meshes.json").write_text("stale meshes", encoding="utf-8")
+
+            run_tests.install_data_package(source, destination)
+
+            self.assertEqual((destination / "region_catalog.json").read_text(encoding="utf-8"),
+                             "new catalog")
+            self.assertEqual((destination / "map_geometry.json").read_text(encoding="utf-8"),
+                             "new geometry")
+            self.assertFalse((destination / "map_labels.json").exists())
+            self.assertFalse((destination / "map_meshes.json").exists())
+            self.assertEqual({path.name for path in source.iterdir()},
+                             {"region_catalog.json", "map_geometry.json"})
+
     def test_map_data_directory_requires_complete_context_package(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

@@ -32,16 +32,17 @@ class CountryCatalogTests(unittest.TestCase):
         self.assertEqual(len(self.catalog["countries"]), 51)
         regions = {row["id"]: row for row in self.catalog["regions"]}
         self.assertEqual(len([r for r in regions.values() if r["admin_level"] == 1]), 16)
-        self.assertEqual(len([r for r in regions.values() if r["admin_level"] == 2]), 380)
+        self.assertTrue(all(r["admin_level"] in (0, 1) for r in regions.values()))
         self.assertIn("PL-ADM1-14", regions)
-        self.assertIn("PL-ADM2-0201", regions)
-        self.assertEqual(regions["PL-ADM2-0201"]["parent_id"], "PL-ADM1-02")
+        self.assertNotIn("PL-ADM2-0201", regions)
+
 
     def test_reports_layer_coverage_independently(self):
         report = coverage_report(self.catalog)
         self.assertEqual(report["adm0"]["countries"]["available"], 51)
         self.assertEqual(report["adm1"]["countries"]["available"], 1)
-        self.assertEqual(report["adm2"]["available_units"], 380)
+        self.assertEqual(report["adm2"]["available_units"], 0)
+        self.assertEqual(report["adm2"]["countries"]["not_applicable"], 51)
         self.assertEqual(report["simulation"]["available_units"], 16)
         self.assertEqual(report["sandbox"]["countries"]["available"], 1)
         self.assertEqual(report["political_campaign"]["countries"]["unavailable"], 51)
@@ -82,6 +83,7 @@ class CountryCatalogTests(unittest.TestCase):
                 "status": "available", "count": 1, "source_ids": [source_ref],
             }
         self.assertEqual(validate_catalog(catalog), [])
+        self.assertEqual(catalog["coverage"]["AD"]["simulation"]["status"], "no_data")
 
     def test_rejects_duplicate_source_code_inside_one_country_level(self):
         catalog = copy.deepcopy(self.catalog)

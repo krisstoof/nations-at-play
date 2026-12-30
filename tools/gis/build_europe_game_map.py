@@ -22,8 +22,11 @@ from pyproj import CRS, Transformer
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tools.gis import mesh_builder
-from tools.gis.geometry_validation import require, validate
+from tools.gis import geojson_converter, mesh_builder
+from tools.gis.geometry_validation import AREA_TOLERANCE_M2, require, validate
+from tools.gis.strategic_geometry import (
+    COMPARISON_TOLERANCE_M, STRATEGIC_TOLERANCE_M, simplify_internal_edges,
+)
 EUROPE_DATASET = "natural-earth-europe-5.1.1"
 CONTEXT_DATASET = "natural-earth-context-land-5.1.1"
 TARGET_CRS = "EPSG:3035"
@@ -200,20 +203,19 @@ def line_vertices(geometry) -> list[float]:
             continue
         points = list(line.coords)
         for first, second in zip(points, points[1:]):
-            # Use the same half-metre floor as the projected ADM2 lines.
+            # Float32 map coordinates can collapse sub-half-metre fragments.
             if math.dist(first, second) >= 0.0005:
                 vertices.extend(round(value, 5) for value in (*first, *second))
     return vertices
 
 
-def build_polish_outlines(poland, provinces, display_poland, water_mask, countries, local) -> dict:
-    country = poland.boundary.difference(water_mask)
+def build_polish_outlines(provinces, display_poland, water_mask, countries, local) -> dict:
     administrative = sh.union_all([g.boundary for g in provinces.values()])
-    administrative = administrative.difference(poland.boundary).difference(water_mask)
-    # Derive water edges from the actual land cut. This omits offshore water
-    # polygon borders and preserves the intersections with the PRG coastline.
-    # A sub-millimetre buffer absorbs overlay rounding at coincident edges.
-    hydro = display_poland.boundary.difference(poland.boundary.buffer(0.0001))
+    administrative = administrative.difference(display_poland.boundary)
+    # Cut-water edges are classified from the actual drawn boundary. A tenth
+    # of a millimetre absorbs overlay rounding at coincident edges.
+    hydro = display_poland.boundary.intersection(water_mask.boundary.buffer(0.0001))
+    country = display_poland.boundary.difference(hydro)
     hydro = sh.get_parts(sh.line_merge(sh.union_all([part for part in sh.get_parts(hydro)
                                                     if part.geom_type == "LineString"])))
     tolerances = [300, 80, 10]
@@ -226,10 +228,10 @@ def build_polish_outlines(poland, provinces, display_poland, water_mask, countri
         hydrography.append(line_vertices(local(sh.MultiLineString(lines.tolist()))))
     return {
         "schema_version": 1,
-        "country": line_vertices(local(sh.line_merge(country).simplify(60, preserve_topology=True))),
-        "administrative": line_vertices(local(sh.line_merge(administrative).simplify(45, preserve_topology=True))),
+        "country": line_vertices(local(sh.line_merge(country))),
+        "administrative": line_vertices(local(sh.line_merge(administrative))),
         "neighbors": sorted(code for code, geometry in countries.items()
-                            if geometry.boundary.intersection(poland.boundary).length > 1),
+                            if geometry.boundary.intersection(display_poland.boundary).length > 1),
         "hydrography_tolerances_m": tolerances,
         "hydrography_minimum_span_m": minimum_spans,
         "hydrography": hydrography,
@@ -379,6 +381,9 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             f"got {water_sha256}")
     prg_map = read(prg_dir / "map_geometry.json")
     prg_catalog = read(prg_dir / "region_catalog.json")
+    prg_metadata = {key: prg_map[key] for key in (
+        "schema_version", "dataset_id", "source_crs", "source_archive_sha256",
+        "administrative_reference_date", "geometry_snapshot_date")}
     country_names_pl = load_country_names()
     europe_meta = read(europe_dir / "metadata.json")
     require(europe_meta.get("dataset_id") == EUROPE_DATASET and europe_meta.get("target_crs") == TARGET_CRS,
@@ -389,15 +394,10 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     west_lon, south_lat, east_lon, north_lat = EUROPE_VIEWPORT_LON_LAT
     viewport_wgs84 = sh.segmentize(box(west_lon, south_lat, east_lon, north_lat), 0.25)
     viewport_3035 = sh.transform(viewport_wgs84, wgs84_to_3035, interleaved=False)
-    origin_2180 = [prg_map["origin_easting_m"], prg_map["origin_northing_m"]]
     scale_2180 = prg_map["meters_per_map_unit"]
-    prg_geometries = {}
-    for row in prg_map["regions"]:
-        parts = [sh.Polygon(p["exterior"], p["holes"]) for p in row["polygons"]]
-        geometry = parts[0] if row["source_geometry_type"] == "Polygon" else sh.MultiPolygon(parts)
-        absolute = sh.transform(geometry, lambda xy: xy * [scale_2180, -scale_2180] + origin_2180)
-        prg_geometries[row["region_id"]] = validate(row["region_id"],
-            sh.transform(absolute, to_3035, interleaved=False))
+    source_prg = geojson_converter.project_collection(read(prg_dir / "boundaries.geojson"))
+    prg_geometries = {region_id: validate(region_id, sh.transform(geometry, to_3035, interleaved=False))
+                      for region_id, geometry in source_prg.items()}
     poland = validate("PL", sh.union_all(list(prg_geometries.values())))
     coastal_regions = ["PL-ADM1-22", "PL-ADM1-28"]
     coastal_window = sh.segmentize(box(*COASTAL_MASK_EXTENT_LON_LAT), 0.05)
@@ -416,8 +416,6 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         require(parts, f"BDOT10k water mask removed all land from {region_id}")
         surface = parts[0] if len(parts) == 1 else sh.MultiPolygon(parts)
         display_prg_geometries[region_id] = validate(region_id, surface)
-    display_poland = validate("PL surface", sh.union_all(list(display_prg_geometries.values())))
-
     features = read(europe_dir / "boundaries_lod1.json")["features"]
     country_rows = read(europe_dir / "countries.json")
     by_id = {row["id"]: row for row in country_rows}
@@ -543,6 +541,22 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     coverage_gap_area = expected_land.difference(rendered_land).area
     coverage_excess_area = rendered_land.difference(expected_land).area
 
+    # PRG is authoritative at the seam. Node the overlay edges including ADM1
+    # junctions on the country border. Snap only 10 micrometres to repair GEOS
+    # overlay roundoff, leaving intentional water and source coast gaps alone.
+    strategic_source = dict(sorted(display_prg_geometries.items()))
+    strategic_source.update((f"ADM0-{code}", geometry) for code, geometry in sorted(country_geometries.items()))
+    original_regions = list(strategic_source.values())
+    cleaned = sh.coverage_clean(original_regions, snapping_distance=0.00001, merge_strategy="min_index")
+    noding_difference_m2 = math.fsum(sh.area(sh.symmetric_difference(original_regions, cleaned)))
+    require(noding_difference_m2 <= AREA_TOLERANCE_M2, "Seam noding changed more than 0.1 m²")
+    strategic_source = dict(zip(strategic_source, cleaned))
+    _, comparison_audit = simplify_internal_edges(strategic_source, COMPARISON_TOLERANCE_M)
+    strategic, strategic_audit = simplify_internal_edges(strategic_source, STRATEGIC_TOLERANCE_M)
+    display_prg_geometries = {region_id: strategic[region_id] for region_id in display_prg_geometries}
+    country_geometries = {code: strategic[f"ADM0-{code}"] for code in country_geometries}
+    display_poland = validate("PL surface", sh.coverage_union_all(list(display_prg_geometries.values())))
+
     # The displayed map includes the NE Europe-specific extent, but keeps full
     # source geometries separately for future projections and off-viewport land.
     all_projected = list(display_prg_geometries.values()) + list(country_geometries.values())
@@ -552,9 +566,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     north = max(g.bounds[3] for g in all_projected)
     origin = [west, north]
 
-    metadata = {key: prg_map[key] for key in (
-        "schema_version", "dataset_id", "source_crs", "source_archive_sha256",
-        "administrative_reference_date", "geometry_snapshot_date")}
+    metadata = prg_metadata.copy()
     boundary_layers = load_boundary_layer_metadata()
     boundary_layers.append(boundary_layer_metadata(
         water_manifest, "bdot10k-water-surfaces", "source/bdot10k/manifest.json"))
@@ -630,7 +642,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     context_product = build_context_mesh(context_archive, context_manifest,
                                          sh.union_all([display_poland, *country_geometries.values()]),
                                          sh.union_all([coastal_window, *coastline_discrepancies]), origin)
-    outlines = build_polish_outlines(poland, prg_geometries, display_poland,
+    outlines = build_polish_outlines(display_prg_geometries, display_poland,
                                     water_mask, country_geometries, local)
     mesh_input = dict(**metadata, regions=[
         {"region_id": row["region_id"], "polygons": row["polygons"]}
@@ -642,10 +654,10 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
 
     with tempfile.TemporaryDirectory(prefix="europe-game-map-") as temp_name:
         stage = Path(temp_name) / "dataset"
-        shutil.copytree(prg_dir, stage)
+        shutil.copytree(prg_dir, stage, ignore=shutil.ignore_patterns("adm2_*.json"))
         original_prg_geometry = stage / "source" / "prg" / "map_geometry.json"
         original_prg_geometry.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(prg_dir / "map_geometry.json", original_prg_geometry)
+        write(original_prg_geometry, geojson_converter.game_map(source_prg, prg_metadata))
         write(stage / "region_catalog.json", combined_catalog)
         write(stage / "map_geometry.json", composite_map)
         game_meshes["source_geometry_sha256"] = digest(stage / "map_geometry.json")
@@ -655,57 +667,6 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         write(stage / "map_polish_outlines.json", outlines)
         context_product["active_geometry_sha256"] = composite_geometry_hash
         write(stage / "map_context_meshes.json", context_product)
-        # Reproject the existing county line LODs and label anchors into the
-        # same common CRS and map origin as the country layer.
-        to_map = Transformer.from_crs("EPSG:2180", TARGET_CRS, always_xy=True).transform
-        from_2180_to_3035 = to_map
-        catalog_hash = ""
-        county_catalog_path = stage / "adm2_region_catalog.json"
-        if county_catalog_path.is_file():
-            county_catalog = read(county_catalog_path)
-            county_catalog.update({"projected_crs": TARGET_CRS, "origin_easting_m": west,
-                "origin_northing_m": north, "map_bounds": metadata["map_bounds"],
-                "source_geometry_sha256": composite_geometry_hash})
-            write(county_catalog_path, county_catalog)
-            catalog_hash = digest(county_catalog_path)
-            # Keep administrative data intact and clip its drawing lines to
-            # land inside the coastal window. Allow a metre for line rounding.
-            coastal_water = local(coastal_window.difference(display_poland.buffer(1)))
-            water_left, water_top, water_right, water_bottom = coastal_water.bounds
-            for lod in (1, 2):
-                border_path = stage / f"adm2_borders_lod{lod}.json"
-                if not border_path.is_file():
-                    continue
-                product = read(border_path)
-                vertices = product["vertices"]
-                reprojected_segments = []
-                for index in range(0, len(vertices), 4):
-                    endpoints = []
-                    for offset in (0, 2):
-                        easting = prg_map["origin_easting_m"] + vertices[index + offset] * scale_2180
-                        northing = prg_map["origin_northing_m"] - vertices[index + offset + 1] * scale_2180
-                        projected_x, projected_y = from_2180_to_3035(easting, northing)
-                        endpoints.extend([(projected_x - west) / SCALE, (north - projected_y) / SCALE])
-                    # PackedVector2Array is float32. Discard sub-half-metre
-                    # line fragments that would collapse at continental extent.
-                    dx = (endpoints[2] - endpoints[0]) * SCALE
-                    dy = (endpoints[3] - endpoints[1]) * SCALE
-                    if dx * dx + dy * dy < 0.25:
-                        continue
-                    x1, y1, x2, y2 = endpoints
-                    if (min(x1, x2) <= water_right and max(x1, x2) >= water_left
-                            and min(y1, y2) <= water_bottom and max(y1, y2) >= water_top):
-                        segment = sh.LineString([(x1, y1), (x2, y2)])
-                        if segment.intersects(coastal_water):
-                            reprojected_segments.extend(line_vertices(segment.difference(coastal_water)))
-                            continue
-                    reprojected_segments.extend(endpoints)
-                product["vertices"] = reprojected_segments
-                product.update({"projected_crs": TARGET_CRS, "origin_easting_m": west,
-                    "origin_northing_m": north, "map_bounds": metadata["map_bounds"],
-                    "source_geometry_sha256": composite_geometry_hash,
-                    "adm2_catalog_sha256": catalog_hash})
-                write(border_path, product)
         labels_path = stage / "map_labels.json"
         if labels_path.is_file():
             labels = read(labels_path)
@@ -739,6 +700,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         write(stage / "composite_map_metadata.json", {
             "schema_version": 1, "target_crs": TARGET_CRS, "meters_per_map_unit": SCALE,
             "subresolution_mesh_components": component_cleanup,
+            "strategic_geometry": {"selected": strategic_audit, "comparison": comparison_audit,
+                                   "noding_difference_m2": noding_difference_m2},
             "prg_dataset_id": metadata["dataset_id"], "prg_source_crs": metadata["source_crs"],
             "natural_earth_dataset_id": EUROPE_DATASET,
             "natural_earth_source_crs": europe_meta["source_crs"],
@@ -778,9 +741,10 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             },
             "poland_source": "PRG ADM1 union",
             "foreign_geometry_policy": "Allocate NE PL discrepancies only along original shared NE borders; exclude coastal discrepancies from foreign fill and context",
-            "source_geometries": "PRG source boundary archive and projected ADM1 geometry retained in source/prg; Natural Earth source EPSG:4326 retained in source/natural-earth/geometry",
+            "source_geometries": "Original PRG boundaries in boundaries.geojson and unsimplified projected ADM1 in source/prg; Natural Earth source EPSG:4326 in source/natural-earth/geometry",
             "gap_or_overlap_audit_m2": {
-                "foreign_overlap_with_poland": sum(g.intersection(poland).area for g in country_geometries.values()),
+                "foreign_overlap_with_poland": sum(g.intersection(display_poland).area
+                                                   for g in country_geometries.values()),
                 "reassigned_ne_pl_seam_m2": reassigned_seam_area,
                 "coastline_discrepancy_excluded_m2": coastline_discrepancy_area,
                 "tripoint_discrepancy_unassigned_m2": tripoint_discrepancy_area,

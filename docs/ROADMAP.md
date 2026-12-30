@@ -28,7 +28,7 @@ Celem jest geopolityczna strategia na **prawdziwej Ziemi z wyborem dowolnego pa�
 - [ ] Nazwy / etykiety zależne od zoomu.
 - [ ] Panel regionu: nazwa, populacja, liczba mieszkańców.
 - [ ] Tryby widoku: administracyjny i ludność.
-- [ ] Umożliwić dodanie powiatów bez przebudowy rendererów.
+- [ ] Umożliwić dodawanie kompletnych pakietów ADM1 dla kolejnych państw.
 
 **Gotowe, gdy:** można płynnie obejrzeć Polskę, kliknąć dowolne województwo i odczytać zagregowaną liczbę mieszkańców z jawnie opisanej wersji danych.
 
@@ -101,7 +101,8 @@ W #24 rozróżniamy zadowolenie, ocenę rządu, zaufanie i stabilność. Sprawdz
 
 Po [#22](https://github.com/krisstoof/nations-at-play/issues/22) i pomiarach z PR [#204](https://github.com/krisstoof/nations-at-play/pull/204) prowadzimy dwie ścieżki. [Plan mapy świata](architecture/WORLD_MAP.md) opisuje skalę, pomiary i granice zakresu.
 
-- **Wygląd.** [#151](https://github.com/krisstoof/nations-at-play/issues/151) Hel i Mierzeja Wiślana → [#191](https://github.com/krisstoof/nations-at-play/issues/191) rzeźba terenu → [#192](https://github.com/krisstoof/nations-at-play/issues/192) wody → [#193](https://github.com/krisstoof/nations-at-play/issues/193) lasy i nazwy → [#194](https://github.com/krisstoof/nations-at-play/issues/194) obiekty orientacyjne → [#195](https://github.com/krisstoof/nations-at-play/issues/195) ustawienia i integracja. W M3 dekoracje nie zmieniają symulacji.
+- **Mapa strategiczna.** [#219](https://github.com/krisstoof/nations-at-play/issues/219) upraszcza wspólne granice ADM0 i ADM1. Po oddaleniu mapa pokazuje państwa, po zbliżeniu dostępne regiony ADM1. Polska zachowuje 16 województw. #220–#222 rozszerzają pokrycie ADM1, a #88 porządkuje nazwy regionów i stolic.
+- **Wygląd.** [#151](https://github.com/krisstoof/nations-at-play/issues/151) Hel i Mierzeja Wiślana → [#191](https://github.com/krisstoof/nations-at-play/issues/191) rzeźba terenu → [#192](https://github.com/krisstoof/nations-at-play/issues/192) główne rzeki → [#193](https://github.com/krisstoof/nations-at-play/issues/193) delikatne pasma górskie → [#195](https://github.com/krisstoof/nations-at-play/issues/195) integracja. W M3 warstwy uzupełniają trzy istniejące tryby mapy.
 - **Dane offline.** [#205](https://github.com/krisstoof/nations-at-play/issues/205) katalog państw → [#206](https://github.com/krisstoof/nations-at-play/issues/206) binarne fragmenty geometrii → [#207](https://github.com/krisstoof/nations-at-play/issues/207) doczytywanie w tle i limit pamięci. Po [#205](https://github.com/krisstoof/nations-at-play/issues/205) zaczynamy próbki do [#208](https://github.com/krisstoof/nations-at-play/issues/208) dla Polski, Niemiec, Japonii, USA, Indonezji i Monako. Po [#207](https://github.com/krisstoof/nations-at-play/issues/207) kończymy pomiary. Pilotaż nie włącza dodatkowych kampanii w wydaniu europejskim.
 - **Odbiór.** [#28](https://github.com/krisstoof/nations-at-play/issues/28) mierzy koszty kolejnych warstw i przejść. [#54](https://github.com/krisstoof/nations-at-play/issues/54) sprawdza Europę, zgodność zapisów i raport skalowania. Cel 3–5 GB geografii offline i pułap planistyczny 8 GB dotyczą świata. M3 dostarcza prognozę z zakresem niepewności.
 
@@ -132,7 +133,7 @@ Po zbilansowaniu zasobów i towarów ([#55](https://github.com/krisstoof/nations
 
 ## M5 — Ludność, miasta i praca · v0.4.0
 
-**Odbiór [#61](https://github.com/krisstoof/nations-at-play/issues/61).** W programie rozwoju powiatu gracz odróżnia wzrost zatrudnienia od spadku bezrobocia wskutek wyjazdów. Sprawdzamy kompletność danych, budżety miast i agregację bez podwójnego liczenia mieszkańców. Grupy ludności zastępują testowe grupy wyborców. Na wynik wpływają ich preferencje i udział w głosowaniu.
+**Odbiór [#61](https://github.com/krisstoof/nations-at-play/issues/61).** W programie rozwoju regionu ADM1 gracz odróżnia wzrost zatrudnienia od spadku bezrobocia wskutek wyjazdów. Sprawdzamy kompletność danych, budżety miast i agregację bez podwójnego liczenia mieszkańców. Grupy ludności zastępują testowe grupy wyborców. Na wynik wpływają ich preferencje i udział w głosowaniu.
 
 ## M6 — Rząd i administracja · v0.5.0
 
