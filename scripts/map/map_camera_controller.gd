@@ -120,6 +120,7 @@ func pan_by(delta: Vector2) -> void:
 		return
 	camera_state.pan_by(delta)
 	_apply_transform()
+	view_changed.emit(camera_state.get_effective_scale())
 
 
 func keep_map_point_in_safe_view(map_point: Vector2, margin: float = 40.0,
@@ -129,6 +130,7 @@ func keep_map_point_in_safe_view(map_point: Vector2, margin: float = 40.0,
 	var moved := camera_state.keep_point_in_safe_view(map_point, margin, excluded_rects)
 	if moved:
 		_apply_transform()
+		view_changed.emit(camera_state.get_effective_scale())
 	return moved
 
 
@@ -139,6 +141,7 @@ func keep_map_rect_visible(bounds: Rect2, margin: float = 40.0,
 	var moved := camera_state.keep_rect_intersecting_view(bounds, margin, excluded_rects)
 	if moved:
 		_apply_transform()
+		view_changed.emit(camera_state.get_effective_scale())
 	return moved
 
 
@@ -283,6 +286,7 @@ func _gui_input(event: InputEvent) -> void:
 		camera_state.pan_by(pointer - _last_pointer)
 		_last_pointer = pointer
 		_apply_transform()
+		view_changed.emit(camera_state.get_effective_scale())
 		accept_event()
 		return
 	if event is InputEventMouseMotion and _pending_click:

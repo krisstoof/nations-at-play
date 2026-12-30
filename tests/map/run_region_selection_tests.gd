@@ -140,15 +140,26 @@ func input_and_renderer_tests() -> void:
 		"country-view click selects the country and shows its ADM0 boundary")
 	check(renderer.get_region(FIRST_REGION).is_selected() and renderer.get_region(SECOND_REGION).is_selected(),
 		"country selection highlights all of its rendered regions")
+	var selection_outline := renderer.get_selection_overlay()
+	var selection_builds_before_overview_detail := selection_outline.get_mesh_build_count()
+	controller.get_selection_state().select(FIRST_REGION)
+	var prepared_selected_outline: ArrayMesh = selection_outline.get_outline_mesh(FIRST_REGION)
+	check(controller.get_selected_region_id() == FIRST_REGION
+		and renderer._country_border_layer._selected_country_id == "T"
+		and not selection_outline.visible and selection_outline.has_cached_region(FIRST_REGION)
+		and prepared_selected_outline != null
+		and selection_outline.get_mesh_build_count() == selection_builds_before_overview_detail + 1,
+		"selecting ADM1 in the country view prepares its outline and highlights the parent")
 	renderer.set_lod_zoom(3.2)
 	camera.click_requested.emit(camera.map_to_screen(map_point))
 	check(controller.get_selected_region_id() == FIRST_REGION and not country_border.visible,
 		"click at ADM1 detail selects the clicked region instead of its country")
 	var view = renderer.get_region(FIRST_REGION)
-	var selection_outline := renderer.get_selection_overlay()
 	var selected_outline_instance := selection_outline.get_node("SelectionOutline") as MeshInstance2D
 	var selection_builds_before_lod := selection_outline.get_mesh_build_count()
 	var selected_region_mesh: Mesh = selected_outline_instance.mesh
+	check(selected_region_mesh == prepared_selected_outline,
+		"zooming into the selected ADM1 restores the outline prepared in the country view")
 	renderer.set_lod_zoom(1.0)
 	check(controller.get_selected_region_id() == FIRST_REGION
 		and renderer._country_border_layer._selected_country_id == "T"

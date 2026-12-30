@@ -3,6 +3,8 @@ extends RefCounted
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
 
 var _regions := {}
+var _loaded_adm1_countries := {}
+var _data_directory := ""
 var _error := ""
 var _source_hash := ""
 
@@ -24,6 +26,79 @@ func get_last_error() -> String:
 
 func matches(data: MapDataLoader) -> bool:
 	return not _source_hash.is_empty() and _source_hash == data.get_metadata().get("source_geometry_sha256")
+
+
+func is_adm1_country_loaded(country_id: String) -> bool:
+	return _loaded_adm1_countries.has(country_id)
+
+
+func load_adm1_country(country_id: String, data: MapDataLoader) -> Error:
+	if is_adm1_country_loaded(country_id):
+		return OK
+	if data == null or not data.is_adm1_country_loaded(country_id):
+		_error = "ADM1 geometry is not ready for " + country_id
+		return ERR_UNAVAILABLE
+	if _data_directory.is_empty() or not data.get_adm1_geometry_resources().has(country_id):
+		_error = "ADM1 mesh resource is unavailable for " + country_id
+		data.fallback_country_to_adm0(country_id, "mesh resource is unavailable")
+		return ERR_UNAVAILABLE
+	var resource: Dictionary = data.get_adm1_geometry_resources()[country_id]
+	var loaded := _load_adm1_country_mesh(country_id, resource, data, _data_directory)
+	if not loaded.get("success", false):
+		_error = str(loaded.get("error", "ADM1 mesh geometry is invalid"))
+		data.fallback_country_to_adm0(country_id, _error)
+		return ERR_INVALID_DATA
+	if not _regions.has("ADM0-" + country_id):
+		_error = "Base ADM0 mesh is missing for " + country_id
+		data.fallback_country_to_adm0(country_id, _error)
+		return ERR_INVALID_DATA
+	_regions.erase("ADM0-" + country_id)
+	_regions.merge(loaded.regions, true)
+	_loaded_adm1_countries[country_id] = true
+	_error = ""
+	return OK
+
+
+func _load_adm1_country_mesh(country_id: String, resource: Dictionary,
+		data: MapDataLoader, path: String) -> Dictionary:
+	var mesh_path := path.path_join(str(resource.get("mesh_file", "")))
+	var expected_mesh_hash: String = str(resource.get("mesh_sha256", ""))
+	var valid := _valid_digest(expected_mesh_hash) \
+		and FileAccess.get_sha256(mesh_path) == expected_mesh_hash
+	var country_root: Dictionary = {}
+	if valid:
+		country_root = _read_mesh_json(mesh_path)
+		valid = not country_root.is_empty() and _header(country_root, data.get_metadata()) \
+			and country_root.get("country_id") == country_id \
+			and country_root.get("country_geometry_sha256") == resource.get("geometry_sha256")
+	if not valid:
+		return {"success": false, "error": "mesh file is missing, corrupt or has a checksum mismatch"}
+	var ids: Array = resource.get("region_ids", [])
+	if not country_root.get("regions") is Array or country_root.regions.size() != ids.size():
+		return {"success": false, "error": "mesh region index differs from geometry"}
+	var country_pending := {}
+	for row in country_root.regions:
+		if not row is Dictionary or not row.get("region_id") is String \
+				or not ids.has(row.region_id) or country_pending.has(row.region_id) \
+				or data.get_component_count(row.region_id) == 0 or not row.get("components") is Array:
+			return {"success": false, "error": "mesh geometry is invalid"}
+		var component_count := data.get_component_count(row.region_id)
+		if row.components.size() != component_count:
+			return {"success": false, "error": "mesh component index differs from geometry"}
+		var parts := []
+		for part in row.components:
+			if not part is Dictionary or not _integer(part.get("component_index"), component_count) \
+					or int(part.component_index) != parts.size():
+				return {"success": false, "error": "mesh component index is invalid"}
+			var buffers := _component(part)
+			if buffers.is_empty():
+				return {"success": false, "error": "mesh component is invalid"}
+			parts.append(buffers)
+		country_pending[row.region_id] = parts
+	if country_pending.size() != ids.size():
+		return {"success": false, "error": "mesh region set is incomplete"}
+	country_root["regions"].clear()
+	return {"success": true, "regions": country_pending}
 
 
 func _finite(value: Variant) -> bool:
@@ -120,6 +195,8 @@ func _component(part: Dictionary) -> Array:
 
 
 func load_from_directory(path: String, data: MapDataLoader) -> Error:
+	_loaded_adm1_countries.clear()
+	_data_directory = path
 	_error = "Brak map_meshes.json. Uruchom python tools/gis/import_prg.py --download"
 	var file := FileAccess.open(path.path_join("map_meshes.json"), FileAccess.READ)
 	if file == null:
@@ -161,55 +238,16 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 		row.erase("components")
 	var adm1_resources := data.get_adm1_geometry_resources()
 	for country_id in adm1_resources:
+		if not data.is_adm1_country_loaded(str(country_id)):
+			continue
 		var resource: Dictionary = adm1_resources[country_id]
-		var mesh_path := path.path_join(str(resource.get("mesh_file", "")))
-		var expected_mesh_hash: String = str(resource.get("mesh_sha256", ""))
-		var valid := _valid_digest(expected_mesh_hash) \
-			and FileAccess.get_sha256(mesh_path) == expected_mesh_hash
-		var country_root: Dictionary = {}
-		if valid:
-			country_root = _read_mesh_json(mesh_path)
-			valid = not country_root.is_empty() and _header(country_root, data.get_metadata()) \
-				and country_root.get("country_id") == country_id \
-				and country_root.get("country_geometry_sha256") == resource.get("geometry_sha256")
-		if not valid:
-			data.fallback_country_to_adm0(country_id, "mesh file is missing, corrupt or has a checksum mismatch")
-			continue
-		var ids: Array = resource.get("region_ids", [])
-		if not country_root.get("regions") is Array or country_root.regions.size() != ids.size():
-			data.fallback_country_to_adm0(country_id, "mesh region index differs from geometry")
-			continue
-		var country_pending := {}
-		for row in country_root.regions:
-			if not row is Dictionary or not row.get("region_id") is String \
-					or not ids.has(row.region_id) or country_pending.has(row.region_id) \
-					or data.get_component_count(row.region_id) == 0 or not row.get("components") is Array:
-				valid = false
-				break
-			var component_count := data.get_component_count(row.region_id)
-			if row.components.size() != component_count:
-				valid = false
-				break
-			var parts := []
-			for part in row.components:
-				if not part is Dictionary or not _integer(part.get("component_index"), component_count) \
-						or int(part.component_index) != parts.size():
-					valid = false
-					break
-				var buffers := _component(part)
-				if buffers.is_empty():
-					valid = false
-					break
-				parts.append(buffers)
-			if not valid:
-				break
-			country_pending[row.region_id] = parts
-		if not valid or country_pending.size() != ids.size():
-			data.fallback_country_to_adm0(country_id, "mesh geometry is invalid")
+		var loaded := _load_adm1_country_mesh(str(country_id), resource, data, path)
+		if not loaded.get("success", false):
+			data.fallback_country_to_adm0(str(country_id), str(loaded.get("error", "mesh geometry is invalid")))
 			continue
 		pending.erase("ADM0-" + country_id)
-		pending.merge(country_pending, true)
-		country_root["regions"].clear()
+		pending.merge(loaded.regions, true)
+		_loaded_adm1_countries[str(country_id)] = true
 	if pending.size() != data.get_region_ids().size():
 		_error = "Incomplete region mesh set after loading country resources"
 		return ERR_INVALID_DATA

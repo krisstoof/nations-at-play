@@ -42,6 +42,9 @@ var _administrative_border_layers := {}
 var _player_country_id := ""
 var _administrative_mode_active := true
 var _selected_effective_scale := 1.0
+var _map_data: MapData
+var _mesh_data: MeshData
+var _context_data: MapContextData
 var _lod_state := MapLodState.new()
 var terrain_relief: TerrainRelief
 
@@ -88,6 +91,73 @@ func get_region_ids() -> Array[String]:
 	ids.assign(_views.keys())
 	ids.sort()
 	return ids
+
+
+func load_visible_adm1_packages(visible_map_rect: Rect2) -> bool:
+	if _lod_state.country_view or _map_data == null or _mesh_data == null \
+			or not visible_map_rect.has_area():
+		return false
+	var margin := maxf(visible_map_rect.size.x, visible_map_rect.size.y) * 0.05
+	var load_bounds := visible_map_rect.grow(margin)
+	var country_ids := _map_data.get_adm1_country_ids()
+	var loaded_any := false
+	for country_id in country_ids:
+		if _map_data.is_adm1_country_loaded(country_id):
+			continue
+		var country_bounds := _map_data.get_region_spatial_bounds("ADM0-" + country_id)
+		if not country_bounds.has_area() or not country_bounds.intersects(load_bounds):
+			continue
+		if _map_data.load_adm1_country(country_id) != OK:
+			continue
+		if _mesh_data.load_adm1_country(country_id, _map_data) != OK:
+			continue
+		loaded_any = true
+	if loaded_any:
+		_rebuild_loaded_regions()
+	return loaded_any
+
+
+func _rebuild_loaded_regions() -> void:
+	var selected_id := _selected_id
+	var selected_scale := _selected_effective_scale
+	var country_view := _lod_state.country_view
+	var lod_level := _lod_state.level
+	var alliances := _alliance_country_ids.duplicate()
+	var relief_enabled := terrain_relief != null and terrain_relief._enabled
+	if build(_map_data, _mesh_data, _context_data) != OK:
+		push_error("Unable to rebuild the map after an ADM1 package became ready")
+		return
+	set_alliance_country_ids(alliances)
+	_lod_state.country_view = country_view
+	_lod_state.level = lod_level
+	if _administrative_borders != null:
+		_administrative_borders.visible = not country_view
+	if _administrative_mode_active:
+		_apply_current_administrative_view_colors()
+	for index in _hydrography_layers.size():
+		_hydrography_layers[index].visible = index == lod_level
+	if terrain_relief != null:
+		terrain_relief.set_enabled(relief_enabled)
+	if not selected_id.is_empty():
+		set_selected_region(selected_id, selected_scale, _get_region_rings(selected_id))
+
+
+func _get_region_rings(region_id: String) -> Array[PackedVector2Array]:
+	var result: Array[PackedVector2Array] = []
+	if _map_data == null:
+		return result
+	var geometry := _map_data.get_region_geometry(region_id)
+	for polygon in geometry.get("polygons", []):
+		if not polygon is Dictionary:
+			continue
+		var exterior := _packed_ring(polygon.get("exterior", []))
+		if exterior.size() >= 4:
+			result.append(exterior)
+		for hole in polygon.get("holes", []):
+			var packed_hole := _packed_ring(hole)
+			if packed_hole.size() >= 4:
+				result.append(packed_hole)
+	return result
 
 
 func get_selection_overlay() -> SelectionOverlay:
@@ -319,6 +389,7 @@ func _sync_selected_region_visuals(rings: Array[PackedVector2Array] = []) -> voi
 	selected_view.set_selected(not hidden_at_country_level)
 	if hidden_at_country_level:
 		_country_border_layer.set_selected_country_id(parent_country_id)
+		_selection_overlay.get_outline_mesh(_selected_id, rings)
 		_selection_overlay.visible = false
 	else:
 		_country_border_layer.set_selected_country_id("")
@@ -483,6 +554,9 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	_prebuild_country_selection_outlines(data, meshes, _selection_overlay)
 	add_child(_selection_overlay)
 	_selected_id = ""
+	_map_data = data
+	_mesh_data = meshes
+	_context_data = context
 	return OK
 
 

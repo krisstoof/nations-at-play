@@ -19,6 +19,11 @@ var _identity_registry: CountryRegistry
 var _geometry := {}
 var _base_geometry := {}
 var _adm1_geometry_resources := {}
+var _loaded_adm1_countries := {}
+var _failed_adm1_countries := {}
+var _data_directory := ""
+var _admin_metadata := {}
+var _source_map_metadata := {}
 var _spatial_bounds := {}
 var _bounds := Rect2()
 var _error := ""
@@ -110,6 +115,55 @@ func get_adm1_geometry_resources() -> Dictionary:
 	return _adm1_geometry_resources.duplicate(true)
 
 
+func get_adm1_country_ids() -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(_adm1_geometry_resources.keys())
+	ids.sort()
+	return ids
+
+
+func get_loaded_adm1_country_ids() -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(_loaded_adm1_countries.keys())
+	ids.sort()
+	return ids
+
+
+func is_adm1_country_loaded(country_id: String) -> bool:
+	return _loaded_adm1_countries.has(country_id)
+
+
+func load_adm1_country(country_id: String) -> Error:
+	if is_adm1_country_loaded(country_id):
+		return OK
+	if _failed_adm1_countries.has(country_id) or not _adm1_geometry_resources.has(country_id):
+		return ERR_UNAVAILABLE
+	if _data_directory.is_empty() or _source_map_metadata.is_empty() or _admin_metadata.is_empty():
+		return ERR_UNAVAILABLE
+	var result := _load_adm1_resources(_data_directory, _source_map_metadata,
+		_admin_metadata, _catalog, _base_geometry,
+		str(_metadata.get("source_geometry_sha256", "")), [country_id])
+	if not result.get("loaded_countries", []).has(country_id):
+		_failed_adm1_countries[country_id] = true
+		return ERR_INVALID_DATA
+	var resource: Dictionary = result.resources.get(country_id, {})
+	var ids: Array = resource.get("region_ids", [])
+	if ids.is_empty():
+		_failed_adm1_countries[country_id] = true
+		return ERR_INVALID_DATA
+	var pending_regions := {}
+	for region_id in ids:
+		if not result.regions.has(region_id):
+			_failed_adm1_countries[country_id] = true
+			return ERR_INVALID_DATA
+		pending_regions[region_id] = result.regions[region_id]
+	_geometry.erase("ADM0-" + country_id)
+	_geometry.merge(pending_regions, true)
+	_adm1_geometry_resources[country_id] = resource.duplicate(true)
+	_loaded_adm1_countries[country_id] = true
+	return OK
+
+
 func get_load_diagnostics() -> Array[String]:
 	return _diagnostics.duplicate()
 
@@ -122,7 +176,8 @@ func fallback_country_to_adm0(country_id: String, reason: String) -> void:
 	for region_id in resource.get("region_ids", []):
 		_geometry.erase(region_id)
 	_geometry[base_id] = _base_geometry[base_id]
-	_adm1_geometry_resources.erase(country_id)
+	_loaded_adm1_countries.erase(country_id)
+	_failed_adm1_countries[country_id] = true
 	_record_diagnostic("ADM1 %s package unavailable; retaining ADM0: %s" % [country_id, reason])
 
 
@@ -425,7 +480,8 @@ func _expected_base_region_ids(admin: Dictionary) -> Array[String]:
 
 
 func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
-		catalog: WorldCatalog, base_geometry: Dictionary, base_hash: String) -> Dictionary:
+		catalog: WorldCatalog, base_geometry: Dictionary, base_hash: String,
+		countries_to_load: Array[String]) -> Dictionary:
 	var expected_by_country := _expected_adm1_by_country(admin)
 	var expected_countries: Array[String] = []
 	expected_countries.assign(expected_by_country.keys())
@@ -455,6 +511,7 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 			rows_by_country[country_id] = entry
 	var loaded_regions := {}
 	var loaded_resources := {}
+	var loaded_countries: Array[String] = []
 	for country_id in expected_countries:
 		if duplicate_countries.has(country_id):
 			_record_diagnostic("ADM1 %s index entry is duplicated; retaining ADM0" % country_id)
@@ -483,6 +540,9 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 			if registry_ids != expected_ids or _identity_registry.get_coverage(country_id, "adm1").get("count") != expected_ids.size():
 				_record_diagnostic("ADM1 %s index differs from identity registry; retaining ADM0" % country_id)
 				continue
+		loaded_resources[country_id] = entry.duplicate(true)
+		if not countries_to_load.has(country_id):
+			continue
 		var geometry_path := path.path_join(entry.geometry_file)
 		if FileAccess.get_sha256(geometry_path) != entry.geometry_sha256:
 			_record_diagnostic("ADM1 %s geometry checksum failed; retaining ADM0" % country_id)
@@ -539,13 +599,14 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 			continue
 		for region_id in expected_ids:
 			loaded_regions[region_id] = resource_regions[region_id]
-		loaded_resources[country_id] = entry.duplicate(true)
+		loaded_countries.append(country_id)
 	for country_id in _available_registry_adm1_countries():
 		if expected_countries.has(country_id) and not loaded_resources.has(country_id):
 			continue
 		if not expected_countries.has(country_id):
 			_record_diagnostic("ADM1 %s metadata has no geometry index entry; retaining ADM0" % country_id)
-	return {"regions": loaded_regions, "resources": loaded_resources}
+	return {"regions": loaded_regions, "resources": loaded_resources,
+		"loaded_countries": loaded_countries}
 
 
 func _map_header(data: Dictionary) -> bool:
@@ -558,9 +619,11 @@ func _map_header(data: Dictionary) -> bool:
 
 
 func load_from_directory(path: String, population_metadata_path: String = "",
-		country_registry_path: String = "") -> Error:
+		country_registry_path: String = "", defer_foreign_adm1: bool = false) -> Error:
 	_diagnostics.clear()
 	_adm1_geometry_resources.clear()
+	_loaded_adm1_countries.clear()
+	_failed_adm1_countries.clear()
 	var admin := _read(path.path_join("region_catalog.json"))
 	if admin.is_empty():
 		return ERR_FILE_CANT_READ
@@ -630,13 +693,17 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 	if geometry_hash.is_empty():
 		_error = "Cannot hash map_geometry.json"
 		return ERR_FILE_CANT_READ
-	var adm1_resources := _load_adm1_resources(path, data, admin, catalog, base_pending, geometry_hash)
+	var countries_to_load: Array[String] = []
+	var expected_adm1 := _expected_adm1_by_country(admin)
+	if not defer_foreign_adm1:
+		countries_to_load.assign(expected_adm1.keys())
+	var adm1_resources := _load_adm1_resources(path, data, admin, catalog,
+		base_pending, geometry_hash, countries_to_load)
 	var pending: Dictionary = base_pending.duplicate(true)
-	for country_id in adm1_resources.resources:
+	for country_id in adm1_resources.get("loaded_countries", []):
 		pending.erase("ADM0-" + country_id)
-		for region_id in adm1_resources.regions:
-			if region_id in adm1_resources.resources[country_id].get("region_ids", []):
-				pending[region_id] = adm1_resources.regions[region_id]
+		for region_id in adm1_resources.resources[country_id].get("region_ids", []):
+			pending[region_id] = adm1_resources.regions[region_id]
 	var bounds := [INF, INF, -INF, -INF]
 	for row in pending.values():
 		for i in 2:
@@ -648,6 +715,7 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 	var metadata := data.duplicate()
 	metadata.erase("regions")
 	metadata.source_geometry_sha256 = geometry_hash
+	var source_map_metadata := metadata.duplicate(true)
 	var outlines := {}
 	var outlines_path := path.path_join("map_polish_outlines.json")
 	if FileAccess.file_exists(outlines_path):
@@ -667,6 +735,14 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 	_geometry = pending
 	_base_geometry = base_pending
 	_adm1_geometry_resources = adm1_resources.resources
+	for country_id in adm1_resources.get("loaded_countries", []):
+		_loaded_adm1_countries[country_id] = true
+	for country_id in countries_to_load:
+		if _adm1_geometry_resources.has(country_id) and not _loaded_adm1_countries.has(country_id):
+			_failed_adm1_countries[country_id] = true
+	_data_directory = path
+	_admin_metadata = admin.duplicate(true)
+	_source_map_metadata = source_map_metadata
 	_polish_outlines = outlines
 	_spatial_bounds = pending_spatial_bounds
 	_bounds = Rect2(0, 0, bounds[2], bounds[3])

@@ -142,7 +142,7 @@ func _ready() -> void:
 		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
 	var country_registry_path := "res://data/europe/country_catalog.json" \
 		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
-	if data.load_from_directory(data_directory, population_path, country_registry_path) != OK:
+	if data.load_from_directory(data_directory, population_path, country_registry_path, true) != OK:
 		_failed(data.get_last_error())
 		campaign_initialization_finished.emit(false)
 		return
@@ -641,7 +641,15 @@ func _on_camera_view_changed(effective_scale: float, reset_visibility: bool = fa
 		var country_view_changed := renderer.set_lod_scale(zoom,
 			camera.get_meters_per_pixel(),
 			camera.get_meters_per_pixel(MapLodState.COUNTRY_EXIT_ZOOM), reset_visibility)
-		if country_view_changed:
+		var packages_loaded := renderer.load_visible_adm1_packages(camera.get_visible_map_rect())
+		if packages_loaded:
+			if selection_controller != null:
+				selection_controller.refresh_geometry()
+			renderer.terrain_relief.set_enabled(bool(_user_preferences.get("map", {}).get("terrain_relief", true)))
+			renderer.terrain_relief.set_administrative(
+				map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.ADMINISTRATIVE)
+			_update_terrain_relief_view(effective_scale)
+		if country_view_changed or packages_loaded:
 			var country_view := renderer.is_country_view()
 			if map_label_layer != null:
 				map_label_layer.set_country_view(country_view)

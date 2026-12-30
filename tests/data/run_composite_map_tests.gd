@@ -143,9 +143,11 @@ func _test_main_game_scene(directory: String) -> void:
 	var camera: CameraController = main.get("camera")
 	_check(engine.get_active_region_ids().size() == 16,
 		"Polish simulation remains limited to 16 voivodeships")
-	_check(renderer.get_region_ids().size() == 101,
-		"Europe and neighboring ADM1 regions are rendered in the main map renderer")
 	var loaded_data: MapData = main.get("_map_data")
+	_check(renderer.get_region_ids().size() == 63
+		and loaded_data.is_adm1_country_loaded("DE") == false
+		and loaded_data.get_region_ids().has("ADM0-DE"),
+		"overview starts with ADM0 and the Polish ADM1 campaign, without foreign ADM1 packages")
 	var adm1_definition = loaded_data.get_catalog().get_region("PL-ADM1-02")
 	_check(adm1_definition != null and adm1_definition.administrative_unit_type == "voivodeship",
 		"metadata registry supplies the stable type for ADM1 rows without a source unit type")
@@ -177,8 +179,21 @@ func _test_main_game_scene(directory: String) -> void:
 		"older Poland saves keep their zoom and recenter safely on the new Europe map")
 	var state = camera.camera_state
 	_check_berlin_selection_at_zoom(camera, selection, 1.0, "ADM0-DE")
+	_check(not loaded_data.is_adm1_country_loaded("DE"),
+		"clicking Germany in the ADM0 overview does not load its hidden ADM1 package")
+	var spain_bounds := loaded_data.get_region_spatial_bounds("ADM0-ES")
+	if spain_bounds.has_area():
+		var spain_center: Vector2 = spain_bounds.get_center()
+		var spain_position: Vector2 = state.fit_rect.get_center() \
+			- spain_center * state.base_scale * 5.0
+		camera.restore_view(spain_position, 5.0)
+		_check(not loaded_data.is_adm1_country_loaded("DE"),
+			"detail zoom outside Germany does not load the off-screen German package")
 	_check(info_controller.is_open(), "foreign country opens the existing information panel")
 	_check_berlin_selection_at_zoom(camera, selection, 5.0, "DE-ADM1-DE3")
+	_check(loaded_data.is_adm1_country_loaded("DE")
+		and renderer.get_region("DE-ADM1-DE3") != null and renderer.get_region("ADM0-DE") == null,
+		"zooming over Germany replaces its ADM0 with the ready ADM1 package")
 	_check_berlin_selection_at_zoom(camera, selection, 1.0, "ADM0-DE")
 	state = camera.camera_state
 	var visible_bounds: Rect2 = renderer.get_camera_bounds()
@@ -210,6 +225,7 @@ func _test_main_game_scene(directory: String) -> void:
 	main.map_mode_controller.set_mode(1)
 	_check(selection.get_selected_region_id() == "PL-ADM1-02", "map mode preserves the selected region")
 	_test_legacy_save(main, poland_bounds)
+	await _test_foreign_lazy_save_restore(main, directory)
 	main.queue_free()
 
 
@@ -223,6 +239,46 @@ func _check_berlin_selection_at_zoom(camera: CameraController, selection: Varian
 	_check(selection.get_selected_region_id() == expected_id,
 		"Berlin click at %.1fx selects %s (got %s)" % [
 			zoom, expected_id, selection.get_selected_region_id()])
+
+
+func _test_foreign_lazy_save_restore(main: Control, directory: String) -> void:
+	var camera: CameraController = main.get("camera")
+	var berlin := Vector2(2759.6840, 2663.9009)
+	var state = camera.camera_state
+	var position: Vector2 = state.fit_rect.get_center() - berlin * state.base_scale * 5.0
+	_check(camera.restore_view(position, 5.0), "camera returns to Berlin before saving the foreign ADM1 view")
+	camera.click_requested.emit(camera.map_to_screen(berlin))
+	_check(main.selection_controller.get_selected_region_id() == "DE-ADM1-DE3",
+		"the visible package supplies its ADM1 selection before saving")
+	var repository_path := "res://.godot/strategic-map-lazy-save-%d" % Time.get_ticks_usec()
+	var service = main.get("_save_service")
+	service.repository = SaveRepository.new(repository_path)
+	var saved: Dictionary = service.save("slot_01", main.simulation_engine,
+		main.simulation_runner.clock, "Berlin ADM1", main.get("_save_compatibility"),
+		main.call("_capture_view_state"))
+	_check(saved.success, "foreign ADM1 selection and camera can be written to a save")
+	if not saved.success:
+		_remove_test_tree(repository_path)
+		return
+	var restored_main: Control = load("res://scenes/main.tscn").instantiate()
+	restored_main.set("data_directory", directory)
+	root.add_child(restored_main)
+	for _frame in 8:
+		await process_frame
+	var restored_data: MapData = restored_main.get("_map_data")
+	_check(restored_main.get("_data_initialized") and not restored_data.is_adm1_country_loaded("DE"),
+		"a fresh campaign keeps Germany at ADM0 until the saved camera view is restored")
+	var restored: Dictionary = service.restore("slot_01", restored_main.simulation_engine,
+		restored_main.simulation_runner.clock, restored_main.get("_save_compatibility"))
+	_check(restored.success, "foreign ADM1 save can be read by a fresh map session")
+	if restored.success:
+		restored_main.call("_restore_view_state", restored.view)
+		_check(restored_main.selection_controller.get_selected_region_id() == "DE-ADM1-DE3"
+			and restored_data.is_adm1_country_loaded("DE")
+			and restored_main.renderer.get_region("DE-ADM1-DE3") != null,
+			"reading the saved close-up loads Germany's package before restoring its selected ID")
+	restored_main.queue_free()
+	_remove_test_tree(repository_path)
 
 
 func _test_adm1_fallbacks(source_directory: String) -> void:

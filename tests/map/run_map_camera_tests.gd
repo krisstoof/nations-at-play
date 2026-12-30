@@ -358,6 +358,11 @@ func viewport_input_tests() -> void:
 	var map_root := Node2D.new()
 	area.add_child(map_root)
 	check(area.configure(map_root, Rect2(0, 0, 100, 100)), "viewport camera test setup")
+	var pan_view_updates: Array[bool] = []
+	area.view_changed.connect(func(_scale: float) -> void: pan_view_updates.append(true))
+	area.pan_by(Vector2(4, 0))
+	check(pan_view_updates.size() == 1,
+		"camera pan emits a view update so visible map packages can become ready")
 	check(not area.is_processing(), "camera process is initially disabled")
 	var state := area.get_camera_state()
 	state.zoom = 4.0
