@@ -185,12 +185,12 @@ func _test_main_game_scene(directory: String) -> void:
 	_check_berlin_selection_at_zoom(camera, selection, 1.0, "ADM0-DE")
 	_check(not loaded_data.is_adm1_country_loaded("DE"),
 		"clicking Germany in the ADM0 overview does not load its hidden ADM1 package")
-	var spain_bounds := loaded_data.get_region_spatial_bounds("ADM0-ES")
-	if spain_bounds.has_area():
-		var spain_center: Vector2 = spain_bounds.get_center()
-		var spain_position: Vector2 = state.fit_rect.get_center() \
-			- spain_center * state.base_scale * 5.0
-		camera.restore_view(spain_position, 5.0)
+	var portugal_bounds := loaded_data.get_region_spatial_bounds("ADM0-PT")
+	if portugal_bounds.has_area():
+		var portugal_center: Vector2 = portugal_bounds.get_center()
+		var portugal_position: Vector2 = state.fit_rect.get_center() \
+			- portugal_center * state.base_scale * 5.0
+		camera.restore_view(portugal_position, 5.0)
 		_check(not loaded_data.is_adm1_country_loaded("DE"),
 			"detail zoom outside Germany does not load the off-screen German package")
 	_check(info_controller.is_open(), "foreign country opens the existing information panel")
@@ -307,17 +307,17 @@ func _test_foreign_lazy_save_restore(main: Control, directory: String) -> void:
 		and country_view_main.renderer.get_selection_overlay().has_cached_region(selected_region_id),
 		"zooming back loads Germany and restores the selected Berlin outline")
 
-	var spain_bounds: Rect2 = country_view_data.get_region_spatial_bounds("ADM0-ES")
+	var portugal_bounds: Rect2 = country_view_data.get_region_spatial_bounds("ADM0-PT")
 	var germany_bounds: Rect2 = country_view_data.get_region_spatial_bounds("ADM0-DE")
-	_check(spain_bounds.has_area() and germany_bounds.has_area(),
-		"Spain and Germany bounds are available for the off-country save")
-	if not spain_bounds.has_area() or not germany_bounds.has_area():
+	_check(portugal_bounds.has_area() and germany_bounds.has_area(),
+		"Portugal and Germany bounds are available for the off-country save")
+	if not portugal_bounds.has_area() or not germany_bounds.has_area():
 		country_view_main.queue_free()
 		_remove_test_tree(repository_path)
 		return
-	var spain_center: Vector2 = spain_bounds.get_center()
+	var portugal_center: Vector2 = portugal_bounds.get_center()
 	var pan_delta: Vector2 = country_view_camera.camera_state.fit_rect.get_center() \
-		- country_view_camera.map_to_screen(spain_center)
+		- country_view_camera.map_to_screen(portugal_center)
 	country_view_camera.pan_by(pan_delta)
 	var outside_germany := not country_view_camera.get_visible_map_rect().intersects(germany_bounds)
 	_check(outside_germany, "camera pan moves the saved view outside Germany")
