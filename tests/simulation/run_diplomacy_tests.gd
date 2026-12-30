@@ -81,6 +81,13 @@ func _credit_test_funds(engine: SimulationEngine, amount_pln: int) -> void:
 	engine._month_finances["closing_balance_pln"] = engine._budget
 
 
+func _spend_test_funds(engine: SimulationEngine, amount_pln: int) -> void:
+	engine._budget -= amount_pln
+	engine._month_finances["investment_expenses_pln"] += amount_pln
+	engine._month_finances["net_change_pln"] -= amount_pln
+	engine._month_finances["closing_balance_pln"] = engine._budget
+
+
 func _run() -> void:
 	var catalog := _catalog()
 	var system := _system(catalog)
@@ -266,6 +273,43 @@ func _run() -> void:
 		and duplicate_wait_response.get("reason") == "ai_decision_waiting"
 		and no_funds_engine.get_strategic_ai_decision_history().size() == 1,
 		"an unaffordable AI acceptance remains pending without duplicating an unchanged wait")
+	var gradual_budget_engine := _engine()
+	var gradual_budget_offer := gradual_budget_engine.create_diplomatic_offer("DE",
+		_terms(50_000_000))
+	var gradual_budget_offer_id := str(gradual_budget_offer.get("offer", {}).get("offer_id", ""))
+	_spend_test_funds(gradual_budget_engine,
+		gradual_budget_engine._budget - 50_000_000)
+	var gradual_first_wait := gradual_budget_engine.resolve_diplomatic_offer_for_ai(
+		gradual_budget_offer_id)
+	var gradual_budget_before_days: int = gradual_budget_engine._budget
+	var gradual_steps_succeeded := true
+	for _day in 5:
+		_credit_test_funds(gradual_budget_engine, 1_000_000)
+		var gradual_step := gradual_budget_engine.step()
+		gradual_steps_succeeded = gradual_steps_succeeded and gradual_step.get("success", false)
+	var gradual_budget_after_days: int = gradual_budget_engine._budget
+	var gradual_wait_history := gradual_budget_engine.get_strategic_ai_decision_history()
+	var gradual_wait_reason := str(gradual_wait_history[0].get(
+		"rejected_alternative", {}).get("reason", "")) if not gradual_wait_history.is_empty() else ""
+	var gradual_expenses_before_unlock := int(gradual_budget_engine.get_current_month_finances("PL")
+		.get("diplomatic_expenses_pln", 0))
+	var gradual_funds_to_unlock := maxi(0,
+		InvestmentConfig.INITIAL_BUDGET_PLN - gradual_budget_engine._budget)
+	_credit_test_funds(gradual_budget_engine, gradual_funds_to_unlock)
+	var gradual_unlock_step := gradual_budget_engine.step()
+	var gradual_final_history := gradual_budget_engine.get_strategic_ai_decision_history()
+	var gradual_expenses_after_unlock := int(gradual_budget_engine.get_current_month_finances("PL")
+		.get("diplomatic_expenses_pln", 0))
+	_check(gradual_first_wait.get("decision", {}).get("outcome") == "WAITED"
+		and gradual_wait_reason == "lower_score_than_wait" and gradual_steps_succeeded
+		and gradual_budget_after_days > gradual_budget_before_days
+		and gradual_wait_history.size() == 1,
+		"five days of increasing affordable budget and unchanged evaluation retain one WAITED entry")
+	_check(gradual_unlock_step.get("success", false) and gradual_final_history.size() == 2
+		and gradual_final_history[1].get("outcome") == "EXECUTED"
+		and gradual_expenses_before_unlock == 0
+		and gradual_expenses_after_unlock == 50_000_000,
+		"a later budget increase records one execution and one diplomatic expense")
 	var recovery_engine := _engine()
 	var recovery_offer := recovery_engine.create_diplomatic_offer("DE", _terms(50_000_000))
 	var funding_offer: Dictionary = recovery_engine._diplomacy_system._new_offer("CZ", "PL",

@@ -1033,10 +1033,6 @@ func _render_ai_decision(entry: Dictionary) -> void:
 	var decision: Dictionary = entry.get("ai_decision", {})
 	_title.text = str(entry.get("short_title", "Decyzja AI"))
 	var action_id := str(decision.get("action_id", ""))
-	var action_names := {"policy_housing": "Projekt mieszkaniowy",
-		"policy_transport": "Projekt transportowy", "diplomacy_accept": "Przyjęcie oferty",
-		"diplomacy_reject": "Odrzucenie oferty", "diplomacy_counter": "Kontrpropozycja",
-		"wait": "Oczekiwanie"}
 	_details.text = "Państwo: %s\nData decyzji: %s\nRegion: %s\nWynik: %s" % [
 		str(decision.get("country_id", entry.get("country_id", ""))),
 		Formatter.format_date(str(decision.get("date", ""))),
@@ -1044,11 +1040,12 @@ func _render_ai_decision(entry: Dictionary) -> void:
 	var rejected: Dictionary = decision.get("rejected_alternative", {})
 	var rows: Array[Array] = [
 		["Pole", "Wartość", "", ""],
-		["Cel", str(decision.get("goal_id", "")).replace("_", " "), "", ""],
-		["Działanie", str(action_names.get(action_id, action_id)), "", ""],
+		["Cel", ViewModel.ai_goal_name(str(decision.get("goal_id", ""))), "", ""],
+		["Działanie", ViewModel.ai_action_name(action_id), "", ""],
 		["Koszt", "%s zł" % Formatter.format_population(int(decision.get("cost_pln", 0))), "", ""],
-		["Alternatywa odrzucona", str(rejected.get("action_id", "brak")).replace("_", " ") \
-			+ (" · " + str(rejected.get("reason", "")) if rejected.has("reason") else ""), "", ""],
+		["Alternatywa odrzucona", ViewModel.ai_action_name(str(rejected.get("action_id", ""))) \
+			+ (" · " + ViewModel.ai_reason_name(str(rejected.reason))
+				if rejected.has("reason") else ""), "", ""],
 	]
 	_fill_table(rows)
 	_impact.text = str(decision.get("rationale", "Brak zapisanego uzasadnienia."))

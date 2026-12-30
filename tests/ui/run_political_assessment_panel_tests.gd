@@ -111,6 +111,11 @@ func _run() -> void:
 		and delegated_mandate.get("executor_id") == "housing_ministry"
 		and engine.get_investment_budget("PL") == delegation_budget,
 		"the visible delegate button saves its selected scope without spending")
+	await _settle()
+	var active_mandate_text := _collect_text(panel)
+	_check(active_mandate_text.contains("stabilność społeczna")
+		and not active_mandate_text.contains("social_stability"),
+		"an active mandate displays a readable goal name instead of its internal identifier")
 	engine.cancel_strategic_ai_mandate()
 	await _settle()
 	approve_button = panel.find_child("ApproveHousingDecision", true, false)

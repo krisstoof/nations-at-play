@@ -299,12 +299,15 @@ func _run() -> void:
 	ai_model.configure([next_campaign], catalog, [], [], [ai_record])
 	var ai_entries := ai_model.get_entries()
 	var ai_filter := Filter.new()
-	ai_filter.search_text = "social"
+	ai_filter.search_text = "stabilność"
 	var ai_filtered := ai_filter.filter_entries(ai_model.get_sorted_entries(Filter.SORT_NEWEST),
 		ai_model.get_revision())
 	_check(ai_entries.size() == 2 and ai_entries[0].event_type == ViewModel.EVENT_INVESTMENT_COMPLETED
 		and ai_entries[1].event_type == ViewModel.EVENT_AI_DECISION
-		and ai_entries[1].summary.contains("social_stability")
+		and ai_entries[1].summary.contains("stabilność społeczna")
+		and ai_entries[1].summary.contains("ocena niższa od oczekiwania")
+		and not ai_entries[1].summary.contains("social_stability")
+		and not ai_entries[1].summary.contains("lower_score")
 		and ai_filtered.size() == 1 and ai_filtered[0].event_type == ViewModel.EVENT_AI_DECISION,
 		"AI decisions share the event journal, retain rationale, and support text filtering")
 	_check(ai_model.get_report_dictionaries().size() == 1

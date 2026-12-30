@@ -15,6 +15,43 @@ const EVENT_AI_DECISION := "AI_DECISION"
 const REGIONAL_SIGNAL_TYPES := ["negative_net_migration", "blocked_housing_capacity",
 	"infrastructure_gap", "unpaid_maintenance"]
 
+
+static func ai_goal_name(goal_id: String) -> String:
+	return {
+		"social_stability": "stabilność społeczna",
+		"regional_development": "rozwój regionalny",
+		"diplomatic_security": "bezpieczeństwo dyplomatyczne",
+	}.get(goal_id, "cel strategiczny")
+
+
+static func ai_action_name(action_id: String) -> String:
+	return {
+		"policy_housing": "Projekt mieszkaniowy",
+		"policy_transport": "Projekt transportowy",
+		"policy_options": "Dostępne inwestycje",
+		"diplomacy_accept": "Przyjęcie oferty",
+		"diplomacy_reject": "Odrzucenie oferty",
+		"diplomacy_counter": "Kontrpropozycja",
+		"wait": "Oczekiwanie",
+	}.get(action_id, "inne działanie")
+
+
+static func ai_reason_name(reason_id: String) -> String:
+	return {
+		"lower_score": "ocena niższa od oczekiwania",
+		"lower_score_than_wait": "ocena niższa od oczekiwania",
+		"insufficient_resources": "niewystarczające środki",
+		"insufficient_funds": "niewystarczające środki",
+		"mandate_limit_exceeded": "przekroczony limit mandatu",
+		"executor_not_authorized": "brak uprawnień wykonawcy",
+		"outside_mandate": "poza zakresem mandatu",
+		"not_permitted": "niedozwolone działanie",
+		"mandate_expired": "minął termin mandatu",
+		"no_legal_action": "brak legalnego działania",
+		"already_in_force": "umowa już obowiązuje",
+	}.get(reason_id, "inne ograniczenie")
+
+
 var _entries: Array[Dictionary] = []
 var _reports_by_id: Dictionary = {}
 var _entries_by_event_id: Dictionary = {}
@@ -197,21 +234,17 @@ static func build_ai_decision_entry(decision: Dictionary, catalog) -> Dictionary
 		var region = catalog.get_region(region_id)
 		if region != null:
 			region_name = str(region.name).strip_edges()
-	var action_name := "Mieszkania" if action_id == "policy_housing" else \
-		"Transport" if action_id == "policy_transport" else \
-		"Przyjęcie oferty" if action_id == "diplomacy_accept" else \
-		"Odrzucenie oferty" if action_id == "diplomacy_reject" else \
-		"Kontrpropozycja" if action_id == "diplomacy_counter" else "Oczekiwanie"
+	var action_name := ai_action_name(action_id)
 	var outcome_name := "wykonano" if outcome == "EXECUTED" else \
 		"przekazano graczowi" if outcome == "ESCALATED" else \
 		"wstrzymano" if outcome == "WAITED" else \
 		"wygasło" if outcome == "EXPIRED" else "zablokowano"
 	var rejected: Dictionary = decision.get("rejected_alternative", {})
-	var rejected_text := str(rejected.get("action_id", "brak"))
+	var rejected_text := ai_action_name(str(rejected.get("action_id", "")))
 	if rejected.has("reason"):
-		rejected_text += " (%s)" % str(rejected.reason)
+		rejected_text += " (%s)" % ai_reason_name(str(rejected.reason))
 	var summary := "%s · cel %s · koszt %s zł · alternatywa %s · %s" % [
-		str(decision.get("rationale", "")), goal_id,
+		str(decision.get("rationale", "")), ai_goal_name(goal_id),
 		Formatter.format_population(int(decision.get("cost_pln", 0))), rejected_text, outcome_name]
 	return {"event_id": EVENT_AI_DECISION + ":" + decision_id,
 		"event_type": EVENT_AI_DECISION,

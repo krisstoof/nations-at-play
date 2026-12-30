@@ -131,6 +131,37 @@ func _run() -> void:
 	_check(no_action.success and no_action.selected_action.action_id == "wait"
 		and no_action.rejected_actions.size() == 1,
 		"the planner returns a single wait choice when no legal action exists")
+	var rationale_fixture := _make_engine()
+	var rationale_engine: SimulationEngine = rationale_fixture.engine
+	var default_goal_profile: Dictionary = StrategicAi.default_profile("PL")
+	for goal_id in StrategicAi.GOAL_IDS:
+		var goal_impacts := {StrategicAi.GOAL_SOCIAL_STABILITY: 49,
+			StrategicAi.GOAL_REGIONAL_DEVELOPMENT: 49,
+			StrategicAi.GOAL_DIPLOMATIC_SECURITY: 49}
+		var goal_mandate := {"goal_id": goal_id, "region_id": "R00",
+			"executor_id": "housing_ministry", "limit_pln": 100,
+			"deadline_date": "2025-02-01"}
+		var goal_plan := StrategicAi.plan(default_goal_profile, [
+			_action("policy_housing", 0, goal_impacts),
+			_action("wait", 0, {"social_stability": 50,
+				"regional_development": 50, "diplomatic_security": 50})],
+			1_000_000, goal_mandate, "2025-01-15", 5)
+		var wait_rationale: String = rationale_engine._strategic_ai_wait_rationale(goal_id,
+			goal_plan.get("selected_action", {}), goal_plan.get("rejected_alternative", {}))
+		_check(goal_plan.get("success", false)
+			and goal_plan.get("selected_action", {}).get("action_id") == "wait"
+			and goal_plan.get("rejected_alternative", {}).get("score") == 49
+			and goal_plan.get("selected_action", {}).get("score") == 50
+			and wait_rationale.contains("49 pkt") and wait_rationale.contains("50 pkt")
+			and wait_rationale.contains("niższą ocenę")
+			and not wait_rationale.contains("policy_housing")
+			and not wait_rationale.contains(goal_id),
+			"the default profile explains a lower legal action score for goal %s" % goal_id)
+	var no_legal_action_rationale: String = rationale_engine._strategic_ai_no_legal_action_rationale(
+		StrategicAi.GOAL_SOCIAL_STABILITY)
+	_check(no_legal_action_rationale.contains("Nie ma legalnego działania")
+		and not no_legal_action_rationale.contains("no_legal_action"),
+		"the no-legal-action explanation is clear and contains no internal identifier")
 
 	var integration := _make_engine()
 	var engine: SimulationEngine = integration.engine
@@ -203,6 +234,8 @@ func _run() -> void:
 	_check(limit_created.get("success", false) and limit_step.get("success", false)
 		and limit_history.size() == 1 and limit_history[0].get("outcome") == "ESCALATED"
 		and limit_history[0].get("rejected_alternative", {}).get("reason") == "mandate_limit_exceeded"
+		and limit_history[0].get("rationale", "").contains("przekracza limit")
+		and not limit_history[0].get("rationale", "").contains("mandate_limit_exceeded")
 		and limit_engine.get_current_month_finances("PL").get("investment_expenses_pln") == 0
 		and limit_engine.get_investment_budget("PL") >= limit_budget,
 		"an over-limit action escalates before spending and writes one decision record")
@@ -221,6 +254,8 @@ func _run() -> void:
 	_check(executor_created.get("success", false) and executor_step.get("success", false)
 		and executor_history.size() == 1 and executor_history[0].get("outcome") == "ESCALATED"
 		and executor_history[0].get("rejected_alternative", {}).get("reason") == "executor_not_authorized"
+		and executor_history[0].get("rationale", "").contains("nie ma uprawnień")
+		and not executor_history[0].get("rationale", "").contains("executor_not_authorized")
 		and executor_engine.get_current_month_finances("PL").get("investment_expenses_pln") == 0
 		and executor_engine.get_investment_budget("PL") >= executor_budget,
 		"an unauthorized executor escalates before the common command can spend")
@@ -240,6 +275,8 @@ func _run() -> void:
 	_check(waiting_created.get("success", false) and first_wait.get("waiting", false)
 		and repeated_wait.get("waiting", false)
 		and waiting_history.size() == 1 and waiting_history[0].get("outcome") == "WAITED"
+		and waiting_history[0].get("rationale", "").contains("Brakuje środków")
+		and not waiting_history[0].get("rationale", "").contains("social_stability")
 		and not first_wait.get("decision", {}).is_empty()
 		and repeated_wait.get("decision", {}).is_empty()
 		and waiting_engine.get_strategic_ai_mandate().get("status") == "WAITING_FOR_RESOURCES",

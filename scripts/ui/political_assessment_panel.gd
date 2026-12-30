@@ -6,6 +6,7 @@ signal cancellation_requested(order_id: String)
 const Money = preload("res://scripts/ui/finance_format.gd")
 const PoliticalAssessment = preload("res://scripts/domain/politics/internal_policy_assessment.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const EventJournalViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 
 var _engine
 var _catalog
@@ -208,7 +209,7 @@ func _add_ai_delegation_panel(quote: Dictionary) -> void:
 	if mandate_status in ["PENDING", "WAITING_FOR_RESOURCES"]:
 		_add_text("Aktywny mandat · %s · cel %s · region %s · limit %s · termin %s." % [
 			"oczekuje na działanie" if mandate_status == "PENDING" else "czeka na środki",
-			str(mandate.get("goal_id", "")).replace("_", " "),
+			EventJournalViewModel.ai_goal_name(str(mandate.get("goal_id", ""))),
 			_region_name(str(mandate.get("region_id", ""))),
 			Money.exact(int(mandate.get("limit_pln", 0))), str(mandate.get("deadline_date", "—"))])
 		var cancel_button := Button.new()

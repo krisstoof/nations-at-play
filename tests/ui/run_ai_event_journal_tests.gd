@@ -62,11 +62,18 @@ func _run() -> void:
 		panel._on_event_selected(0)
 	await process_frame
 	await process_frame
+	var table_text := ""
+	for cell: Label in panel._table_cells:
+		table_text += cell.text + " "
 	_check(panel.get_result_count() == 1
 		and panel._title.text.contains("Kontrpropozycja")
 		and panel._details.text.contains("2025")
 		and panel._details.text.contains("PL")
 		and panel._details.text.contains("Region jeden")
+		and table_text.contains("bezpieczeństwo dyplomatyczne")
+		and table_text.contains("ocena niższa od oczekiwania")
+		and not table_text.contains("diplomatic_security")
+		and not table_text.contains("lower_score_than_wait")
 		and panel._impact.text.contains("visible terms")
 		and not panel._show_region_button.disabled,
 		"the journal renders a diplomatic AI event, source rationale, and navigable scope")
