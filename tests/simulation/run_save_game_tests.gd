@@ -346,6 +346,7 @@ func _test_legacy_migration_save_compatibility() -> void:
 	for period in [legacy_document.payload.simulation.month_finances,
 		legacy_document.payload.simulation.last_month_finances]:
 		period.erase("finance_ledger_version")
+		period.erase("diplomatic_expenses_pln")
 		period.erase("infrastructure_maintenance_due_pln")
 		period.erase("infrastructure_maintenance_paid_pln")
 		period.erase("infrastructure_maintenance_unpaid_pln")
@@ -395,10 +396,12 @@ func _test_legacy_upkeep_save_compatibility() -> void:
 	for period in [legacy_document.payload.simulation.month_finances,
 		legacy_document.payload.simulation.last_month_finances]:
 		period.erase("finance_ledger_version")
+		period.erase("diplomatic_expenses_pln")
 		period.erase("infrastructure_maintenance_due_pln")
 		period.erase("infrastructure_maintenance_paid_pln")
 		period.erase("infrastructure_maintenance_unpaid_pln")
-	for key in ["finance_ledger_version", "infrastructure_maintenance_due_pln",
+	for key in ["finance_ledger_version", "diplomatic_expenses_pln",
+			"infrastructure_maintenance_due_pln",
 			"infrastructure_maintenance_paid_pln", "infrastructure_maintenance_unpaid_pln"]:
 		legacy_document.payload.simulation.last_month_summary.erase(key)
 	for region in legacy_document.payload.simulation.regions:

@@ -36,6 +36,7 @@ const AnnualCountryReport = preload("res://scripts/domain/world/annual_country_r
 const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_report_panel.gd")
 const DevelopmentProgramPanel = preload("res://scripts/ui/development_program_panel.gd")
 const PoliticalAssessmentPanel = preload("res://scripts/ui/political_assessment_panel.gd")
+const DiplomacyPanel = preload("res://scripts/ui/diplomacy_panel.gd")
 const DecisionGuidePanelScript = preload("res://scripts/ui/decision_guide_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
@@ -83,6 +84,7 @@ var _investment_dialog: InvestmentDialogScript
 var _region_comparison_panel: RegionComparisonPanelScript
 var _development_program_panel: DevelopmentProgramPanel
 var _political_assessment_panel: PoliticalAssessmentPanel
+var _diplomacy_panel: DiplomacyPanel
 var _decision_guide_panel: DecisionGuidePanelScript
 var _decision_guide_quote_snapshot: Dictionary = {}
 var _decision_guide_return_pending := false
@@ -214,6 +216,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		return ERR_INVALID_DATA
 	if renderer.build(data, meshes, context_data) != OK:
 		return ERR_INVALID_DATA
+	renderer.set_alliance_country_ids(simulation_engine.get_active_alliance_country_ids())
 	renderer.terrain_relief.set_enabled(bool(_user_preferences.get("map", {}).get("terrain_relief", true)))
 	if not camera.configure(renderer, renderer.get_map_bounds(), renderer.get_camera_bounds()):
 		return ERR_INVALID_DATA
@@ -373,6 +376,16 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	$TopBar.political_assessment_requested.connect(_toggle_political_assessment_panel)
 	$TopBar.set_political_assessment(simulation_engine.get_internal_politics_state())
 	simulation_engine.political_assessment_changed.connect(_on_political_assessment_changed)
+	_diplomacy_panel = DiplomacyPanel.new()
+	_diplomacy_panel.name = "DiplomacyPanel"
+	_diplomacy_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_diplomacy_panel.z_index = 36
+	add_child(_diplomacy_panel)
+	_diplomacy_panel.visibility_changed.connect(_queue_investment_notice_layout)
+	_diplomacy_panel.layout_in_viewport(size, _ui_scale_factor())
+	_diplomacy_panel.configure(simulation_engine, data.get_catalog())
+	$TopBar.diplomacy_requested.connect(_toggle_diplomacy_panel)
+	simulation_engine.diplomacy_changed.connect(_on_diplomacy_changed)
 	_decision_guide_panel = DecisionGuidePanelScript.new()
 	_decision_guide_panel.name = "DecisionGuidePanel"
 	_decision_guide_panel.anchor_left = 1.0
@@ -863,6 +876,8 @@ func _on_main_resized() -> void:
 		_development_program_panel.layout_in_viewport(size, ui_scale)
 	if _political_assessment_panel != null:
 		_political_assessment_panel.layout_in_viewport(size, ui_scale)
+	if _diplomacy_panel != null:
+		_diplomacy_panel.layout_in_viewport(size, ui_scale)
 	if _investment_dialog != null:
 		_investment_dialog.layout_in_viewport(size, ui_scale)
 
@@ -1356,6 +1371,8 @@ func _open_active_investment_panel() -> void:
 		_development_program_panel.close_panel()
 	if _political_assessment_panel != null:
 		_political_assessment_panel.close_panel()
+	if _diplomacy_panel != null:
+		_diplomacy_panel.close_panel()
 	if _event_journal_panel != null:
 		_event_journal_panel.close_panel()
 	if _monthly_country_report_panel != null:
@@ -1396,7 +1413,7 @@ func _open_investment_dialog(region_id: String, preferred_type_id: String = "",
 		return false
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
 			_active_investment_panel, _region_comparison_panel, _development_program_panel,
-			_political_assessment_panel]:
+			_political_assessment_panel, _diplomacy_panel]:
 		if panel != null:
 			panel.close_panel()
 	$TopBar.close_finances()
@@ -1422,6 +1439,8 @@ func _open_region_comparison_panel() -> void:
 		_development_program_panel.close_panel()
 	if _political_assessment_panel != null:
 		_political_assessment_panel.close_panel()
+	if _diplomacy_panel != null:
+		_diplomacy_panel.close_panel()
 	if region_info_controller != null:
 		region_info_controller.close_management_panel()
 	$TopBar.close_finances()
@@ -1440,7 +1459,8 @@ func _toggle_development_program_panel() -> void:
 		_development_program_panel.close_panel()
 		return
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
-			_active_investment_panel, _region_comparison_panel, _political_assessment_panel]:
+			_active_investment_panel, _region_comparison_panel, _political_assessment_panel,
+			_diplomacy_panel]:
 		if panel != null:
 			panel.close_panel()
 	region_info_controller.close_management_panel()
@@ -1456,13 +1476,30 @@ func _toggle_political_assessment_panel() -> void:
 		return
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
 			_active_investment_panel, _region_comparison_panel, _development_program_panel,
-			_political_assessment_panel]:
+			_political_assessment_panel, _diplomacy_panel]:
 		if panel != null:
 			panel.close_panel()
 	if region_info_controller != null:
 		region_info_controller.close_management_panel()
 	$TopBar.close_finances()
 	_political_assessment_panel.open_panel()
+
+
+func _toggle_diplomacy_panel() -> void:
+	if _diplomacy_panel == null:
+		return
+	if _diplomacy_panel.visible:
+		_diplomacy_panel.close_panel()
+		return
+	for panel in [_event_journal_panel, _monthly_country_report_panel,
+			_active_investment_panel, _region_comparison_panel,
+			_development_program_panel, _political_assessment_panel]:
+		if panel != null:
+			panel.close_panel()
+	if region_info_controller != null:
+		region_info_controller.close_management_panel()
+	$TopBar.close_finances()
+	_diplomacy_panel.open_panel()
 
 
 func _on_development_program_changed(program: Dictionary) -> void:
@@ -1474,6 +1511,13 @@ func _on_development_program_changed(program: Dictionary) -> void:
 func _on_political_assessment_changed(assessment: Dictionary) -> void:
 	$TopBar.set_political_assessment(assessment)
 	_on_decision_guide_campaign_changed()
+
+
+func _on_diplomacy_changed(_state: Dictionary) -> void:
+	if renderer != null and simulation_engine != null:
+		renderer.set_alliance_country_ids(simulation_engine.get_active_alliance_country_ids())
+	_queue_finance_refresh()
+	_mark_campaign_dirty()
 
 
 func _show_region_from_comparison(region_id: String) -> void:
@@ -1517,6 +1561,8 @@ func _open_event_journal() -> void:
 		_development_program_panel.close_panel()
 	if _political_assessment_panel != null:
 		_political_assessment_panel.close_panel()
+	if _diplomacy_panel != null:
+		_diplomacy_panel.close_panel()
 	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 		_monthly_country_report_panel.close_panel()
 	if region_info_controller != null:
@@ -1535,6 +1581,8 @@ func _open_monthly_country_report() -> void:
 		_development_program_panel.close_panel()
 	if _political_assessment_panel != null:
 		_political_assessment_panel.close_panel()
+	if _diplomacy_panel != null:
+		_diplomacy_panel.close_panel()
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
 	var annual_report: Dictionary = simulation_engine.get_reader().get_last_annual_report()
 	if not MonthlyCountryReport.has_monthly_report(report) \
@@ -2165,5 +2213,9 @@ func _on_game_loaded() -> void:
 	if _political_assessment_panel != null:
 		$TopBar.set_political_assessment(simulation_engine.get_internal_politics_state())
 		_political_assessment_panel.refresh()
+	if renderer != null and simulation_engine != null:
+		renderer.set_alliance_country_ids(simulation_engine.get_active_alliance_country_ids())
+	if _diplomacy_panel != null:
+		_diplomacy_panel.refresh()
 	_sync_monthly_country_report()
 	_refresh_decision_guide_context()

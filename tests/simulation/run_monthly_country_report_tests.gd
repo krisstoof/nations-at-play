@@ -113,7 +113,8 @@ func _test_first_close_and_migration() -> void:
 	_check(summary.monthly_completed_projects.is_empty() and summary.finance_reconciled,
 		"report has an explicit empty project period and reconciled finances")
 	_check(summary.get("investment_refunds_pln") == 0
-		and summary.get("finance_ledger_version") == 2
+		and summary.get("finance_ledger_version") == 3
+		and summary.get("diplomatic_expenses_pln") == 0
 		and summary.get("infrastructure_maintenance_due_pln") == 155_000
 		and summary.get("infrastructure_maintenance_paid_pln") == 155_000
 		and summary.get("infrastructure_maintenance_unpaid_pln") == 0
@@ -141,7 +142,8 @@ func _test_first_close_and_migration() -> void:
 		engine.get_active_region_ids(), "T"),
 		"monthly report rejects due upkeep that does not reconcile to paid and unpaid totals")
 	var legacy_summary: Dictionary = summary.duplicate(true)
-	for key in ["finance_ledger_version", "infrastructure_maintenance_due_pln",
+	for key in ["finance_ledger_version", "diplomatic_expenses_pln",
+			"infrastructure_maintenance_due_pln",
 			"infrastructure_maintenance_paid_pln", "infrastructure_maintenance_unpaid_pln"]:
 		legacy_summary.erase(key)
 	legacy_summary["net_change_pln"] = legacy_summary.investment_income_pln \

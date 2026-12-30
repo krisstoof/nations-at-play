@@ -15,6 +15,7 @@ signal economy_changed(country_id: String)
 signal migration_changed(summary: Dictionary)
 signal development_program_changed(program: Dictionary)
 signal political_assessment_changed(assessment: Dictionary)
+signal diplomacy_changed(state: Dictionary)
 
 const Initializer = preload("res://scripts/simulation/scenario_initializer.gd")
 const Reader = preload("res://scripts/simulation/world_state_reader.gd")
@@ -39,6 +40,7 @@ const AnnualCountryReport = preload("res://scripts/domain/world/annual_country_r
 const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
 const RegionalProblemSignalMonitor = preload("res://scripts/simulation/regional_problem_signal_monitor.gd")
 const PoliticalAssessment = preload("res://scripts/domain/politics/internal_policy_assessment.gd")
+const DiplomacySystem = preload("res://scripts/simulation/diplomacy_system.gd")
 
 const POLICY_HOUSING_SCALE := "MEDIUM"
 const POLICY_ALTERNATIVE_SCALE := "LARGE"
@@ -69,6 +71,7 @@ var _month_report_data_complete := true
 var _development_program := {}
 var _development_program_sequence := 0
 var _political_assessment_state := {}
+var _diplomacy_system: DiplomacySystem
 var _economy_config := {}
 var _maintenance_config := {}
 var _migration_config := {}
@@ -164,6 +167,9 @@ func initialize(catalog, config: Dictionary,
 	_annual_report_state = AnnualCountryReport.create_state(
 		_current_date.substr(0, 4).to_int(), _current_date, _budget, opening_regions)
 	_political_assessment_state = _create_political_assessment_state()
+	_diplomacy_system = DiplomacySystem.new()
+	if _diplomacy_system.initialize(_catalog, _country_id, _current_date) != OK:
+		return ERR_INVALID_DATA
 	_reader = Reader.new(_world, self)
 	return OK
 
@@ -238,6 +244,124 @@ func get_last_administrative_decision() -> Dictionary:
 		return {}
 	var result: Variant = PoliticalAssessment.canonicalize(history.back())
 	return result if result is Dictionary else {}
+
+
+func get_diplomatic_relationship(country_a_id: String, country_b_id: String) -> Dictionary:
+	return _diplomacy_system.get_relationship(country_a_id, country_b_id) \
+		if _diplomacy_system != null else {}
+
+
+func get_diplomatic_relationship_history(country_a_id: String,
+		country_b_id: String) -> Array[Dictionary]:
+	return _diplomacy_system.get_relationship_history(country_a_id, country_b_id) \
+		if _diplomacy_system != null else []
+
+
+func get_diplomatic_offers() -> Array[Dictionary]:
+	return _diplomacy_system.get_offers() if _diplomacy_system != null else []
+
+
+func get_diplomatic_agreements() -> Array[Dictionary]:
+	return _diplomacy_system.get_agreements() if _diplomacy_system != null else []
+
+
+func get_active_diplomatic_agreements() -> Array[Dictionary]:
+	return _diplomacy_system.get_active_agreements() if _diplomacy_system != null else []
+
+
+func get_active_alliance_country_ids() -> Array[String]:
+	return _diplomacy_system.get_active_alliance_country_ids() \
+		if _diplomacy_system != null else []
+
+
+func create_diplomatic_offer(recipient_country_id: String, terms: Dictionary) -> Dictionary:
+	if _world == null or _diplomacy_system == null:
+		return {"success": false, "reason": "uninitialized"}
+	if not terms.get("cost_pln") is int or int(terms.cost_pln) > _budget:
+		return {"success": false, "reason": "insufficient_funds"}
+	var result := _diplomacy_system.create_offer(_country_id, recipient_country_id,
+		terms, _current_date)
+	if result.get("success", false):
+		_diplomacy_state_changed()
+	return result
+
+
+func get_diplomatic_ai_recommendation(offer_id: String) -> Dictionary:
+	return _diplomacy_system.get_ai_recommendation(offer_id) \
+		if _diplomacy_system != null else {"success": false, "reason": "uninitialized"}
+
+
+func resolve_diplomatic_offer_for_ai(offer_id: String) -> Dictionary:
+	if _diplomacy_system == null:
+		return {"success": false, "reason": "uninitialized"}
+	var offer := _diplomacy_system.get_offer(offer_id)
+	if offer.is_empty():
+		return {"success": false, "reason": "offer_not_pending"}
+	if offer.get("recipient_country_id") == _country_id:
+		return {"success": false, "reason": "ai_cannot_answer_for_player"}
+	var recommendation := _diplomacy_system.get_ai_recommendation(offer_id)
+	if not recommendation.get("success", false):
+		return recommendation
+	return _apply_diplomatic_response(offer_id, str(offer.recipient_country_id),
+		str(recommendation.response), recommendation.get("counter_terms", {}),
+		str(recommendation.get("reason_id", "")))
+
+
+func respond_to_diplomatic_offer(offer_id: String, response: String,
+		counter_terms: Dictionary = {}) -> Dictionary:
+	var result := _apply_diplomatic_response(offer_id, _country_id, response,
+		counter_terms, "responded_by_player")
+	if not result.get("success", false) or response != "COUNTEROFFER":
+		return result
+	var counter_offer: Dictionary = result.get("counter_offer", {})
+	if counter_offer.is_empty() or counter_offer.get("sender_country_id") != _country_id:
+		return result
+	var ai_result := resolve_diplomatic_offer_for_ai(str(counter_offer.offer_id))
+	result["recipient_response"] = ai_result.duplicate(true)
+	return result
+
+
+func _apply_diplomatic_response(offer_id: String, actor_country_id: String,
+		response: String, counter_terms: Dictionary, reason_id: String) -> Dictionary:
+	if _diplomacy_system == null:
+		return {"success": false, "reason": "uninitialized"}
+	var offer := _diplomacy_system.get_offer(offer_id)
+	if offer.is_empty() or offer.get("status") != DiplomacySystem.OFFER_PENDING:
+		return {"success": false, "reason": "offer_not_pending"}
+	var cost := int(offer.get("terms", {}).get("cost_pln", 0)) \
+		if response == DiplomacySystem.OFFER_ACCEPTED else 0
+	if cost > 0 and not _can_record_diplomatic_cost(cost):
+		return {"success": false, "reason": "insufficient_funds"}
+	var result := _diplomacy_system.respond_to_offer(offer_id, actor_country_id,
+		response, _current_date, _budget, counter_terms, reason_id)
+	if not result.get("success", false):
+		return result
+	if cost > 0:
+		_record_diplomatic_cost(cost)
+	_diplomacy_state_changed()
+	return result
+
+
+func _can_record_diplomatic_cost(cost_pln: int) -> bool:
+	if cost_pln < 0 or cost_pln > _budget or not _month_finances.has("diplomatic_expenses_pln"):
+		return false
+	var expense := _checked_add(_month_finances.diplomatic_expenses_pln, cost_pln)
+	var net := _checked_add(_month_finances.net_change_pln, -cost_pln)
+	var balance := _checked_add(_month_finances.opening_balance_pln,
+		net.value if net.success else 0)
+	return expense.success and net.success and balance.success and balance.value == _budget - cost_pln
+
+
+func _record_diplomatic_cost(cost_pln: int) -> void:
+	_month_finances.diplomatic_expenses_pln += cost_pln
+	_month_finances.net_change_pln -= cost_pln
+	_budget -= cost_pln
+	_month_finances.closing_balance_pln = _budget
+	investment_budget_changed.emit(_country_id, _budget)
+
+
+func _diplomacy_state_changed() -> void:
+	diplomacy_changed.emit(_diplomacy_system.export_save_state())
 
 
 func get_region_name(region_id: String) -> String:
@@ -565,7 +689,8 @@ func export_save_state() -> Dictionary:
 	orders.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.order_id < b.order_id)
 	var saved_last_summary := _last_month_summary.duplicate(true)
 	for key in ["production_pln", "tax_revenue_pln", "investment_income_pln",
-			"investment_expenses_pln", "investment_refunds_pln", "finance_ledger_version",
+			"investment_expenses_pln", "investment_refunds_pln", "diplomatic_expenses_pln",
+			"finance_ledger_version",
 			"infrastructure_maintenance_due_pln", "infrastructure_maintenance_paid_pln",
 			"infrastructure_maintenance_unpaid_pln", "opening_balance_pln", "net_change_pln",
 			"closing_balance_pln", "complete"]:
@@ -595,6 +720,7 @@ func export_save_state() -> Dictionary:
 		"development_program": _development_program.duplicate(true),
 		"development_program_sequence": _development_program_sequence,
 		"political_assessment_state": PoliticalAssessment.canonicalize(_political_assessment_state),
+		"diplomacy_state": _diplomacy_system.export_save_state(),
 		"regions": regions,
 		"investment_completion_reports": get_investment_completion_reports(),
 		"investment_cancellation_reports": get_investment_cancellation_reports()}
@@ -955,6 +1081,21 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 		or (not normalized_last_finances.is_empty() \
 			and last_period_refunds != normalized_last_finances.get("investment_refunds_pln", 0)):
 		return ERR_INVALID_DATA
+	var candidate_diplomacy := DiplomacySystem.new()
+	if candidate_diplomacy.initialize(_catalog, _country_id, start_date) != OK:
+		return ERR_INVALID_DATA
+	if snapshot.has("diplomacy_state"):
+		if candidate_diplomacy.restore_save_state(snapshot.diplomacy_state, current_date) != OK:
+			return ERR_INVALID_DATA
+	else:
+		candidate_diplomacy.update_for_date(current_date)
+	if candidate_diplomacy.get_costs_for_period(current_period_key) \
+			!= normalized_finances.get("diplomatic_expenses_pln", 0):
+		return ERR_INVALID_DATA
+	if not normalized_last_finances.is_empty() \
+			and candidate_diplomacy.get_costs_for_period(last_period_key) \
+			!= normalized_last_finances.get("diplomatic_expenses_pln", 0):
+		return ERR_INVALID_DATA
 	if _world.replace_region_states(replacements) != OK:
 		return ERR_INVALID_DATA
 	_step_index = step
@@ -971,6 +1112,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	_development_program = saved_program.duplicate(true)
 	_development_program_sequence = saved_program_sequence
 	_political_assessment_state = PoliticalAssessment.canonicalize(saved_political_assessment)
+	_diplomacy_system = candidate_diplomacy
 	_month_finances = normalized_finances
 	_last_month_finances = normalized_last_finances
 	if not _last_month_finances.is_empty():
@@ -1014,12 +1156,15 @@ func _investment_order_number(order_id: Variant) -> int:
 
 
 func _normalize_finance_ledger(value: Dictionary) -> void:
-	if value.has("finance_ledger_version"):
+	if value.get("finance_ledger_version") == 3:
 		return
-	value["finance_ledger_version"] = 2
-	value["infrastructure_maintenance_due_pln"] = 0
-	value["infrastructure_maintenance_paid_pln"] = 0
-	value["infrastructure_maintenance_unpaid_pln"] = 0
+	if not value.has("finance_ledger_version"):
+		value["infrastructure_maintenance_due_pln"] = 0
+		value["infrastructure_maintenance_paid_pln"] = 0
+		value["infrastructure_maintenance_unpaid_pln"] = 0
+	if value.get("finance_ledger_version") in [null, 2]:
+		value["diplomatic_expenses_pln"] = 0
+		value["finance_ledger_version"] = 3
 
 
 func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
@@ -1034,6 +1179,11 @@ func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
 			"investment_expenses_pln", "opening_balance_pln", "closing_balance_pln"]:
 		if value[key] < 0:
 			return false
+	var diplomatic_expenses: Variant = value.get("diplomatic_expenses_pln", 0)
+	if not diplomatic_expenses is int or diplomatic_expenses < 0 \
+			or (value.get("finance_ledger_version") == 3 \
+				and not value.has("diplomatic_expenses_pln")):
+		return false
 	var refunds: Variant = value.get("investment_refunds_pln", 0)
 	if not refunds is int or refunds < 0:
 		return false
@@ -1047,7 +1197,7 @@ func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
 				"infrastructure_maintenance_unpaid_pln"]:
 			if not value.get(key) is int or value[key] < 0:
 				return false
-		if value.get("finance_ledger_version") != 2 \
+		if value.get("finance_ledger_version") not in [2, 3] \
 				or value.infrastructure_maintenance_due_pln < value.infrastructure_maintenance_paid_pln \
 				or value.infrastructure_maintenance_due_pln - value.infrastructure_maintenance_paid_pln \
 				!= value.infrastructure_maintenance_unpaid_pln:
@@ -1057,7 +1207,10 @@ func _valid_finance_period(value: Variant, expected_balance: Variant) -> bool:
 	var income_and_refunds := _checked_add(value.investment_income_pln, refunds)
 	if not income_and_refunds.success:
 		return false
-	var total_expenses := _checked_add(value.investment_expenses_pln, maintenance_paid)
+	var investment_and_maintenance := _checked_add(value.investment_expenses_pln, maintenance_paid)
+	if not investment_and_maintenance.success:
+		return false
+	var total_expenses := _checked_add(investment_and_maintenance.value, diplomatic_expenses)
 	if not total_expenses.success:
 		return false
 	var calculated_net := _checked_add(income_and_refunds.value, -total_expenses.value)
@@ -1492,7 +1645,7 @@ func _new_finance_period(opening_balance: int) -> Dictionary:
 		"month": _current_date.substr(5, 2).to_int(), "days": 0,
 		"production_pln": 0, "tax_revenue_pln": 0, "investment_income_pln": 0,
 		"investment_expenses_pln": 0, "investment_refunds_pln": 0,
-		"finance_ledger_version": 2,
+		"diplomatic_expenses_pln": 0, "finance_ledger_version": 3,
 		"infrastructure_maintenance_due_pln": 0,
 		"infrastructure_maintenance_paid_pln": 0,
 		"infrastructure_maintenance_unpaid_pln": 0,
@@ -2841,14 +2994,18 @@ func execute_command(command: Dictionary) -> Dictionary:
 		candidate_annual_accumulator = _annual_report_state.get("accumulator", {}).duplicate(true)
 		var finance_income_and_refunds := _checked_add(candidate_period.investment_income_pln,
 			candidate_period.get("investment_refunds_pln", 0))
-		var finance_expenses := _checked_add(candidate_period.investment_expenses_pln,
+		var investment_and_maintenance := _checked_add(candidate_period.investment_expenses_pln,
 			candidate_period.infrastructure_maintenance_paid_pln)
+		var finance_expenses := _checked_add(
+			investment_and_maintenance.value if investment_and_maintenance.success else 0,
+			candidate_period.diplomatic_expenses_pln)
 		var finance_revenue_minus_costs := _checked_add(
 			finance_income_and_refunds.value if finance_income_and_refunds.success else 0,
 			-finance_expenses.value if finance_expenses.success else 0)
 		var expected_close := _checked_add(candidate_period.opening_balance_pln,
 			candidate_period.net_change_pln)
-		if not finance_income_and_refunds.success or not finance_expenses.success \
+		if not finance_income_and_refunds.success or not investment_and_maintenance.success \
+				or not finance_expenses.success \
 				or not finance_revenue_minus_costs.success or not expected_close.success \
 				or candidate_period.infrastructure_maintenance_due_pln \
 				!= candidate_period.infrastructure_maintenance_paid_pln \
@@ -3036,6 +3193,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 		investment_report_created.emit(report.to_dictionary())
 	if not changed_region_ids.is_empty():
 		regions_changed.emit(changed_region_ids.duplicate())
+	if _diplomacy_system != null and _diplomacy_system.update_for_date(next):
+		_diplomacy_state_changed()
 	date_changed.emit(next)
 	if candidate_budget.value != budget_before_step:
 		investment_budget_changed.emit(_country_id, _budget)

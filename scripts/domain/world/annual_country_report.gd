@@ -7,7 +7,7 @@ const InvestmentConfig = preload("res://scripts/simulation/infrastructure_invest
 const SCHEMA_VERSION := 1
 const MAX_INT: int = 9223372036854775807
 const FINANCE_KEYS := ["production_pln", "tax_revenue_pln", "investment_income_pln",
-	"investment_refunds_pln", "investment_expenses_pln",
+	"investment_refunds_pln", "investment_expenses_pln", "diplomatic_expenses_pln",
 	"infrastructure_maintenance_due_pln", "infrastructure_maintenance_paid_pln",
 	"infrastructure_maintenance_unpaid_pln"]
 
@@ -168,9 +168,11 @@ static func append_month(accumulator: Dictionary, month: Dictionary,
 	result["end_regions"] = closing_regions.duplicate(true)
 	var expected_net := _checked_add(int(result.get("investment_income_pln", 0)),
 		int(result.get("investment_refunds_pln", 0)))
-	var costs := _checked_add(int(result.get("investment_expenses_pln", 0)),
+	var investment_and_maintenance := _checked_add(int(result.get("investment_expenses_pln", 0)),
 		int(result.get("infrastructure_maintenance_paid_pln", 0)))
-	if not expected_net.success or not costs.success:
+	var costs := _checked_add(investment_and_maintenance.value if investment_and_maintenance.success else 0,
+		int(result.get("diplomatic_expenses_pln", 0)))
+	if not expected_net.success or not investment_and_maintenance.success or not costs.success:
 		return {"success": false, "error": "finance_overflow"}
 	expected_net = _checked_add(expected_net.value, -costs.value)
 	if not expected_net.success or expected_net.value != result.net_change_pln:
@@ -223,6 +225,7 @@ static func close_year(accumulator: Dictionary, end_date: String, closing_balanc
 		"investment_income_pln": int(accumulator.get("investment_income_pln", 0)),
 		"investment_refunds_pln": int(accumulator.get("investment_refunds_pln", 0)),
 		"investment_expenses_pln": int(accumulator.get("investment_expenses_pln", 0)),
+		"diplomatic_expenses_pln": int(accumulator.get("diplomatic_expenses_pln", 0)),
 		"infrastructure_maintenance_due_pln": int(accumulator.get("infrastructure_maintenance_due_pln", 0)),
 		"infrastructure_maintenance_paid_pln": int(accumulator.get("infrastructure_maintenance_paid_pln", 0)),
 		"infrastructure_maintenance_unpaid_pln": int(accumulator.get("infrastructure_maintenance_unpaid_pln", 0)),
@@ -296,8 +299,10 @@ static func is_valid_report(report: Variant, active_region_ids: Array[String], c
 				or not report.data_complete):
 		return false
 	for key in FINANCE_KEYS + ["net_change_pln", "closing_balance_pln"]:
-		if not report.get(key) is int \
-				or (report[key] < 0 and key in FINANCE_KEYS + ["closing_balance_pln"]):
+		var finance_amount: Variant = report.get(key,
+			0 if key == "diplomatic_expenses_pln" else null)
+		if not finance_amount is int \
+				or (finance_amount < 0 and key in FINANCE_KEYS + ["closing_balance_pln"]):
 			return false
 	var opening: Variant = report.get("opening_balance_pln")
 	if opening != null and (not opening is int or opening < 0):
@@ -306,9 +311,12 @@ static func is_valid_report(report: Variant, active_region_ids: Array[String], c
 		if not opening is int:
 			return false
 		var budget_delta := _checked_add(report.investment_income_pln, report.investment_refunds_pln)
-		var budget_costs := _checked_add(report.investment_expenses_pln,
+		var investment_and_maintenance := _checked_add(report.investment_expenses_pln,
 			report.infrastructure_maintenance_paid_pln)
-		if not budget_delta.success or not budget_costs.success:
+		var budget_costs := _checked_add(
+			investment_and_maintenance.value if investment_and_maintenance.success else 0,
+			report.get("diplomatic_expenses_pln", 0))
+		if not budget_delta.success or not investment_and_maintenance.success or not budget_costs.success:
 			return false
 		budget_delta = _checked_add(budget_delta.value, -budget_costs.value)
 		var expected_close := _checked_add(opening, report.net_change_pln)
@@ -419,6 +427,7 @@ static func _new_accumulator(year: int, start_date: String, opening_balance: Var
 		"opening_balance_pln": opening_balance, "closing_balance_pln": opening_balance,
 		"production_pln": 0, "tax_revenue_pln": 0, "investment_income_pln": 0,
 		"investment_refunds_pln": 0, "investment_expenses_pln": 0,
+		"diplomatic_expenses_pln": 0,
 		"infrastructure_maintenance_due_pln": 0,
 		"infrastructure_maintenance_paid_pln": 0,
 		"infrastructure_maintenance_unpaid_pln": 0, "net_change_pln": 0,
@@ -428,16 +437,21 @@ static func _new_accumulator(year: int, start_date: String, opening_balance: Var
 
 static func _valid_month_finances(month: Dictionary) -> bool:
 	for key in FINANCE_KEYS + ["net_change_pln", "opening_balance_pln", "closing_balance_pln"]:
-		if not month.get(key) is int:
+		var amount: Variant = month.get(key, 0 if key == "diplomatic_expenses_pln" else null)
+		if not amount is int:
 			return false
-		if key in FINANCE_KEYS and month[key] < 0:
+		if key in FINANCE_KEYS and amount < 0:
 			return false
 	var budget_delta := _checked_add(month.investment_income_pln, month.investment_refunds_pln)
-	var budget_costs := _checked_add(month.investment_expenses_pln,
+	var investment_and_maintenance := _checked_add(month.investment_expenses_pln,
 		month.infrastructure_maintenance_paid_pln)
+	var budget_costs := _checked_add(
+		investment_and_maintenance.value if investment_and_maintenance.success else 0,
+		month.get("diplomatic_expenses_pln", 0))
 	var maintenance_sum := _checked_add(month.infrastructure_maintenance_paid_pln,
 		month.infrastructure_maintenance_unpaid_pln)
-	if not budget_delta.success or not budget_costs.success or not maintenance_sum.success:
+	if not budget_delta.success or not investment_and_maintenance.success \
+			or not budget_costs.success or not maintenance_sum.success:
 		return false
 	budget_delta = _checked_add(budget_delta.value, -budget_costs.value)
 	var expected_close := _checked_add(month.opening_balance_pln, month.net_change_pln)
@@ -473,7 +487,8 @@ static func _valid_monthly_accumulator(value: Variant) -> bool:
 			or value.closing_balance_pln is int and value.closing_balance_pln < 0:
 		return false
 	for key in FINANCE_KEYS + ["net_change_pln"]:
-		if not value.get(key) is int or key in FINANCE_KEYS and value[key] < 0:
+		var amount: Variant = value.get(key, 0 if key == "diplomatic_expenses_pln" else null)
+		if not amount is int or key in FINANCE_KEYS and amount < 0:
 			return false
 	if value.start_snapshot_known and value.start_regions.is_empty() \
 			or not value.start_snapshot_known and not value.start_regions.is_empty():
@@ -503,9 +518,12 @@ static func _valid_monthly_accumulator(value: Variant) -> bool:
 			return false
 	var calculated_net := _checked_add(int(value.get("investment_income_pln", 0)),
 		int(value.get("investment_refunds_pln", 0)))
-	var total_costs := _checked_add(int(value.get("investment_expenses_pln", 0)),
+	var investment_and_maintenance := _checked_add(int(value.get("investment_expenses_pln", 0)),
 		int(value.get("infrastructure_maintenance_paid_pln", 0)))
-	if not calculated_net.success or not total_costs.success:
+	var total_costs := _checked_add(
+		investment_and_maintenance.value if investment_and_maintenance.success else 0,
+		int(value.get("diplomatic_expenses_pln", 0)))
+	if not calculated_net.success or not investment_and_maintenance.success or not total_costs.success:
 		return false
 	calculated_net = _checked_add(calculated_net.value, -total_costs.value)
 	if not calculated_net.success or calculated_net.value != value.net_change_pln:

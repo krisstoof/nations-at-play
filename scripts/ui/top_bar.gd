@@ -10,6 +10,7 @@ signal active_investments_requested
 signal region_comparison_requested
 signal development_program_requested
 signal political_assessment_requested
+signal diplomacy_requested
 signal decision_guide_requested
 
 const Money = preload("res://scripts/ui/finance_format.gd")
@@ -22,6 +23,7 @@ const EVENT_STATUS_MIN_VIEWPORT_WIDTH := 1400.0
 const EVENT_BRAND_COLLAPSE_WIDTH := 1800.0
 const NAV_ITEM_DEVELOPMENT_PROGRAM := 101
 const NAV_ITEM_POLITICAL_ASSESSMENT := 102
+const NAV_ITEM_DIPLOMACY := 103
 const NAV_ITEM_REGION_COMPARISON := 201
 const NAV_ITEM_ACTIVE_INVESTMENTS := 202
 const NAV_ITEM_EVENT_JOURNAL := 301
@@ -281,6 +283,8 @@ func _build_navigation_menu() -> void:
 		NAV_ITEM_DEVELOPMENT_PROGRAM, "Program rozwoju kraju")
 	_add_navigation_item("res://assets/ui/government.svg", "Ocena polityki",
 		NAV_ITEM_POLITICAL_ASSESSMENT, "Poparcie grup, ocena rządu, zaufanie i stabilność")
+	_add_navigation_item("res://assets/ui/globe.svg", "Dyplomacja",
+		NAV_ITEM_DIPLOMACY, "Relacje bilateralne, oferty i sojusze")
 	_add_navigation_item("res://assets/ui/investment.svg", "Inwestycje · brak aktywnych projektów",
 		NAV_ITEM_ACTIVE_INVESTMENTS, "Aktywne projekty w kraju")
 	_add_navigation_heading("REGIONY")
@@ -350,6 +354,8 @@ func _on_navigation_menu_item_pressed(item_id: int) -> void:
 			development_program_requested.emit()
 		NAV_ITEM_POLITICAL_ASSESSMENT:
 			political_assessment_requested.emit()
+		NAV_ITEM_DIPLOMACY:
+			diplomacy_requested.emit()
 		NAV_ITEM_REGION_COMPARISON:
 			region_comparison_requested.emit()
 		NAV_ITEM_ACTIVE_INVESTMENTS:
@@ -434,6 +440,7 @@ func _build_finance_panel() -> void:
 		_add_finance_row(key)
 	_add_section("Bieżący miesiąc")
 	for key in ["Stan początkowy", "Środki na inwestycje", "Zwroty inwestycyjne", "Wydatki inwestycyjne",
+			"Koszty dyplomatyczne",
 			"Utrzymanie należne", "Utrzymanie zapłacone", "Niedobór utrzymania", "Wynik netto",
 			"Stan bieżący", "Rozliczone dni", "Rozliczenie"]:
 		_add_finance_row(key)
@@ -446,7 +453,8 @@ func _build_finance_panel() -> void:
 	_finance_content.add_child(explanation)
 	_add_section("Poprzedni miesiąc")
 	for key in ["Okres", "Poprzedni stan początkowy", "Poprzednie wpływy", "Poprzednie zwroty",
-			"Poprzednie wydatki inwestycyjne", "Poprzednie utrzymanie należne",
+			"Poprzednie wydatki inwestycyjne", "Poprzednie koszty dyplomatyczne",
+			"Poprzednie utrzymanie należne",
 			"Poprzednie utrzymanie zapłacone", "Poprzedni niedobór utrzymania", "Poprzedni wynik",
 			"Poprzedni stan końcowy", "Poprzednie podatki", "Poprzednie dni", "Poprzednia kompletność"]:
 		_add_finance_row(key)
@@ -543,6 +551,7 @@ func _refresh_finances() -> void:
 	_row("Środki na inwestycje", _amount(current, "investment_income_pln"))
 	_row("Zwroty inwestycyjne", _amount(current, "investment_refunds_pln"))
 	_row("Wydatki inwestycyjne", _amount(current, "investment_expenses_pln"))
+	_row("Koszty dyplomatyczne", _amount(current, "diplomatic_expenses_pln"))
 	_row("Utrzymanie należne", _amount(current, "infrastructure_maintenance_due_pln"))
 	_row("Utrzymanie zapłacone", _amount(current, "infrastructure_maintenance_paid_pln"))
 	_row("Niedobór utrzymania", _amount(current, "infrastructure_maintenance_unpaid_pln"))
@@ -559,6 +568,7 @@ func _refresh_finances() -> void:
 		["Poprzednie wpływy", "investment_income_pln"],
 		["Poprzednie zwroty", "investment_refunds_pln"],
 		["Poprzednie wydatki inwestycyjne", "investment_expenses_pln"],
+		["Poprzednie koszty dyplomatyczne", "diplomatic_expenses_pln"],
 		["Poprzednie utrzymanie należne", "infrastructure_maintenance_due_pln"],
 		["Poprzednie utrzymanie zapłacone", "infrastructure_maintenance_paid_pln"],
 		["Poprzedni niedobór utrzymania", "infrastructure_maintenance_unpaid_pln"],

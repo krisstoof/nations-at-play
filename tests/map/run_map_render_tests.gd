@@ -99,6 +99,17 @@ func synthetic(f: Fixture, renderer: Renderer) -> bool:
 	f._write("map_geometry.json", "{}")
 	check(f.load_mesh(f.source) != OK, "disk hash changed")
 	check(renderer.build(f.data, f.meshes) == OK, "build after failure")
+	var country_id := str(f.data.get_catalog().get_region(Fixture.ID).country_id)
+	renderer.set_alliance_country_ids([country_id])
+	check(renderer.get_alliance_country_ids() == [country_id]
+		and renderer.is_alliance_overlay_visible(),
+		"active treaty members receive a separate alliance outline layer")
+	renderer.set_lod_zoom(24.0)
+	check(renderer.is_alliance_overlay_visible(),
+		"alliance outlines remain visible when the map changes administrative detail level")
+	renderer.set_alliance_country_ids([])
+	check(not renderer.is_alliance_overlay_visible(),
+		"expired or absent treaties remove their alliance outline")
 	for zoom in [1.0, 4.0, 8.0, 24.0]:
 		renderer.set_lod_zoom(zoom)
 		check(renderer.find_child("ADM2BorderLOD", true, false) == null,
