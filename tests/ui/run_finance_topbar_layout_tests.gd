@@ -76,6 +76,9 @@ func _run() -> void:
 		_check(viewport.get_visible_rect().encloses(top._game_menu.get_global_rect())
 			and not top._navigation_menu_button.get_global_rect().intersects(top._game_menu.get_global_rect()),
 			"game menu remains in the upper-right without colliding at %s" % size)
+		var menu_right_margin: float = top.get_global_rect().end.x - top._game_menu.get_global_rect().end.x
+		_check(menu_right_margin >= 0.0 and menu_right_margin <= 32.0,
+			"game menu aligns with the right edge at %s (margin %.1f)" % [size, menu_right_margin])
 		_check(top._brand_title.visible == (size.x >= 1400.0),
 			"brand title adapts to available width at %s" % size)
 		var button_rect: Rect2 = top._finance_button.get_global_rect()

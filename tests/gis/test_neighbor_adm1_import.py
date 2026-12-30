@@ -16,8 +16,11 @@ from tools.gis import import_neighbor_adm1 as importer
 
 
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_COUNTS = {"DE": 16, "CZ": 14, "SK": 8}
-COUNTRY_ORIGINS = {"DE": (8.0, 50.0), "CZ": (13.0, 49.0), "SK": (17.0, 48.0)}
+EXPECTED_COUNTS = {"BY": 7, "CZ": 14, "DE": 16, "LT": 10, "RU": 85, "SK": 8, "UA": 25}
+NUTS_COUNTRIES = {"CZ", "DE", "LT", "SK"}
+COUNTRY_ORIGINS = {"BY": (25.0, 53.0), "CZ": (13.0, 49.0), "DE": (8.0, 50.0),
+                   "LT": (24.0, 55.0), "RU": (28.0, 58.0), "SK": (17.0, 48.0),
+                   "UA": (30.0, 48.0)}
 CELL_WIDTH = 0.0001
 CELL_HEIGHT = 0.0002
 
@@ -62,8 +65,10 @@ class NeighborAdm1ImportTests(unittest.TestCase):
             writer = csv.DictWriter(stream, fieldnames=["CNTR_CODE", "NUTS_ID", "NAME_LATN"])
             writer.writeheader()
             for row in self.registry_rows:
+                if row["country_id"] not in NUTS_COUNTRIES:
+                    continue
                 writer.writerow({"CNTR_CODE": row["country_id"],
-                                 "NUTS_ID": row["nuts_2024_code"],
+                                 "NUTS_ID": row["identity_code"],
                                  "NAME_LATN": row["local_name"]})
 
     def _write_archive(self, path: Path, rows: list[dict[str, str]],
@@ -75,6 +80,10 @@ class NeighborAdm1ImportTests(unittest.TestCase):
         writer.field("iso_a2", "C", size=2)
         writer.field("adm1_code", "C", size=24)
         writer.field("iso_3166_2", "C", size=12)
+        writer.field("NAME_LATN", "C", size=96)
+        writer.field("name_ru", "C", size=96)
+        writer.field("name_uk", "C", size=96)
+        writer.field("name_local", "C", size=96)
         per_country_index = {country: 0 for country in EXPECTED_COUNTS}
         de_index = 0
         for row in rows:
@@ -94,7 +103,9 @@ class NeighborAdm1ImportTests(unittest.TestCase):
             if row["ne_adm1_code"] == wrong_country_code:
                 feature_country = "CZ" if country_id == "DE" else "DE"
             source_code = orphan_code if orphan_code and row["ne_adm1_code"] == "__ORPHAN__" else row["ne_adm1_code"]
-            writer.record(feature_country, source_code, row["iso_3166_2"])
+            name_values = [row["local_name"] if row["local_name_field"] == field else ""
+                           for field in ("NAME_LATN", "name_ru", "name_uk", "name_local")]
+            writer.record(feature_country, source_code, row["iso_3166_2"], *name_values)
         writer.close()
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             archive.write(shp_path, "ne_10m_admin_1_states_provinces.shp")
@@ -137,7 +148,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
         nuts = {
             "dataset_id": "nuts-2024-adm1-register",
             "reference_date": "2024-01-01",
-            "expected_feature_counts": EXPECTED_COUNTS,
+            "expected_feature_counts": {country: EXPECTED_COUNTS[country] for country in NUTS_COUNTRIES},
             "sha256": sha256(self.nuts_path),
         }
         self.manifest_path.write_text(json.dumps(admin1), encoding="utf-8")
@@ -174,9 +185,9 @@ class NeighborAdm1ImportTests(unittest.TestCase):
 
     def test_source_registry_rejects_duplicate_and_unregistered_codes(self) -> None:
         duplicate = [*self.registry_rows]
-        duplicate[-1] = {**duplicate[-1], "nuts_2024_code": duplicate[0]["nuts_2024_code"]}
+        duplicate[1] = {**duplicate[1], "identity_code": duplicate[0]["identity_code"]}
         self._write_registry(duplicate)
-        with self.assertRaisesRegex(ValueError, "Duplicate ADM1 source or NUTS code"):
+        with self.assertRaisesRegex(ValueError, "Duplicate ADM1 source or stable identity code"):
             importer.load_registry(self.registry_path)
 
         self._write_registry(self.registry_rows)
@@ -239,6 +250,8 @@ class NeighborAdm1ImportTests(unittest.TestCase):
             "DE": ("DE3", 13.4050, 52.5200),
             "CZ": ("CZ010", 14.4378, 50.0755),
             "SK": ("SK010", 17.1077, 48.1486),
+            "LT": ("LT011", 25.2797, 54.6872),
+            "UA": ("UA-30", 30.5234, 50.4501),
         }
         products = {}
         for country_id, (unit_code, longitude, latitude) in landmarks.items():
@@ -248,6 +261,21 @@ class NeighborAdm1ImportTests(unittest.TestCase):
             self.assertTrue(all("?" not in row["name_pl"] for row in product["regions"]))
             region = next(row for row in product["regions"] if row["source_code"] == unit_code)
             self.assertTrue(shape(region["geometry"]).covers(Point(*to_map(longitude, latitude))))
+
+        for country_id, feature_code in (("BY", "BY-HO"), ("RU", "RU-MOW"), ("UA", "UA-30")):
+            product = json.loads((generated / f"{country_id}.json").read_text(encoding="utf-8"))
+            products[country_id] = product
+            region = next(row for row in product["regions"] if row["source_code"] == feature_code)
+            self.assertTrue(region["name"], feature_code)
+            self.assertTrue(region["name_pl"], feature_code)
+            if country_id in {"BY", "RU", "UA"}:
+                self.assertTrue(any(ord(character) > 127 for character in region["name"]), feature_code)
+        disputed = [region for region in products["RU"]["regions"]
+                    if region["territorial_status"] == "de_facto_disputed"]
+        self.assertEqual({region["source_code"] for region in disputed}, {"UA-40", "UA-43"})
+        self.assertTrue(all(region["territorial_note"] for region in disputed))
+        metadata = json.loads((generated / "metadata.json").read_text(encoding="utf-8"))
+        self.assertGreater(metadata["source_comparison"]["RU"]["projection_repaired_feature_count"], 0)
 
         german = [row for row in products["DE"]["regions"] if row["source_code"] == "DEF"]
         heligoland = Point(*to_map(7.923, 54.191))
@@ -259,7 +287,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
         holes = sum(sum(len(part.interiors) for part in
                         (list(geometry.geoms) if geometry.geom_type == "MultiPolygon" else [geometry]))
                     for geometry in geometries)
-        self.assertGreater(parts, 38, "disconnected administrative pieces remain present")
+        self.assertGreater(parts, 165, "disconnected administrative pieces remain present")
         self.assertGreater(holes, 0, "source enclave/hole rings remain present")
 
 

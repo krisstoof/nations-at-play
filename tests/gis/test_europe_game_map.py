@@ -8,6 +8,7 @@ import shapely as sh
 from pyproj import Transformer
 from shapely.geometry import Polygon, MultiPolygon, Point
 from tools.gis.build_europe_game_map import _geometry_row, load_country_names
+from tools.gis.mesh_builder import component as build_mesh_component
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,6 +41,17 @@ def context_mesh_geometry(product):
 
 
 class CompositeEuropeMapTests(unittest.TestCase):
+    def test_float32_mesh_rebases_a_submeter_projected_component(self):
+        mesh, stats = build_mesh_component({
+            "exterior": [(5000.0, 3000.0), (5000.0002, 3000.0),
+                         (5000.0, 3000.0002), (5000.0, 3000.0)],
+            "holes": [],
+        }, 0, "rebased-submeter-component")
+
+        self.assertEqual(len(mesh["indices"]) // 3, 1)
+        self.assertGreaterEqual(len(mesh["batches"]), 1)
+        self.assertLessEqual(stats["max_displacement_m"], 1.0)
+
     def test_subresolution_components_are_removed_within_the_mesh_area_budget(self):
         large = Polygon([(0, 0), (0, 1), (1, 1), (1, 0), (0, 0)])
         tiny = Polygon([(2, 0), (2, 0.0001), (2.0001, 0.0001), (2.0001, 0), (2, 0)])
@@ -98,6 +110,10 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(context["source_crs"], "EPSG:4326")
         self.assertEqual(context["projected_crs"], self.geometry["projected_crs"])
         self.assertEqual(context["meters_per_map_unit"], self.geometry["meters_per_map_unit"])
+        self.assertGreaterEqual(context["subresolution_component_count"], 0)
+        self.assertGreaterEqual(context["subresolution_omitted_area_m2"], 0.0)
+        self.assertLessEqual(context["subresolution_omitted_area_m2"],
+                             context["subresolution_component_count"] + 1e-6)
         self.assertEqual(context["origin_easting_m"], self.geometry["origin_easting_m"])
         self.assertEqual(context["origin_northing_m"], self.geometry["origin_northing_m"])
         self.assertEqual(context["export_buffer_m"], 6_000_000)
@@ -145,17 +161,22 @@ class CompositeEuropeMapTests(unittest.TestCase):
         adm1 = metadata["neighbor_adm1"]
         index_path = self.directory / "adm1_geometry_index.json"
         index = json.loads(index_path.read_text(encoding="utf-8"))
-        self.assertEqual(adm1["region_count"], 38)
+        self.assertEqual(adm1["region_count"], 141)
+        self.assertEqual(adm1["source_region_count"], 165)
         self.assertEqual(adm1["simulation_region_ids_added"], 0)
         self.assertEqual(index["projected_crs"], "EPSG:3035")
         self.assertEqual(index["source_geometry_sha256"],
                          hashlib.sha256((self.directory / "map_geometry.json").read_bytes()).hexdigest())
         self.assertNotIn("regions", index, "the metadata index never embeds or decodes geometry")
-        self.assertEqual({row["country_id"] for row in index["countries"]}, {"DE", "CZ", "SK"})
+        self.assertEqual({row["country_id"] for row in index["countries"]},
+                         {"BY", "CZ", "DE", "LT", "RU", "SK", "UA"})
         base = json.loads((self.directory / "map_geometry.json").read_text(encoding="utf-8"))
         base_ids = {row["region_id"] for row in base["regions"]}
         self.assertEqual(len(base_ids), 66)
-        for country_id, expected_count in (("DE", 16), ("CZ", 14), ("SK", 8)):
+        for country_id, source_count, expected_count in (("BY", 7, 7), ("CZ", 14, 14),
+                                                         ("DE", 16, 16), ("LT", 10, 10),
+                                                         ("RU", 85, 61), ("SK", 8, 8),
+                                                         ("UA", 25, 25)):
             resource = next(row for row in index["countries"] if row["country_id"] == country_id)
             self.assertEqual(len(resource["region_ids"]), expected_count)
             self.assertIn(f"ADM0-{country_id}", base_ids)
@@ -166,15 +187,28 @@ class CompositeEuropeMapTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(mesh_path.read_bytes()).hexdigest(), resource["mesh_sha256"])
             geometry_product = json.loads(geometry_path.read_text(encoding="utf-8"))
             self.assertEqual(geometry_product["country_id"], country_id)
-            self.assertEqual(geometry_product["administrative_reference_date"], "2024-01-01")
+            self.assertEqual(geometry_product["administrative_reference_date"],
+                             "2024-01-01" if country_id in {"CZ", "DE", "LT", "SK"} else None)
             self.assertEqual(len(geometry_product["regions"]), expected_count)
             self.assertTrue(all("polygons" in row for row in geometry_product["regions"]))
+            expected_identity_dataset = "nuts-2024-adm1-register" \
+                if country_id in {"CZ", "DE", "LT", "SK"} else "natural-earth-admin1-5.1.1"
+            self.assertTrue(all(row.get("identity_dataset_id") == expected_identity_dataset
+                                and row.get("identity_reference_date") == geometry_product["identity_reference_date"]
+                                for row in geometry_product["regions"]))
             audit = resource["reconciliation"]
+            self.assertEqual(audit["source_feature_count"], source_count)
+            self.assertEqual(audit["visible_feature_count"], expected_count)
+            self.assertEqual(len(audit["out_of_view_region_ids"]), source_count - expected_count)
             before = audit["before_reconciliation"]
+            source_comparison = audit["source_adm0_comparison"]
             after = audit["after_reconciliation"]
             target_area_m2 = polygonal(next(row for row in base["regions"]
                                              if row["region_id"] == f"ADM0-{country_id}")).area * 1_000_000
-            self.assertLessEqual(before["boundary_hausdorff_m"], 10_000)
+            self.assertEqual(source_comparison["dataset_id"], "natural-earth-europe-5.1.1")
+            self.assertLessEqual(source_comparison["boundary_hausdorff_m"], 10_000)
+            self.assertLessEqual(source_comparison["symmetric_difference_ratio"], 0.02)
+            self.assertLessEqual(before["boundary_hausdorff_m"], 20_000)
             self.assertLessEqual(before["symmetric_difference_m2"] / target_area_m2, 0.02)
             self.assertFalse(audit["reconciliation"]["target_adm0_changed"])
             self.assertLessEqual(after["symmetric_difference_m2"], 0.1)
@@ -188,9 +222,13 @@ class CompositeEuropeMapTests(unittest.TestCase):
     def test_neighbor_adm1_landmarks_and_pl_de_cz_tripoint_are_covered(self):
         by_id = {key: polygonal(row) for key, row in self.active_by_id.items()}
         to_map = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True).transform
-        for region_id, coordinates in (("DE-ADM1-DE3", (13.4050, 52.5200)),
+        for region_id, coordinates in (("BY-ADM1-BY-HM", (27.5667, 53.9000)),
+                                       ("DE-ADM1-DE3", (13.4050, 52.5200)),
                                        ("CZ-ADM1-CZ010", (14.4378, 50.0755)),
-                                       ("SK-ADM1-SK010", (17.1077, 48.1486))):
+                                       ("SK-ADM1-SK010", (17.1077, 48.1486)),
+                                       ("LT-ADM1-LT011", (25.2797, 54.6872)),
+                                       ("RU-ADM1-RU-MOS", (37.6173, 55.7558)),
+                                       ("UA-ADM1-UA-30", (30.5234, 50.4501))):
             east, north = to_map(*coordinates)
             point = Point((east - self.geometry["origin_easting_m"]) / 1000,
                           (self.geometry["origin_northing_m"] - north) / 1000)
@@ -220,18 +258,23 @@ class CompositeEuropeMapTests(unittest.TestCase):
         by_id = self.active_by_id
         poland = sh.union_all([polygonal(row) for key, row in by_id.items() if key.startswith("PL-ADM1-")])
         foreign_ids = [key for key in by_id if not key.startswith("PL-ADM1-")]
-        self.assertEqual(len(foreign_ids), 85)
-        self.assertEqual(sum(key.startswith("ADM0-") for key in foreign_ids), 47)
+        self.assertEqual(len(foreign_ids), 184)
+        self.assertEqual(sum(key.startswith("ADM0-") for key in foreign_ids), 43)
+        self.assertEqual(sum(key.startswith("BY-ADM1-") for key in foreign_ids), 7)
         self.assertEqual(sum(key.startswith("DE-ADM1-") for key in foreign_ids), 16)
         self.assertEqual(sum(key.startswith("CZ-ADM1-") for key in foreign_ids), 14)
+        self.assertEqual(sum(key.startswith("LT-ADM1-") for key in foreign_ids), 10)
+        self.assertEqual(sum(key.startswith("RU-ADM1-") for key in foreign_ids), 61)
         self.assertEqual(sum(key.startswith("SK-ADM1-") for key in foreign_ids), 8)
+        self.assertEqual(sum(key.startswith("UA-ADM1-") for key in foreign_ids), 25)
         for region_id in foreign_ids:
             self.assertLessEqual(polygonal(by_id[region_id]).intersection(poland).area, 1e-8)
         countries = {row["id"] for row in self.catalog["countries"]}
         self.assertIn("DE", countries)
         self.assertNotIn("ADM0-DE", by_id)
         self.assertIn("DE-ADM1-DE3", by_id)
-        self.assertFalse(any(row["id"].startswith(("DE-ADM1-", "CZ-ADM1-", "SK-ADM1-"))
+        self.assertFalse(any(row["id"].startswith(("BY-ADM1-", "DE-ADM1-", "CZ-ADM1-", "LT-ADM1-",
+                                                    "RU-ADM1-", "SK-ADM1-", "UA-ADM1-"))
                              and "population" in row for row in self.catalog["regions"]))
 
     def test_prg_natural_earth_seam_has_no_gaps_or_overlaps_and_hit_tests(self):
@@ -310,7 +353,7 @@ class CompositeEuropeMapTests(unittest.TestCase):
             (19.312, 54.357, []),  # canal
             (19.4444, 54.3825, ["PL-ADM1-22"]),  # Krynica Morska
             (19.58, 54.43, ["PL-ADM1-22"]),  # Piaski
-            (19.65, 54.46, ["ADM0-RU"]),  # land on the other side of the border
+            (19.65, 54.46, ["RU-ADM1-RU-KGD"]),  # Russian ADM1 land on the other side of the border
         ]
         for lon, lat, expected in samples:
             with self.subTest(lon=lon, lat=lat):

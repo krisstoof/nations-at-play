@@ -1,6 +1,7 @@
 extends RefCounted
 
 const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
+const NATURAL_EARTH_ADM1_DATASET_PREFIX := "natural-earth-admin1-"
 
 var _id: String
 var id: String:
@@ -58,6 +59,9 @@ func _init(
 
 
 func is_valid() -> bool:
+	var undated_geometry_reference_is_allowed := administrative_unit_type == "country" \
+		or (admin_level == 1 and geometry_reference != null \
+			and geometry_reference.dataset_id.begins_with(NATURAL_EARTH_ADM1_DATASET_PREFIX))
 	return (
 		not id.strip_edges().is_empty()
 		and not name.strip_edges().is_empty()
@@ -69,5 +73,5 @@ func is_valid() -> bool:
 		and (admin_level != 0 or administrative_unit_type == "country")
 		and (admin_level != 2 or not administrative_unit_type.strip_edges().is_empty())
 		and geometry_reference != null
-		and geometry_reference.is_valid(administrative_unit_type == "country")
+		and geometry_reference.is_valid(undated_geometry_reference_is_allowed)
 	)

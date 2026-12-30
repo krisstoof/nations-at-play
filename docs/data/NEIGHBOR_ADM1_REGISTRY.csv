@@ -1,39 +1,166 @@
-country_id,nuts_2024_code,ne_adm1_code,iso_3166_2,local_name,name_pl,administrative_unit_type
-CZ,CZ010,CZE-1595,CZ-PR,Hlavní město Praha,Praga,kraj
-CZ,CZ020,CZE-1596,CZ-ST,Středočeský kraj,Kraj środkowoczeski,kraj
-CZ,CZ031,CZE-1593,CZ-JC,Jihočeský kraj,Kraj południowoczeski,kraj
-CZ,CZ032,CZE-10369,CZ-PL,Plzeňský kraj,Kraj pilzneński,kraj
-CZ,CZ041,CZE-1590,CZ-KA,Karlovarský kraj,Kraj karlowarski,kraj
-CZ,CZ042,CZE-10368,CZ-US,Ústecký kraj,Kraj ustecki,kraj
-CZ,CZ051,CZE-1597,CZ-LI,Liberecký kraj,Kraj liberecki,kraj
-CZ,CZ052,CZE-1598,CZ-KR,Královéhradecký kraj,Kraj hradecki,kraj
-CZ,CZ053,CZE-10373,CZ-PA,Pardubický kraj,Kraj pardubicki,kraj
-CZ,CZ063,CZE-1594,CZ-VY,Kraj Vysočina,Kraj Wysoczyna,kraj
-CZ,CZ064,CZE-10370,CZ-JM,Jihomoravský kraj,Kraj południowomorawski,kraj
-CZ,CZ071,CZE-10372,CZ-OL,Olomoucký kraj,Kraj ołomuniecki,kraj
-CZ,CZ072,CZE-10371,CZ-ZL,Zlínský kraj,Kraj zliński,kraj
-CZ,CZ080,CZE-1612,CZ-MO,Moravskoslezský kraj,Kraj morawsko-śląski,kraj
-DE,DE1,DEU-1573,DE-BW,Baden-Württemberg,Badenia-Wirtembergia,Land
-DE,DE2,DEU-1591,DE-BY,Bayern,Bawaria,Land
-DE,DE3,DEU-1599,DE-BE,Berlin,Berlin,Land
-DE,DE4,DEU-3487,DE-BB,Brandenburg,Brandenburgia,Land
-DE,DE5,DEU-1575,DE-HB,Bremen,Brema,Land
-DE,DE6,DEU-1578,DE-HH,Hamburg,Hamburg,Land
-DE,DE7,DEU-1574,DE-HE,Hessen,Hesja,Land
-DE,DE8,DEU-3488,DE-MV,Mecklenburg-Vorpommern,Meklemburgia-Pomorze Przednie,Land
-DE,DE9,DEU-1576,DE-NI,Niedersachsen,Dolna Saksonia,Land
-DE,DEA,DEU-1572,DE-NW,Nordrhein-Westfalen,Nadrenia Północna-Westfalia,Land
-DE,DEB,DEU-1580,DE-RP,Rheinland-Pfalz,Nadrenia-Palatynat,Land
-DE,DEC,DEU-1581,DE-SL,Saarland,Saara,Land
-DE,DED,DEU-1601,DE-SN,Sachsen,Saksonia,Land
-DE,DEE,DEU-1600,DE-ST,Sachsen-Anhalt,Saksonia-Anhalt,Land
-DE,DEF,DEU-1579,DE-SH,Schleswig-Holstein,Szlezwik-Holsztyn,Land
-DE,DEG,DEU-1577,DE-TH,Thüringen,Turyngia,Land
-SK,SK010,SVK-1051,SK-BL,Bratislavský kraj,Kraj bratysławski,kraj
-SK,SK021,SVK-1056,SK-TA,Trnavský kraj,Kraj trnawski,kraj
-SK,SK022,SVK-1055,SK-TC,Trenčiansky kraj,Kraj trenczyński,kraj
-SK,SK023,SVK-1054,SK-NI,Nitriansky kraj,Kraj nitrzański,kraj
-SK,SK031,SVK-1053,SK-ZI,Žilinský kraj,Kraj żyliński,kraj
-SK,SK032,SVK-1052,SK-BC,Banskobystrický kraj,Kraj bańskobystrzycki,kraj
-SK,SK041,SVK-1058,SK-PV,Prešovský kraj,Kraj preszowski,kraj
-SK,SK042,SVK-1057,SK-KI,Košický kraj,Kraj koszycki,kraj
+country_id,identity_code,identity_dataset_id,ne_adm1_code,iso_3166_2,local_name,local_name_field,name_pl,administrative_unit_type,territorial_status,territorial_note
+BY,BY-BR,natural-earth-admin1-5.1.1,BLR-2338,BY-BR,Брестская область,name_ru,Obwód brzeski,voblast,standard,
+BY,BY-HM,natural-earth-admin1-5.1.1,BLR-4825,BY-HM,Минск,name_ru,Mińsk,voblast,standard,
+BY,BY-HO,natural-earth-admin1-5.1.1,BLR-2339,BY-HO,Гомельская область,name_ru,Obwód homelski,voblast,standard,
+BY,BY-HR,natural-earth-admin1-5.1.1,BLR-2344,BY-HR,Гродненская область,name_ru,Obwód grodzieński,voblast,standard,
+BY,BY-MA,natural-earth-admin1-5.1.1,BLR-2340,BY-MA,Могилёвская область,name_ru,Obwód mohylewski,voblast,standard,
+BY,BY-MI,natural-earth-admin1-5.1.1,BLR-2345,BY-MI,Минская область,name_ru,Obwód miński,independent_city,standard,
+BY,BY-VI,natural-earth-admin1-5.1.1,BLR-2341,BY-VI,Витебская область,name_ru,Obwód witebski,voblast,standard,
+CZ,CZ010,nuts-2024-adm1-register,CZE-1595,CZ-PR,Hlavní město Praha,NAME_LATN,Praga,kraj,standard,
+CZ,CZ020,nuts-2024-adm1-register,CZE-1596,CZ-ST,Středočeský kraj,NAME_LATN,Kraj środkowoczeski,kraj,standard,
+CZ,CZ031,nuts-2024-adm1-register,CZE-1593,CZ-JC,Jihočeský kraj,NAME_LATN,Kraj południowoczeski,kraj,standard,
+CZ,CZ032,nuts-2024-adm1-register,CZE-10369,CZ-PL,Plzeňský kraj,NAME_LATN,Kraj pilzneński,kraj,standard,
+CZ,CZ041,nuts-2024-adm1-register,CZE-1590,CZ-KA,Karlovarský kraj,NAME_LATN,Kraj karlowarski,kraj,standard,
+CZ,CZ042,nuts-2024-adm1-register,CZE-10368,CZ-US,Ústecký kraj,NAME_LATN,Kraj ustecki,kraj,standard,
+CZ,CZ051,nuts-2024-adm1-register,CZE-1597,CZ-LI,Liberecký kraj,NAME_LATN,Kraj liberecki,kraj,standard,
+CZ,CZ052,nuts-2024-adm1-register,CZE-1598,CZ-KR,Královéhradecký kraj,NAME_LATN,Kraj hradecki,kraj,standard,
+CZ,CZ053,nuts-2024-adm1-register,CZE-10373,CZ-PA,Pardubický kraj,NAME_LATN,Kraj pardubicki,kraj,standard,
+CZ,CZ063,nuts-2024-adm1-register,CZE-1594,CZ-VY,Kraj Vysočina,NAME_LATN,Kraj Wysoczyna,kraj,standard,
+CZ,CZ064,nuts-2024-adm1-register,CZE-10370,CZ-JM,Jihomoravský kraj,NAME_LATN,Kraj południowomorawski,kraj,standard,
+CZ,CZ071,nuts-2024-adm1-register,CZE-10372,CZ-OL,Olomoucký kraj,NAME_LATN,Kraj ołomuniecki,kraj,standard,
+CZ,CZ072,nuts-2024-adm1-register,CZE-10371,CZ-ZL,Zlínský kraj,NAME_LATN,Kraj zliński,kraj,standard,
+CZ,CZ080,nuts-2024-adm1-register,CZE-1612,CZ-MO,Moravskoslezský kraj,NAME_LATN,Kraj morawsko-śląski,kraj,standard,
+DE,DE1,nuts-2024-adm1-register,DEU-1573,DE-BW,Baden-Württemberg,NAME_LATN,Badenia-Wirtembergia,Land,standard,
+DE,DE2,nuts-2024-adm1-register,DEU-1591,DE-BY,Bayern,NAME_LATN,Bawaria,Land,standard,
+DE,DE3,nuts-2024-adm1-register,DEU-1599,DE-BE,Berlin,NAME_LATN,Berlin,Land,standard,
+DE,DE4,nuts-2024-adm1-register,DEU-3487,DE-BB,Brandenburg,NAME_LATN,Brandenburgia,Land,standard,
+DE,DE5,nuts-2024-adm1-register,DEU-1575,DE-HB,Bremen,NAME_LATN,Brema,Land,standard,
+DE,DE6,nuts-2024-adm1-register,DEU-1578,DE-HH,Hamburg,NAME_LATN,Hamburg,Land,standard,
+DE,DE7,nuts-2024-adm1-register,DEU-1574,DE-HE,Hessen,NAME_LATN,Hesja,Land,standard,
+DE,DE8,nuts-2024-adm1-register,DEU-3488,DE-MV,Mecklenburg-Vorpommern,NAME_LATN,Meklemburgia-Pomorze Przednie,Land,standard,
+DE,DE9,nuts-2024-adm1-register,DEU-1576,DE-NI,Niedersachsen,NAME_LATN,Dolna Saksonia,Land,standard,
+DE,DEA,nuts-2024-adm1-register,DEU-1572,DE-NW,Nordrhein-Westfalen,NAME_LATN,Nadrenia Północna-Westfalia,Land,standard,
+DE,DEB,nuts-2024-adm1-register,DEU-1580,DE-RP,Rheinland-Pfalz,NAME_LATN,Nadrenia-Palatynat,Land,standard,
+DE,DEC,nuts-2024-adm1-register,DEU-1581,DE-SL,Saarland,NAME_LATN,Saara,Land,standard,
+DE,DED,nuts-2024-adm1-register,DEU-1601,DE-SN,Sachsen,NAME_LATN,Saksonia,Land,standard,
+DE,DEE,nuts-2024-adm1-register,DEU-1600,DE-ST,Sachsen-Anhalt,NAME_LATN,Saksonia-Anhalt,Land,standard,
+DE,DEF,nuts-2024-adm1-register,DEU-1579,DE-SH,Schleswig-Holstein,NAME_LATN,Szlezwik-Holsztyn,Land,standard,
+DE,DEG,nuts-2024-adm1-register,DEU-1577,DE-TH,Thüringen,NAME_LATN,Turyngia,Land,standard,
+LT,LT011,nuts-2024-adm1-register,LTU-1075,LT-VL,Vilniaus apskritis,NAME_LATN,Okręg wileński,apskritis,standard,
+LT,LT021,nuts-2024-adm1-register,LTU-1067,LT-AL,Alytaus apskritis,NAME_LATN,Okręg olicki,apskritis,standard,
+LT,LT022,nuts-2024-adm1-register,LTU-1069,LT-KU,Kauno apskritis,NAME_LATN,Okręg kowieński,apskritis,standard,
+LT,LT023,nuts-2024-adm1-register,LTU-935,LT-KL,Klaipėdos apskritis,NAME_LATN,Okręg kłajpedzki,apskritis,standard,
+LT,LT024,nuts-2024-adm1-register,LTU-1070,LT-MR,Marijampolės apskritis,NAME_LATN,Okręg mariampolski,apskritis,standard,
+LT,LT025,nuts-2024-adm1-register,LTU-1071,LT-PN,Panevėžio apskritis,NAME_LATN,Okręg poniewieski,apskritis,standard,
+LT,LT026,nuts-2024-adm1-register,LTU-1072,LT-SA,Šiaulių apskritis,NAME_LATN,Okręg szawelski,apskritis,standard,
+LT,LT027,nuts-2024-adm1-register,LTU-1073,LT-TA,Tauragės apskritis,NAME_LATN,Okręg tauroski,apskritis,standard,
+LT,LT028,nuts-2024-adm1-register,LTU-936,LT-TE,Telšių apskritis,NAME_LATN,Okręg telszański,apskritis,standard,
+LT,LT029,nuts-2024-adm1-register,LTU-1074,LT-UT,Utenos apskritis,NAME_LATN,Okręg uciański,apskritis,standard,
+RU,RU-AD,natural-earth-admin1-5.1.1,RUS-2279,RU-AD,Адыгея,name_ru,Adygeja,republic,standard,
+RU,RU-AL,natural-earth-admin1-5.1.1,RUS-2400,RU-AL,Республика Алтай,name_ru,Republika Ałtaju,republic,standard,
+RU,RU-ALT,natural-earth-admin1-5.1.1,RUS-2399,RU-ALT,Алтайский край,name_local,Kraj ałtajski,krai,standard,
+RU,RU-AMU,natural-earth-admin1-5.1.1,RUS-2609,RU-AMU,Амурская область,name_ru,Obwód amurski,oblast,standard,
+RU,RU-ARK,natural-earth-admin1-5.1.1,RUS-2354,RU-ARK,Архангельская область,name_ru,Obwód archangielski,oblast,standard,
+RU,RU-AST,natural-earth-admin1-5.1.1,RUS-2388,RU-AST,Астраханская область,name_ru,Obwód astrachański,oblast,standard,
+RU,RU-BA,natural-earth-admin1-5.1.1,RUS-2378,RU-BA,Республика Башкортостан,name_ru,Baszkortostan,republic,standard,
+RU,RU-BEL,natural-earth-admin1-5.1.1,RUS-2370,RU-BEL,Белгородская область,name_ru,Obwód biełgorodzki,oblast,standard,
+RU,RU-BRY,natural-earth-admin1-5.1.1,RUS-2342,RU-BRY,Брянская область,name_ru,Obwód briański,oblast,standard,
+RU,RU-BU,natural-earth-admin1-5.1.1,RUS-2606,RU-BU,Бурятия,name_ru,Buriacja,republic,standard,
+RU,RU-CE,natural-earth-admin1-5.1.1,RUS-2416,RU-CE,Чечня,name_ru,Czeczenia,republic,standard,
+RU,RU-CHE,natural-earth-admin1-5.1.1,RUS-2379,RU-CHE,Челябинская область,name_ru,Obwód czelabiński,oblast,standard,
+RU,RU-CHU,natural-earth-admin1-5.1.1,RUS-2321,RU-CHU,Чукотский автономный округ,name_ru,Okręg autonomiczny Czukocki,autonomous_okrug,standard,
+RU,RU-CU,natural-earth-admin1-5.1.1,RUS-2389,RU-CU,Чувашия,name_ru,Czuwaszja,republic,standard,
+RU,RU-DA,natural-earth-admin1-5.1.1,RUS-2417,RU-DA,Дагестан,name_ru,Dagestan,republic,standard,
+RU,RU-IN,natural-earth-admin1-5.1.1,RUS-2303,RU-IN,Ингушетия,name_ru,Inguszetia,republic,standard,
+RU,RU-IRK,natural-earth-admin1-5.1.1,RUS-2602,RU-IRK,Иркутская область,name_ru,Obwód irkucki,oblast,standard,
+RU,RU-IVA,natural-earth-admin1-5.1.1,RUS-2355,RU-IVA,Ивановская область,name_ru,Obwód iwanowski,oblast,standard,
+RU,RU-KAM,natural-earth-admin1-5.1.1,RUS-3468,RU-KAM,Камчатский край,name_ru,Kraj Kamczacki,oblast,standard,
+RU,RU-KB,natural-earth-admin1-5.1.1,RUS-2304,RU-KB,Кабардино-Балкария,name_ru,Kabardo-Bałkaria,republic,standard,
+RU,RU-KC,natural-earth-admin1-5.1.1,RUS-2280,RU-KC,Карачаево-Черкесия,name_ru,Karaczajo-Czerkiesja,republic,standard,
+RU,RU-KDA,natural-earth-admin1-5.1.1,RUS-2371,RU-KDA,Краснодарский край,name_ru,Kraj Krasnodarski,krai,standard,
+RU,RU-KEM,natural-earth-admin1-5.1.1,RUS-2401,RU-KEM,Кемеровская область,name_ru,Obwód kemerowski,oblast,standard,
+RU,RU-KGD,natural-earth-admin1-5.1.1,RUS-2324,RU-KGD,Калининградская область,name_ru,Obwód kaliningradzki,oblast,standard,
+RU,RU-KGN,natural-earth-admin1-5.1.1,RUS-2380,RU-KGN,Курганская область,name_ru,Obwód kurgański,oblast,standard,
+RU,RU-KHA,natural-earth-admin1-5.1.1,RUS-2614,RU-KHA,Хабаровский край,name_ru,Kraj Chabarowski,krai,standard,
+RU,RU-KHM,natural-earth-admin1-5.1.1,RUS-2396,RU-KHM,Ханты-Мансийский автономный округ — Югра,name_ru,Okręg autonomiczny Chanty-Mansyjski – Jugra,autonomous_okrug,standard,
+RU,RU-KIR,natural-earth-admin1-5.1.1,RUS-2384,RU-KIR,Кировская область,name_ru,Obwód kirowski,oblast,standard,
+RU,RU-KK,natural-earth-admin1-5.1.1,RUS-2402,RU-KK,Хакасия,name_ru,Chakasja,republic,standard,
+RU,RU-KL,natural-earth-admin1-5.1.1,RUS-2390,RU-KL,Калмыкия,name_ru,Kałmucja,republic,standard,
+RU,RU-KLU,natural-earth-admin1-5.1.1,RUS-2361,RU-KLU,Калужская область,name_ru,Obwód kałuski,oblast,standard,
+RU,RU-KO,natural-earth-admin1-5.1.1,RUS-2383,RU-KO,Республика Коми,name_ru,Republika Komi,republic,standard,
+RU,RU-KOS,natural-earth-admin1-5.1.1,RUS-2356,RU-KOS,Костромская область,name_ru,Obwód kostromski,oblast,standard,
+RU,RU-KR,natural-earth-admin1-5.1.1,RUS-2353,RU-KR,Карелия,name_ru,Karelia,republic,standard,
+RU,RU-KRS,natural-earth-admin1-5.1.1,RUS-2362,RU-KRS,Курская область,name_ru,Obwód kurski,oblast,standard,
+RU,RU-KYA,natural-earth-admin1-5.1.1,RUS-2603,RU-KYA,Красноярский край,name_ru,Kraj Krasnojarski,krai,standard,
+RU,RU-LEN,natural-earth-admin1-5.1.1,RUS-2336,RU-LEN,Ленинградская область,name_ru,Obwód leningradzki,oblast,standard,
+RU,RU-LIP,natural-earth-admin1-5.1.1,RUS-2363,RU-LIP,Липецкая область,name_ru,Obwód lipiecki,oblast,standard,
+RU,RU-MAG,natural-earth-admin1-5.1.1,RUS-2615,RU-MAG,Магаданская область,name_ru,Obwód magadański,oblast,standard,
+RU,RU-ME,natural-earth-admin1-5.1.1,RUS-2385,RU-ME,Марий Эл,name_ru,Mari El,republic,standard,
+RU,RU-MO,natural-earth-admin1-5.1.1,RUS-2372,RU-MO,Мордовия,name_ru,Mordowia,republic,standard,
+RU,RU-MOS,natural-earth-admin1-5.1.1,RUS-2365,RU-MOS,Москва,name_ru,Miasto federalne Moskwa,federal_city,standard,
+RU,RU-MOW,natural-earth-admin1-5.1.1,RUS-2364,RU-MOW,Московская область,name_ru,Obwód moskiewski,oblast,standard,
+RU,RU-MUR,natural-earth-admin1-5.1.1,RUS-2333,RU-MUR,Мурманская область,name_ru,Obwód murmański,oblast,standard,
+RU,RU-NEN,natural-earth-admin1-5.1.1,RUS-2381,RU-NEN,Ненецкий автономный округ,name_ru,Okręg autonomiczny Nieniecki,autonomous_okrug,standard,
+RU,RU-NGR,natural-earth-admin1-5.1.1,RUS-2334,RU-NGR,Новгородская область,name_ru,Obwód nowogrodzki,oblast,standard,
+RU,RU-NIZ,natural-earth-admin1-5.1.1,RUS-2357,RU-NIZ,Нижегородская область,name_ru,Obwód niżnonowogrodzki,oblast,standard,
+RU,RU-NVS,natural-earth-admin1-5.1.1,RUS-2403,RU-NVS,Новосибирская область,name_ru,Obwód nowosybirski,oblast,standard,
+RU,RU-OMS,natural-earth-admin1-5.1.1,RUS-2397,RU-OMS,Омская область,name_ru,Obwód omski,oblast,standard,
+RU,RU-ORE,natural-earth-admin1-5.1.1,RUS-2391,RU-ORE,Оренбургская область,name_ru,Obwód orenburski,oblast,standard,
+RU,RU-ORL,natural-earth-admin1-5.1.1,RUS-2366,RU-ORL,Орловская область,name_ru,Obwód orłowski,oblast,standard,
+RU,RU-PER,natural-earth-admin1-5.1.1,RUS-3200,RU-PER,Пермский край,name_ru,Kraj Permski,krai,standard,
+RU,RU-PNZ,natural-earth-admin1-5.1.1,RUS-2373,RU-PNZ,Пензенская область,name_ru,Obwód penzeński,oblast,standard,
+RU,RU-PRI,natural-earth-admin1-5.1.1,RUS-2611,RU-PRI,Приморский край,name_ru,Kraj Nadmorski,krai,standard,
+RU,RU-PSK,natural-earth-admin1-5.1.1,RUS-2335,RU-PSK,Псковская область,name_ru,Obwód pskowski,oblast,standard,
+RU,RU-ROS,natural-earth-admin1-5.1.1,RUS-2367,RU-ROS,Ростовская область,name_ru,Obwód rostowski,oblast,standard,
+RU,RU-RYA,natural-earth-admin1-5.1.1,RUS-2374,RU-RYA,Рязанская область,name_ru,Obwód riazański,oblast,standard,
+RU,RU-SA,natural-earth-admin1-5.1.1,RUS-2612,RU-SA,Якутия,name_ru,Okręg autonomiczny Jakucja,autonomous_okrug,standard,
+RU,RU-SAK,natural-earth-admin1-5.1.1,RUS-2616,RU-SAK,Сахалинская область,name_ru,Obwód sachaliński,oblast,standard,
+RU,RU-SAM,natural-earth-admin1-5.1.1,RUS-2392,RU-SAM,Самарская область,name_ru,Obwód samarski,oblast,standard,
+RU,RU-SAR,natural-earth-admin1-5.1.1,RUS-2393,RU-SAR,Саратовская область,name_ru,Obwód saratowski,oblast,standard,
+RU,RU-SE,natural-earth-admin1-5.1.1,RUS-2305,RU-SE,Республика Северная Осетия-Алания,name_ru,Osetia Północna,republic,standard,
+RU,RU-SMO,natural-earth-admin1-5.1.1,RUS-2343,RU-SMO,Смоленская область,name_ru,Obwód smoleński,oblast,standard,
+RU,RU-SPE,natural-earth-admin1-5.1.1,RUS-2337,RU-SPE,Санкт-Петербург,name_ru,Miasto federalne Petersburg,federal_city,standard,
+RU,RU-STA,natural-earth-admin1-5.1.1,RUS-2306,RU-STA,Ставропольский край,name_ru,Kraj Stawropolski,krai,standard,
+RU,RU-SVE,natural-earth-admin1-5.1.1,RUS-2386,RU-SVE,Свердловская область,name_ru,Obwód swierdłowski,oblast,standard,
+RU,RU-TA,natural-earth-admin1-5.1.1,RUS-2394,RU-TA,Татарстан,name_ru,Tatarstan,republic,standard,
+RU,RU-TAM,natural-earth-admin1-5.1.1,RUS-2375,RU-TAM,Тамбовская область,name_ru,Obwód tambowski,oblast,standard,
+RU,RU-TOM,natural-earth-admin1-5.1.1,RUS-2167,RU-TOM,Томская область,name_ru,Obwód tomski,oblast,standard,
+RU,RU-TUL,natural-earth-admin1-5.1.1,RUS-2368,RU-TUL,Тульская область,name_ru,Obwód tulski,oblast,standard,
+RU,RU-TVE,natural-earth-admin1-5.1.1,RUS-2358,RU-TVE,Тверская область,name_ru,Obwód twerski,oblast,standard,
+RU,RU-TY,natural-earth-admin1-5.1.1,RUS-2605,RU-TY,Тыва,name_ru,Tuwa,republic,standard,
+RU,RU-TYU,natural-earth-admin1-5.1.1,RUS-2398,RU-TYU,Тюменская область,name_ru,Obwód tiumeński,oblast,standard,
+RU,RU-UD,natural-earth-admin1-5.1.1,RUS-2387,RU-UD,Удмуртия,name_ru,Udmurcja,republic,standard,
+RU,RU-ULY,natural-earth-admin1-5.1.1,RUS-2395,RU-ULY,Ульяновская область,name_ru,Obwód uljanowski,oblast,standard,
+RU,RU-VGG,natural-earth-admin1-5.1.1,RUS-2369,RU-VGG,Волгоградская область,name_ru,Obwód wołgogradzki,oblast,standard,
+RU,RU-VLA,natural-earth-admin1-5.1.1,RUS-2376,RU-VLA,Владимирская область,name_ru,Obwód włodzimierski,oblast,standard,
+RU,RU-VLG,natural-earth-admin1-5.1.1,RUS-2359,RU-VLG,Вологодская область,name_ru,Obwód wołogodzki,oblast,standard,
+RU,RU-VOR,natural-earth-admin1-5.1.1,RUS-2377,RU-VOR,Воронежская область,name_ru,Obwód woroneski,oblast,standard,
+RU,RU-YAN,natural-earth-admin1-5.1.1,RUS-2382,RU-YAN,Ямало-Ненецкий автономный округ,name_ru,Okręg autonomiczny Jamalsko-Nieniecki,autonomous_okrug,standard,
+RU,RU-YAR,natural-earth-admin1-5.1.1,RUS-2360,RU-YAR,Ярославская область,name_ru,Obwód jarosławski,oblast,standard,
+RU,RU-YEV,natural-earth-admin1-5.1.1,RUS-2613,RU-YEV,Еврейская автономная область,name_ru,Żydowski obwód autonomiczny,autonomous_oblast,standard,
+RU,RU-ZAB,natural-earth-admin1-5.1.1,RUS-2610,RU-ZAB,Забайкальский край,name_ru,Kraj Zabajkalski,oblast,standard,
+RU,UA-40,natural-earth-admin1-5.1.1,RUS-5482,UA-40,Севастополь,name_ru,Miasto federalne Sewastopol,federal_city,de_facto_disputed,Natural Earth 5.1.1 przypisuje Sewastopol de facto do Rosji. Jest to konwencja ?r?d?a mapy i nie rozstrzyga suwerenno?ci.
+RU,UA-43,natural-earth-admin1-5.1.1,RUS-283,UA-43,Автономная Республика Крым,name_ru,Republika Autonomiczna Krymu,autonomous_republic,de_facto_disputed,Natural Earth 5.1.1 przypisuje Krym de facto do Rosji. Jest to konwencja ?r?d?a mapy i nie rozstrzyga suwerenno?ci.
+SK,SK010,nuts-2024-adm1-register,SVK-1051,SK-BL,Bratislavský kraj,NAME_LATN,Kraj bratysławski,kraj,standard,
+SK,SK021,nuts-2024-adm1-register,SVK-1056,SK-TA,Trnavský kraj,NAME_LATN,Kraj trnawski,kraj,standard,
+SK,SK022,nuts-2024-adm1-register,SVK-1055,SK-TC,Trenčiansky kraj,NAME_LATN,Kraj trenczyński,kraj,standard,
+SK,SK023,nuts-2024-adm1-register,SVK-1054,SK-NI,Nitriansky kraj,NAME_LATN,Kraj nitrzański,kraj,standard,
+SK,SK031,nuts-2024-adm1-register,SVK-1053,SK-ZI,Žilinský kraj,NAME_LATN,Kraj żyliński,kraj,standard,
+SK,SK032,nuts-2024-adm1-register,SVK-1052,SK-BC,Banskobystrický kraj,NAME_LATN,Kraj bańskobystrzycki,kraj,standard,
+SK,SK041,nuts-2024-adm1-register,SVK-1058,SK-PV,Prešovský kraj,NAME_LATN,Kraj preszowski,kraj,standard,
+SK,SK042,nuts-2024-adm1-register,SVK-1057,SK-KI,Košický kraj,NAME_LATN,Kraj koszycki,kraj,standard,
+UA,UA-05,natural-earth-admin1-5.1.1,UKR-323,UA-05,Вінницька область,name_uk,Obwód winnicki,oblast,standard,
+UA,UA-07,natural-earth-admin1-5.1.1,UKR-318,UA-07,Волинська область,name_uk,Obwód wołyński,oblast,standard,
+UA,UA-09,natural-earth-admin1-5.1.1,UKR-329,UA-09,Луганська область,name_uk,Obwód ługański,oblast,standard,
+UA,UA-12,natural-earth-admin1-5.1.1,UKR-326,UA-12,Дніпропетровська область,name_uk,Obwód dniepropetrowski,oblast,standard,
+UA,UA-14,natural-earth-admin1-5.1.1,UKR-327,UA-14,Донецька область,name_uk,Obwód doniecki,oblast,standard,
+UA,UA-18,natural-earth-admin1-5.1.1,UKR-324,UA-18,Житомирська область,name_uk,Obwód żytomierski,oblast,standard,
+UA,UA-21,natural-earth-admin1-5.1.1,UKR-293,UA-21,Закарпатська область,name_uk,Obwód zakarpacki,oblast,standard,
+UA,UA-23,natural-earth-admin1-5.1.1,UKR-331,UA-23,Запорізька область,name_uk,Obwód zaporoski,oblast,standard,
+UA,UA-26,natural-earth-admin1-5.1.1,UKR-289,UA-26,Івано-Франківська область,name_uk,Obwód iwanofrankiwski,oblast,standard,
+UA,UA-30,natural-earth-admin1-5.1.1,UKR-4826,UA-30,Київ,name_uk,Kijów,city,standard,
+UA,UA-32,natural-earth-admin1-5.1.1,UKR-321,UA-32,Київ,name_uk,Obwód kijowski,oblast,standard,
+UA,UA-35,natural-earth-admin1-5.1.1,UKR-320,UA-35,Кіровоградська область,name_uk,Obwód kirowohradzki,oblast,standard,
+UA,UA-46,natural-earth-admin1-5.1.1,UKR-291,UA-46,Львівська область,name_uk,Obwód lwowski,oblast,standard,
+UA,UA-48,natural-earth-admin1-5.1.1,UKR-284,UA-48,Миколаївська область,name_uk,Obwód mikołajowski,oblast,standard,
+UA,UA-51,natural-earth-admin1-5.1.1,UKR-322,UA-51,Одеська область,name_uk,Obwód odeski,oblast,standard,
+UA,UA-53,natural-earth-admin1-5.1.1,UKR-330,UA-53,Полтавська область,name_uk,Obwód połtawski,oblast,standard,
+UA,UA-56,natural-earth-admin1-5.1.1,UKR-286,UA-56,Рівненська область,name_uk,Obwód rówieński,oblast,standard,
+UA,UA-59,natural-earth-admin1-5.1.1,UKR-325,UA-59,Сумська область,name_uk,Obwód sumski,oblast,standard,
+UA,UA-61,natural-earth-admin1-5.1.1,UKR-292,UA-61,Тернопільська область,name_uk,Obwód tarnopolski,oblast,standard,
+UA,UA-63,natural-earth-admin1-5.1.1,UKR-328,UA-63,Харківська область,name_uk,Obwód charkowski,oblast,standard,
+UA,UA-65,natural-earth-admin1-5.1.1,UKR-4827,UA-65,Херсонська область,name_uk,Obwód chersoński,oblast,standard,
+UA,UA-68,natural-earth-admin1-5.1.1,UKR-290,UA-68,Хмельницька область,name_uk,Obwód chmielnicki,oblast,standard,
+UA,UA-71,natural-earth-admin1-5.1.1,UKR-319,UA-71,Черкаська область,name_uk,Obwód czerkaski,oblast,standard,
+UA,UA-74,natural-earth-admin1-5.1.1,UKR-285,UA-74,Чернігівська область,name_uk,Obwód czernihowski,oblast,standard,
+UA,UA-77,natural-earth-admin1-5.1.1,UKR-288,UA-77,Чернівецька область,name_uk,Obwód czerniowiecki,oblast,standard,

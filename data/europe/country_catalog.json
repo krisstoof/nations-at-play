@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_id": "europe-m3-2026-12-29",
+  "catalog_id": "europe-m3-2026-12-30",
   "catalog_scope": "Natural Earth Europe feature set; its boundary convention is de facto.",
   "identity_policy": "Country IDs are the existing map ISO alpha-2 IDs, except the documented Natural Earth Kosovo mapping XK. Region IDs include country ID, level and source code.",
   "sources": [
@@ -41,10 +41,10 @@
       "license": "Public domain",
       "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
       "redistribution_scope": "May be used, modified, and distributed in any manner, including commercial and electronic distribution. Attribution is not required; this project retains it. Source archives are acquisition inputs and are not included in the game package.",
-      "boundary_date_note": "Natural Earth does not publish an exact boundary reference date or geometry snapshot date for this release. The separate NUTS 2024 code register is effective from 2024-01-01 and is used only to verify regional identities.",
+      "boundary_date_note": "Natural Earth does not publish an exact boundary reference date or geometry snapshot date for this release. NUTS 2024 codes identify DE, CZ, SK and LT units; Natural Earth ISO 3166-2 codes identify BY, RU and UA units. Natural Earth administrative assignments are de facto, including the two disputed features assigned to RU.",
       "import_id_fields": {
-        "adm1_code": "Natural Earth feature",
-        "nuts_2024_code": "stable unit code"
+        "adm1_code": "Natural Earth feature key",
+        "iso_3166_2": "stable identity_code for BY/RU/UA"
       }
     },
     {
@@ -56,10 +56,13 @@
       "target_crs": null,
       "sha256": "2dab51394b7dc50eb18eb2ec37c5a69993a1b955af8d203d19e899581c4d9ee1",
       "attribution": "Eurostat, NUTS 2024 attribute table (NUTS_AT_2024.csv), accessed 2026-12-30.",
-      "license": "Eurostat statistical data may be reused for commercial or non-commercial purposes when the source is acknowledged; only the DE, CZ and SK member-state code and name rows are retained.",
+      "license": "Eurostat statistical data may be reused for commercial or non-commercial purposes when the source is acknowledged; only the DE, CZ, SK and LT member-state code and name rows are retained.",
       "license_url": "https://ec.europa.eu/eurostat/web/main/help/copyright-notice",
-      "redistribution_scope": "The checked-in registry contains only administrative unit identifiers, local names and Polish display names. No NUTS geometry is used or packaged.",
-      "registry_artifact_path": "docs/data/NEIGHBOR_ADM1_REGISTRY.csv"
+      "redistribution_scope": "The checked-in registry contains only administrative unit identifiers, local names and Polish display names for DE, CZ, SK and LT. No NUTS geometry is used or packaged.",
+      "registry_artifact_path": "docs/data/NEIGHBOR_ADM1_REGISTRY.csv",
+      "import_id_fields": {
+        "NUTS_ID": "stable identity_code for CZ/DE/LT/SK"
+      }
     },
     {
       "dataset_id": "prg-pl-2025",
@@ -1949,14 +1952,240 @@
       ]
     },
     {
+      "id": "BY-ADM1-BY-BR",
+      "country_id": "BY",
+      "parent_id": "BY",
+      "admin_level": 1,
+      "source_code": "BY-BR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Брестская область",
+      "name_pl": "Obwód brzeski",
+      "administrative_unit_type": "voblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Брестская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "BY-BR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "BLR-2338"
+        }
+      ]
+    },
+    {
+      "id": "BY-ADM1-BY-HM",
+      "country_id": "BY",
+      "parent_id": "BY",
+      "admin_level": 1,
+      "source_code": "BY-HM",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Минск",
+      "name_pl": "Mińsk",
+      "administrative_unit_type": "voblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Минск"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "BY-HM"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "BLR-4825"
+        }
+      ]
+    },
+    {
+      "id": "BY-ADM1-BY-HO",
+      "country_id": "BY",
+      "parent_id": "BY",
+      "admin_level": 1,
+      "source_code": "BY-HO",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Гомельская область",
+      "name_pl": "Obwód homelski",
+      "administrative_unit_type": "voblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Гомельская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "BY-HO"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "BLR-2339"
+        }
+      ]
+    },
+    {
+      "id": "BY-ADM1-BY-HR",
+      "country_id": "BY",
+      "parent_id": "BY",
+      "admin_level": 1,
+      "source_code": "BY-HR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Гродненская область",
+      "name_pl": "Obwód grodzieński",
+      "administrative_unit_type": "voblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Гродненская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "BY-HR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "BLR-2344"
+        }
+      ]
+    },
+    {
+      "id": "BY-ADM1-BY-MA",
+      "country_id": "BY",
+      "parent_id": "BY",
+      "admin_level": 1,
+      "source_code": "BY-MA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Могилёвская область",
+      "name_pl": "Obwód mohylewski",
+      "administrative_unit_type": "voblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Могилёвская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "BY-MA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "BLR-2340"
+        }
+      ]
+    },
+    {
+      "id": "BY-ADM1-BY-MI",
+      "country_id": "BY",
+      "parent_id": "BY",
+      "admin_level": 1,
+      "source_code": "BY-MI",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Минская область",
+      "name_pl": "Obwód miński",
+      "administrative_unit_type": "independent_city",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Минская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "BY-MI"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "BLR-2345"
+        }
+      ]
+    },
+    {
+      "id": "BY-ADM1-BY-VI",
+      "country_id": "BY",
+      "parent_id": "BY",
+      "admin_level": 1,
+      "source_code": "BY-VI",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Витебская область",
+      "name_pl": "Obwód witebski",
+      "administrative_unit_type": "voblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Витебская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "BY-VI"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "BLR-2341"
+        }
+      ]
+    },
+    {
       "id": "CZ-ADM1-CZ010",
       "country_id": "CZ",
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ010",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Hlavní město Praha",
       "name_pl": "Praga",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Hlavní město Praha"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -1981,9 +2210,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ020",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Středočeský kraj",
       "name_pl": "Kraj środkowoczeski",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Středočeský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2008,9 +2246,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ031",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Jihočeský kraj",
       "name_pl": "Kraj południowoczeski",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Jihočeský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2035,9 +2282,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ032",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Plzeňský kraj",
       "name_pl": "Kraj pilzneński",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Plzeňský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2062,9 +2318,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ041",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Karlovarský kraj",
       "name_pl": "Kraj karlowarski",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Karlovarský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2089,9 +2354,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ042",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Ústecký kraj",
       "name_pl": "Kraj ustecki",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Ústecký kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2116,9 +2390,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ051",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Liberecký kraj",
       "name_pl": "Kraj liberecki",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Liberecký kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2143,9 +2426,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ052",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Královéhradecký kraj",
       "name_pl": "Kraj hradecki",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Královéhradecký kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2170,9 +2462,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ053",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Pardubický kraj",
       "name_pl": "Kraj pardubicki",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Pardubický kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2197,9 +2498,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ063",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Kraj Vysočina",
       "name_pl": "Kraj Wysoczyna",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Kraj Vysočina"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2224,9 +2534,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ064",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Jihomoravský kraj",
       "name_pl": "Kraj południowomorawski",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Jihomoravský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2251,9 +2570,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ071",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Olomoucký kraj",
       "name_pl": "Kraj ołomuniecki",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Olomoucký kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2278,9 +2606,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ072",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Zlínský kraj",
       "name_pl": "Kraj zliński",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Zlínský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2305,9 +2642,18 @@
       "parent_id": "CZ",
       "admin_level": 1,
       "source_code": "CZ080",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Moravskoslezský kraj",
       "name_pl": "Kraj morawsko-śląski",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Moravskoslezský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2332,9 +2678,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE1",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Baden-Württemberg",
       "name_pl": "Badenia-Wirtembergia",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Baden-Württemberg"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2359,9 +2714,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE2",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Bayern",
       "name_pl": "Bawaria",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Bayern"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2386,9 +2750,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE3",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Berlin",
       "name_pl": "Berlin",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Berlin"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2413,9 +2786,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE4",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Brandenburg",
       "name_pl": "Brandenburgia",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Brandenburg"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2440,9 +2822,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE5",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Bremen",
       "name_pl": "Brema",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Bremen"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2467,9 +2858,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE6",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Hamburg",
       "name_pl": "Hamburg",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Hamburg"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2494,9 +2894,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE7",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Hessen",
       "name_pl": "Hesja",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Hessen"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2521,9 +2930,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE8",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Mecklenburg-Vorpommern",
       "name_pl": "Meklemburgia-Pomorze Przednie",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Mecklenburg-Vorpommern"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2548,9 +2966,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DE9",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Niedersachsen",
       "name_pl": "Dolna Saksonia",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Niedersachsen"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2575,9 +3002,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DEA",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Nordrhein-Westfalen",
       "name_pl": "Nadrenia Północna-Westfalia",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Nordrhein-Westfalen"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2602,9 +3038,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DEB",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Rheinland-Pfalz",
       "name_pl": "Nadrenia-Palatynat",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Rheinland-Pfalz"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2629,9 +3074,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DEC",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Saarland",
       "name_pl": "Saara",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Saarland"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2656,9 +3110,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DED",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Sachsen",
       "name_pl": "Saksonia",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Sachsen"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2683,9 +3146,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DEE",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Sachsen-Anhalt",
       "name_pl": "Saksonia-Anhalt",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Sachsen-Anhalt"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2710,9 +3182,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DEF",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Schleswig-Holstein",
       "name_pl": "Szlezwik-Holsztyn",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Schleswig-Holstein"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2737,9 +3218,18 @@
       "parent_id": "DE",
       "admin_level": 1,
       "source_code": "DEG",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Thüringen",
       "name_pl": "Turyngia",
       "administrative_unit_type": "Land",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Thüringen"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -2759,14 +3249,388 @@
       ]
     },
     {
+      "id": "LT-ADM1-LT011",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT011",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Vilniaus apskritis",
+      "name_pl": "Okręg wileński",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Vilniaus apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT011"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-1075"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-VL"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT021",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT021",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Alytaus apskritis",
+      "name_pl": "Okręg olicki",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Alytaus apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT021"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-1067"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-AL"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT022",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT022",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Kauno apskritis",
+      "name_pl": "Okręg kowieński",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Kauno apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT022"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-1069"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-KU"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT023",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT023",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Klaipėdos apskritis",
+      "name_pl": "Okręg kłajpedzki",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Klaipėdos apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT023"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-935"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-KL"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT024",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT024",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Marijampolės apskritis",
+      "name_pl": "Okręg mariampolski",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Marijampolės apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT024"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-1070"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-MR"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT025",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT025",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Panevėžio apskritis",
+      "name_pl": "Okręg poniewieski",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Panevėžio apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT025"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-1071"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-PN"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT026",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT026",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Šiaulių apskritis",
+      "name_pl": "Okręg szawelski",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Šiaulių apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT026"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-1072"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-SA"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT027",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT027",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Tauragės apskritis",
+      "name_pl": "Okręg tauroski",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Tauragės apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT027"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-1073"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-TA"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT028",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT028",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Telšių apskritis",
+      "name_pl": "Okręg telszański",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Telšių apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT028"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-936"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-TE"
+        }
+      ]
+    },
+    {
+      "id": "LT-ADM1-LT029",
+      "country_id": "LT",
+      "parent_id": "LT",
+      "admin_level": 1,
+      "source_code": "LT029",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
+      "name": "Utenos apskritis",
+      "name_pl": "Okręg uciański",
+      "administrative_unit_type": "apskritis",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Utenos apskritis"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "LT029"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "LTU-1074"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "LT-UT"
+        }
+      ]
+    },
+    {
       "id": "PL-ADM1-02",
       "country_id": "PL",
       "parent_id": "PL",
       "admin_level": 1,
       "source_code": "02",
       "name": "dolnośląskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "dolnośląskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "02"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2781,8 +3645,22 @@
       "admin_level": 1,
       "source_code": "04",
       "name": "kujawsko-pomorskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "kujawsko-pomorskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "04"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2797,8 +3675,22 @@
       "admin_level": 1,
       "source_code": "06",
       "name": "lubelskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "lubelskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "06"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2813,8 +3705,22 @@
       "admin_level": 1,
       "source_code": "08",
       "name": "lubuskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "lubuskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "08"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2829,8 +3735,22 @@
       "admin_level": 1,
       "source_code": "10",
       "name": "łódzkie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "łódzkie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "10"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2845,8 +3765,22 @@
       "admin_level": 1,
       "source_code": "12",
       "name": "małopolskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "małopolskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "12"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2861,8 +3795,22 @@
       "admin_level": 1,
       "source_code": "14",
       "name": "mazowieckie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "mazowieckie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "14"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2877,8 +3825,22 @@
       "admin_level": 1,
       "source_code": "16",
       "name": "opolskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "opolskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "16"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2893,8 +3855,22 @@
       "admin_level": 1,
       "source_code": "18",
       "name": "podkarpackie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "podkarpackie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "18"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2909,8 +3885,22 @@
       "admin_level": 1,
       "source_code": "20",
       "name": "podlaskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "podlaskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "20"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2925,8 +3915,22 @@
       "admin_level": 1,
       "source_code": "22",
       "name": "pomorskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "pomorskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "22"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2941,8 +3945,22 @@
       "admin_level": 1,
       "source_code": "24",
       "name": "śląskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "śląskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "24"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2957,8 +3975,22 @@
       "admin_level": 1,
       "source_code": "26",
       "name": "świętokrzyskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "świętokrzyskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "26"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2973,8 +4005,22 @@
       "admin_level": 1,
       "source_code": "28",
       "name": "warmińsko-mazurskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "warmińsko-mazurskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "28"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -2989,8 +4035,22 @@
       "admin_level": 1,
       "source_code": "30",
       "name": "wielkopolskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "wielkopolskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "30"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
@@ -3005,12 +4065,2661 @@
       "admin_level": 1,
       "source_code": "32",
       "name": "zachodniopomorskie",
+      "identity_dataset_id": "terc-pl-2025",
+      "identity_reference_date": "2025-01-01",
+      "name_source": {
+        "dataset_id": "prg-pl-2025",
+        "field": "name",
+        "value": "zachodniopomorskie"
+      },
       "administrative_unit_type": "voivodeship",
+      "territorial_status": "standard",
+      "territorial_note": "",
       "source_ids": [
+        {
+          "dataset_id": "terc-pl-2025",
+          "field": "JPT_KOD_JE",
+          "value": "32"
+        },
         {
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
           "value": "32"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-AD",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-AD",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Адыгея",
+      "name_pl": "Adygeja",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Адыгея"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-AD"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2279"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-AL",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-AL",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Республика Алтай",
+      "name_pl": "Republika Ałtaju",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Республика Алтай"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-AL"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2400"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-ALT",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-ALT",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Алтайский край",
+      "name_pl": "Kraj ałtajski",
+      "administrative_unit_type": "krai",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_local",
+        "value": "Алтайский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-ALT"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2399"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-AMU",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-AMU",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Амурская область",
+      "name_pl": "Obwód amurski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Амурская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-AMU"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2609"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-ARK",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-ARK",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Архангельская область",
+      "name_pl": "Obwód archangielski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Архангельская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-ARK"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2354"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-AST",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-AST",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Астраханская область",
+      "name_pl": "Obwód astrachański",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Астраханская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-AST"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2388"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-BA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-BA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Республика Башкортостан",
+      "name_pl": "Baszkortostan",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Республика Башкортостан"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-BA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2378"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-BEL",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-BEL",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Белгородская область",
+      "name_pl": "Obwód biełgorodzki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Белгородская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-BEL"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2370"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-BRY",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-BRY",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Брянская область",
+      "name_pl": "Obwód briański",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Брянская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-BRY"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2342"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-BU",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-BU",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Бурятия",
+      "name_pl": "Buriacja",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Бурятия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-BU"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2606"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-CE",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-CE",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Чечня",
+      "name_pl": "Czeczenia",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Чечня"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-CE"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2416"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-CHE",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-CHE",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Челябинская область",
+      "name_pl": "Obwód czelabiński",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Челябинская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-CHE"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2379"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-CHU",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-CHU",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Чукотский автономный округ",
+      "name_pl": "Okręg autonomiczny Czukocki",
+      "administrative_unit_type": "autonomous_okrug",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Чукотский автономный округ"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-CHU"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2321"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-CU",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-CU",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Чувашия",
+      "name_pl": "Czuwaszja",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Чувашия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-CU"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2389"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-DA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-DA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Дагестан",
+      "name_pl": "Dagestan",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Дагестан"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-DA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2417"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-IN",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-IN",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ингушетия",
+      "name_pl": "Inguszetia",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ингушетия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-IN"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2303"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-IRK",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-IRK",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Иркутская область",
+      "name_pl": "Obwód irkucki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Иркутская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-IRK"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2602"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-IVA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-IVA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ивановская область",
+      "name_pl": "Obwód iwanowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ивановская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-IVA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2355"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KAM",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KAM",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Камчатский край",
+      "name_pl": "Kraj Kamczacki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Камчатский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KAM"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-3468"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KB",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KB",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Кабардино-Балкария",
+      "name_pl": "Kabardo-Bałkaria",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Кабардино-Балкария"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KB"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2304"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KC",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KC",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Карачаево-Черкесия",
+      "name_pl": "Karaczajo-Czerkiesja",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Карачаево-Черкесия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KC"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2280"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KDA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KDA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Краснодарский край",
+      "name_pl": "Kraj Krasnodarski",
+      "administrative_unit_type": "krai",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Краснодарский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KDA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2371"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KEM",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KEM",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Кемеровская область",
+      "name_pl": "Obwód kemerowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Кемеровская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KEM"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2401"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KGD",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KGD",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Калининградская область",
+      "name_pl": "Obwód kaliningradzki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Калининградская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KGD"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2324"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KGN",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KGN",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Курганская область",
+      "name_pl": "Obwód kurgański",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Курганская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KGN"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2380"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KHA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KHA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Хабаровский край",
+      "name_pl": "Kraj Chabarowski",
+      "administrative_unit_type": "krai",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Хабаровский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KHA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2614"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KHM",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KHM",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ханты-Мансийский автономный округ — Югра",
+      "name_pl": "Okręg autonomiczny Chanty-Mansyjski – Jugra",
+      "administrative_unit_type": "autonomous_okrug",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ханты-Мансийский автономный округ — Югра"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KHM"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2396"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KIR",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KIR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Кировская область",
+      "name_pl": "Obwód kirowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Кировская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KIR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2384"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KK",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KK",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Хакасия",
+      "name_pl": "Chakasja",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Хакасия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KK"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2402"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KL",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KL",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Калмыкия",
+      "name_pl": "Kałmucja",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Калмыкия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KL"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2390"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KLU",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KLU",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Калужская область",
+      "name_pl": "Obwód kałuski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Калужская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KLU"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2361"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KO",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KO",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Республика Коми",
+      "name_pl": "Republika Komi",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Республика Коми"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KO"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2383"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KOS",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KOS",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Костромская область",
+      "name_pl": "Obwód kostromski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Костромская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KOS"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2356"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KR",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Карелия",
+      "name_pl": "Karelia",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Карелия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2353"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KRS",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KRS",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Курская область",
+      "name_pl": "Obwód kurski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Курская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KRS"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2362"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-KYA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-KYA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Красноярский край",
+      "name_pl": "Kraj Krasnojarski",
+      "administrative_unit_type": "krai",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Красноярский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-KYA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2603"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-LEN",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-LEN",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ленинградская область",
+      "name_pl": "Obwód leningradzki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ленинградская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-LEN"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2336"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-LIP",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-LIP",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Липецкая область",
+      "name_pl": "Obwód lipiecki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Липецкая область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-LIP"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2363"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-MAG",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-MAG",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Магаданская область",
+      "name_pl": "Obwód magadański",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Магаданская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-MAG"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2615"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-ME",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-ME",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Марий Эл",
+      "name_pl": "Mari El",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Марий Эл"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-ME"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2385"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-MO",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-MO",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Мордовия",
+      "name_pl": "Mordowia",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Мордовия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-MO"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2372"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-MOS",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-MOS",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Москва",
+      "name_pl": "Miasto federalne Moskwa",
+      "administrative_unit_type": "federal_city",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Москва"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-MOS"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2365"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-MOW",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-MOW",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Московская область",
+      "name_pl": "Obwód moskiewski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Московская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-MOW"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2364"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-MUR",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-MUR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Мурманская область",
+      "name_pl": "Obwód murmański",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Мурманская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-MUR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2333"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-NEN",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-NEN",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ненецкий автономный округ",
+      "name_pl": "Okręg autonomiczny Nieniecki",
+      "administrative_unit_type": "autonomous_okrug",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ненецкий автономный округ"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-NEN"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2381"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-NGR",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-NGR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Новгородская область",
+      "name_pl": "Obwód nowogrodzki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Новгородская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-NGR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2334"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-NIZ",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-NIZ",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Нижегородская область",
+      "name_pl": "Obwód niżnonowogrodzki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Нижегородская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-NIZ"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2357"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-NVS",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-NVS",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Новосибирская область",
+      "name_pl": "Obwód nowosybirski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Новосибирская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-NVS"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2403"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-OMS",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-OMS",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Омская область",
+      "name_pl": "Obwód omski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Омская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-OMS"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2397"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-ORE",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-ORE",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Оренбургская область",
+      "name_pl": "Obwód orenburski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Оренбургская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-ORE"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2391"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-ORL",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-ORL",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Орловская область",
+      "name_pl": "Obwód orłowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Орловская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-ORL"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2366"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-PER",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-PER",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Пермский край",
+      "name_pl": "Kraj Permski",
+      "administrative_unit_type": "krai",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Пермский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-PER"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-3200"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-PNZ",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-PNZ",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Пензенская область",
+      "name_pl": "Obwód penzeński",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Пензенская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-PNZ"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2373"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-PRI",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-PRI",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Приморский край",
+      "name_pl": "Kraj Nadmorski",
+      "administrative_unit_type": "krai",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Приморский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-PRI"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2611"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-PSK",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-PSK",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Псковская область",
+      "name_pl": "Obwód pskowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Псковская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-PSK"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2335"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-ROS",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-ROS",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ростовская область",
+      "name_pl": "Obwód rostowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ростовская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-ROS"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2367"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-RYA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-RYA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Рязанская область",
+      "name_pl": "Obwód riazański",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Рязанская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-RYA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2374"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-SA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-SA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Якутия",
+      "name_pl": "Okręg autonomiczny Jakucja",
+      "administrative_unit_type": "autonomous_okrug",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Якутия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-SA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2612"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-SAK",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-SAK",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Сахалинская область",
+      "name_pl": "Obwód sachaliński",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Сахалинская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-SAK"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2616"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-SAM",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-SAM",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Самарская область",
+      "name_pl": "Obwód samarski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Самарская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-SAM"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2392"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-SAR",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-SAR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Саратовская область",
+      "name_pl": "Obwód saratowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Саратовская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-SAR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2393"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-SE",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-SE",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Республика Северная Осетия-Алания",
+      "name_pl": "Osetia Północna",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Республика Северная Осетия-Алания"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-SE"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2305"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-SMO",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-SMO",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Смоленская область",
+      "name_pl": "Obwód smoleński",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Смоленская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-SMO"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2343"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-SPE",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-SPE",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Санкт-Петербург",
+      "name_pl": "Miasto federalne Petersburg",
+      "administrative_unit_type": "federal_city",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Санкт-Петербург"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-SPE"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2337"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-STA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-STA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ставропольский край",
+      "name_pl": "Kraj Stawropolski",
+      "administrative_unit_type": "krai",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ставропольский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-STA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2306"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-SVE",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-SVE",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Свердловская область",
+      "name_pl": "Obwód swierdłowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Свердловская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-SVE"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2386"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-TA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-TA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Татарстан",
+      "name_pl": "Tatarstan",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Татарстан"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-TA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2394"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-TAM",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-TAM",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Тамбовская область",
+      "name_pl": "Obwód tambowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Тамбовская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-TAM"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2375"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-TOM",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-TOM",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Томская область",
+      "name_pl": "Obwód tomski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Томская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-TOM"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2167"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-TUL",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-TUL",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Тульская область",
+      "name_pl": "Obwód tulski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Тульская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-TUL"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2368"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-TVE",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-TVE",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Тверская область",
+      "name_pl": "Obwód twerski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Тверская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-TVE"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2358"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-TY",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-TY",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Тыва",
+      "name_pl": "Tuwa",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Тыва"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-TY"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2605"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-TYU",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-TYU",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Тюменская область",
+      "name_pl": "Obwód tiumeński",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Тюменская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-TYU"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2398"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-UD",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-UD",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Удмуртия",
+      "name_pl": "Udmurcja",
+      "administrative_unit_type": "republic",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Удмуртия"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-UD"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2387"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-ULY",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-ULY",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ульяновская область",
+      "name_pl": "Obwód uljanowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ульяновская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-ULY"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2395"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-VGG",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-VGG",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Волгоградская область",
+      "name_pl": "Obwód wołgogradzki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Волгоградская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-VGG"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2369"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-VLA",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-VLA",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Владимирская область",
+      "name_pl": "Obwód włodzimierski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Владимирская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-VLA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2376"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-VLG",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-VLG",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Вологодская область",
+      "name_pl": "Obwód wołogodzki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Вологодская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-VLG"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2359"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-VOR",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-VOR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Воронежская область",
+      "name_pl": "Obwód woroneski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Воронежская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-VOR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2377"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-YAN",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-YAN",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ямало-Ненецкий автономный округ",
+      "name_pl": "Okręg autonomiczny Jamalsko-Nieniecki",
+      "administrative_unit_type": "autonomous_okrug",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ямало-Ненецкий автономный округ"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-YAN"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2382"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-YAR",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-YAR",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Ярославская область",
+      "name_pl": "Obwód jarosławski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Ярославская область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-YAR"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2360"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-YEV",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-YEV",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Еврейская автономная область",
+      "name_pl": "Żydowski obwód autonomiczny",
+      "administrative_unit_type": "autonomous_oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Еврейская автономная область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-YEV"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2613"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-RU-ZAB",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "RU-ZAB",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Забайкальский край",
+      "name_pl": "Kraj Zabajkalski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Забайкальский край"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "RU-ZAB"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-2610"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-UA-40",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "UA-40",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Севастополь",
+      "name_pl": "Miasto federalne Sewastopol",
+      "administrative_unit_type": "federal_city",
+      "territorial_status": "de_facto_disputed",
+      "territorial_note": "Natural Earth 5.1.1 przypisuje Sewastopol de facto do Rosji. Jest to konwencja ?r?d?a mapy i nie rozstrzyga suwerenno?ci.",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Севастополь"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-40"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-5482"
+        }
+      ]
+    },
+    {
+      "id": "RU-ADM1-UA-43",
+      "country_id": "RU",
+      "parent_id": "RU",
+      "admin_level": 1,
+      "source_code": "UA-43",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Автономная Республика Крым",
+      "name_pl": "Republika Autonomiczna Krymu",
+      "administrative_unit_type": "autonomous_republic",
+      "territorial_status": "de_facto_disputed",
+      "territorial_note": "Natural Earth 5.1.1 przypisuje Krym de facto do Rosji. Jest to konwencja ?r?d?a mapy i nie rozstrzyga suwerenno?ci.",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_ru",
+        "value": "Автономная Республика Крым"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-43"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "RUS-283"
         }
       ]
     },
@@ -3020,9 +6729,18 @@
       "parent_id": "SK",
       "admin_level": 1,
       "source_code": "SK010",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Bratislavský kraj",
       "name_pl": "Kraj bratysławski",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Bratislavský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -3047,9 +6765,18 @@
       "parent_id": "SK",
       "admin_level": 1,
       "source_code": "SK021",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Trnavský kraj",
       "name_pl": "Kraj trnawski",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Trnavský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -3074,9 +6801,18 @@
       "parent_id": "SK",
       "admin_level": 1,
       "source_code": "SK022",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Trenčiansky kraj",
       "name_pl": "Kraj trenczyński",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Trenčiansky kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -3101,9 +6837,18 @@
       "parent_id": "SK",
       "admin_level": 1,
       "source_code": "SK023",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Nitriansky kraj",
       "name_pl": "Kraj nitrzański",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Nitriansky kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -3128,9 +6873,18 @@
       "parent_id": "SK",
       "admin_level": 1,
       "source_code": "SK031",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Žilinský kraj",
       "name_pl": "Kraj żyliński",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Žilinský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -3155,9 +6909,18 @@
       "parent_id": "SK",
       "admin_level": 1,
       "source_code": "SK032",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Banskobystrický kraj",
       "name_pl": "Kraj bańskobystrzycki",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Banskobystrický kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -3182,9 +6945,18 @@
       "parent_id": "SK",
       "admin_level": 1,
       "source_code": "SK041",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Prešovský kraj",
       "name_pl": "Kraj preszowski",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Prešovský kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -3209,9 +6981,18 @@
       "parent_id": "SK",
       "admin_level": 1,
       "source_code": "SK042",
+      "identity_dataset_id": "nuts-2024-adm1-register",
+      "identity_reference_date": "2024-01-01",
       "name": "Košický kraj",
       "name_pl": "Kraj koszycki",
       "administrative_unit_type": "kraj",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "nuts-2024-adm1-register",
+        "field": "NAME_LATN",
+        "value": "Košický kraj"
+      },
       "source_ids": [
         {
           "dataset_id": "nuts-2024-adm1-register",
@@ -3227,6 +7008,781 @@
           "dataset_id": "natural-earth-admin1-5.1.1",
           "field": "iso_3166_2",
           "value": "SK-KI"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-05",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-05",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Вінницька область",
+      "name_pl": "Obwód winnicki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Вінницька область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-05"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-323"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-07",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-07",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Волинська область",
+      "name_pl": "Obwód wołyński",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Волинська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-07"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-318"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-09",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-09",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Луганська область",
+      "name_pl": "Obwód ługański",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Луганська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-09"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-329"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-12",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-12",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Дніпропетровська область",
+      "name_pl": "Obwód dniepropetrowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Дніпропетровська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-12"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-326"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-14",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-14",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Донецька область",
+      "name_pl": "Obwód doniecki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Донецька область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-14"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-327"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-18",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-18",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Житомирська область",
+      "name_pl": "Obwód żytomierski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Житомирська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-18"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-324"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-21",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-21",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Закарпатська область",
+      "name_pl": "Obwód zakarpacki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Закарпатська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-21"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-293"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-23",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-23",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Запорізька область",
+      "name_pl": "Obwód zaporoski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Запорізька область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-23"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-331"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-26",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-26",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Івано-Франківська область",
+      "name_pl": "Obwód iwanofrankiwski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Івано-Франківська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-26"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-289"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-30",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-30",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Київ",
+      "name_pl": "Kijów",
+      "administrative_unit_type": "city",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Київ"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-30"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-4826"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-32",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-32",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Київ",
+      "name_pl": "Obwód kijowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Київ"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-32"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-321"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-35",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-35",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Кіровоградська область",
+      "name_pl": "Obwód kirowohradzki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Кіровоградська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-35"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-320"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-46",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-46",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Львівська область",
+      "name_pl": "Obwód lwowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Львівська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-46"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-291"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-48",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-48",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Миколаївська область",
+      "name_pl": "Obwód mikołajowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Миколаївська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-48"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-284"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-51",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-51",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Одеська область",
+      "name_pl": "Obwód odeski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Одеська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-51"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-322"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-53",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-53",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Полтавська область",
+      "name_pl": "Obwód połtawski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Полтавська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-53"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-330"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-56",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-56",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Рівненська область",
+      "name_pl": "Obwód rówieński",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Рівненська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-56"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-286"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-59",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-59",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Сумська область",
+      "name_pl": "Obwód sumski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Сумська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-59"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-325"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-61",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-61",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Тернопільська область",
+      "name_pl": "Obwód tarnopolski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Тернопільська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-61"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-292"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-63",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-63",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Харківська область",
+      "name_pl": "Obwód charkowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Харківська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-63"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-328"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-65",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-65",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Херсонська область",
+      "name_pl": "Obwód chersoński",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Херсонська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-65"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-4827"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-68",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-68",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Хмельницька область",
+      "name_pl": "Obwód chmielnicki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Хмельницька область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-68"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-290"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-71",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-71",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Черкаська область",
+      "name_pl": "Obwód czerkaski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Черкаська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-71"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-319"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-74",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-74",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Чернігівська область",
+      "name_pl": "Obwód czernihowski",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Чернігівська область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-74"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-285"
+        }
+      ]
+    },
+    {
+      "id": "UA-ADM1-UA-77",
+      "country_id": "UA",
+      "parent_id": "UA",
+      "admin_level": 1,
+      "source_code": "UA-77",
+      "identity_dataset_id": "natural-earth-admin1-5.1.1",
+      "identity_reference_date": null,
+      "name": "Чернівецька область",
+      "name_pl": "Obwód czerniowiecki",
+      "administrative_unit_type": "oblast",
+      "territorial_status": "standard",
+      "territorial_note": "",
+      "name_source": {
+        "dataset_id": "natural-earth-admin1-5.1.1",
+        "field": "name_uk",
+        "value": "Чернівецька область"
+      },
+      "source_ids": [
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "UA-77"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "UKR-288"
         }
       ]
     }
@@ -3248,7 +7804,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3291,7 +7847,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3334,7 +7890,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3377,7 +7933,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3420,7 +7976,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3463,7 +8019,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3506,7 +8062,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3546,10 +8102,15 @@
         ]
       },
       "adm1": {
-        "status": "no_data",
-        "count": null,
-        "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "status": "available",
+        "count": 7,
+        "source_ids": [
+          {
+            "dataset_id": "natural-earth-admin1-5.1.1",
+            "field": "iso_a2",
+            "value": "BY"
+          }
+        ]
       },
       "adm2": {
         "status": "not_applicable",
@@ -3592,7 +8153,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3731,7 +8292,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3774,7 +8335,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3817,7 +8378,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3860,7 +8421,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3903,7 +8464,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3946,7 +8507,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -3989,7 +8550,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4032,7 +8593,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4075,7 +8636,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4118,7 +8679,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4161,7 +8722,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4204,7 +8765,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4247,7 +8808,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4290,7 +8851,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4333,7 +8894,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4376,7 +8937,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4419,7 +8980,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4462,7 +9023,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4502,10 +9063,15 @@
         ]
       },
       "adm1": {
-        "status": "no_data",
-        "count": null,
-        "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "status": "available",
+        "count": 10,
+        "source_ids": [
+          {
+            "dataset_id": "nuts-2024-adm1-register",
+            "field": "country_id",
+            "value": "LT"
+          }
+        ]
       },
       "adm2": {
         "status": "not_applicable",
@@ -4548,7 +9114,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4591,7 +9157,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4634,7 +9200,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4677,7 +9243,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4720,7 +9286,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4763,7 +9329,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4806,7 +9372,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4849,7 +9415,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4892,7 +9458,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -4988,7 +9554,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -5031,7 +9597,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -5074,7 +9640,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -5114,10 +9680,15 @@
         ]
       },
       "adm1": {
-        "status": "no_data",
-        "count": null,
-        "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "status": "available",
+        "count": 85,
+        "source_ids": [
+          {
+            "dataset_id": "natural-earth-admin1-5.1.1",
+            "field": "iso_a2",
+            "value": "RU"
+          }
+        ]
       },
       "adm2": {
         "status": "not_applicable",
@@ -5160,7 +9731,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -5203,7 +9774,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -5294,7 +9865,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -5334,10 +9905,15 @@
         ]
       },
       "adm1": {
-        "status": "no_data",
-        "count": null,
-        "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "status": "available",
+        "count": 25,
+        "source_ids": [
+          {
+            "dataset_id": "natural-earth-admin1-5.1.1",
+            "field": "iso_a2",
+            "value": "UA"
+          }
+        ]
       },
       "adm2": {
         "status": "not_applicable",
@@ -5380,7 +9956,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",
@@ -5423,7 +9999,7 @@
         "status": "no_data",
         "count": null,
         "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "reason": "No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."
       },
       "adm2": {
         "status": "not_applicable",

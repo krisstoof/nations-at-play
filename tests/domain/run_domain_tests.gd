@@ -84,6 +84,13 @@ func _register() -> void:
 	check(catalog.add_region(region("X-A-b", ROOT, 3)) != OK, "level gap")
 	check(catalog.add_region(region("T-area-b", ROOT, 2, "T")) != OK, "foreign parent")
 	check(catalog.add_region(region("T-area-b", "T", 1, "T")) == OK, "foreign code")
+	var undated_natural_earth := RegionDefinition.new("BY-ADM1-BY-BR", "Brest", "BY", "BY", 1,
+		"BY-BR", GeometryReference.new("natural-earth-admin1-5.1.1", "BY-BR", "EPSG:4326", ""),
+		"oblast")
+	var undated_other_source := RegionDefinition.new("XX-ADM1-XX-01", "Test", "XX", "XX", 1,
+		"XX-01", GeometryReference.new("other-dataset", "XX-01", "EPSG:4326", ""), "region")
+	check(undated_natural_earth.is_valid(), "Natural Earth ADM1 allows its unpublished reference date")
+	check(not undated_other_source.is_valid(), "other ADM1 sources still require a reference date")
 	check(catalog.add_population_snapshot(catalog.get_population_snapshot(ROOT)) != OK, "duplicate snapshot")
 	var transactional := WorldCatalog.new()
 	transactional.add_country(CountryDefinition.new("PL", "Polska", "PL"))
