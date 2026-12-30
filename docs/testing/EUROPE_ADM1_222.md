@@ -26,7 +26,16 @@ The neutral context mesh subtracts the active in-view neighboring ADM1 geometry,
 
 ### Startup and ADM1 loading measurements
 
-The measurement harness `tests/data/run_composite_map_runtime_tests.gd` starts in a fresh headless Godot process against the generated composite map. It records time to main-scene data readiness, Godot static memory at readiness and peak static memory, synchronous first-country ADM1 load time, and the time to return to the already visited country after moving to Portugal. First load and return include the synchronous camera update and renderer work; they stop when `restore_view()` returns. CI prints one `EUROPE_ADM1_RUNTIME` JSON record so these values can be copied here from the same regenerated products used by the map and PCK checks.
+The measurement harness `tests/data/run_composite_map_runtime_tests.gd` starts a fresh headless Godot process against the regenerated composite map. Four runs used Godot 4.8.stable (Windows, Steam build) and the same PRG plus Europe package. Startup ends when the main scene reports initialized map data; “first frame” is the first `process_frame` after that. The country route zooms into Germany, visits Portugal, then returns to Germany. First load and return times cover the synchronous camera update and renderer work through `restore_view()`.
+
+| Measure | Median | Range |
+| --- | ---: | ---: |
+| Main scene ready | 4,428.350 ms | 4,379.168–4,758.989 ms |
+| First frame after ready | 4,433.109 ms | 4,383.555–4,766.449 ms |
+| First Germany ADM1 package load | 2,912.605 ms | 2,848.540–3,088.198 ms |
+| Return to visited Germany from Portugal | 3.461 ms | 0.620–6.104 ms |
+
+Godot static memory was stable across all four runs: 251,295,594 bytes at readiness (239.7 MiB), 740,242,670 bytes peak at startup (705.7 MiB), 260,875,162 bytes after first ADM1 load (248.7 MiB), and 260,880,150 bytes after returning to Germany (248.7 MiB). The full offline runner prints each `EUROPE_ADM1_RUNTIME` JSON measurement record.
 
 ## UI adjustment
 
@@ -34,4 +43,4 @@ The top-bar row now expands across the available width so the “Menu gry” con
 
 ## Validation
 
-Full offline validation passed: 57 Godot suites and 144 Python GIS tests, with no failures. The Python runner regression suite passed 61 tests. The composite-map suite passed 343 checks, including validation of Russian source identities outside the map window; the top-bar layout suite passed 109 checks across five window sizes. PR validation and the Windows release workflow also run the exported PCK probe, which expects 200 rendered region IDs and the seven neighboring ADM1 resources.
+Full offline validation passed: 54 Godot suites, 146 Python GIS tests and 61 Python runner regression tests, with no failures (`Summary: PASS 58 | FAIL 0 | SKIP 0`). The composite-map suite passed 343 checks, the renderer suite passed 219, and the top-bar layout suite passed 109 checks across five window sizes. PR validation and the Windows release workflow run the exported PCK probe, which checks 200 rendered region IDs, 16 simulated regions and all seven neighboring ADM1 resources.

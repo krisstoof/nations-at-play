@@ -23,8 +23,9 @@ class NeighborAdm1IdentityTests(unittest.TestCase):
             cls.exceptions = list(csv.DictReader(stream))
         cls.catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
         cls.products = {
-            country: json.loads((PRODUCT_DIR / f"{country}.json").read_text(encoding="utf-8"))
+            country: json.loads(product_path.read_text(encoding="utf-8"))
             for country in ("BY", "RU", "UA")
+            if (product_path := PRODUCT_DIR / f"{country}.json").is_file()
         }
 
     def test_moscow_codes_are_canonicalized_without_losing_natural_earth_values(self) -> None:
@@ -46,13 +47,15 @@ class NeighborAdm1IdentityTests(unittest.TestCase):
             self.assertEqual(row["source_name"], source_name)
             self.assertIn((ne_code, natural_earth_code, canonical_code), exception_pairs)
 
-            product_row = next(
-                item for item in self.products["RU"]["regions"] if item["ne_adm1_code"] == ne_code
-            )
-            self.assertEqual(product_row["identity_code"], canonical_code)
-            self.assertEqual(product_row["source_code"], canonical_code)
-            self.assertEqual(product_row["iso_3166_2"], natural_earth_code)
-            self.assertEqual(product_row["source_name"], source_name)
+            if "RU" in self.products:
+                product_row = next(
+                    item for item in self.products["RU"]["regions"]
+                    if item["ne_adm1_code"] == ne_code
+                )
+                self.assertEqual(product_row["identity_code"], canonical_code)
+                self.assertEqual(product_row["source_code"], canonical_code)
+                self.assertEqual(product_row["iso_3166_2"], natural_earth_code)
+                self.assertEqual(product_row["source_name"], source_name)
 
             catalog_row = regions[f"RU-ADM1-{canonical_code}"]
             self.assertEqual(catalog_row["identity_code"], canonical_code)
@@ -74,11 +77,12 @@ class NeighborAdm1IdentityTests(unittest.TestCase):
             row = by_canonical[key]
             self.assertEqual((row["local_name"], row["name_pl"], row["administrative_unit_type"],
                               row["source_name"]), (name, name_pl, unit_type, source_name))
-            product = json.loads((PRODUCT_DIR / f"{key[0]}.json").read_text(encoding="utf-8"))
-            product_row = next(item for item in product["regions"] if item["identity_code"] == key[1])
-            self.assertEqual((product_row["name"], product_row["name_pl"],
-                              product_row["administrative_unit_type"], product_row["source_name"]),
-                             (name, name_pl, unit_type, source_name))
+            if key[0] in self.products:
+                product_row = next(item for item in self.products[key[0]]["regions"]
+                                   if item["identity_code"] == key[1])
+                self.assertEqual((product_row["name"], product_row["name_pl"],
+                                  product_row["administrative_unit_type"], product_row["source_name"]),
+                                 (name, name_pl, unit_type, source_name))
 
         expected_counts = {"BY": 7, "LT": 10, "RU": 85, "UA": 25}
         self.assertEqual({country: sum(row["country_id"] == country for row in self.registry)

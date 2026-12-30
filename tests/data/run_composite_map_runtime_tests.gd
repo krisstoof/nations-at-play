@@ -25,7 +25,7 @@ func _run() -> void:
 	root.add_child(main)
 	var startup_frames := 0
 	while not bool(main.get("_data_initialized")) and startup_frames < 900:
-		await RenderingServer.frame_post_draw
+		await process_frame
 		startup_frames += 1
 	if not bool(main.get("_data_initialized")):
 		_fail("main scene initializes its composite map")
@@ -36,7 +36,7 @@ func _run() -> void:
 	var scene_ready_usec := Time.get_ticks_usec()
 	var startup_memory_bytes := OS.get_static_memory_usage()
 	var startup_memory_peak_bytes := OS.get_static_memory_peak_usage()
-	await RenderingServer.frame_post_draw
+	await process_frame
 	var first_frame_after_ready_ms := float(Time.get_ticks_usec() - startup_started_usec) / 1000.0
 
 	var camera = main.get("camera")
@@ -94,7 +94,7 @@ func _run() -> void:
 		}))
 
 	main.queue_free()
-	await RenderingServer.frame_post_draw
+	await process_frame
 	_finish()
 
 
