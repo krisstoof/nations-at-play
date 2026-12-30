@@ -89,6 +89,23 @@ func has_cached_selection_country(country_id: String) -> bool:
 	return _country_selection_meshes.has(country_id)
 
 
+func create_alliance_outline_mesh(country_ids: Array[String]) -> ArrayMesh:
+	var vertices := PackedVector2Array()
+	var seen := {}
+	for country_id in country_ids:
+		if seen.has(country_id):
+			continue
+		seen[country_id] = true
+		var outline: Variant = _country_selection_meshes.get(country_id)
+		if not outline is ArrayMesh or outline.get_surface_count() != 1:
+			continue
+		var arrays: Array = outline.surface_get_arrays(0)
+		var country_vertices: Variant = arrays[Mesh.ARRAY_VERTEX]
+		if country_vertices is PackedVector2Array:
+			vertices.append_array(country_vertices)
+	return _create_line_mesh(vertices) if vertices.size() >= 2 else null
+
+
 func _create_line_mesh(vertices: PackedVector2Array) -> ArrayMesh:
 	if vertices.size() < 2 or vertices.size() % 2 != 0:
 		return null

@@ -27,6 +27,8 @@ var _camera_bounds := Rect2()
 var _selection_overlay: SelectionOverlay
 var _selected_id := ""
 var _country_border_layer: CountryBorderLayer
+var _alliance_border_overlay: MeshInstance2D
+var _alliance_country_ids: Array[String] = []
 var _administrative_borders: Node2D
 var _hydrography_layers: Array[Node2D] = []
 var _hydrography_segment_counts: Array[int] = []
@@ -95,6 +97,25 @@ func get_country_fill_color(country_id: String) -> Color:
 
 func get_country_border_segment_count() -> int:
 	return _country_border_layer.get_segment_count() if _country_border_layer != null else 0
+
+
+func set_alliance_country_ids(country_ids: Array[String]) -> void:
+	_alliance_country_ids = country_ids.duplicate()
+	_alliance_country_ids.sort()
+	if _alliance_border_overlay == null or _country_border_layer == null:
+		return
+	_alliance_border_overlay.mesh = _country_border_layer.create_alliance_outline_mesh(
+		_alliance_country_ids)
+	_alliance_border_overlay.visible = _alliance_border_overlay.mesh != null
+
+
+func get_alliance_country_ids() -> Array[String]:
+	return _alliance_country_ids.duplicate()
+
+
+func is_alliance_overlay_visible() -> bool:
+	return _alliance_border_overlay != null and _alliance_border_overlay.visible \
+		and _alliance_border_overlay.mesh != null
 
 
 func get_hydrography_lod() -> int:
@@ -308,6 +329,12 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	pending_country_borders.visible = true
 	pending_country_borders.z_index = 1
 	pending.add_child(pending_country_borders)
+	var pending_alliance_overlay := MeshInstance2D.new()
+	pending_alliance_overlay.name = "AllianceBorderOverlay"
+	pending_alliance_overlay.z_index = 2
+	pending_alliance_overlay.modulate = Color("62d9c2")
+	pending_alliance_overlay.hide()
+	pending.add_child(pending_alliance_overlay)
 	if not outlines.is_empty():
 		vertices.append_array(outlines.country)
 		vertices.append_array(outlines.administrative)
@@ -371,6 +398,8 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	add_child(_layer)
 	_context_land_layer = pending_context
 	_country_border_layer = pending_country_borders
+	_alliance_border_overlay = pending_alliance_overlay
+	_alliance_country_ids.clear()
 	_administrative_borders = borders
 	_hydrography_layers = hydrography_layers
 	_hydrography_segment_counts = hydrography_segment_counts

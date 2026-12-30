@@ -89,6 +89,13 @@ func get_country(id: String) -> CountryDefinition:
 	return _countries.get(id)
 
 
+func get_country_ids() -> Array[String]:
+	var ids: Array[String] = []
+	ids.assign(_countries.keys())
+	ids.sort()
+	return ids
+
+
 func get_region(id: String) -> RegionDefinition:
 	return _regions.get(id)
 

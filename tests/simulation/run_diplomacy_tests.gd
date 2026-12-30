@@ -1,0 +1,200 @@
+extends SceneTree
+
+const Catalog = preload("res://scripts/domain/world/world_catalog.gd")
+const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const Geometry = preload("res://scripts/domain/geography/geometry_reference.gd")
+const Region = preload("res://scripts/domain/geography/region_definition.gd")
+const DiplomacySystem = preload("res://scripts/simulation/diplomacy_system.gd")
+const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+
+var _checks := 0
+var _errors := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(condition: bool, message: String) -> void:
+	_checks += 1
+	if not condition:
+		_errors += 1
+		printerr("FAIL: ", message)
+
+
+func _catalog() -> Catalog:
+	var catalog := Catalog.new()
+	for country in [
+		Country.new("PL", "Polska", "PL"),
+		Country.new("CZ", "Czechy", "CZ"),
+		Country.new("DE", "Niemcy", "DE"),
+	]:
+		_check(catalog.add_country(country) == OK, "%s registers in diplomacy fixture" % country.id)
+	return catalog
+
+
+func _system(catalog: Catalog) -> DiplomacySystem:
+	var system := DiplomacySystem.new()
+	_check(system.initialize(catalog, "PL", "2025-01-01") == OK,
+		"diplomacy system initializes from the shared country catalog")
+	return system
+
+
+func _terms(cost: int, duration: int = 365, notice: int = 30) -> Dictionary:
+	return {"agreement_type": DiplomacySystem.AGREEMENT_DEFENSE_PACT,
+		"cost_pln": cost, "duration_days": duration, "exit_notice_days": notice,
+		"obligations": DiplomacySystem.obligations_for_type(
+			DiplomacySystem.AGREEMENT_DEFENSE_PACT)}
+
+
+func _engine() -> SimulationEngine:
+	var catalog := Catalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	catalog.add_country(Country.new("CZ", "Czechy", "CZ"))
+	var region := Region.new("PL-ADM1-01", "Region testowy", "PL", "PL", 1, "01",
+		Geometry.new("fixture", "01", "EPSG:4258", "2025-01-01"))
+	_check(catalog.add_region(region) == OK, "engine fixture region registers")
+	var engine := SimulationEngine.new()
+	var config := {"scenario_id": "test-diplomacy", "country_id": "PL",
+		"start_date": "2025-01-01", "admin_level": 1,
+		"infrastructure_index": 25, "expected_region_count": 1}
+	_check(engine.initialize(catalog, config) == OK,
+		"simulation engine initializes diplomacy with its country catalog")
+	return engine
+
+
+func _run() -> void:
+	var catalog := _catalog()
+	var system := _system(catalog)
+	var baseline := system.get_relationship("PL", "CZ")
+	_check(baseline.trust == 50 and baseline.economic_cooperation == 50
+		and baseline.security == 50 and baseline.history.size() == 1,
+		"bilateral trust, economic cooperation, and security begin as separate scenario values")
+	var self_offer := system.create_offer("PL", "PL", _terms(10_000_000), "2025-01-01")
+	_check(not self_offer.success and self_offer.reason == "invalid_parties",
+		"the system rejects an offer addressed to the sender")
+	var sent := system.create_offer("PL", "CZ", _terms(250_000_000), "2025-01-01")
+	_check(sent.success and sent.offer.status == DiplomacySystem.OFFER_PENDING,
+		"sending a proposal creates a pending offer without activating an alliance")
+	var offer_id: String = sent.offer.offer_id
+	var recommendation := system.get_ai_recommendation(offer_id)
+	_check(recommendation.response == "COUNTEROFFER"
+		and recommendation.reason_id == "cost_or_duration_needs_revision",
+		"the recipient AI uses the shared deterministic offer terms and records its reason")
+	var counter := system.respond_to_offer(offer_id, "CZ", recommendation.response,
+		"2025-01-01", 50_000_000_000, recommendation.counter_terms, recommendation.reason_id)
+	_check(counter.success and counter.offer.status == DiplomacySystem.OFFER_COUNTERED
+		and counter.counter_offer.status == DiplomacySystem.OFFER_PENDING
+		and counter.counter_offer.sender_country_id == "CZ"
+		and counter.counter_offer.recipient_country_id == "PL"
+		and counter.counter_offer.terms.cost_pln == DiplomacySystem.AI_COUNTER_COST_PLN
+		and system.get_active_agreements().is_empty(),
+		"counteroffers preserve both sides and terms but do not create an alliance")
+	var counter_id: String = counter.counter_offer.offer_id
+	var before_invalid_response := system.export_save_state()
+	var wrong_actor := system.respond_to_offer(counter_id, "DE", DiplomacySystem.OFFER_ACCEPTED,
+		"2025-01-01", 50_000_000_000)
+	_check(not wrong_actor.success and wrong_actor.reason == "not_recipient"
+		and system.export_save_state() == before_invalid_response,
+		"only the offer recipient can respond and a rejected command changes no state")
+	var counter_snapshot := system.export_save_state()
+	var restored := _system(catalog)
+	_check(restored.restore_save_state(counter_snapshot, "2025-01-01") == OK
+		and restored.get_offers().size() == 2
+		and restored.get_offers()[1].terms.cost_pln == 100_000_000,
+		"a save between the original offer and its response preserves cost, parties, and history")
+	var accepted := restored.respond_to_offer(counter_id, "PL", DiplomacySystem.OFFER_ACCEPTED,
+		"2025-01-02", 49_900_000_000, {}, "accepted_by_player")
+	_check(accepted.success and accepted.cost_pln == 100_000_000
+		and accepted.agreement.country_a_id == "CZ" and accepted.agreement.country_b_id == "PL"
+		and accepted.agreement.payer_country_id == "PL"
+		and accepted.agreement.obligations.size() == 2
+		and accepted.agreement.start_date == "2025-01-02"
+		and accepted.agreement.end_date == "2026-01-02"
+		and restored.get_active_alliance_country_ids() == ["CZ", "PL"],
+		"accepting the counteroffer creates a dated agreement and marks both countries")
+	var relation := restored.get_relationship("PL", "CZ")
+	_check(relation.trust == 55 and relation.economic_cooperation == 55 and relation.security == 60
+		and relation.history.size() == 2,
+		"agreement consequences update all three relationship dimensions and retain history")
+	var accepted_again := restored.respond_to_offer(counter_id, "PL", DiplomacySystem.OFFER_ACCEPTED,
+		"2025-01-02", 49_900_000_000)
+	_check(not accepted_again.success and accepted_again.reason == "offer_not_pending",
+		"a resolved proposal cannot be answered a second time")
+	var saved_after_agreement := restored.export_save_state()
+	var after_load := _system(catalog)
+	_check(after_load.restore_save_state(saved_after_agreement, "2025-01-02") == OK
+		and after_load.get_active_agreements().size() == 1
+		and after_load.get_active_alliance_country_ids() == ["CZ", "PL"],
+		"saving after acceptance preserves obligations, history, and the active map marker")
+	_check(after_load.update_for_date("2026-01-02")
+		and after_load.get_active_agreements().is_empty()
+		and after_load.get_active_alliance_country_ids().is_empty()
+		and after_load.get_agreements()[0].status == DiplomacySystem.AGREEMENT_EXPIRED
+		and after_load.get_relationship("PL", "CZ").history.size() == 3,
+		"the agreement expires on its saved end date and its map marker is removed")
+	var expired_snapshot := after_load.export_save_state()
+	var after_expiry_load := _system(catalog)
+	_check(after_expiry_load.restore_save_state(expired_snapshot, "2026-01-02") == OK
+		and after_expiry_load.get_active_alliance_country_ids().is_empty(),
+		"an expired agreement stays inactive after another save and load")
+
+	var reject_system := _system(catalog)
+	var high_cost := reject_system.create_offer("PL", "CZ", _terms(2_000_000_000), "2025-01-01")
+	var rejection := reject_system.get_ai_recommendation(high_cost.offer.offer_id)
+	var rejected := reject_system.respond_to_offer(high_cost.offer.offer_id, "CZ",
+		rejection.response, "2025-01-01", 50_000_000_000, {}, rejection.reason_id)
+	_check(rejected.success and rejected.offer.status == DiplomacySystem.OFFER_REJECTED
+		and rejection.reason_id == "cost_exceeds_diplomatic_limit"
+		and reject_system.get_active_alliance_country_ids().is_empty()
+		and reject_system.get_relationship("PL", "CZ").trust == 48,
+		"a costly proposal is rejected with a public reason and a recorded trust consequence")
+	var no_funds_system := _system(catalog)
+	var cheap_offer := no_funds_system.create_offer("PL", "CZ", _terms(50_000_000), "2025-01-01")
+	var no_funds := no_funds_system.respond_to_offer(cheap_offer.offer.offer_id, "CZ",
+		DiplomacySystem.OFFER_ACCEPTED, "2025-01-01", 10_000_000)
+	_check(not no_funds.success and no_funds.reason == "insufficient_funds"
+		and no_funds_system.get_offers()[0].status == DiplomacySystem.OFFER_PENDING,
+		"an unaffordable acceptance leaves the proposal pending and records no agreement")
+	var engine := _engine()
+	var original_budget: int = engine.get_investment_budget("PL")
+	var engine_offer := engine.create_diplomatic_offer("CZ", _terms(250_000_000))
+	var engine_ai_response := engine.resolve_diplomatic_offer_for_ai(engine_offer.offer.offer_id)
+	var live_counter: Dictionary = engine_ai_response.counter_offer
+	var live_acceptance := engine.respond_to_diplomatic_offer(live_counter.offer_id,
+		DiplomacySystem.OFFER_ACCEPTED)
+	var current_finances := engine.get_current_month_finances("PL")
+	_check(engine_offer.success and engine_ai_response.success and live_acceptance.success
+		and live_acceptance.agreement.agreement_type == DiplomacySystem.AGREEMENT_DEFENSE_PACT
+		and engine.get_investment_budget("PL") == original_budget - 100_000_000
+		and current_finances.diplomatic_expenses_pln == 100_000_000
+		and current_finances.net_change_pln == -100_000_000
+		and current_finances.closing_balance_pln == original_budget - 100_000_000,
+		"the shared engine API charges an accepted counteroffer to the budget and finance ledger")
+	var engine_snapshot: Dictionary = engine.export_save_state()
+	var loaded_engine := _engine()
+	_check(loaded_engine.restore_save_state(engine_snapshot) == OK
+		and loaded_engine.get_investment_budget("PL") == original_budget - 100_000_000
+		and loaded_engine.get_active_alliance_country_ids() == ["CZ", "PL"]
+		and loaded_engine.get_current_month_finances("PL").diplomatic_expenses_pln == 100_000_000,
+		"the engine save stores the response, bilateral agreement, map state, and exact cost")
+	for _day in 31:
+		if not loaded_engine.step().success:
+			_check(false, "diplomacy ledger survives each monthly simulation step")
+			break
+	var closed_finances := loaded_engine.get_last_month_finances("PL")
+	_check(closed_finances.get("diplomatic_expenses_pln") == 100_000_000
+		and loaded_engine.get_last_month_summary().get("finance_reconciled", false),
+		"the closed month reports and reconciles the one-off diplomatic cost")
+	var corrupted := saved_after_agreement.duplicate(true)
+	corrupted.relationships[0].trust = 101
+	var before_corruption := after_load.export_save_state()
+	_check(after_load.restore_save_state(corrupted, "2025-01-02") == ERR_INVALID_DATA
+		and after_load.export_save_state() == before_corruption,
+		"invalid relationship values are rejected atomically during load")
+
+	print("Diplomacy tests: %d passed, %d failed" % [_checks - _errors, _errors])
+	if _errors == 0:
+		quit(0)
+	else:
+		quit(1)

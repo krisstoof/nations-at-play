@@ -259,13 +259,15 @@ func _add_annual_finance_section() -> void:
 		["Wpływ przydzielony do budżetu", "investment_income_pln"],
 		["Zwroty po anulowaniu inwestycji", "investment_refunds_pln"],
 		["Wydatki budowlane", "investment_expenses_pln"],
+		["Koszty dyplomatyczne", "diplomatic_expenses_pln"],
 		["Utrzymanie należne", "infrastructure_maintenance_due_pln"],
 		["Utrzymanie zapłacone", "infrastructure_maintenance_paid_pln"],
 		["Utrzymanie niezaspokojone", "infrastructure_maintenance_unpaid_pln"],
 		["Zmiana netto", "net_change_pln"],
 		["Stan zamknięcia", "closing_balance_pln"]]:
 		var signed: bool = pair[1] == "net_change_pln"
-		var value: Variant = _annual_report.get(pair[1])
+		var value: Variant = _annual_report.get(pair[1],
+			0 if pair[1] == "diplomatic_expenses_pln" else null)
 		_add_pair(pair[0], Money.exact(value, signed) if value is int else "Brak danych")
 	_add_pair("Podatki modelowe", Money.exact(int(_annual_report.tax_revenue_pln))
 		if _annual_report.has("tax_revenue_pln") else "Brak danych")
@@ -423,16 +425,18 @@ func _add_finance_section() -> void:
 		["Środki przekazane", "investment_income_pln"],
 		["Zwroty inwestycyjne", "investment_refunds_pln"],
 		["Wydatki inwestycyjne", "investment_expenses_pln"],
+		["Koszty dyplomatyczne", "diplomatic_expenses_pln"],
 		["Utrzymanie należne", "infrastructure_maintenance_due_pln"],
 		["Utrzymanie zapłacone", "infrastructure_maintenance_paid_pln"],
 		["Niedobór utrzymania", "infrastructure_maintenance_unpaid_pln"],
 		["Wynik netto", "net_change_pln"],
 		["Stan końcowy", "closing_balance_pln"]]:
 		var signed: bool = pair[1] == "net_change_pln"
-		var value: Variant = _report.get(pair[1], 0 if pair[1] == "investment_refunds_pln" else null)
+		var value: Variant = _report.get(pair[1], 0 if pair[1] in [
+			"investment_refunds_pln", "diplomatic_expenses_pln"] else null)
 		_add_pair(pair[0], Money.exact(value, signed) if value is int else "Brak danych")
 	_add_text("Niedobór utrzymania dotyczy wyłącznie tego okresu; nie przechodzi dalej jako dług.")
-	_add_pair("Uzgodnienie", "stan początkowy + wpływy + zwroty − budowa − zapłacone utrzymanie = stan końcowy"
+	_add_pair("Uzgodnienie", "stan początkowy + wpływy + zwroty − budowa − koszty dyplomatyczne − zapłacone utrzymanie = stan końcowy"
 		if _report.get("finance_reconciled", false) else "niezgodne")
 	_add_pair("Wpływy podatkowe", Money.exact(int(_report.tax_revenue_pln))
 		if _report.has("tax_revenue_pln") else "Brak danych")
