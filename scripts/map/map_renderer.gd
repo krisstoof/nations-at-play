@@ -256,8 +256,8 @@ func needs_selection_geometry(id: String) -> bool:
 func set_selected_region(id: String, effective_scale: float, rings: Array[PackedVector2Array] = []) -> void:
 	_selected_effective_scale = effective_scale
 	var selected_country_id := _country_id_for_selection(id)
-	var valid_id := _views.has(id) or _is_country_selection(id) \
-		and _country_fill_colors.has(selected_country_id)
+	var valid_id := _views.has(id) or _is_indexed_adm1_selection(id) \
+		or (_is_country_selection(id) and _country_fill_colors.has(selected_country_id))
 	if id != _selected_id:
 		_clear_selected_visuals()
 		_selected_id = id if valid_id else ""
@@ -380,9 +380,12 @@ func _sync_selected_region_visuals(rings: Array[PackedVector2Array] = []) -> voi
 		_selection_overlay.visible = false
 		_selection_overlay.clear_selection()
 		return
-	if not _views.has(_selected_id):
-		return
 	var parent_country_id := _country_id_for_selection(_selected_id)
+	if not _views.has(_selected_id):
+		_selection_overlay.visible = false
+		_country_border_layer.set_selected_country_id(parent_country_id \
+			if _lod_state.country_view and _is_indexed_adm1_selection(_selected_id) else "")
+		return
 	var hidden_at_country_level := _lod_state.country_view \
 		and _should_hide_selected_detail_region(_selected_id)
 	var selected_view: RegionView = _views[_selected_id]
@@ -396,7 +399,6 @@ func _sync_selected_region_visuals(rings: Array[PackedVector2Array] = []) -> voi
 		_selection_overlay.show_region(_selected_id, rings, _selected_effective_scale)
 		_selection_overlay.visible = true
 
-
 func _set_country_regions_selected(country_id: String, selected: bool) -> void:
 	for region_id in _region_country_ids:
 		if _region_country_ids[region_id] == country_id and _views.has(region_id):
@@ -407,10 +409,22 @@ func _country_id_from_selection(id: String) -> String:
 	return id.trim_prefix("ADM0-") if id.begins_with("ADM0-") else ""
 
 
+func _is_indexed_adm1_selection(id: String) -> bool:
+	if _map_data == null:
+		return false
+	var definition = _map_data.get_catalog().get_region(id)
+	return definition != null and definition.admin_level == 1 \
+		and _map_data.get_adm1_country_ids().has(definition.country_id)
+
+
 func _country_id_for_selection(id: String) -> String:
 	if _is_country_selection(id):
 		return _country_id_from_selection(id)
-	return str(_region_country_ids.get(id, ""))
+	var country_id := str(_region_country_ids.get(id, ""))
+	if not country_id.is_empty():
+		return country_id
+	var definition = _map_data.get_catalog().get_region(id) if _map_data != null else null
+	return str(definition.country_id) if definition != null else ""
 
 
 func _should_hide_selected_detail_region(id: String) -> bool:

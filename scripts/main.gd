@@ -1916,9 +1916,10 @@ func _restore_view_state(view: Dictionary) -> void:
 		map_mode_selector.set_legend(map_mode_controller.get_legend())
 		_refresh_population_change()
 	var selected: Variant = view.get("selected_region_id")
-	if selected is String and not selected.is_empty() and selection_controller.is_selectable_region_id(selected):
-		selection_controller.get_selection_state().select(selected)
-	else:
+	var selection_restored := false
+	if selected is String and not selected.is_empty():
+		selection_restored = selection_controller.restore_selection(selected)
+	if not selection_restored:
 		selection_controller.get_selection_state().clear()
 	map_mode_selector.set_collapsed(not bool(view.get("legend_expanded", false)))
 	$TopBar.set_game_date(simulation_engine.get_current_date())

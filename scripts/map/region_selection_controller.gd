@@ -57,6 +57,14 @@ func refresh_geometry() -> Error:
 
 func _get_selectable_ids() -> Array[String]:
 	var result := _data.get_region_ids() if _data != null else []
+	if _data == null:
+		return result
+	var resources := _data.get_adm1_geometry_resources()
+	for country_id in _data.get_adm1_country_ids():
+		var resource: Dictionary = resources.get(country_id, {})
+		for region_id in resource.get("region_ids", []):
+			if region_id is String and not result.has(region_id):
+				result.append(region_id)
 	if _hit_tester == null:
 		return result
 	for region_id in result.duplicate():
@@ -65,7 +73,6 @@ func _get_selectable_ids() -> Array[String]:
 		if not country_id.is_empty() and not result.has(country_selection_id):
 			result.append(country_selection_id)
 	return result
-
 
 func get_selected_region_id() -> String:
 	return _selection.get_selected_region_id() if _selection != null else ""
@@ -98,7 +105,20 @@ func get_selected_map_point() -> Vector2:
 
 
 func is_selectable_region_id(region_id: String) -> bool:
-	return _selection != null and _selection.is_valid_id(region_id)
+	if _selection == null or _data == null:
+		return false
+	if _selection.is_valid_id(region_id):
+		return true
+	var definition = _data.get_catalog().get_region(region_id)
+	return definition != null and definition.admin_level == 1 \
+		and _data.get_adm1_country_ids().has(definition.country_id)
+
+
+func restore_selection(region_id: String) -> bool:
+	if not is_selectable_region_id(region_id):
+		return false
+	_selection.select(region_id)
+	return _selection.get_selected_region_id() == region_id
 
 
 func _on_click_requested(local_position: Vector2) -> void:
