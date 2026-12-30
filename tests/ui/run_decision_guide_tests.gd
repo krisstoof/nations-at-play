@@ -103,6 +103,22 @@ func _run() -> void:
 	_check(guide.get_body_text().contains("Niska dostępność transportowa")
 		and guide.get_body_text().contains("Nie wybiera projektu"),
 		"signal step uses current signal data and explains its limits")
+	var political_context := context.duplicate(true)
+	political_context["political_groups"] = [
+		{"name": "Mieszkańcy", "region_name": "Mazowieckie",
+			"support_reason": "Projekt mieszkaniowy zatwierdzono (+6 pkt skali testowej)."},
+		{"name": "Firmy regionalne", "region_name": "Pomorskie",
+			"support_reason": "Wydatek chwilowo blokuje dostępny projekt transportowy (-6 pkt skali testowej)."},
+	]
+	guide.set_context(political_context)
+	_check(guide.get_body_text().contains("Zyskują w modelu")
+		and guide.get_body_text().contains("Mieszkańcy")
+		and guide.get_body_text().contains("Mogą być niezadowoleni w modelu")
+		and guide.get_body_text().contains("Firmy regionalne")
+		and guide.get_body_text().contains("blokuje")
+		and guide.get_body_text().contains("Ocena modelowa, nie sondaż"),
+		"social group reactions name potential gains, discontent, and the available reason")
+	guide.set_context(context)
 	next_button.pressed.emit()
 	_check(guide.get_body_text().contains("Koszt jednorazowy")
 		and guide.get_body_text().contains("podatki")
@@ -143,7 +159,8 @@ func _run() -> void:
 	guide.open_help({"region_missing_data": true}, true)
 	next_button.pressed.emit()
 	_check(guide.get_body_text().contains("Brak aktywnego sygnału")
-		and guide.get_body_text().contains("Brak danych"),
+		and guide.get_body_text().contains("Brak danych")
+		and guide.get_body_text().contains("Ocena reakcji grup społecznych: brak danych"),
 		"missing signals and data stay explicit instead of becoming zero")
 	guide.queue_free()
 	await _settle()

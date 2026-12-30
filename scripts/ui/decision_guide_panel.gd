@@ -249,6 +249,39 @@ func _signals_text() -> String:
 	lines.append("Cel dalszych działań wybierasz sam; sygnał jest odczytem stanu, nie poleceniem.")
 	if bool(_context.get("region_missing_data", false)):
 		lines.append("Dla części danych regionu widnieje „Brak danych”. Nie zastępuj tej informacji wartością zero ani domyśloną przyczyną.")
+	lines.append(_political_group_reactions_text())
+	return "\n".join(lines)
+
+
+func _political_group_reactions_text() -> String:
+	var groups: Variant = _context.get("political_groups", [])
+	if not groups is Array or groups.is_empty():
+		return "Ocena reakcji grup społecznych: brak danych w tej kampanii."
+	var lines: Array[String] = ["Reakcje społeczne z bieżącego modelu:"]
+	var has_reaction := false
+	for group_value: Variant in groups:
+		if not group_value is Dictionary:
+			continue
+		var group: Dictionary = group_value
+		var group_name := str(group.get("name", "Grupa społeczna"))
+		var region_name := str(group.get("region_name", ""))
+		var identity := group_name if region_name.is_empty() \
+			else "%s · %s" % [group_name, region_name]
+		var reason := str(group.get("support_reason", "")).strip_edges()
+		if reason.is_empty():
+			reason = str(group.get("support_source", group.get("source", ""))).strip_edges()
+		if reason.is_empty():
+			continue
+		var label := "Bez dodatkowej reakcji na wybór"
+		if reason.contains("+6 pkt"):
+			label = "Zyskują w modelu"
+		elif reason.contains("blokuje") or reason.contains("-6 pkt") or reason.contains("−6 pkt"):
+			label = "Mogą być niezadowoleni w modelu"
+		lines.append("%s: %s · %s" % [label, identity, reason])
+		has_reaction = true
+	if not has_reaction:
+		return "Ocena reakcji grup społecznych: brak danych w tej kampanii."
+	lines.append("Ocena modelowa, nie sondaż.")
 	return "\n".join(lines)
 
 

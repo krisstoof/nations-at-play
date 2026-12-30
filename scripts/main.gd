@@ -84,6 +84,8 @@ var _region_comparison_panel: RegionComparisonPanelScript
 var _development_program_panel: DevelopmentProgramPanel
 var _political_assessment_panel: PoliticalAssessmentPanel
 var _decision_guide_panel: DecisionGuidePanelScript
+var _decision_guide_quote_snapshot: Dictionary = {}
+var _decision_guide_return_pending := false
 var _pending_investment_reports: Array[Dictionary] = []
 var _pending_investment_cancellation_reports: Array[Dictionary] = []
 var _investment_report_batch_queued := false
@@ -271,8 +273,9 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_investment_dialog = InvestmentDialogScript.new()
 	add_child(_investment_dialog)
 	_investment_dialog.configure(simulation_engine, data.get_catalog())
+	_investment_dialog.visibility_changed.connect(_on_investment_dialog_visibility_changed)
 	_investment_dialog.get_investment_panel().quote_changed.connect(
-		func(_snapshot: Dictionary) -> void: _refresh_decision_guide_context())
+		_on_decision_guide_quote_changed)
 	region_management_panel.investment_dialog_requested.connect(_open_investment_dialog)
 	_investment_dialog.get_investment_panel().cancellation_requested.connect(
 		func(order_id: String) -> void: _request_investment_cancellation(order_id))
@@ -388,13 +391,17 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	$TopBar.decision_guide_requested.connect(_toggle_decision_guide)
 	_layout_decision_guide_panel()
 	simulation_engine.investment_started.connect(func(_order: Dictionary) -> void:
-		_refresh_decision_guide_context())
+		_on_decision_guide_campaign_changed())
 	simulation_engine.investment_progressed.connect(func(_order: Dictionary) -> void:
-		_refresh_decision_guide_context())
+		_on_decision_guide_campaign_changed())
 	simulation_engine.investment_completed.connect(func(_order: Dictionary) -> void:
-		_refresh_decision_guide_context())
+		_on_decision_guide_campaign_changed())
 	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
-		_refresh_decision_guide_context())
+		_on_decision_guide_campaign_changed())
+	simulation_engine.investment_budget_changed.connect(
+		func(_country_id: String, _budget: int) -> void: _on_decision_guide_campaign_changed())
+	simulation_engine.economy_changed.connect(
+		func(_country_id: String) -> void: _on_decision_guide_campaign_changed())
 	simulation_engine.regions_changed.connect(func(region_ids: Array[String]) -> void:
 		if not region_ids.is_empty():
 			_region_comparison_panel.queue_reader_refresh())
@@ -462,11 +469,11 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 			_active_investment_panel.queue_reader_refresh()
 		if _development_program_panel != null:
 			_development_program_panel.refresh_for_date()
-		_refresh_decision_guide_context()
+		_on_decision_guide_campaign_changed()
 	)
 	simulation_engine.migration_changed.connect(func(_summary):
 		region_info_controller.queue_refresh_selected_state()
-		_refresh_decision_guide_context())
+		_on_decision_guide_campaign_changed())
 	simulation_engine.month_closed.connect(_on_month_closed)
 	simulation_engine.annual_report_closed.connect(func(_report: Dictionary) -> void:
 		_sync_monthly_country_report())
@@ -517,7 +524,7 @@ func _on_simulation_regions_changed(region_ids: Array[String]) -> void:
 			_population_cache[id] = population
 	if population_changed and map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.POPULATION:
 		_queue_population_mode_refresh()
-	_refresh_decision_guide_context()
+	_on_decision_guide_campaign_changed()
 
 
 func _queue_finance_refresh(_source = null) -> void:
@@ -1140,7 +1147,7 @@ func _main_local_rect(control: Control) -> Rect2:
 func _on_region_selection_changed(_previous_region_id: String, current_region_id: String) -> void:
 	_reveal_generation += 1
 	_refresh_labels_after_layout()
-	_refresh_decision_guide_context()
+	_on_decision_guide_campaign_changed()
 	if _suppress_selection_reveal:
 		return
 	_preserve_camera_for_region_comparison = false
@@ -1170,6 +1177,26 @@ func _refresh_decision_guide_context() -> void:
 	_decision_guide_panel.set_context(_build_decision_guide_context())
 
 
+func _on_decision_guide_quote_changed(snapshot: Dictionary) -> void:
+	if snapshot.is_empty():
+		return
+	_decision_guide_quote_snapshot = snapshot.duplicate(true)
+	_refresh_decision_guide_context()
+
+
+func _on_decision_guide_campaign_changed() -> void:
+	_decision_guide_quote_snapshot.clear()
+	_refresh_decision_guide_context()
+
+
+func _on_investment_dialog_visibility_changed() -> void:
+	if _investment_dialog == null or _investment_dialog.visible or not _decision_guide_return_pending:
+		return
+	_decision_guide_return_pending = false
+	if _decision_guide_panel != null:
+		_decision_guide_panel.open_help(_build_decision_guide_context())
+
+
 func _build_decision_guide_context() -> Dictionary:
 	if simulation_engine == null or _map_data == null:
 		return {}
@@ -1189,11 +1216,21 @@ func _build_decision_guide_context() -> Dictionary:
 		"region_missing_data": false,
 		"regional_signals": [],
 		"active_orders": [],
+		"political_groups": [],
 		"monthly_report_available": false,
 		"month_end_date": "",
 		"latest_completion_text": "",
 		"quote_snapshot": {},
 	}
+	var political_state: Dictionary = simulation_engine.get_internal_politics_state()
+	var political_groups: Array[Dictionary] = []
+	for group_value: Variant in political_state.get("groups", []):
+		if not group_value is Dictionary:
+			continue
+		var group: Dictionary = group_value.duplicate(true)
+		group["region_name"] = simulation_engine.get_region_name(str(group.get("region_id", "")))
+		political_groups.append(group)
+	context["political_groups"] = political_groups
 	var selected_region_id := selection_controller.get_selected_region_id() \
 		if selection_controller != null else ""
 	if not selected_region_id.is_empty():
@@ -1260,10 +1297,16 @@ func _build_decision_guide_context() -> Dictionary:
 				RegionInfoViewModelScript.format_date(str(completion.get("completion_date", ""))),
 				type_name,
 				RegionInfoViewModelScript.format_population(int(completion.get("cost_pln", 0))) ]
+	if not _decision_guide_quote_snapshot.is_empty() \
+			and str(_decision_guide_quote_snapshot.get("region_id", "")) == selected_region_id:
+		context.quote_snapshot = _decision_guide_quote_snapshot.duplicate(true)
 	if _investment_dialog != null and _investment_dialog.visible:
 		var investment_panel = _investment_dialog.get_investment_panel()
 		if investment_panel != null and investment_panel.is_form_open():
-			context.quote_snapshot = investment_panel.get_current_quote_snapshot()
+			var live_quote: Dictionary = investment_panel.get_current_quote_snapshot()
+			if not live_quote.is_empty() \
+					and str(live_quote.get("region_id", "")) == selected_region_id:
+				context.quote_snapshot = live_quote
 	return context
 
 
@@ -1300,6 +1343,12 @@ func _toggle_active_investment_panel() -> void:
 		return
 	if _active_investment_panel.visible:
 		_active_investment_panel.close_panel()
+		return
+	_open_active_investment_panel()
+
+
+func _open_active_investment_panel() -> void:
+	if _active_investment_panel == null:
 		return
 	if _region_comparison_panel != null:
 		_region_comparison_panel.close_panel()
@@ -1361,7 +1410,7 @@ func _open_region_comparison_panel() -> void:
 	if _region_comparison_panel == null:
 		return
 	if _region_comparison_panel.visible:
-		_region_comparison_panel.close_panel()
+		_region_comparison_panel.queue_reader_refresh()
 		return
 	if _event_journal_panel != null:
 		_event_journal_panel.close_panel()
@@ -1418,11 +1467,13 @@ func _toggle_political_assessment_panel() -> void:
 
 func _on_development_program_changed(program: Dictionary) -> void:
 	$TopBar.set_development_program(program)
+	_on_decision_guide_campaign_changed()
 	_mark_campaign_dirty()
 
 
 func _on_political_assessment_changed(assessment: Dictionary) -> void:
 	$TopBar.set_political_assessment(assessment)
+	_on_decision_guide_campaign_changed()
 
 
 func _show_region_from_comparison(region_id: String) -> void:
@@ -1447,6 +1498,17 @@ func _show_region_from_comparison(region_id: String) -> void:
 
 
 func _toggle_event_journal() -> void:
+	if _event_journal_panel == null:
+		return
+	if _event_journal_panel.visible:
+		_event_journal_panel.close_panel()
+		return
+	_open_event_journal()
+
+
+func _open_event_journal() -> void:
+	if _event_journal_panel == null:
+		return
 	if _region_comparison_panel != null:
 		_region_comparison_panel.close_panel()
 	if _active_investment_panel != null:
@@ -1457,13 +1519,9 @@ func _toggle_event_journal() -> void:
 		_political_assessment_panel.close_panel()
 	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 		_monthly_country_report_panel.close_panel()
+	if region_info_controller != null:
 		region_info_controller.close_management_panel()
-		_event_journal_panel.open_panel()
-		return
-	if _event_journal_panel != null:
-		if not _event_journal_panel.visible:
-			region_info_controller.close_management_panel()
-		_event_journal_panel.toggle_panel()
+	_event_journal_panel.open_panel()
 
 
 func _open_monthly_country_report() -> void:
@@ -1493,16 +1551,19 @@ func _open_guide_region_comparison() -> void:
 
 
 func _open_guide_investment_quote(region_id: String, type_id: String, scale_id: String) -> void:
-	if not _open_investment_dialog(region_id, type_id, scale_id) and _decision_guide_panel != null:
-		_decision_guide_panel.open_help(_build_decision_guide_context())
+	_decision_guide_return_pending = true
+	if not _open_investment_dialog(region_id, type_id, scale_id):
+		_decision_guide_return_pending = false
+		if _decision_guide_panel != null:
+			_decision_guide_panel.open_help(_build_decision_guide_context())
 
 
 func _open_guide_active_investments() -> void:
-	_toggle_active_investment_panel()
+	_open_active_investment_panel()
 
 
 func _open_guide_event_journal() -> void:
-	_toggle_event_journal()
+	_open_event_journal()
 
 
 func _open_guide_monthly_report() -> void:
@@ -1528,7 +1589,7 @@ func _sync_monthly_country_report() -> void:
 func _on_month_closed(_summary: Dictionary) -> void:
 	_refresh_population_change()
 	_sync_monthly_country_report()
-	_refresh_decision_guide_context()
+	_on_decision_guide_campaign_changed()
 	if _event_journal_panel != null:
 		_event_journal_panel.set_regional_signals(simulation_engine.get_regional_problem_signals())
 	if _region_comparison_panel != null:
@@ -2093,6 +2154,7 @@ func _on_save_menu_visibility_changed(is_open: bool) -> void:
 func _on_game_loaded() -> void:
 	_cached_save_thumbnail = null
 	_set_campaign_dirty(false)
+	_on_decision_guide_campaign_changed()
 	if simulation_runner != null:
 		simulation_runner.synchronize_after_load()
 	if _region_comparison_panel != null:

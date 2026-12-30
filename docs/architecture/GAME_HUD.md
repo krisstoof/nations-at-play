@@ -16,6 +16,8 @@ Pięć kroków pokazuje bieżący stan państwa i zaznaczonego regionu, powiąza
 
 Przyciski przewodnika otwierają istniejące porównanie regionów, wycenę, listę inwestycji, dziennik lub raport. Nie wybierają regionu, typu ani skali, nie zatwierdzają wydatku i nie sterują pauzą ani tempem. Escape zamyka przewodnik. Panel rezerwuje prawą część układu kamery i mapy, a test układu sprawdza 1600×900 i 1920×1080 przy skalach 0,8, 1,0 i 1,2. Scenariusz automatyczny i nierozstrzygnięte obserwacje gracza są w [raporcie #183](../testing/DECISION_GUIDE_183.md).
 
+Jeżeli gracz otworzy wycenę z przewodnika, zamknięcie okna inwestycji wraca do tego samego kroku z ostatnim rzeczywistym snapshotem typu i skali. Pusty snapshot zwalnianego formularza nie nadpisuje go; zmiana regionu albo stanu kampanii czyści cache. Wynik wyceny nadal pochodzi z `InfrastructurePanel`. Reakcje grup pochodzą z `SimulationEngine.get_internal_politics_state()` i są oznaczone jako modelowe. Żądania otwarcia porównania, inwestycji i dziennika pozostają otwarciami, także gdy panel jest już widoczny.
+
 ## Układ HUD po #117, przed #182
 
 ```text

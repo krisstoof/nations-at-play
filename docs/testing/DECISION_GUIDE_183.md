@@ -8,6 +8,14 @@ Integracja z wyceną #210 odczytuje aktualny snapshot z `InfrastructurePanel`; n
 
 Zakres odpowiada GDD §02 („Pierwsze 30 minut”), §03.10 (decyzje 3 i 7: opcjonalny przewodnik, rozdzielenie informacji od zatwierdzenia) oraz §07 T21 (czytelna decyzja i historia).
 
+## Uzupełnienie poprawek PR #224
+
+Po powrocie z okna inwestycji przewodnik zachowuje ostatni niepusty snapshot `InfrastructurePanel` i pokazuje jego wybrany typ, skalę, koszt i termin. Pusty snapshot wysyłany przy zamykaniu formularza nie zastępuje wyceny. Snapshot jest unieważniany po zmianie regionu, budżetu, ekonomii, daty, regionów, inwestycji, migracji, zapisaniu/odczytaniu kampanii oraz aktualizacji modelu politycznego. Nie wykonywane są dodatkowe obliczenia ekonomiczne.
+
+Akcje przewodnika otwierają istniejące panele idempotentnie: kolejne żądanie otwarcia nie zamyka już widocznego panelu. Krótki opis reakcji grup czyta `SimulationEngine.get_internal_politics_state()`; wskazuje grupę, region i zapisany powód reakcji. Gdy stan nie zawiera grup, przewodnik jawnie pokazuje brak danych. Opis zaznacza testowy charakter oceny.
+
+`tests/ui/run_decision_guide_integration_tests.gd` sprawdza realną ścieżkę przewodnik → inwestycje → wybór typu i skali → powrót, brak zatwierdzenia przy samym oglądaniu, zmianę regionu, brak środków, unieważnienie po starcie inwestycji oraz ponowne otwarcie widocznych paneli. `tests/ui/run_decision_guide_tests.gd` sprawdza dostępne i brakujące dane reakcji społecznych.
+
 ## Automatyczne dowody
 
 | Kryterium | Wynik | Dowód |
@@ -23,11 +31,11 @@ Zakres odpowiada GDD §02 („Pierwsze 30 minut”), §03.10 (decyzje 3 i 7: opc
 ### Testy uruchomione podczas implementacji
 
 ```text
-python tools/run_tests.py --suite tests/ui/run_decision_guide_tests.gd --suite tests/ui/run_hud_navigation_tests.gd --suite tests/ui/run_game_flow_tests.gd
-PASS: 4/4 (import oraz trzy zestawy), 0 błędów testów
+python tools/run_tests.py --suite tests/ui/run_decision_guide_integration_tests.gd --suite tests/ui/run_decision_guide_tests.gd --suite tests/ui/run_game_flow_tests.gd --suite tests/ui/run_hud_navigation_tests.gd --suite tests/ui/run_central_investment_panel_tests.gd --suite tests/ui/run_political_assessment_panel_tests.gd
+PASS: 7/7 (import oraz sześć zestawów), 0 błędów; przepływ wyceny 17/17, przewodnik 12/12
 
 python tools/run_tests.py
-PASS: 52, FAIL: 0, SKIP: 0
+PASS: 53, FAIL: 0, SKIP: 0
 ```
 
 Godot podczas importu zgłaszał ostrzeżenia Windows dotyczące systemowego magazynu certyfikatów i brakującego obrazu w komunikacie rich text. Import zakończył się kodem 0; nie były to błędy testów przewodnika.
