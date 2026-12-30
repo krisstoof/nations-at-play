@@ -144,10 +144,14 @@ func _test_main_game_scene(directory: String) -> void:
 	_check(engine.get_active_region_ids().size() == 16,
 		"Polish simulation remains limited to 16 voivodeships")
 	var loaded_data: MapData = main.get("_map_data")
-	_check(renderer.get_region_ids().size() == 63
-		and loaded_data.is_adm1_country_loaded("DE") == false
-		and loaded_data.get_region_ids().has("ADM0-DE"),
-		"overview starts with ADM0 and the Polish ADM1 campaign, without foreign ADM1 packages")
+	var overview_region_ids: Array[String] = renderer.get_region_ids()
+	_check(loaded_data.get_adm1_country_ids().has("DE")
+		and not loaded_data.is_adm1_country_loaded("DE")
+		and loaded_data.get_region_ids().has("ADM0-DE")
+		and overview_region_ids.has("ADM0-DE")
+		and overview_region_ids.has("PL-ADM1-02")
+		and not overview_region_ids.has("DE-ADM1-DE3"),
+		"overview keeps German ADM0 and Polish ADM1 while the foreign package is unloaded")
 	var adm1_definition = loaded_data.get_catalog().get_region("PL-ADM1-02")
 	_check(adm1_definition != null and adm1_definition.administrative_unit_type == "voivodeship",
 		"metadata registry supplies the stable type for ADM1 rows without a source unit type")
