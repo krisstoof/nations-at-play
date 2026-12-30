@@ -107,8 +107,9 @@ func synthetic(f: Fixture, renderer: Renderer) -> bool:
 	var view := renderer.get_region(Fixture.ID)
 	if view == null:
 		return false
+	var player_country_id := str(f.data.get_catalog().get_region(Fixture.ID).country_id)
 	renderer.set_lod_zoom(3.2)
-	renderer.set_player_country_id(country_id)
+	renderer.set_player_country_id(player_country_id)
 	var administrative_color: Color = view.get_base_fill_color()
 	var fill_mesh: Mesh = view.get_child(0).mesh
 	var country_border_count: int = renderer.get_country_border_segment_count()
@@ -127,7 +128,7 @@ func synthetic(f: Fixture, renderer: Renderer) -> bool:
 		var group: Node2D = renderer._administrative_border_layers[border_country_id]
 		check((group.get_child(0) as MeshInstance2D).mesh == administrative_meshes[border_country_id],
 			"country palette changes reuse ADM1 border meshes for " + str(border_country_id))
-	renderer.set_player_country_id(country_id)
+	renderer.set_player_country_id(player_country_id)
 	check(view.get_region_id() == Fixture.ID and view.get_child_count() == 2, "region identity")
 	var instance: MeshInstance2D = view.get_child(0)
 	var mesh := instance.mesh
