@@ -1193,14 +1193,15 @@ func _test_zoom_label_layout(main, changes, region_id: String) -> void:
 	var previous_position: Vector2 = main.camera.camera_state.position
 	var previous_zoom: float = main.camera.camera_state.zoom
 	var panel_was_visible: bool = main.region_info_panel.visible
+	var overlay_was_visible: bool = changes.visible
 	main.region_info_panel.hide()
+	changes.show()
 	var state = main.camera.camera_state
 	var anchor: Vector2 = changes.get_region_anchor(region_id)
 	var target: Vector2 = state.fit_rect.get_center()
 	main.camera.restore_view(target - anchor * state.base_scale * 3.2, 3.2)
-	changes.set_population_labels({region_id: {
-		"text": "▲ +3 255 os.", "compact_text": "▲ +3,3 tys.", "priority": 2}})
-	var marker: Label = changes._population[region_id].marker
+	var label_definition := {region_id: {
+		"text": "▲ +3 255 os.", "compact_text": "▲ +3,3 tys.", "priority": 2}}
 	for zoom in [2.9, 3.0, 2.99, 3.1, 2.86, 3.2, 2.999, 3.0]:
 		var zoom_value := float(zoom)
 		state = main.camera.camera_state
@@ -1208,6 +1209,9 @@ func _test_zoom_label_layout(main, changes, region_id: String) -> void:
 		main.camera.restore_view(target - anchor * state.base_scale * zoom_value, zoom_value)
 		await process_frame
 		await process_frame
+		changes.show()
+		changes.set_population_labels(label_definition)
+		var marker: Label = changes._population[region_id].marker
 		var detailed := zoom_value > 3.15
 		var expected_text := "▲ +3 255 os." if detailed else "▲ +3,3 tys."
 		_check(marker.text == expected_text, "overlay switches detail at zoom %.3f" % zoom_value)
@@ -1223,6 +1227,7 @@ func _test_zoom_label_layout(main, changes, region_id: String) -> void:
 	main.region_info_panel.visible = panel_was_visible
 	main.map_mode_controller.refresh()
 	changes.set_population_labels(main.map_mode_controller.get_change_labels())
+	changes.visible = overlay_was_visible
 
 
 func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
@@ -1233,14 +1238,17 @@ func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
 	var previous_position: Vector2 = main.camera.camera_state.position
 	var previous_zoom: float = main.camera.camera_state.zoom
 	var panel_was_visible: bool = main.region_info_panel.visible
+	var overlay_was_visible: bool = changes.visible
 	main.region_info_panel.hide()
+	changes.show()
 	var state = main.camera.camera_state
 	var center_map: Vector2 = main.camera.screen_to_map(state.fit_rect.get_center())
 	main.camera.restore_view(state.fit_rect.get_center() - center_map * state.base_scale * 3.2, 3.2)
-	changes.set_population_labels({
+	var label_definitions := {
 		region_id: {"text": "Population increased by +3,255 people", "compact_text": "+3.3k", "priority": 2},
 		second_region_id: {"text": "Population decreased by -3,264 people", "compact_text": "-3.3k", "priority": 2},
-	})
+	}
+	changes.set_population_labels(label_definitions)
 	var markers: Array[Label] = [changes._population[region_id].marker,
 		changes._population[second_region_id].marker]
 	var compact_total := 0.0
@@ -1263,6 +1271,8 @@ func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
 		center_map = main.camera.screen_to_map(screen_center)
 		main.camera.restore_view(screen_center - center_map * state.base_scale * zoom_value,
 			zoom_value)
+		changes.show()
+		changes.set_population_labels(label_definitions)
 		var first_test_anchor: Vector2 = main.camera.screen_to_map(
 			screen_center - Vector2(anchor_distance * 0.5, 0.0))
 		var second_test_anchor: Vector2 = main.camera.screen_to_map(
@@ -1271,6 +1281,8 @@ func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
 		changes._anchors[second_region_id] = second_test_anchor
 		changes._population[region_id].anchor = first_test_anchor
 		changes._population[second_region_id].anchor = second_test_anchor
+		markers = [changes._population[region_id].marker,
+			changes._population[second_region_id].marker]
 		changes.refresh_layout()
 		await process_frame
 		await process_frame
@@ -1308,3 +1320,4 @@ func _test_zoom_collision_layout(main, changes, region_id: String) -> void:
 	main.region_info_panel.visible = panel_was_visible
 	main.map_mode_controller.refresh()
 	changes.set_population_labels(main.map_mode_controller.get_change_labels())
+	changes.visible = overlay_was_visible
