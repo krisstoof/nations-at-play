@@ -40,7 +40,10 @@ class EuropeBoundaryProvenanceTests(unittest.TestCase):
 
     def test_composite_manifest_carries_all_layer_records(self):
         layers = {row["layer_id"]: row for row in load_boundary_layer_metadata()}
-        self.assertEqual(set(layers), {"natural-earth-europe-adm0", "natural-earth-context-land", "prg-pl-adm1"})
+        self.assertEqual(set(layers), {
+            "natural-earth-europe-adm0", "natural-earth-context-land", "natural-earth-admin1",
+            "nuts-2024-adm1-register", "prg-pl-adm1",
+        })
         for row in layers.values():
             for field in ("dataset_id", "source_release", "source", "boundary_date_note",
                           "redistribution_scope", "manifest_path"):
@@ -55,6 +58,13 @@ class EuropeBoundaryProvenanceTests(unittest.TestCase):
         context = layers["natural-earth-context-land"]
         self.assertEqual(context["dataset_id"], "natural-earth-context-land-5.1.1")
         self.assertEqual(context["license"], "Public domain")
+        neighbor = layers["natural-earth-admin1"]
+        self.assertEqual(neighbor["dataset_id"], "natural-earth-admin1-5.1.1")
+        self.assertIsNone(neighbor["geometry_snapshot_date"])
+        self.assertEqual(neighbor["license"], "Public domain")
+        nuts = layers["nuts-2024-adm1-register"]
+        self.assertEqual(nuts["dataset_id"], "nuts-2024-adm1-register")
+        self.assertEqual(nuts["boundary_reference_date"], "2024-01-01")
         prg = layers["prg-pl-adm1"]
         self.assertEqual(prg["dataset_id"], "prg-pl-2025")
         self.assertEqual(prg["boundary_reference_date"], "2025-01-01")

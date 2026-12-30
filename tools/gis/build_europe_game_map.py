@@ -24,10 +24,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.gis import geojson_converter, mesh_builder
 from tools.gis.geometry_validation import AREA_TOLERANCE_M2, require, validate
+from tools import country_catalog as country_catalog_tool
 from tools.gis.strategic_geometry import (
     COMPARISON_TOLERANCE_M, STRATEGIC_TOLERANCE_M, simplify_internal_edges,
 )
 EUROPE_DATASET = "natural-earth-europe-5.1.1"
+NEIGHBOR_ADM1_DATASET = "natural-earth-admin1-5.1.1"
+NUTS_2024_DATASET = "nuts-2024-adm1-register"
+NEIGHBOR_ADM1_COUNTRIES = ("CZ", "DE", "SK")
+ACTIVE_ADM0_PREMATCH_LIMIT_M = 10_000.0
+ACTIVE_ADM0_PREMATCH_AREA_RATIO_LIMIT = 0.02
+ACTIVE_ADM0_POSTMATCH_LIMIT_M = 125.0
 CONTEXT_DATASET = "natural-earth-context-land-5.1.1"
 TARGET_CRS = "EPSG:3035"
 SCALE = 1000
@@ -189,6 +196,10 @@ def load_boundary_layer_metadata() -> list[dict]:
     return [
         boundary_layer_metadata(read(ROOT / "data/manifests/natural-earth-europe-5.1.1.json"),
                                 "natural-earth-europe-adm0", "source/natural-earth/manifest.json"),
+        boundary_layer_metadata(read(ROOT / "data/manifests/natural-earth-admin1-5.1.1.json"),
+                                "natural-earth-admin1", "source/natural-earth-admin1/manifest.json"),
+        boundary_layer_metadata(read(ROOT / "data/manifests/nuts-2024-adm1-register.json"),
+                                "nuts-2024-adm1-register", "source/nuts-2024/manifest.json"),
         boundary_layer_metadata(read(CONTEXT_MANIFEST), "natural-earth-context-land",
                                 "source/natural-earth-context/manifest.json"),
         boundary_layer_metadata(read(ROOT / "data/manifests/prg-pl-2025.json"),
@@ -363,9 +374,142 @@ def load_country_names(path: Path = COUNTRY_NAMES_PL) -> dict[str, str]:
     return names
 
 
+def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object]) -> tuple[dict, dict]:
+    manifest = read(ROOT / "data/manifests/natural-earth-admin1-5.1.1.json")
+    nuts_manifest = read(ROOT / "data/manifests/nuts-2024-adm1-register.json")
+    package_metadata = read(adm1_dir / "metadata.json")
+    require(package_metadata.get("dataset_id") == NEIGHBOR_ADM1_DATASET
+            and package_metadata.get("source_archive_sha256") == manifest["sha256"]
+            and package_metadata.get("target_crs") == TARGET_CRS
+            and package_metadata.get("registry_dataset_id") == NUTS_2024_DATASET
+            and package_metadata.get("registry_sha256") == nuts_manifest["sha256"],
+            "Neighbor ADM1 import does not match the pinned source manifests")
+    expected_catalog = country_catalog_tool.build_catalog()
+    expected_regions = {row["id"]: row for row in expected_catalog["regions"]
+                        if row.get("country_id") in NEIGHBOR_ADM1_COUNTRIES
+                        and row.get("admin_level") == 1}
+    outputs = {}
+    audits = {}
+    for country_id in NEIGHBOR_ADM1_COUNTRIES:
+        imported = read(adm1_dir / f"{country_id}.json")
+        expected_count = manifest["expected_feature_counts"][country_id]
+        require(imported.get("schema_version") == 1 and imported.get("country_id") == country_id
+                and imported.get("dataset_id") == NEIGHBOR_ADM1_DATASET
+                and imported.get("source_archive_sha256") == manifest["sha256"]
+                and imported.get("source_crs") == manifest["source_crs"]
+                and imported.get("projected_crs") == TARGET_CRS
+                and imported.get("administrative_reference_date") == nuts_manifest["reference_date"]
+                and imported.get("registry_sha256") == nuts_manifest["sha256"]
+                and isinstance(imported.get("regions"), list)
+                and len(imported["regions"]) == expected_count,
+                f"Invalid neighboring ADM1 product for {country_id}")
+        region_geometries = {}
+        rows_by_id = {}
+        for row in imported["regions"]:
+            region_id = row.get("id", "")
+            expected = expected_regions.get(region_id)
+            require(expected is not None and row.get("country_id") == country_id
+                    and row.get("parent_id") == country_id and row.get("admin_level") == 1
+                    and row.get("source_code") == expected.get("source_code")
+                    and row.get("name") == expected.get("name")
+                    and row.get("name_pl") == expected.get("name_pl")
+                    and row.get("administrative_unit_type") == expected.get("administrative_unit_type"),
+                    f"Unknown, wrong-country or mismatched ADM1 source row {region_id}")
+            geometry = shape(row.get("geometry"))
+            require(geometry.is_valid and not geometry.is_empty
+                    and geometry.geom_type in {"Polygon", "MultiPolygon"},
+                    f"Invalid neighboring ADM1 geometry {region_id}")
+            region_geometries[region_id] = geometry
+            rows_by_id[region_id] = row
+        require(len(region_geometries) == expected_count
+                and sh.coverage_is_valid(list(region_geometries.values())),
+                f"ADM1 coverage contains duplicate, overlap or broken edges for {country_id}")
+        target = country_geometries.get(country_id)
+        require(target is not None and target.is_valid and not target.is_empty,
+                f"Current ADM0 geometry is missing for {country_id}")
+        source_union = sh.coverage_union_all(list(region_geometries.values()))
+        before_symdiff = source_union.symmetric_difference(target).area
+        before_gap = target.difference(source_union).area
+        before_excess = source_union.difference(target).area
+        before_edge = sh.hausdorff_distance(source_union.boundary, target.boundary, densify=0.1)
+        # Current ADM0 is the Natural Earth LOD1 product (2.5 km coverage
+        # simplification), not the raw boundary set used by this importer.
+        # The source-vs-raw ADM0 guard runs before this reconciliation; this
+        # envelope only admits the known cross-LOD difference, which is then
+        # measured and reduced against the unchanged current country geometry.
+        require(before_edge <= ACTIVE_ADM0_PREMATCH_LIMIT_M
+                and before_symdiff / target.area <= ACTIVE_ADM0_PREMATCH_AREA_RATIO_LIMIT,
+                f"Neighbor ADM1/current ADM0 mismatch is beyond the documented LOD envelope for {country_id}")
+
+        reconciled = {}
+        for region_id, geometry in region_geometries.items():
+            clipped = geometry.intersection(target)
+            require(not clipped.is_empty and clipped.is_valid,
+                    f"Clipping current ADM0 removed or broke {region_id}")
+            reconciled[region_id] = clipped
+        clipped_union = sh.coverage_union_all(list(reconciled.values()))
+        gap = target.difference(clipped_union)
+        excess = clipped_union.difference(target)
+        require(excess.area <= AREA_TOLERANCE_M2,
+                f"ADM1 clipping left geometry outside current ADM0 in {country_id}")
+        gap_area = gap.area
+        for patch in sh.get_parts(gap):
+            if patch.is_empty or patch.area <= 0:
+                continue
+            point = patch.representative_point()
+            owner = min(reconciled, key=lambda region_id: (point.distance(region_geometries[region_id]), region_id))
+            reconciled[owner] = sh.union_all([reconciled[owner], patch])
+        reconciled = {region_id: validate(region_id, geometry)
+                      for region_id, geometry in sorted(reconciled.items())}
+        noding_difference = 0.0
+        if not sh.coverage_is_valid(list(reconciled.values())):
+            original = list(reconciled.values())
+            cleaned = sh.coverage_clean(original, snapping_distance=0.00001, merge_strategy="min_index")
+            noding_difference = math.fsum(sh.symmetric_difference(before, after).area
+                                          for before, after in zip(original, cleaned))
+            require(noding_difference <= AREA_TOLERANCE_M2
+                    and sh.coverage_is_valid(cleaned),
+                    f"ADM1 common edges cannot be reconciled safely for {country_id}")
+            reconciled = dict(zip(reconciled, cleaned))
+        after_union = sh.coverage_union_all(list(reconciled.values()))
+        after_symdiff = after_union.symmetric_difference(target).area
+        after_edge = sh.hausdorff_distance(after_union.boundary, target.boundary, densify=0.1)
+        require(after_symdiff <= AREA_TOLERANCE_M2 and after_edge <= ACTIVE_ADM0_POSTMATCH_LIMIT_M,
+                f"ADM1 geometry does not reconcile to current ADM0 for {country_id}: "
+                f"symmetric difference {after_symdiff:.6g} m2, edge deviation {after_edge:.6g} m")
+        outputs[country_id] = {
+            region_id: {"record": rows_by_id[region_id], "geometry": reconciled[region_id]}
+            for region_id in sorted(reconciled)
+        }
+        audits[country_id] = {
+            "source_feature_count": expected_count,
+            "before_reconciliation": {
+                "symmetric_difference_m2": before_symdiff,
+                "uncovered_current_adm0_m2": before_gap,
+                "outside_current_adm0_m2": before_excess,
+                "boundary_hausdorff_m": before_edge,
+            },
+            "reconciliation": {
+                "target_adm0_changed": False,
+                "gap_assigned_to_nearest_source_region_m2": gap_area,
+                "clipped_source_excess_m2": before_excess,
+                "noding_difference_m2": noding_difference,
+            },
+            "after_reconciliation": {
+                "symmetric_difference_m2": after_symdiff,
+                "boundary_hausdorff_m": after_edge,
+                "maximum_boundary_hausdorff_m": ACTIVE_ADM0_POSTMATCH_LIMIT_M,
+                "coverage_valid": bool(sh.coverage_is_valid(list(reconciled.values()))),
+            },
+        }
+    return outputs, audits
+
+
 def run(prg_dir: Path, europe_dir: Path, output: Path,
         context_archive: Path | None = None,
-        coastal_water_archive: Path | None = None) -> dict:
+        coastal_water_archive: Path | None = None,
+        adm1_dir: Path | None = None) -> dict:
+    adm1_dir = adm1_dir or ROOT / "data/generated/natural-earth-admin1-5.1.1"
     context_archive = context_archive or ROOT / "data/raw/ne_10m_admin_0_countries.zip"
     context_manifest = read(CONTEXT_MANIFEST)
     water_manifest = read(BDOT_WATER_MANIFEST)
@@ -524,6 +668,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             clean.append(sh.Polygon(polygon.exterior, holes))
         country_geometries[code] = validate(code, clean[0] if len(clean)==1 else sh.MultiPolygon(clean))
 
+    neighbor_adm1, neighbor_adm1_audits = load_neighbor_adm1(adm1_dir, country_geometries)
+
     coastline_discrepancy_area = math.fsum(patch.area for patch in coastline_discrepancies)
     expected_land = sh.union_all([
         validate(feature["id"], shape(feature["geometry"]).intersection(viewport_3035))
@@ -545,7 +691,12 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     # junctions on the country border. Snap only 10 micrometres to repair GEOS
     # overlay roundoff, leaving intentional water and source coast gaps alone.
     strategic_source = dict(sorted(display_prg_geometries.items()))
-    strategic_source.update((f"ADM0-{code}", geometry) for code, geometry in sorted(country_geometries.items()))
+    for code, geometry in sorted(country_geometries.items()):
+        if code in neighbor_adm1:
+            strategic_source.update((region_id, item["geometry"])
+                                    for region_id, item in sorted(neighbor_adm1[code].items()))
+        else:
+            strategic_source[f"ADM0-{code}"] = geometry
     original_regions = list(strategic_source.values())
     cleaned = sh.coverage_clean(original_regions, snapping_distance=0.00001, merge_strategy="min_index")
     noding_difference_m2 = math.fsum(sh.area(sh.symmetric_difference(original_regions, cleaned)))
@@ -554,7 +705,16 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     _, comparison_audit = simplify_internal_edges(strategic_source, COMPARISON_TOLERANCE_M)
     strategic, strategic_audit = simplify_internal_edges(strategic_source, STRATEGIC_TOLERANCE_M)
     display_prg_geometries = {region_id: strategic[region_id] for region_id in display_prg_geometries}
-    country_geometries = {code: strategic[f"ADM0-{code}"] for code in country_geometries}
+    neighbor_adm1 = {
+        country_id: {region_id: {**item, "geometry": strategic[region_id]}
+                     for region_id, item in regions.items()}
+        for country_id, regions in neighbor_adm1.items()
+    }
+    country_geometries = {
+        code: (sh.coverage_union_all([item["geometry"] for item in neighbor_adm1[code].values()])
+               if code in neighbor_adm1 else strategic[f"ADM0-{code}"])
+        for code in country_geometries
+    }
     display_poland = validate("PL surface", sh.coverage_union_all(list(display_prg_geometries.values())))
 
     # The displayed map includes the NE Europe-specific extent, but keeps full
@@ -566,6 +726,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     north = max(g.bounds[3] for g in all_projected)
     origin = [west, north]
 
+    neighbor_manifest = read(ROOT / "data/manifests/natural-earth-admin1-5.1.1.json")
+    nuts_manifest = read(ROOT / "data/manifests/nuts-2024-adm1-register.json")
     metadata = prg_metadata.copy()
     boundary_layers = load_boundary_layer_metadata()
     boundary_layers.append(boundary_layer_metadata(
@@ -579,6 +741,12 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         "composite_dataset_id": "prg-pl-2025+natural-earth-europe-5.1.1",
         "country_source_dataset_id": EUROPE_DATASET,
         "country_source_archive_sha256": europe_meta["source_archive_sha256"],
+        "adm1_source_dataset_id": NEIGHBOR_ADM1_DATASET,
+        "adm1_source_archive_sha256": read(ROOT / "data/manifests/natural-earth-admin1-5.1.1.json")["sha256"],
+        "adm1_source_crs": "EPSG:4326",
+        "adm1_administrative_reference_date": nuts_manifest["reference_date"],
+        "adm1_geometry_snapshot_date": None,
+        "nuts_2024_reference_date": nuts_manifest["reference_date"],
         "source_geometries_preserved": True,
     })
 
@@ -625,12 +793,44 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             },
             "administrative_unit_type": "country",
         })
+    neighbor_catalog = country_catalog_tool.build_catalog()
+    neighbor_catalog_regions = {
+        row["id"]: row for row in neighbor_catalog["regions"]
+        if row.get("country_id") in NEIGHBOR_ADM1_COUNTRIES and row.get("admin_level") == 1
+    }
+    for country_id in NEIGHBOR_ADM1_COUNTRIES:
+        for region_id, item in sorted(neighbor_adm1[country_id].items()):
+            region = neighbor_catalog_regions[region_id]
+            catalog_regions.append({
+                "id": region_id, "name": region["name"], "name_pl": region.get("name_pl", ""),
+                "country_id": country_id, "parent_id": country_id, "admin_level": 1,
+                "source_code": region["source_code"],
+                "source_ids": region["source_ids"],
+                "geometry_reference": {
+                    "dataset_id": neighbor_manifest["dataset_id"],
+                    "feature_id": item["record"]["ne_adm1_code"],
+                    "source_crs": neighbor_manifest["source_crs"],
+                    "administrative_reference_date": nuts_manifest["reference_date"],
+                    "geometry_snapshot_date": "",
+                },
+                "administrative_unit_type": region["administrative_unit_type"],
+            })
     combined_catalog = dict(prg_catalog, countries=sorted(countries, key=lambda x: x["id"]),
                             regions=sorted(catalog_regions, key=lambda x: x["id"]))
     combined_catalog.update({
         "country_source_dataset_id": europe_meta["dataset_id"],
         "country_source_crs": europe_meta["source_crs"],
         "country_source_archive_sha256": europe_meta["source_archive_sha256"],
+        "adm1_source_dataset_id": neighbor_manifest["dataset_id"],
+        "adm1_source_crs": neighbor_manifest["source_crs"],
+        "adm1_source_archive_sha256": neighbor_manifest["sha256"],
+        "adm1_administrative_reference_date": nuts_manifest["reference_date"],
+        "adm1_geometry_snapshot_date": neighbor_manifest["geometry_snapshot_date"],
+        "nuts_2024_registry_dataset_id": nuts_manifest["dataset_id"],
+        "nuts_2024_reference_date": nuts_manifest["reference_date"],
+        "nuts_2024_registry_sha256": nuts_manifest["sha256"],
+        "adm1_resource_countries": list(NEIGHBOR_ADM1_COUNTRIES),
+        "source_layers": boundary_layers,
     })
     composite_map = dict(**metadata, regions=sorted(output_regions, key=lambda x: x["region_id"]))
     # The rebased context spans beyond Europe; retain a 1 m float32 budget for
@@ -663,6 +863,71 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         game_meshes["source_geometry_sha256"] = digest(stage / "map_geometry.json")
         write(stage / "map_meshes.json", game_meshes)
         composite_geometry_hash = game_meshes["source_geometry_sha256"]
+        adm1_resource_index = {
+            "schema_version": 1,
+            "projected_crs": TARGET_CRS,
+            "source_geometry_sha256": composite_geometry_hash,
+            "countries": [],
+        }
+        for country_id in NEIGHBOR_ADM1_COUNTRIES:
+            geometry_rows = []
+            for region_id, item in sorted(neighbor_adm1[country_id].items()):
+                geometry_rows.append(_geometry_row(region_id, local(item["geometry"])))
+            geometry_resource = {
+                "schema_version": 1,
+                "country_id": country_id,
+                "dataset_id": neighbor_manifest["dataset_id"],
+                "source_release": neighbor_manifest["source_release"],
+                "source_archive_sha256": neighbor_manifest["sha256"],
+                "source_crs": neighbor_manifest["source_crs"],
+                "projected_crs": TARGET_CRS,
+                "meters_per_map_unit": SCALE,
+                "origin_easting_m": west,
+                "origin_northing_m": north,
+                "administrative_reference_date": nuts_manifest["reference_date"],
+                "geometry_snapshot_date": neighbor_manifest["geometry_snapshot_date"],
+                "identity_reference_date": nuts_manifest["reference_date"],
+                "registry_dataset_id": nuts_manifest["dataset_id"],
+                "registry_sha256": nuts_manifest["sha256"],
+                "base_geometry_sha256": composite_geometry_hash,
+                "regions": geometry_rows,
+            }
+            geometry_relative = f"adm1_geometry/{country_id}.json"
+            write(stage / geometry_relative, geometry_resource)
+            geometry_hash = digest(stage / geometry_relative)
+            mesh_input = dict(**metadata, regions=[
+                {"region_id": row["region_id"], "polygons": row["polygons"]}
+                for row in geometry_rows
+            ])
+            country_meshes, mesh_report = mesh_builder.build_meshes(mesh_input, composite_geometry_hash)
+            mesh_report.pop("generation_seconds", None)
+            country_meshes.update({"country_id": country_id, "country_geometry_sha256": geometry_hash})
+            mesh_relative = f"adm1_meshes/{country_id}.json"
+            write(stage / mesh_relative, country_meshes)
+            mesh_hash = digest(stage / mesh_relative)
+            adm1_resource_index["countries"].append({
+                "country_id": country_id,
+                "base_region_id": f"ADM0-{country_id}",
+                "region_ids": [row["region_id"] for row in geometry_rows],
+                "geometry_file": geometry_relative,
+                "geometry_sha256": geometry_hash,
+                "mesh_file": mesh_relative,
+                "mesh_sha256": mesh_hash,
+                "source_dataset_id": neighbor_manifest["dataset_id"],
+                "source_archive_sha256": neighbor_manifest["sha256"],
+                "source_crs": neighbor_manifest["source_crs"],
+                "identity_reference_date": nuts_manifest["reference_date"],
+                "reconciliation": neighbor_adm1_audits[country_id],
+                "mesh_report": mesh_report,
+            })
+        write(stage / "adm1_geometry_index.json", adm1_resource_index)
+        adm1_resource_bytes = sum(
+            path.stat().st_size for relative in [
+                "adm1_geometry_index.json",
+                *[f"adm1_geometry/{country_id}.json" for country_id in NEIGHBOR_ADM1_COUNTRIES],
+                *[f"adm1_meshes/{country_id}.json" for country_id in NEIGHBOR_ADM1_COUNTRIES],
+            ] for path in [stage / relative]
+        )
         outlines["source_geometry_sha256"] = composite_geometry_hash
         write(stage / "map_polish_outlines.json", outlines)
         context_product["active_geometry_sha256"] = composite_geometry_hash
@@ -688,6 +953,13 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         shutil.copytree(europe_dir / "geometry", stage / "source" / "natural-earth" / "geometry")
         shutil.copy2(ROOT / "data/manifests/natural-earth-europe-5.1.1.json",
                      stage / "source" / "natural-earth" / "manifest.json")
+        neighbor_manifest_output = stage / "source" / "natural-earth-admin1" / "manifest.json"
+        neighbor_manifest_output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "data/manifests/natural-earth-admin1-5.1.1.json",
+                     neighbor_manifest_output)
+        nuts_manifest_output = stage / "source" / "nuts-2024" / "manifest.json"
+        nuts_manifest_output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "data/manifests/nuts-2024-adm1-register.json", nuts_manifest_output)
         context_manifest_output = stage / "source" / "natural-earth-context" / "manifest.json"
         context_manifest_output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CONTEXT_MANIFEST, context_manifest_output)
@@ -705,6 +977,20 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             "prg_dataset_id": metadata["dataset_id"], "prg_source_crs": metadata["source_crs"],
             "natural_earth_dataset_id": EUROPE_DATASET,
             "natural_earth_source_crs": europe_meta["source_crs"],
+            "neighbor_adm1": {
+                "dataset_id": neighbor_manifest["dataset_id"],
+                "source_release": neighbor_manifest["source_release"],
+                "source_archive_sha256": neighbor_manifest["sha256"],
+                "source_crs": neighbor_manifest["source_crs"],
+                "projected_crs": TARGET_CRS,
+                "identity_dataset_id": nuts_manifest["dataset_id"],
+                "identity_reference_date": nuts_manifest["reference_date"],
+                "country_audits": neighbor_adm1_audits,
+                "package_resource_bytes": adm1_resource_bytes,
+                "region_count": sum(len(regions) for regions in neighbor_adm1.values()),
+                "simulation_region_ids_added": 0,
+                "geometry_resource_layout": "one geometry and one mesh file per country, referenced by adm1_geometry_index.json",
+            },
             "layers": boundary_layers,
             "surface_water_mask": {
                 "dataset_id": water_manifest["dataset_id"],
@@ -740,8 +1026,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 "simulation_region_ids_added": 0,
             },
             "poland_source": "PRG ADM1 union",
-            "foreign_geometry_policy": "Allocate NE PL discrepancies only along original shared NE borders; exclude coastal discrepancies from foreign fill and context",
-            "source_geometries": "Original PRG boundaries in boundaries.geojson and unsimplified projected ADM1 in source/prg; Natural Earth source EPSG:4326 in source/natural-earth/geometry",
+            "foreign_geometry_policy": "Keep the current ADM0 outer boundaries fixed; clip each imported ADM1 set to its country geometry and assign only the resulting generalized-boundary gap to the nearest registered region. Shared region edges use the #219 simplifier.",
+            "source_geometries": "Original PRG boundaries in boundaries.geojson and unsimplified projected ADM1 in source/prg; Natural Earth source EPSG:4326 in source/natural-earth/geometry. ADM1 source archives and the NUTS attribute CSV are not packaged.",
             "gap_or_overlap_audit_m2": {
                 "foreign_overlap_with_poland": sum(g.intersection(display_poland).area
                                                    for g in country_geometries.values()),
@@ -821,10 +1107,13 @@ def main() -> int:
     parser.add_argument("--coastal-water-archive", type=Path,
                         help=("verified full BDOT10k source or the bundled coastal subset "
                               "(default: full source if present, otherwise subset)"))
+    parser.add_argument("--adm1-dir", type=Path,
+                        default=ROOT / "data/generated/natural-earth-admin1-5.1.1",
+                        help="deterministic projected Neighbor ADM1 products from import_neighbor_adm1.py")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "data/generated/europe-game-5.1.1-prg-2025")
     args = parser.parse_args()
     print(json.dumps(run(args.prg_dir, args.europe_dir, args.output_dir,
-                         args.natural_earth_archive, args.coastal_water_archive), indent=2))
+                         args.natural_earth_archive, args.coastal_water_archive, args.adm1_dir), indent=2))
     return 0
 
 

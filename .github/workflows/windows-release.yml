@@ -52,6 +52,9 @@ jobs:
           python -m pip install -r tools/gis/requirements.txt
           python tools/gis/import_prg.py --download --adm1-only
           python tools/gis/import_europe.py --download
+          python tools/gis/download_neighbor_adm1_sources.py
+          python tools/gis/import_neighbor_adm1.py --archive data/raw/ne_10m_admin_1_states_provinces.zip --nuts-register data/raw/NUTS_AT_2024.csv --adm0-archive data/raw/ne_10m_admin_0_countries.zip
+          python tools/country_catalog.py --write
           python tools/gis/import_bdot10k_water.py --verify-coastal-subset
           python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
           for f in region_catalog map_geometry map_meshes map_labels; do
@@ -81,7 +84,7 @@ jobs:
           cd "$RUNNER_TEMP"
           godot --headless --main-pack "$RUNNER_TEMP/game/NationsAtPlay.pck" \
             --script "$GITHUB_WORKSPACE/tests/exported_pck_probe.gd" 2>&1 | tee "$RUNNER_TEMP/pck-probe.log"
-          grep -Fx 'PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible' "$RUNNER_TEMP/pck-probe.log"
+          grep -Fx 'PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | 101 rendered | 16 simulated | neighbor ADM1 available | Berlin capital visible' "$RUNNER_TEMP/pck-probe.log"
           if grep -Eq 'SCRIPT ERROR:|^ERROR:|^FAIL:' "$RUNNER_TEMP/pck-probe.log"; then exit 1; fi
           if grep -Eq 'Dane ludnościowe są niedostępne|Etykiety są wyłączone' "$RUNNER_TEMP/godot.log"; then exit 1; fi
       - name: Package notices, metadata and checksum

@@ -8,6 +8,7 @@ const VALID_PARTY_SYSTEMS := ["multi_party", "single_party", "nonpartisan", "unk
 const COVERAGE_KEYS := ["adm0", "adm1", "adm2", "simulation", "sandbox", "political_campaign"]
 
 var _countries := {}
+var _sources := {}
 var _regions := {}
 var _coverage := {}
 var _profiles := {}
@@ -39,7 +40,7 @@ func load_from_path(path: String = DEFAULT_PATH) -> Error:
 				or source_ids.has(source.dataset_id):
 			_error = "Missing or duplicate catalog source ID"
 			return ERR_INVALID_DATA
-		source_ids[source.dataset_id] = true
+		source_ids[source.dataset_id] = source.duplicate(true)
 
 	var pending_countries := {}
 	var country_source_index := {}
@@ -180,6 +181,7 @@ func load_from_path(path: String = DEFAULT_PATH) -> Error:
 			return ERR_INVALID_DATA
 
 	_countries = pending_countries
+	_sources = source_ids
 	_regions = pending_regions
 	_coverage = catalog.coverage.duplicate(true)
 	_profiles = pending_profiles
@@ -202,6 +204,10 @@ func get_country_ids() -> Array[String]:
 
 func get_country(country_id: String) -> Dictionary:
 	return _countries.get(country_id, {}).duplicate(true)
+
+
+func get_source(dataset_id: String) -> Dictionary:
+	return _sources.get(dataset_id, {}).duplicate(true)
 
 
 func get_adm1_region_ids(country_id: String) -> Array[String]:

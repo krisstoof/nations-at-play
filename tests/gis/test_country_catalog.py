@@ -31,21 +31,47 @@ class CountryCatalogTests(unittest.TestCase):
     def test_preserves_europe_and_polish_legacy_ids(self):
         self.assertEqual(len(self.catalog["countries"]), 51)
         regions = {row["id"]: row for row in self.catalog["regions"]}
-        self.assertEqual(len([r for r in regions.values() if r["admin_level"] == 1]), 16)
+        self.assertEqual(len([r for r in regions.values() if r["admin_level"] == 1]), 54)
         self.assertTrue(all(r["admin_level"] in (0, 1) for r in regions.values()))
         self.assertIn("PL-ADM1-14", regions)
+        self.assertEqual(regions["DE-ADM1-DE1"]["parent_id"], "DE")
+        self.assertEqual(regions["CZ-ADM1-CZ010"]["name"], "Hlavní město Praha")
+        self.assertEqual(regions["SK-ADM1-SK010"]["administrative_unit_type"], "kraj")
         self.assertNotIn("PL-ADM2-0201", regions)
 
 
     def test_reports_layer_coverage_independently(self):
         report = coverage_report(self.catalog)
         self.assertEqual(report["adm0"]["countries"]["available"], 51)
-        self.assertEqual(report["adm1"]["countries"]["available"], 1)
+        self.assertEqual(report["adm1"]["countries"]["available"], 4)
+        self.assertEqual(report["adm1"]["available_units"], 54)
         self.assertEqual(report["adm2"]["available_units"], 0)
         self.assertEqual(report["adm2"]["countries"]["not_applicable"], 51)
         self.assertEqual(report["simulation"]["available_units"], 16)
         self.assertEqual(report["sandbox"]["countries"]["available"], 1)
         self.assertEqual(report["political_campaign"]["countries"]["unavailable"], 51)
+
+    def test_neighbor_adm1_registry_matches_country_counts_and_stable_codes(self):
+        regions = [row for row in self.catalog["regions"] if row["admin_level"] == 1]
+        counts = {country_id: sum(row["country_id"] == country_id for row in regions)
+                  for country_id in ("DE", "CZ", "SK")}
+        self.assertEqual(counts, {"DE": 16, "CZ": 14, "SK": 8})
+        for region in regions:
+            if region["country_id"] not in counts:
+                continue
+            self.assertEqual(region["id"], f"{region['country_id']}-ADM1-{region['source_code']}")
+            self.assertEqual(region["parent_id"], region["country_id"])
+            self.assertTrue(region["name"])
+            self.assertTrue(region["name_pl"])
+            self.assertNotIn("?", region["name_pl"])
+            self.assertIn({"dataset_id": "nuts-2024-adm1-register", "field": "NUTS_ID",
+                           "value": region["source_code"]}, region["source_ids"])
+            self.assertTrue(any(ref["dataset_id"] == "natural-earth-admin1-5.1.1"
+                                and ref["field"] == "adm1_code" for ref in region["source_ids"]))
+        germany = self.catalog["coverage"]["DE"]
+        self.assertEqual(germany["adm1"]["status"], "available")
+        self.assertEqual(germany["simulation"]["status"], "no_data")
+        self.assertEqual(germany["sandbox"]["status"], "unavailable")
 
     def test_adm0_coverage_source_matches_every_country_alpha3(self):
         countries = {country["id"]: country for country in self.catalog["countries"]}

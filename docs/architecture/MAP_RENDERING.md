@@ -67,7 +67,7 @@ Importer zapisuje w `import_report.json` liczbę wierzchołków źródłowych i 
 
 ## Pomiar przełączeń LOD — #120
 
-Uruchom `godot --headless --path . --script res://tests/map/run_country_lod_benchmark.gd`. Test używa domyślnego pakietu Europy (66 geometrii renderowanych, 78 924 segmenty ADM0 i 25 760 segmentów ADM2 LOD1), tej samej sekwencji zoomu dla obu przebiegów, 80 000 aktualizacji na próbkę i trzech próbek. Baseline odtwarza poprzednią ścieżkę `MapLodState.update_zoom()` oraz `Adm2BorderLayer.set_active_lod()`; nowa ścieżka używa `MapRenderer.set_lod_zoom()`. Tabela podaje medianę z trzech niezależnych uruchomień; zakres dotyczy ich median.
+Uruchom `godot --headless --path . --script res://tests/map/run_country_lod_benchmark.gd`. Test używa domyślnego pakietu Europy (baseline przed #220: 66 geometrii renderowanych, 78 924 segmenty ADM0 i 25 760 segmentów ADM2 LOD1), tej samej sekwencji zoomu dla obu przebiegów, 80 000 aktualizacji na próbkę i trzech próbek. Baseline odtwarza poprzednią ścieżkę `MapLodState.update_zoom()` oraz `Adm2BorderLayer.set_active_lod()`; nowa ścieżka używa `MapRenderer.set_lod_zoom()`. Tabela podaje medianę z trzech niezależnych uruchomień; zakres dotyczy ich median.
 
 Windows, Godot 4.8 headless, 20.12.2026:
 

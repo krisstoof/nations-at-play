@@ -29,6 +29,39 @@
       }
     },
     {
+      "dataset_id": "natural-earth-admin1-5.1.1",
+      "publisher": "Natural Earth",
+      "version": "5.1.1",
+      "reference_date": null,
+      "geometry_snapshot_date": null,
+      "source_crs": "EPSG:4326",
+      "target_crs": "EPSG:3035",
+      "sha256": "efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05",
+      "attribution": "Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.",
+      "license": "Public domain",
+      "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
+      "redistribution_scope": "May be used, modified, and distributed in any manner, including commercial and electronic distribution. Attribution is not required; this project retains it. Source archives are acquisition inputs and are not included in the game package.",
+      "boundary_date_note": "Natural Earth does not publish an exact boundary reference date or geometry snapshot date for this release. The separate NUTS 2024 code register is effective from 2024-01-01 and is used only to verify regional identities.",
+      "import_id_fields": {
+        "adm1_code": "Natural Earth feature",
+        "nuts_2024_code": "stable unit code"
+      }
+    },
+    {
+      "dataset_id": "nuts-2024-adm1-register",
+      "publisher": "Eurostat / GISCO",
+      "version": "NUTS 2024",
+      "reference_date": "2024-01-01",
+      "source_crs": null,
+      "target_crs": null,
+      "sha256": "2dab51394b7dc50eb18eb2ec37c5a69993a1b955af8d203d19e899581c4d9ee1",
+      "attribution": "Eurostat, NUTS 2024 attribute table (NUTS_AT_2024.csv), accessed 2026-12-30.",
+      "license": "Eurostat statistical data may be reused for commercial or non-commercial purposes when the source is acknowledged; only the DE, CZ and SK member-state code and name rows are retained.",
+      "license_url": "https://ec.europa.eu/eurostat/web/main/help/copyright-notice",
+      "redistribution_scope": "The checked-in registry contains only administrative unit identifiers, local names and Polish display names. No NUTS geometry is used or packaged.",
+      "registry_artifact_path": "docs/data/NEIGHBOR_ADM1_REGISTRY.csv"
+    },
+    {
       "dataset_id": "prg-pl-2025",
       "publisher": "GUGiK",
       "version": "2025",
@@ -1916,6 +1949,816 @@
       ]
     },
     {
+      "id": "CZ-ADM1-CZ010",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ010",
+      "name": "Hlavní město Praha",
+      "name_pl": "Praga",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ010"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-1595"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-PR"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ020",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ020",
+      "name": "Středočeský kraj",
+      "name_pl": "Kraj środkowoczeski",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ020"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-1596"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-ST"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ031",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ031",
+      "name": "Jihočeský kraj",
+      "name_pl": "Kraj południowoczeski",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ031"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-1593"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-JC"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ032",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ032",
+      "name": "Plzeňský kraj",
+      "name_pl": "Kraj pilzneński",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ032"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-10369"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-PL"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ041",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ041",
+      "name": "Karlovarský kraj",
+      "name_pl": "Kraj karlowarski",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ041"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-1590"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-KA"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ042",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ042",
+      "name": "Ústecký kraj",
+      "name_pl": "Kraj ustecki",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ042"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-10368"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-US"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ051",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ051",
+      "name": "Liberecký kraj",
+      "name_pl": "Kraj liberecki",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ051"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-1597"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-LI"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ052",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ052",
+      "name": "Královéhradecký kraj",
+      "name_pl": "Kraj hradecki",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ052"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-1598"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-KR"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ053",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ053",
+      "name": "Pardubický kraj",
+      "name_pl": "Kraj pardubicki",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ053"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-10373"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-PA"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ063",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ063",
+      "name": "Kraj Vysočina",
+      "name_pl": "Kraj Wysoczyna",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ063"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-1594"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-VY"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ064",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ064",
+      "name": "Jihomoravský kraj",
+      "name_pl": "Kraj południowomorawski",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ064"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-10370"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-JM"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ071",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ071",
+      "name": "Olomoucký kraj",
+      "name_pl": "Kraj ołomuniecki",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ071"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-10372"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-OL"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ072",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ072",
+      "name": "Zlínský kraj",
+      "name_pl": "Kraj zliński",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ072"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-10371"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-ZL"
+        }
+      ]
+    },
+    {
+      "id": "CZ-ADM1-CZ080",
+      "country_id": "CZ",
+      "parent_id": "CZ",
+      "admin_level": 1,
+      "source_code": "CZ080",
+      "name": "Moravskoslezský kraj",
+      "name_pl": "Kraj morawsko-śląski",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "CZ080"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "CZE-1612"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "CZ-MO"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE1",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE1",
+      "name": "Baden-Württemberg",
+      "name_pl": "Badenia-Wirtembergia",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE1"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1573"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-BW"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE2",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE2",
+      "name": "Bayern",
+      "name_pl": "Bawaria",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE2"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1591"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-BY"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE3",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE3",
+      "name": "Berlin",
+      "name_pl": "Berlin",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE3"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1599"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-BE"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE4",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE4",
+      "name": "Brandenburg",
+      "name_pl": "Brandenburgia",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE4"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-3487"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-BB"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE5",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE5",
+      "name": "Bremen",
+      "name_pl": "Brema",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE5"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1575"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-HB"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE6",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE6",
+      "name": "Hamburg",
+      "name_pl": "Hamburg",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE6"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1578"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-HH"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE7",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE7",
+      "name": "Hessen",
+      "name_pl": "Hesja",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE7"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1574"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-HE"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE8",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE8",
+      "name": "Mecklenburg-Vorpommern",
+      "name_pl": "Meklemburgia-Pomorze Przednie",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE8"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-3488"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-MV"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DE9",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DE9",
+      "name": "Niedersachsen",
+      "name_pl": "Dolna Saksonia",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DE9"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1576"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-NI"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DEA",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DEA",
+      "name": "Nordrhein-Westfalen",
+      "name_pl": "Nadrenia Północna-Westfalia",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DEA"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1572"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-NW"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DEB",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DEB",
+      "name": "Rheinland-Pfalz",
+      "name_pl": "Nadrenia-Palatynat",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DEB"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1580"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-RP"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DEC",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DEC",
+      "name": "Saarland",
+      "name_pl": "Saara",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DEC"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1581"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-SL"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DED",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DED",
+      "name": "Sachsen",
+      "name_pl": "Saksonia",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DED"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1601"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-SN"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DEE",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DEE",
+      "name": "Sachsen-Anhalt",
+      "name_pl": "Saksonia-Anhalt",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DEE"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1600"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-ST"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DEF",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DEF",
+      "name": "Schleswig-Holstein",
+      "name_pl": "Szlezwik-Holsztyn",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DEF"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1579"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-SH"
+        }
+      ]
+    },
+    {
+      "id": "DE-ADM1-DEG",
+      "country_id": "DE",
+      "parent_id": "DE",
+      "admin_level": 1,
+      "source_code": "DEG",
+      "name": "Thüringen",
+      "name_pl": "Turyngia",
+      "administrative_unit_type": "Land",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "DEG"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "DEU-1577"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "DE-TH"
+        }
+      ]
+    },
+    {
       "id": "PL-ADM1-02",
       "country_id": "PL",
       "parent_id": "PL",
@@ -2168,6 +3011,222 @@
           "dataset_id": "prg-pl-2025",
           "field": "JPT_KOD_JE",
           "value": "32"
+        }
+      ]
+    },
+    {
+      "id": "SK-ADM1-SK010",
+      "country_id": "SK",
+      "parent_id": "SK",
+      "admin_level": 1,
+      "source_code": "SK010",
+      "name": "Bratislavský kraj",
+      "name_pl": "Kraj bratysławski",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "SK010"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "SVK-1051"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "SK-BL"
+        }
+      ]
+    },
+    {
+      "id": "SK-ADM1-SK021",
+      "country_id": "SK",
+      "parent_id": "SK",
+      "admin_level": 1,
+      "source_code": "SK021",
+      "name": "Trnavský kraj",
+      "name_pl": "Kraj trnawski",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "SK021"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "SVK-1056"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "SK-TA"
+        }
+      ]
+    },
+    {
+      "id": "SK-ADM1-SK022",
+      "country_id": "SK",
+      "parent_id": "SK",
+      "admin_level": 1,
+      "source_code": "SK022",
+      "name": "Trenčiansky kraj",
+      "name_pl": "Kraj trenczyński",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "SK022"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "SVK-1055"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "SK-TC"
+        }
+      ]
+    },
+    {
+      "id": "SK-ADM1-SK023",
+      "country_id": "SK",
+      "parent_id": "SK",
+      "admin_level": 1,
+      "source_code": "SK023",
+      "name": "Nitriansky kraj",
+      "name_pl": "Kraj nitrzański",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "SK023"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "SVK-1054"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "SK-NI"
+        }
+      ]
+    },
+    {
+      "id": "SK-ADM1-SK031",
+      "country_id": "SK",
+      "parent_id": "SK",
+      "admin_level": 1,
+      "source_code": "SK031",
+      "name": "Žilinský kraj",
+      "name_pl": "Kraj żyliński",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "SK031"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "SVK-1053"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "SK-ZI"
+        }
+      ]
+    },
+    {
+      "id": "SK-ADM1-SK032",
+      "country_id": "SK",
+      "parent_id": "SK",
+      "admin_level": 1,
+      "source_code": "SK032",
+      "name": "Banskobystrický kraj",
+      "name_pl": "Kraj bańskobystrzycki",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "SK032"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "SVK-1052"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "SK-BC"
+        }
+      ]
+    },
+    {
+      "id": "SK-ADM1-SK041",
+      "country_id": "SK",
+      "parent_id": "SK",
+      "admin_level": 1,
+      "source_code": "SK041",
+      "name": "Prešovský kraj",
+      "name_pl": "Kraj preszowski",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "SK041"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "SVK-1058"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "SK-PV"
+        }
+      ]
+    },
+    {
+      "id": "SK-ADM1-SK042",
+      "country_id": "SK",
+      "parent_id": "SK",
+      "admin_level": 1,
+      "source_code": "SK042",
+      "name": "Košický kraj",
+      "name_pl": "Kraj koszycki",
+      "administrative_unit_type": "kraj",
+      "source_ids": [
+        {
+          "dataset_id": "nuts-2024-adm1-register",
+          "field": "NUTS_ID",
+          "value": "SK042"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "adm1_code",
+          "value": "SVK-1057"
+        },
+        {
+          "dataset_id": "natural-earth-admin1-5.1.1",
+          "field": "iso_3166_2",
+          "value": "SK-KI"
         }
       ]
     }
@@ -2573,10 +3632,15 @@
         ]
       },
       "adm1": {
-        "status": "no_data",
-        "count": null,
-        "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "status": "available",
+        "count": 14,
+        "source_ids": [
+          {
+            "dataset_id": "nuts-2024-adm1-register",
+            "field": "country_id",
+            "value": "CZ"
+          }
+        ]
       },
       "adm2": {
         "status": "not_applicable",
@@ -2616,10 +3680,15 @@
         ]
       },
       "adm1": {
-        "status": "no_data",
-        "count": null,
-        "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "status": "available",
+        "count": 16,
+        "source_ids": [
+          {
+            "dataset_id": "nuts-2024-adm1-register",
+            "field": "country_id",
+            "value": "DE"
+          }
+        ]
       },
       "adm2": {
         "status": "not_applicable",
@@ -4174,10 +5243,15 @@
         ]
       },
       "adm1": {
-        "status": "no_data",
-        "count": null,
-        "source_ids": [],
-        "reason": "No accepted ADM1 source is included for this country in the M3 catalog."
+        "status": "available",
+        "count": 8,
+        "source_ids": [
+          {
+            "dataset_id": "nuts-2024-adm1-register",
+            "field": "country_id",
+            "value": "SK"
+          }
+        ]
       },
       "adm2": {
         "status": "not_applicable",

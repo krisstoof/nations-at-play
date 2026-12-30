@@ -16,6 +16,9 @@ EUROPE_MANIFEST_PATH = ROOT / "data/manifests/natural-earth-europe-5.1.1.json"
 PRG_MANIFEST_PATH = ROOT / "data/manifests/prg-pl-2025.json"
 POPULATION_METADATA_PATH = ROOT / "data/population/pl-adm1-2024/metadata.json"
 ADM1_REGISTRY_PATH = ROOT / "docs/data/PL_ADM1_REGISTRY.csv"
+NEIGHBOR_ADM1_REGISTRY_PATH = ROOT / "docs/data/NEIGHBOR_ADM1_REGISTRY.csv"
+NEIGHBOR_ADM1_MANIFEST_PATH = ROOT / "data/manifests/natural-earth-admin1-5.1.1.json"
+NUTS_MANIFEST_PATH = ROOT / "data/manifests/nuts-2024-adm1-register.json"
 
 SOURCE_ALPHA3 = {
     "AD": "AND", "AL": "ALB", "AT": "AUT", "AX": "ALA", "BA": "BIH",
@@ -77,8 +80,50 @@ def _read_adm1_registry() -> list[dict]:
     } for row in rows]
 
 
+def _read_neighbor_adm1_registry() -> list[dict]:
+    with NEIGHBOR_ADM1_REGISTRY_PATH.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    expected_counts = {"DE": 16, "CZ": 14, "SK": 8}
+    actual_counts = {country_id: sum(row.get("country_id") == country_id for row in rows)
+                     for country_id in expected_counts}
+    if actual_counts != expected_counts or len(rows) != sum(expected_counts.values()):
+        raise ValueError(f"Neighbor ADM1 registry counts differ from NUTS 2024: {actual_counts}")
+    required = {"country_id", "nuts_2024_code", "ne_adm1_code", "iso_3166_2", "local_name",
+                "name_pl", "administrative_unit_type"}
+    if not rows or set(rows[0]) != required:
+        raise ValueError("Invalid neighboring ADM1 registry columns")
+    region_ids = set()
+    source_codes = set()
+    regions = []
+    for row in rows:
+        country_id = row["country_id"]
+        nuts_code = row["nuts_2024_code"]
+        ne_code = row["ne_adm1_code"]
+        region_id = f"{country_id}-ADM1-{nuts_code}"
+        if not country_id or not nuts_code or not ne_code or not row["local_name"].strip():
+            raise ValueError(f"Incomplete neighboring ADM1 registry row: {row}")
+        if region_id in region_ids or (country_id, nuts_code) in source_codes:
+            raise ValueError(f"Duplicate neighboring ADM1 identity: {region_id}")
+        region_ids.add(region_id)
+        source_codes.add((country_id, nuts_code))
+        regions.append({
+            "id": region_id, "country_id": country_id, "parent_id": country_id,
+            "admin_level": 1, "source_code": nuts_code, "name": row["local_name"],
+            "name_pl": row["name_pl"],
+            "administrative_unit_type": row["administrative_unit_type"],
+            "source_ids": [
+                source_ref("nuts-2024-adm1-register", "NUTS_ID", nuts_code),
+                source_ref("natural-earth-admin1-5.1.1", "adm1_code", ne_code),
+                source_ref("natural-earth-admin1-5.1.1", "iso_3166_2", row["iso_3166_2"]),
+            ],
+        })
+    return regions
+
+
 def build_catalog() -> dict:
     ne = read_json(EUROPE_MANIFEST_PATH)
+    neighbor_ne = read_json(NEIGHBOR_ADM1_MANIFEST_PATH)
+    nuts = read_json(NUTS_MANIFEST_PATH)
     prg = read_json(PRG_MANIFEST_PATH)
     names = read_json(COUNTRY_NAME_PATH)["names"]
     population = read_json(POPULATION_METADATA_PATH)
@@ -97,6 +142,27 @@ def build_catalog() -> dict:
             "boundary_date_note": ne["boundary_date_note"],
             "import_id_fields": {"iso_alpha2": "normalized stable country ID", "iso_alpha3": "source_code"},
             "id_exceptions": ne["id_exceptions"],
+        },
+        {
+            "dataset_id": neighbor_ne["dataset_id"], "publisher": neighbor_ne["source"],
+            "version": neighbor_ne["source_release"],
+            "reference_date": neighbor_ne["boundary_reference_date"],
+            "geometry_snapshot_date": neighbor_ne["geometry_snapshot_date"],
+            "source_crs": neighbor_ne["source_crs"], "target_crs": neighbor_ne["target_crs"],
+            "sha256": neighbor_ne["sha256"], "attribution": neighbor_ne["attribution"],
+            "license": neighbor_ne["license"], "license_url": neighbor_ne["license_url"],
+            "redistribution_scope": neighbor_ne["redistribution_scope"],
+            "boundary_date_note": neighbor_ne["boundary_date_note"],
+            "import_id_fields": {"adm1_code": "Natural Earth feature", "nuts_2024_code": "stable unit code"},
+        },
+        {
+            "dataset_id": nuts["dataset_id"], "publisher": nuts["source"],
+            "version": nuts["source_release"], "reference_date": nuts["reference_date"],
+            "source_crs": nuts["source_crs"], "target_crs": nuts["target_crs"],
+            "sha256": nuts["sha256"], "attribution": nuts["attribution"],
+            "license": nuts["license"], "license_url": nuts["license_url"],
+            "redistribution_scope": nuts["redistribution_scope"],
+            "registry_artifact_path": nuts["registry_path"],
         },
         {
             "dataset_id": prg["dataset_id"], "publisher": "GUGiK", "version": prg["edition"],
@@ -158,6 +224,7 @@ def build_catalog() -> dict:
         })
 
     regions.extend(_read_adm1_registry())
+    regions.extend(_read_neighbor_adm1_registry())
     regions.sort(key=lambda row: row["id"])
 
     coverage = {}
@@ -167,6 +234,8 @@ def build_catalog() -> dict:
             "adm0": layer("available", 1, [source_ref(
                 ne["dataset_id"], "import.iso_alpha3", SOURCE_ALPHA3[country_id])]),
             "adm1": layer("available", 16, [source_ref(prg["dataset_id"], "admin_level", "ADM1")]) if polish else
+                    layer("available", {"DE": 16, "CZ": 14, "SK": 8}[country_id], [source_ref(
+                        nuts["dataset_id"], "country_id", country_id)]) if country_id in {"DE", "CZ", "SK"} else
                     layer("no_data", None, reason="No accepted ADM1 source is included for this country in the M3 catalog."),
             "adm2": layer("not_applicable", 0, reason="Strategic map coverage ends at ADM1."),
             "simulation": layer("available", 16, [source_ref(population["dataset_id"], "admin_level", "ADM1")]) if polish else

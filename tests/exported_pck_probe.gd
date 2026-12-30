@@ -43,11 +43,31 @@ func _verify() -> void:
 	if not FileAccess.file_exists(directory.path_join("region_catalog.json")):
 		_fail("composite dataset is missing from PCK")
 		return
-	for product in ["map_context_meshes.json", "source/natural-earth-context/manifest.json",
-			"composite_map_metadata.json", "source/bdot10k/manifest.json"]:
+	for product in ["map_context_meshes.json", "adm1_geometry_index.json",
+			"source/natural-earth-context/manifest.json", "source/natural-earth-admin1/manifest.json",
+			"source/nuts-2024/manifest.json", "composite_map_metadata.json", "source/bdot10k/manifest.json"]:
 		if not FileAccess.file_exists(directory.path_join(product)):
 			_fail("required map product is missing from PCK: " + product)
 			return
+	for build_input in [
+		"res://data/raw/ne_10m_admin_1_states_provinces.zip",
+		"res://data/raw/NUTS_AT_2024.csv",
+		"res://data/generated/natural-earth-admin1-5.1.1/DE.json",
+		"res://data/generated/natural-earth-admin1-5.1.1/CZ.json",
+		"res://data/generated/natural-earth-admin1-5.1.1/SK.json",
+		"res://data/generated/europe-5.1.1/countries.json",
+		"res://data/generated/europe-5.1.1/geometry/DE.json",
+		"res://data/generated/prg-pl-2025/map_geometry.json",
+	]:
+		if FileAccess.file_exists(build_input):
+			_fail("unneeded build input is unexpectedly included in PCK: " + build_input)
+			return
+	var index_file := FileAccess.open(directory.path_join("adm1_geometry_index.json"), FileAccess.READ)
+	var adm1_index: Variant = JSON.parse_string(index_file.get_as_text()) if index_file != null else null
+	if not adm1_index is Dictionary or not adm1_index.get("countries") is Array \
+			or adm1_index.countries.size() != 3 or adm1_index.has("regions"):
+		_fail("neighbor ADM1 package index is missing, invalid or contains full geometry")
+		return
 	var bdot_file := FileAccess.open(directory.path_join("source/bdot10k/manifest.json"), FileAccess.READ)
 	var bdot_manifest: Variant = JSON.parse_string(bdot_file.get_as_text()) if bdot_file != null else null
 	if not bdot_manifest is Dictionary \
@@ -84,8 +104,8 @@ func _verify() -> void:
 	if data.get_metadata().get("projected_crs") != "EPSG:3035":
 		_fail("expected EPSG:3035")
 		return
-	if data.get_region_ids().size() != 66:
-		_fail("expected 66 rendered regions")
+	if data.get_region_ids().size() != 101:
+		_fail("expected 101 rendered regions")
 		return
 	if data.get_polish_outlines().is_empty():
 		_fail("Polish political and hydrography outlines are unavailable in PCK")
@@ -95,8 +115,11 @@ func _verify() -> void:
 			_fail("Offline county product is unexpectedly included in PCK: " + product)
 			return
 	if data.get_catalog().get_region_ids_at_level("PL", 1).size() != 16 \
+			or data.get_catalog().get_region_ids_at_level("DE", 1).size() != 16 \
+			or data.get_catalog().get_region_ids_at_level("CZ", 1).size() != 14 \
+			or data.get_catalog().get_region_ids_at_level("SK", 1).size() != 8 \
 			or not data.get_catalog().get_region_ids_at_level("PL", 2).is_empty():
-		_fail("expected complete Polish ADM1 coverage with no ADM2 map entries")
+		_fail("expected complete PL/DE/CZ/SK ADM1 coverage and no ADM2 map entries")
 		return
 	var context_data := MapContextData.new()
 	if context_data.load_from_directory(directory, data) != OK or context_data.get_components().is_empty():
@@ -111,8 +134,8 @@ func _verify() -> void:
 		return
 	var renderer = main.get("renderer")
 	var engine = main.get("simulation_engine")
-	if renderer.get_region_ids().size() != 66 or engine.get_active_region_ids().size() != 16:
-		_fail("expected 66 rendered regions and 16 simulated regions")
+	if renderer.get_region_ids().size() != 101 or engine.get_active_region_ids().size() != 16:
+		_fail("expected 101 rendered regions and 16 simulated regions")
 		return
 	if not renderer.has_context_land() or not renderer.is_context_land_visible() \
 			or renderer.get_context_mesh_count() <= 0 \
@@ -124,14 +147,36 @@ func _verify() -> void:
 		_fail("Berlin capital marker is missing from the package")
 		return
 	var camera: CameraController = main.get("camera")
-	var state = camera.camera_state
-	camera.restore_view(state.fit_rect.get_center() - state.map_bounds.get_center() * state.base_scale, 1.0)
+	var berlin := Vector2(2759.6840, 2663.9009)
 	var selection = main.get("selection_controller")
-	camera.click_requested.emit(camera.map_to_screen(Vector2(2532.8478, 2829.4004)))
-	if selection.get_selected_region_id() != "ADM0-DE":
-		_fail("Germany could not be selected")
+	var state = camera.camera_state
+	var position: Vector2 = state.fit_rect.get_center() - berlin * state.base_scale
+	if not camera.restore_view(position, 1.0):
+		_fail("could not restore the 1x Berlin view")
 		return
-	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | BDOT10k source and license verified | 66 rendered | 16 simulated | Germany selectable | Berlin capital visible")
+	camera.click_requested.emit(camera.map_to_screen(berlin))
+	if selection.get_selected_region_id() != "ADM0-DE":
+		_fail("Berlin click at 1x did not select Germany")
+		return
+	state = camera.camera_state
+	position = state.fit_rect.get_center() - berlin * state.base_scale * 5.0
+	if not camera.restore_view(position, 5.0):
+		_fail("could not restore the 5x Berlin view")
+		return
+	camera.click_requested.emit(camera.map_to_screen(berlin))
+	if selection.get_selected_region_id() != "DE-ADM1-DE3":
+		_fail("Berlin click at 5x did not select the Berlin ADM1 region")
+		return
+	state = camera.camera_state
+	position = state.fit_rect.get_center() - berlin * state.base_scale
+	if not camera.restore_view(position, 1.0):
+		_fail("could not restore the 1x Berlin view after zooming in")
+		return
+	camera.click_requested.emit(camera.map_to_screen(berlin))
+	if selection.get_selected_region_id() != "ADM0-DE":
+		_fail("Berlin click after zooming back to 1x did not select Germany")
+		return
+	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | BDOT10k source and license verified | 101 rendered | 16 simulated | neighbor ADM1 available | Berlin capital visible")
 	main.queue_free()
 	quit(0)
 

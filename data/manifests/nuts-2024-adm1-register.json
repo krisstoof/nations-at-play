@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "dataset_id": "nuts-2024-adm1-register",
+  "source": "Eurostat / GISCO",
+  "source_release": "NUTS 2024",
+  "reference_date": "2024-01-01",
+  "boundary_reference_date": "2024-01-01",
+  "geometry_snapshot_date": null,
+  "boundary_date_note": "The NUTS 2024 statistical-unit codes and names are in force from 2024-01-01. This register supplies identity codes and names only; its geometry is not used.",
+  "source_url": "https://gisco-services.ec.europa.eu/distribution/v2/nuts/csv/NUTS_AT_2024.csv",
+  "sha256": "2dab51394b7dc50eb18eb2ec37c5a69993a1b955af8d203d19e899581c4d9ee1",
+  "source_crs": null,
+  "target_crs": null,
+  "license": "Eurostat statistical data may be reused for commercial or non-commercial purposes when the source is acknowledged; only the DE, CZ and SK member-state code and name rows are retained.",
+  "license_url": "https://ec.europa.eu/eurostat/web/main/help/copyright-notice",
+  "attribution": "Eurostat, NUTS 2024 attribute table (NUTS_AT_2024.csv), accessed 2026-12-30.",
+  "redistribution_scope": "The checked-in registry contains only administrative unit identifiers, local names and Polish display names. No NUTS geometry is used or packaged.",
+  "registry_path": "docs/data/NEIGHBOR_ADM1_REGISTRY.csv",
+  "expected_feature_counts": {"DE": 16, "CZ": 14, "SK": 8}
+}

@@ -1,0 +1,39 @@
+country_id,nuts_2024_code,ne_adm1_code,iso_3166_2,local_name,name_pl,administrative_unit_type
+CZ,CZ010,CZE-1595,CZ-PR,Hlavní město Praha,Praga,kraj
+CZ,CZ020,CZE-1596,CZ-ST,Středočeský kraj,Kraj środkowoczeski,kraj
+CZ,CZ031,CZE-1593,CZ-JC,Jihočeský kraj,Kraj południowoczeski,kraj
+CZ,CZ032,CZE-10369,CZ-PL,Plzeňský kraj,Kraj pilzneński,kraj
+CZ,CZ041,CZE-1590,CZ-KA,Karlovarský kraj,Kraj karlowarski,kraj
+CZ,CZ042,CZE-10368,CZ-US,Ústecký kraj,Kraj ustecki,kraj
+CZ,CZ051,CZE-1597,CZ-LI,Liberecký kraj,Kraj liberecki,kraj
+CZ,CZ052,CZE-1598,CZ-KR,Královéhradecký kraj,Kraj hradecki,kraj
+CZ,CZ053,CZE-10373,CZ-PA,Pardubický kraj,Kraj pardubicki,kraj
+CZ,CZ063,CZE-1594,CZ-VY,Kraj Vysočina,Kraj Wysoczyna,kraj
+CZ,CZ064,CZE-10370,CZ-JM,Jihomoravský kraj,Kraj południowomorawski,kraj
+CZ,CZ071,CZE-10372,CZ-OL,Olomoucký kraj,Kraj ołomuniecki,kraj
+CZ,CZ072,CZE-10371,CZ-ZL,Zlínský kraj,Kraj zliński,kraj
+CZ,CZ080,CZE-1612,CZ-MO,Moravskoslezský kraj,Kraj morawsko-śląski,kraj
+DE,DE1,DEU-1573,DE-BW,Baden-Württemberg,Badenia-Wirtembergia,Land
+DE,DE2,DEU-1591,DE-BY,Bayern,Bawaria,Land
+DE,DE3,DEU-1599,DE-BE,Berlin,Berlin,Land
+DE,DE4,DEU-3487,DE-BB,Brandenburg,Brandenburgia,Land
+DE,DE5,DEU-1575,DE-HB,Bremen,Brema,Land
+DE,DE6,DEU-1578,DE-HH,Hamburg,Hamburg,Land
+DE,DE7,DEU-1574,DE-HE,Hessen,Hesja,Land
+DE,DE8,DEU-3488,DE-MV,Mecklenburg-Vorpommern,Meklemburgia-Pomorze Przednie,Land
+DE,DE9,DEU-1576,DE-NI,Niedersachsen,Dolna Saksonia,Land
+DE,DEA,DEU-1572,DE-NW,Nordrhein-Westfalen,Nadrenia Północna-Westfalia,Land
+DE,DEB,DEU-1580,DE-RP,Rheinland-Pfalz,Nadrenia-Palatynat,Land
+DE,DEC,DEU-1581,DE-SL,Saarland,Saara,Land
+DE,DED,DEU-1601,DE-SN,Sachsen,Saksonia,Land
+DE,DEE,DEU-1600,DE-ST,Sachsen-Anhalt,Saksonia-Anhalt,Land
+DE,DEF,DEU-1579,DE-SH,Schleswig-Holstein,Szlezwik-Holsztyn,Land
+DE,DEG,DEU-1577,DE-TH,Thüringen,Turyngia,Land
+SK,SK010,SVK-1051,SK-BL,Bratislavský kraj,Kraj bratysławski,kraj
+SK,SK021,SVK-1056,SK-TA,Trnavský kraj,Kraj trnawski,kraj
+SK,SK022,SVK-1055,SK-TC,Trenčiansky kraj,Kraj trenczyński,kraj
+SK,SK023,SVK-1054,SK-NI,Nitriansky kraj,Kraj nitrzański,kraj
+SK,SK031,SVK-1053,SK-ZI,Žilinský kraj,Kraj żyliński,kraj
+SK,SK032,SVK-1052,SK-BC,Banskobystrický kraj,Kraj bańskobystrzycki,kraj
+SK,SK041,SVK-1058,SK-PV,Prešovský kraj,Kraj preszowski,kraj
+SK,SK042,SVK-1057,SK-KI,Košický kraj,Kraj koszycki,kraj

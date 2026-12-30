@@ -18,12 +18,26 @@ func _initialize() -> void:
 	_check(registry.resolve_region_id("PL", 1, "prg-pl-2025", "JPT_KOD_JE", "14") == "PL-ADM1-14",
 		"preserves the existing voivodeship ID")
 	_check(registry.get_adm1_region_ids("PL").size() == 16
-		and registry.get_adm1_region_ids("DE").is_empty(), "indexes map ADM1 independently of scenario coverage")
+		and registry.get_adm1_region_ids("DE").size() == 16
+		and registry.get_adm1_region_ids("CZ").size() == 14
+		and registry.get_adm1_region_ids("SK").size() == 8,
+		"indexes PL, DE, CZ and SK ADM1 independently of geometry loading")
+	_check(registry.resolve_region_id("DE", 1, "nuts-2024-adm1-register", "NUTS_ID", "DE1")
+		== "DE-ADM1-DE1"
+		and registry.resolve_region_id("DE", 1, "natural-earth-admin1-5.1.1", "adm1_code", "DEU-1599")
+		== "DE-ADM1-DE3", "maps stable NUTS IDs to Natural Earth geometry features")
+	_check(registry.get_source("natural-earth-admin1-5.1.1").get("version") == "5.1.1"
+		and registry.get_source("nuts-2024-adm1-register").get("reference_date") == "2024-01-01",
+		"keeps source release and dated identity register metadata")
 	_check(registry.get_region("PL-ADM2-0201").is_empty()
 		and registry.get_coverage("PL", "adm2").get("status") == "not_applicable",
 		"current strategic catalog ends at ADM1")
 	_check(registry.get_coverage("PL", "simulation").get("count") == 16,
 		"reports dated simulation coverage separately")
+	_check(registry.get_coverage("DE", "adm1").get("count") == 16
+		and registry.get_coverage("DE", "simulation").get("status") == "no_data"
+		and registry.get_coverage("DE", "sandbox").get("status") == "unavailable",
+		"separates imported Germany geometry from simulation and sandbox availability")
 	_check(registry.get_coverage("AD", "adm1").get("status") == "no_data",
 		"keeps missing ADM1 data distinct from a missing administrative level")
 	_check(registry.get_political_profile("PL").is_empty(),

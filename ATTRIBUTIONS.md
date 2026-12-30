@@ -20,6 +20,12 @@ Projekt odejmuje od rysowanych powierzchni województw poligony wód BDOT10k o p
 
 Źródło danych: **Natural Earth**, [wydanie 5.1.1](https://www.naturalearthdata.com/), archiwum `ne_10m_admin_0_countries.zip`. Projekt wykorzystuje geometrię państw Europy oraz uproszczone lądy w otoczeniu Europy. Warstwa kontekstu jest różnicą lądów Natural Earth i aktywnej geometrii Europy; nie zawiera regionów ani danych symulacji. Geometrie są rzutowane z EPSG:4326 do EPSG:3035, a kontekst upraszczamy z tolerancją 12 km. Gra korzysta wyłącznie z wygenerowanych danych lokalnych; nie pobiera mapy w czasie działania. Dane Natural Earth są w domenie publicznej, a projekt zachowuje dobrowolną atrybucję: *Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.* [Warunki Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/).
 
+## Regiony sąsiednich państw
+
+Geometrie ADM1 Niemiec, Czech i Słowacji pochodzą z **Natural Earth**, stany i prowincje 1:10m, wydanie 5.1.1. Dane są w domenie publicznej, także do użytku komercyjnego; zachowujemy zalecaną atrybucję *Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.* Archiwum źródłowe nie jest częścią pakietu gry. Metadane znajdują się w [`natural-earth-admin1-5.1.1.json`](data/manifests/natural-earth-admin1-5.1.1.json).
+
+Identyfikatory i lokalne nazwy regionów sprawdzamy na podstawie wybranych rekordów tabeli atrybutów **Eurostat NUTS 2024**, obowiązującej od 2024-01-01. Jej geometria nie jest używana. W katalogu zachowujemy tylko kody i nazwy 16 regionów niemieckich, 14 czeskich i 8 słowackich. Eurostat zezwala na ponowne użycie danych statystycznych z podaniem źródła. Szczegóły: [`nuts-2024-adm1-register.json`](data/manifests/nuts-2024-adm1-register.json), [warunki Eurostat](https://ec.europa.eu/eurostat/web/main/help/copyright-notice).
+
 ## Cieniowanie terenu
 
 Raster przeglądowy pochodzi z Natural Earth Shaded Relief Basic 1:50m, wydanie 3.2.0 w domenie publicznej. Szczegóły Alp i Karpat powstały z publicznych przeglądów Copernicus GLO-30, wydanie AWS 2021. Gra używa pochodnych rastrowych w EPSG:3035. Zasięg, import oraz wymagane noty do dystrybucji offline opisano w [dokumentacji reliefu](docs/data/TERRAIN_RELIEF.md) i w [notach dołączonych do produktu](data/relief/NOTICE.txt).
