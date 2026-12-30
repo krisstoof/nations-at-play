@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT / "data/manifests/natural-earth-admin1-5.1.1.json"
 NUTS_MANIFEST_PATH = ROOT / "data/manifests/nuts-2024-adm1-register.json"
 REGISTRY_PATH = ROOT / "docs/data/NEIGHBOR_ADM1_REGISTRY.csv"
+IDENTITY_EXCEPTIONS_PATH = ROOT / "docs/data/ADM1_IDENTITY_EXCEPTIONS.csv"
 DEFAULT_ARCHIVE = ROOT / "data/raw/ne_10m_admin_1_states_provinces.zip"
 DEFAULT_NUTS_REGISTER = ROOT / "data/raw/NUTS_AT_2024.csv"
 DEFAULT_ADM0_ARCHIVE = ROOT / "data/raw/ne_10m_admin_0_countries.zip"
@@ -74,17 +75,42 @@ def read_shapefile(archive: Path, layer_name: str) -> list[tuple[dict, object]]:
     return rows
 
 
-def load_registry(path: Path) -> dict[str, dict]:
+def load_identity_exceptions(path: Path) -> dict[str, dict]:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    expected_fields = {"country_id", "identity_dataset_id", "ne_adm1_code", "source_field",
+                       "source_code", "canonical_code", "reason"}
+    if not rows or set(rows[0]) != expected_fields:
+        raise ValueError("Invalid neighboring ADM1 identity exception columns")
+    exceptions = {}
+    canonical_codes = set()
+    for row in rows:
+        key = row["ne_adm1_code"]
+        if (row["country_id"] not in COUNTRIES
+                or row["identity_dataset_id"] != MANIFEST_PATH.stem
+                or row["source_field"] != "iso_3166_2"
+                or any(not row[field].strip() for field in expected_fields)
+                or key in exceptions
+                or (row["country_id"], row["canonical_code"]) in canonical_codes):
+            raise ValueError("Incomplete or duplicate neighboring ADM1 identity exception")
+        exceptions[key] = row
+        canonical_codes.add((row["country_id"], row["canonical_code"]))
+    return exceptions
+
+
+def load_registry(path: Path, exceptions_path: Path = IDENTITY_EXCEPTIONS_PATH) -> dict[str, dict]:
     with path.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     expected_fields = {"country_id", "identity_code", "identity_dataset_id", "ne_adm1_code",
-                       "iso_3166_2", "local_name", "local_name_field", "name_pl",
+                       "iso_3166_2", "local_name", "source_name", "local_name_field", "name_pl",
                        "administrative_unit_type", "territorial_status", "territorial_note"}
     if not rows or set(rows[0]) != expected_fields:
         raise ValueError("Invalid neighboring ADM1 registry columns")
     registry = {}
     source_codes = set()
     identity_codes = set()
+    exceptions = load_identity_exceptions(exceptions_path)
+    used_exceptions = set()
     for row in rows:
         required_values = expected_fields.difference({"territorial_note"})
         if row["country_id"] not in COUNTRIES or any(not row[key].strip() for key in required_values):
@@ -93,8 +119,19 @@ def load_registry(path: Path) -> dict[str, dict]:
         if (row["ne_adm1_code"] in source_codes or identity in identity_codes
                 or row["identity_dataset_id"] not in {"nuts-2024-adm1-register", MANIFEST_PATH.stem}):
             raise ValueError("Duplicate ADM1 source or stable identity code in registry")
-        if row["identity_dataset_id"] == MANIFEST_PATH.stem and row["identity_code"] != row["iso_3166_2"]:
-            raise ValueError("Natural Earth stable identity must use its ISO 3166-2 code")
+        if row["identity_dataset_id"] == MANIFEST_PATH.stem:
+            exception = exceptions.get(row["ne_adm1_code"])
+            if exception is None:
+                expected_identity = row["iso_3166_2"]
+            else:
+                if (exception["country_id"] != row["country_id"]
+                        or exception["source_code"] != row["iso_3166_2"]
+                        or exception["canonical_code"] != row["identity_code"]):
+                    raise ValueError(f"Natural Earth identity exception does not match {row['ne_adm1_code']}")
+                expected_identity = exception["canonical_code"]
+                used_exceptions.add(row["ne_adm1_code"])
+            if row["identity_code"] != expected_identity:
+                raise ValueError(f"Natural Earth canonical identity differs for {row['ne_adm1_code']}")
         if row["identity_dataset_id"] == "nuts-2024-adm1-register" and row["country_id"] not in NUTS_COUNTRIES:
             raise ValueError("NUTS identity is not registered for this country")
         if row["territorial_status"] not in {"standard", "de_facto_disputed"}:
@@ -104,6 +141,9 @@ def load_registry(path: Path) -> dict[str, dict]:
         source_codes.add(row["ne_adm1_code"])
         identity_codes.add(identity)
         registry[row["ne_adm1_code"]] = row
+    if used_exceptions != set(exceptions):
+        raise ValueError(f"Neighbor ADM1 identity exceptions were not applied: "
+                         f"{sorted(set(exceptions).difference(used_exceptions))}")
     actual_counts = {country: sum(row["country_id"] == country for row in registry.values())
                      for country in COUNTRIES}
     if actual_counts != EXPECTED_COUNTS:
@@ -140,7 +180,7 @@ def validate_nuts_register(path: Path, registry: dict[str, dict], manifest: dict
             raise ValueError(f"{country}: registry codes differ from dated NUTS 2024 register")
     for row in registry.values():
         if row["identity_dataset_id"] == manifest["dataset_id"]:
-            if names.get(row["identity_code"]) != row["local_name"]:
+            if names.get(row["identity_code"]) != row["source_name"]:
                 raise ValueError(f"NUTS 2024 local name differs for {row['identity_code']}")
     return {"sha256": actual_hash, "row_count": len(rows),
             "unit_counts": {country: len(expected_codes[country]) for country in NUTS_COUNTRIES}}
@@ -198,14 +238,15 @@ def run(archive: Path = DEFAULT_ARCHIVE,
         output: Path = DEFAULT_OUTPUT,
         manifest_path: Path = MANIFEST_PATH,
         nuts_manifest_path: Path = NUTS_MANIFEST_PATH,
-        registry_path: Path = REGISTRY_PATH) -> dict:
+        registry_path: Path = REGISTRY_PATH,
+        identity_exceptions_path: Path = IDENTITY_EXCEPTIONS_PATH) -> dict:
     archive = archive.resolve()
     nuts_register = nuts_register.resolve()
     adm0_archive = adm0_archive.resolve()
     output = output.resolve()
     manifest = read_json(manifest_path)
     nuts_manifest = read_json(nuts_manifest_path)
-    registry = load_registry(registry_path)
+    registry = load_registry(registry_path, identity_exceptions_path)
     nuts_report = validate_nuts_register(nuts_register, registry, nuts_manifest)
     source_rows, source_hash = validate_source_release(archive, manifest)
     project = Transformer.from_crs(manifest["source_crs"], manifest["target_crs"],
@@ -235,7 +276,7 @@ def run(archive: Path = DEFAULT_ARCHIVE,
             raise ValueError(f"Natural Earth ISO 3166-2 code differs for {source_code}")
         if row["identity_dataset_id"] == nuts_manifest["dataset_id"]:
             pass
-        elif str(attributes.get(row["local_name_field"], "")) != row["local_name"]:
+        elif str(attributes.get(row["local_name_field"], "")) != row["source_name"]:
             raise ValueError(f"Natural Earth local name differs for {source_code}")
         geometry = sh.transform(shape(feature_shape.__geo_interface__), project, interleaved=False)
         projection_repair_m2 = 0.0
@@ -312,12 +353,17 @@ def run(archive: Path = DEFAULT_ARCHIVE,
                 "country_id": country,
                 "parent_id": country,
                 "admin_level": 1,
+                "identity_code": row["identity_code"],
                 "source_code": row["identity_code"],
+                "source_code_field": "NUTS_ID" if row["identity_dataset_id"] == nuts_manifest["dataset_id"]
+                else "iso_3166_2",
                 "identity_dataset_id": row["identity_dataset_id"],
                 "identity_reference_date": identity_date,
                 "identity_registry_sha256": identity_hash,
                 "ne_adm1_code": row["ne_adm1_code"],
                 "iso_3166_2": row["iso_3166_2"],
+                "source_name": row["source_name"],
+                "source_name_field": row["local_name_field"],
                 "name": row["local_name"],
                 "name_pl": row["name_pl"],
                 "administrative_unit_type": row["administrative_unit_type"],
@@ -385,6 +431,9 @@ def run(archive: Path = DEFAULT_ARCHIVE,
                                                "reference_date": nuts_manifest["reference_date"]},
             },
             "registry_artifact_sha256": sha256(registry_path),
+            "identity_exception_register_path": str(identity_exceptions_path.relative_to(ROOT)),
+            "identity_exception_register_sha256": sha256(identity_exceptions_path),
+            "canonical_identity_policy": "identity_code and source_code are canonical; source_ids preserve Natural Earth/NUTS values",
             "country_counts": {country: report[country]["region_count"] for country in COUNTRIES},
             "source_comparison": report,
             "excluded_source_features": manifest.get("excluded_features", []),
@@ -406,9 +455,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--nuts-register", type=Path, default=DEFAULT_NUTS_REGISTER)
     parser.add_argument("--adm0-archive", type=Path, default=DEFAULT_ADM0_ARCHIVE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--identity-exceptions", type=Path, default=IDENTITY_EXCEPTIONS_PATH)
     args = parser.parse_args(argv)
     try:
-        report = run(args.archive, args.nuts_register, args.adm0_archive, args.output)
+        report = run(args.archive, args.nuts_register, args.adm0_archive, args.output,
+                     identity_exceptions_path=args.identity_exceptions)
     except Exception as error:
         parser.exit(1, f"FAIL {error}\n")
     print(json.dumps(report, ensure_ascii=False, indent=2))

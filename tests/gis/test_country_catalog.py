@@ -20,12 +20,18 @@ from tools.country_catalog import (
     validate_profile,
 )
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 class CountryCatalogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
         cls.fixtures = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+        with (ROOT / "docs/data/NEIGHBOR_ADM1_REGISTRY.csv").open(encoding="utf-8-sig", newline="") as stream:
+            cls.neighbor_registry = {
+                (row["country_id"], row["identity_code"]): row for row in csv.DictReader(stream)
+            }
 
     def test_checked_in_catalog_matches_reproducible_sources(self):
         self.assertEqual(self.catalog, build_catalog())
@@ -74,11 +80,17 @@ class CountryCatalogTests(unittest.TestCase):
             self.assertTrue(region["name_pl"])
             self.assertNotIn("?", region["name_pl"])
             self.assertTrue(region["name_source"]["field"])
+            self.assertEqual(region["identity_code"], region["source_code"])
+            if (region["country_id"], region["identity_code"]) in self.neighbor_registry:
+                source_row = self.neighbor_registry[(region["country_id"], region["identity_code"])]
+                self.assertEqual(region["source_name"], source_row["source_name"])
             self.assertTrue(any(ref["dataset_id"] == "natural-earth-admin1-5.1.1"
                                 and ref["field"] == "adm1_code" for ref in region["source_ids"]))
             if region["country_id"] in {"BY", "RU", "UA"}:
+                source_row = self.neighbor_registry[(region["country_id"], region["identity_code"])]
                 self.assertIn({"dataset_id": "natural-earth-admin1-5.1.1", "field": "iso_3166_2",
-                               "value": region["source_code"]}, region["source_ids"])
+                               "value": source_row["iso_3166_2"]}, region["source_ids"])
+                self.assertEqual(region["source_code_field"], "iso_3166_2")
             else:
                 self.assertIn({"dataset_id": "nuts-2024-adm1-register", "field": "NUTS_ID",
                                "value": region["source_code"]}, region["source_ids"])
@@ -135,7 +147,7 @@ class CountryCatalogTests(unittest.TestCase):
                           "field": "fixture-local-code", "value": "01"}
             catalog["regions"].append({
                 "id": region_id, "country_id": country_id,
-                "parent_id": country_id, "admin_level": 1,
+                "parent_id": country_id, "admin_level": 1, "identity_code": "01",
                 "source_code": "01", "name": f"Test {country_id}",
                 "administrative_unit_type": "test-region",
                 "source_ids": [source_ref],

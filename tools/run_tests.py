@@ -38,6 +38,7 @@ BENCHMARKS = (
 LARGE_SIMULATION_BENCHMARK = "tests/simulation/run_simulation_tests.gd"
 MAP_DATA_INTEGRATION_SUITES = {
     "tests/data/run_composite_map_tests.gd",
+    "tests/data/run_composite_map_runtime_tests.gd",
     "tests/map/run_map_render_tests.gd",
 }
 GODOT_CANDIDATES = ("godot", "godot4", "godot_console.exe", "godot.exe")
@@ -512,9 +513,13 @@ def main() -> int:
                 suite_environment = godot_environment
                 if game_map_path is not None and relative in MAP_DATA_INTEGRATION_SUITES:
                     suite_environment = environment_with_map_data(godot_environment, game_map_path)
-                _, ok = run_process(relative, godot_suite_command(
+                output, ok = run_process(relative, godot_suite_command(
                     godot, project, relative, log, game_map_path), project, log,
                     env=suite_environment)
+                if relative == "tests/data/run_composite_map_runtime_tests.gd":
+                    for line in output.splitlines():
+                        if line.startswith("EUROPE_ADM1_RUNTIME "):
+                            print(line)
                 passed += int(ok)
                 failed += int(not ok)
 

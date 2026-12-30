@@ -18,6 +18,9 @@
   "expected_feature_counts": {"BY": 7, "CZ": 14, "DE": 16, "LT": 10, "RU": 85, "SK": 8, "UA": 25},
   "stable_identity_fields": ["country_id", "identity_code"],
   "source_identity_fields": ["adm1_code", "iso_3166_2"],
+  "canonical_identity_registry_path": "docs/data/NEIGHBOR_ADM1_REGISTRY.csv",
+  "identity_exception_registry_path": "docs/data/ADM1_IDENTITY_EXCEPTIONS.csv",
+  "identity_policy": "identity_code is the canonical administrative identifier; Natural Earth source identifiers are preserved unchanged in source metadata and exceptions are explicit.",
   "excluded_features": [{"country_id": "RU", "adm1_code": "RUS+99?", "status": "not_applicable", "reason": "Natural Earth labels this small island feature as a minor island and supplies no ADM1 identity or administrative name."}],
   "disputed_features": [{"country_id": "RU", "iso_3166_2": "UA-43", "status": "de_facto_disputed", "reason": "Natural Earth 5.1.1 assigns Crimea to RU; its map convention is de facto and does not resolve sovereignty."}, {"country_id": "RU", "iso_3166_2": "UA-40", "status": "de_facto_disputed", "reason": "Natural Earth 5.1.1 assigns Sevastopol to RU; its map convention is de facto and does not resolve sovereignty."}]
 }

@@ -10,6 +10,10 @@ The coverage ledger has one row for each of the 51 catalog countries. Eight have
 
 Natural Earth 5.1.1 supplies the new BY, LT, RU and UA geometry, with public-domain terms and the source attribution recorded in the manifests and coverage ledger. Natural Earth ISO 3166-2 codes identify Belarus, Russia and Ukraine. NUTS 2024 codes identify the existing Czech, German, Lithuanian and Slovak units. Natural Earth does not publish an exact boundary date for this release, so its ADM1 geometry references remain undated; the domain validator permits that only for Natural Earth ADM1 sources. Registry rows retain source names and territorial notes. Crimea and Sevastopol retain the source's de facto Russian assignments and are marked `de_facto_disputed`; this is a source-data note, not a sovereignty determination.
 
+The catalog's `identity_code` is canonical; Natural Earth's original `adm1_code`, `iso_3166_2` and names remain in source metadata. [`ADM1_IDENTITY_EXCEPTIONS.csv`](../data/ADM1_IDENTITY_EXCEPTIONS.csv) explicitly maps the two Natural Earth Moscow records: city `RUS-2365` (`RU-MOS` source code) to canonical `RU-MOW`, and Moscow Oblast `RUS-2364` (`RU-MOW` source code) to canonical `RU-MOS`. The importer applies only these exact registered exceptions and retains all other general consistency checks.
+
+The 127 new BY/LT/RU/UA units were checked for code, local name and administrative type. Belarus has six `voblast` regions and Minsk city; Lithuania has ten `apskritis` counties; Russia's source set contains the registered republic, krai, oblast, autonomous area and federal city types; Ukraine has 24 oblasts and Kyiv city. The fixes include `RU-SA` as `republic` named `Республика Саха (Якутия)`, `RU-KAM` and `RU-ZAB` as `krai`, and `UA-32` as `Київська область`. Checks also pin BY's Minsk city/oblast types and the Moscow code pair. Reference classifications: [Belarus territorial units (UNECE)](https://unece.org/DAM/hlm/prgm/cph/countries/belarus/CPBelarus.e.pdf#page=17), [Lithuanian Statistics Portal](https://osp.stat.gov.lt/en/lietuvos-regionai-2023/lietuvos-suskirstymas), [GOST 7.67-2024 catalogue](https://protect.gost.ru/gost?month=0&page=37&search=&year=0), [GOST 7.67-2024 text](https://gostnorm.ru/gost/gost-767-2024), and [Kyiv Oblast Administration](https://koda.gov.ua/kiivshhina/pro-oblast/pasport-kyyivskoyi-oblasti/).
+
 All 85 Russian units remain in the ADM1 source product. Sixty-one intersect the Europe map window; 24 are outside it and remain in the source audit rather than the rendered resource. The generated country resources and meshes total 9,972,117 bytes. The 51-row ledger records per-country source counts, hashes, identity dates where published, licenses, attribution and ADM0 fallback provenance.
 
 ## Geometry and runtime
@@ -19,6 +23,10 @@ ADM1 is compared with pinned Natural Earth Europe LOD1 before reconciliation: th
 The seven countries load from separate geometry and mesh resources. Imported geometry adds no simulation region IDs, population or campaign readiness. The 16 Polish ADM1 IDs remain the active simulation set, and save compatibility keys are unchanged. GDD §03.2 governs the distinction between mapped ADM1 data and fallback ADM0; GDD §03.10.4 governs the political map treatment.
 
 The neutral context mesh subtracts the active in-view neighboring ADM1 geometry, while retaining neutral context outside the map window. It contains 12,941 components and 23,132 triangles. Components below the 1 m² mesh threshold are counted and audited; this build omits 18 components totaling 0.704767 m².
+
+### Startup and ADM1 loading measurements
+
+The measurement harness `tests/data/run_composite_map_runtime_tests.gd` starts in a fresh headless Godot process against the generated composite map. It records time to main-scene data readiness, Godot static memory at readiness and peak static memory, synchronous first-country ADM1 load time, and the time to return to the already visited country after moving to Portugal. First load and return include the synchronous camera update and renderer work; they stop when `restore_view()` returns. CI prints one `EUROPE_ADM1_RUNTIME` JSON record so these values can be copied here from the same regenerated products used by the map and PCK checks.
 
 ## UI adjustment
 

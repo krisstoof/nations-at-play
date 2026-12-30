@@ -103,7 +103,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
             if row["ne_adm1_code"] == wrong_country_code:
                 feature_country = "CZ" if country_id == "DE" else "DE"
             source_code = orphan_code if orphan_code and row["ne_adm1_code"] == "__ORPHAN__" else row["ne_adm1_code"]
-            name_values = [row["local_name"] if row["local_name_field"] == field else ""
+            name_values = [row["source_name"] if row["local_name_field"] == field else ""
                            for field in ("NAME_LATN", "name_ru", "name_uk", "name_local")]
             writer.record(feature_country, source_code, row["iso_3166_2"], *name_values)
         writer.close()
@@ -195,6 +195,13 @@ class NeighborAdm1ImportTests(unittest.TestCase):
         rows[0] = {**rows[0], "country_id": "PL"}
         self._write_registry(rows)
         with self.assertRaisesRegex(ValueError, "Incomplete or unexpected"):
+            importer.load_registry(self.registry_path)
+
+        rows = [*self.registry_rows]
+        row = next(item for item in rows if item["ne_adm1_code"] == "RUS-2365")
+        row["identity_code"] = row["iso_3166_2"]
+        self._write_registry(rows)
+        with self.assertRaisesRegex(ValueError, "Natural Earth identity exception does not match"):
             importer.load_registry(self.registry_path)
 
     def test_corrupt_archive_fails_its_pinned_checksum(self) -> None:

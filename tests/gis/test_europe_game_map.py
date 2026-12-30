@@ -227,7 +227,7 @@ class CompositeEuropeMapTests(unittest.TestCase):
                                        ("CZ-ADM1-CZ010", (14.4378, 50.0755)),
                                        ("SK-ADM1-SK010", (17.1077, 48.1486)),
                                        ("LT-ADM1-LT011", (25.2797, 54.6872)),
-                                       ("RU-ADM1-RU-MOS", (37.6173, 55.7558)),
+                                       ("RU-ADM1-RU-MOW", (37.6173, 55.7558)),
                                        ("UA-ADM1-UA-30", (30.5234, 50.4501))):
             east, north = to_map(*coordinates)
             point = Point((east - self.geometry["origin_easting_m"]) / 1000,

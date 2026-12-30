@@ -449,9 +449,13 @@ def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object],
             require(expected is not None and row.get("country_id") == country_id
                     and row.get("parent_id") == country_id and row.get("admin_level") == 1
                     and row.get("source_code") == expected.get("source_code")
+                    and row.get("identity_code") == expected.get("identity_code")
+                    and row.get("source_code_field") == expected.get("source_code_field")
                     and row.get("identity_dataset_id") == expected.get("identity_dataset_id")
                     and row.get("identity_reference_date") == expected.get("identity_reference_date")
                     and row.get("name") == expected.get("name")
+                    and row.get("source_name") == expected.get("source_name")
+                    and row.get("source_name_field") == expected.get("source_name_field")
                     and row.get("name_pl") == expected.get("name_pl")
                     and row.get("administrative_unit_type") == expected.get("administrative_unit_type")
                     and row.get("territorial_status") == expected.get("territorial_status")
@@ -884,7 +888,11 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             catalog_regions.append({
                 "id": region_id, "name": region["name"], "name_pl": region.get("name_pl", ""),
                 "country_id": country_id, "parent_id": country_id, "admin_level": 1,
+                "identity_code": region["identity_code"],
                 "source_code": region["source_code"],
+                "source_code_field": region["source_code_field"],
+                "source_name": region["source_name"],
+                "source_name_field": region["source_name_field"],
                 "identity_dataset_id": region["identity_dataset_id"],
                 "identity_reference_date": region.get("identity_reference_date"),
                 "territorial_status": region.get("territorial_status", "standard"),
