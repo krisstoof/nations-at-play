@@ -1,6 +1,7 @@
 extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
+const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 const MapLabelStyle = preload("res://scripts/map/map_label_style.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
@@ -65,8 +66,11 @@ func _run() -> void:
 		await process_frame
 		_finish()
 		return
-	check(main._map_data.get_region_ids().size() == 200,
-		"verified European composite data contain 200 rendered regions")
+	var verified_map_data = MapData.new()
+	var map_status: Error = verified_map_data.load_from_directory(
+		data_directory, "", "res://data/europe/country_catalog.json")
+	check(map_status == OK and verified_map_data.get_region_ids().size() == 200,
+		"verified European composite data contain 200 in-view regions")
 	if capture_221_only:
 		for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 			test_viewport.size = size
@@ -503,6 +507,11 @@ func _test_region_view(main: Control) -> void:
 
 
 func _test_foreign_adm1_selection_and_styles(main: Control, size: Vector2i) -> void:
+	var germany_bounds: Rect2 = main._map_data.get_region_spatial_bounds("ADM0-DE")
+	check(germany_bounds.has_area(), "Germany country geometry is available before loading its ADM1")
+	if not germany_bounds.has_area():
+		return
+	await _set_view(main, germany_bounds.get_center(), 3.2)
 	var catalog = main.simulation_engine._catalog
 	var de_region_ids: Array[String] = catalog.get_region_ids_at_level("DE", 1)
 	check(not de_region_ids.is_empty(), "the loaded map package exposes Germany ADM1 regions")
