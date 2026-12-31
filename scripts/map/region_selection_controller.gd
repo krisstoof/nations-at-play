@@ -55,6 +55,23 @@ func refresh_geometry() -> Error:
 	return OK
 
 
+func refresh_country_geometry(country_id: String,
+		prepared_regions: Dictionary = {}) -> Error:
+	if _data == null or _camera == null or _renderer == null or _hit_tester == null:
+		return ERR_INVALID_PARAMETER
+	var refresh_status: Error = _hit_tester.replace_country_regions(_data, country_id) \
+		if prepared_regions.is_empty() else _hit_tester.replace_country_regions_prepared(
+			_data, country_id, prepared_regions)
+	if refresh_status != OK:
+		return ERR_INVALID_DATA
+	var selected_id := _selection.get_selected_region_id()
+	var rings: Array[PackedVector2Array] = []
+	if not selected_id.is_empty() and _renderer.needs_selection_geometry(selected_id):
+		rings = _hit_tester.get_region_rings(selected_id)
+	_renderer.set_selected_region(selected_id, _camera.get_effective_scale(), rings)
+	return OK
+
+
 func _get_selectable_ids() -> Array[String]:
 	var result := _data.get_region_ids() if _data != null else []
 	if _data == null:

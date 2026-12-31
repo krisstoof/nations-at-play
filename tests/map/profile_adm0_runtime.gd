@@ -645,9 +645,6 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 	var adm1_transition_diagnostics: Dictionary = {}
 	if _renderer.has_method("get_last_adm1_load_diagnostics"):
 		adm1_transition_diagnostics = _renderer.get_last_adm1_load_diagnostics()
-	var loaded_adm1_country_ids: Array = []
-	if _renderer.has_method("get_loaded_adm1_country_ids"):
-		loaded_adm1_country_ids = _renderer.get_loaded_adm1_country_ids()
 	var first_frame_started_usec := Time.get_ticks_usec()
 	await RenderingServer.frame_pre_draw
 	await RenderingServer.frame_post_draw
@@ -657,6 +654,15 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 		or transition_to_first_render_ms > 50.0)
 	for _frame in range(maxi(STABILIZATION_FRAMES - 1, 0)):
 		await RenderingServer.frame_post_draw
+	var adm1_transition_diagnostics_after_stabilization: Dictionary = {}
+	if _renderer.has_method("get_last_adm1_load_diagnostics"):
+		adm1_transition_diagnostics_after_stabilization = _renderer.get_last_adm1_load_diagnostics()
+	var adm1_loaded_country_ids_after_stabilization: Array = []
+	if _renderer.has_method("get_loaded_adm1_country_ids"):
+		adm1_loaded_country_ids_after_stabilization = _renderer.get_loaded_adm1_country_ids()
+	var adm1_stream_diagnostics_after_stabilization: Dictionary = {}
+	if _renderer.has_method("get_adm1_stream_diagnostics"):
+		adm1_stream_diagnostics_after_stabilization = _renderer.get_adm1_stream_diagnostics()
 	var actual_center: Vector2 = camera_state.screen_to_map(camera_state.viewport_size * 0.5)
 	return {
 		"route_id": _route_manifest.get("route_id", ""),
@@ -694,10 +700,12 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 		"transition_stalls_over_50_ms": transition_stalls_over_50_ms,
 		"transition_measurement_phase": "synchronous-change-to-first-render",
 		"adm1_cache_phase": _classify_adm1_cache_phase(
-			loaded_adm1_before, loaded_adm1_country_ids),
+			loaded_adm1_before, adm1_loaded_country_ids_after_stabilization),
 		"adm1_transition_diagnostics": adm1_transition_diagnostics,
 		"adm1_loaded_country_ids_before_transition": loaded_adm1_before,
-		"adm1_loaded_country_ids": loaded_adm1_country_ids,
+		"adm1_loaded_country_ids": adm1_loaded_country_ids_after_stabilization,
+		"adm1_transition_diagnostics_after_stabilization": adm1_transition_diagnostics_after_stabilization,
+		"adm1_stream_diagnostics_after_stabilization": adm1_stream_diagnostics_after_stabilization,
 		"stabilization_frames_after_transition": STABILIZATION_FRAMES,
 	}
 

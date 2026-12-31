@@ -26,55 +26,141 @@ func configure(data: MapData) -> Error:
 	if not _map_bounds.has_area() or not _map_bounds.position.is_finite() or not _map_bounds.size.is_finite():
 		return ERR_INVALID_DATA
 	for id in data.get_region_ids():
-		var source: Dictionary = data.get_region_geometry(id)
-		var definition = data.get_catalog().get_region(id)
-		if source.is_empty() or not source.get("polygons") is Array:
+		if not _add_region(data, id):
 			_regions.clear()
+			_regions_by_id.clear()
+			_regions_by_country.clear()
+			_spatial_grid.clear()
 			return ERR_INVALID_DATA
-		var parts: Array[Dictionary] = []
-		for polygon in source.polygons:
-			if not polygon is Dictionary or not polygon.get("exterior") is Array or not polygon.get("holes") is Array:
-				_regions.clear()
-				return ERR_INVALID_DATA
-			var exterior := _packed_ring(polygon.exterior)
-			if exterior.size() < 4:
-				_regions.clear()
-				return ERR_INVALID_DATA
-			var holes: Array[PackedVector2Array] = []
-			var hole_y_buckets: Array[Dictionary] = []
-			for hole in polygon.holes:
-				var packed_hole := _packed_ring(hole)
-				if packed_hole.size() < 4:
-					_regions.clear()
-					return ERR_INVALID_DATA
-				holes.append(packed_hole)
-				hole_y_buckets.append(_ring_y_buckets(packed_hole))
-			parts.append({"bounds": _ring_bounds(exterior), "exterior": exterior,
-				"exterior_y_buckets": _ring_y_buckets(exterior), "holes": holes,
-				"hole_y_buckets": hole_y_buckets})
-		var indexed_bounds: Rect2 = data.get_region_spatial_bounds(id)
-		var prepared := {"id": id, "country_id": definition.country_id,
-			"bounds": indexed_bounds, "parts": parts}
-		_regions.append(prepared)
-		_regions_by_id[id] = prepared
-		if not _regions_by_country.has(definition.country_id):
-			_regions_by_country[definition.country_id] = []
-		_regions_by_country[definition.country_id].append(id)
-		var first_cell := Vector2i(floori(prepared.bounds.position.x / GRID_CELL_SIZE),
-			floori(prepared.bounds.position.y / GRID_CELL_SIZE))
-		var last_cell := Vector2i(floori(prepared.bounds.end.x / GRID_CELL_SIZE),
-			floori(prepared.bounds.end.y / GRID_CELL_SIZE))
-		for cell_x in range(first_cell.x, last_cell.x + 1):
-			for cell_y in range(first_cell.y, last_cell.y + 1):
-				var cell_key := Vector2i(cell_x, cell_y)
-				if not _spatial_grid.has(cell_key):
-					_spatial_grid[cell_key] = []
-				_spatial_grid[cell_key].append(id)
 	_regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
 	for candidates in _spatial_grid.values():
 		candidates.sort()
 	_configured = not _regions.is_empty()
 	return OK if _configured else ERR_INVALID_DATA
+
+
+func replace_country_regions(data: MapData, country_id: String) -> Error:
+	if not _configured or data == null or country_id.is_empty():
+		return ERR_INVALID_PARAMETER
+	var prior_ids: Array = _regions_by_country.get(country_id, []).duplicate()
+	for region_id in prior_ids:
+		_remove_region(str(region_id))
+	for region_id in data.get_region_ids():
+		var definition = data.get_catalog().get_region(region_id)
+		if definition != null and definition.country_id == country_id:
+			if not _add_region(data, region_id):
+				return ERR_INVALID_DATA
+	_regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
+	for candidates in _spatial_grid.values():
+		candidates.sort()
+	return OK
+
+
+func _add_region(data: MapData, id: String) -> bool:
+	var source: Dictionary = data.get_region_geometry(id)
+	var definition = data.get_catalog().get_region(id)
+	if source.is_empty() or definition == null:
+		return false
+	var prepared := prepare_region(id, definition.country_id,
+		data.get_region_spatial_bounds(id), source)
+	return _index_region(prepared)
+
+
+static func prepare_region(id: String, country_id: String, indexed_bounds: Rect2,
+		source: Dictionary) -> Dictionary:
+	if id.is_empty() or country_id.is_empty() or not indexed_bounds.has_area() \
+			or not source.get("polygons") is Array:
+		return {}
+	if source.polygons.is_empty():
+		return {}
+	var parts: Array[Dictionary] = []
+	for polygon in source.polygons:
+		if not polygon is Dictionary or not polygon.get("exterior") is Array \
+				or not polygon.get("holes") is Array:
+			return {}
+		var exterior := _packed_ring(polygon.exterior)
+		if exterior.size() < 4:
+			return {}
+		var holes: Array[PackedVector2Array] = []
+		var hole_y_buckets: Array[Dictionary] = []
+		for hole in polygon.holes:
+			var packed_hole := _packed_ring(hole)
+			if packed_hole.size() < 4:
+				return {}
+			holes.append(packed_hole)
+			hole_y_buckets.append(_ring_y_buckets(packed_hole))
+		parts.append({"bounds": _ring_bounds(exterior), "exterior": exterior,
+			"exterior_y_buckets": _ring_y_buckets(exterior), "holes": holes,
+			"hole_y_buckets": hole_y_buckets})
+	return {"id": id, "country_id": country_id, "bounds": indexed_bounds, "parts": parts}
+
+
+func _index_region(prepared: Dictionary) -> bool:
+	if prepared.is_empty() or not prepared.get("bounds", Rect2()).has_area():
+		return false
+	var id := str(prepared.id)
+	_regions.append(prepared)
+	_regions_by_id[id] = prepared
+	var country_id := str(prepared.country_id)
+	if not _regions_by_country.has(country_id):
+		_regions_by_country[country_id] = []
+	_regions_by_country[country_id].append(id)
+	var first_cell := Vector2i(floori(prepared.bounds.position.x / GRID_CELL_SIZE),
+		floori(prepared.bounds.position.y / GRID_CELL_SIZE))
+	var last_cell := Vector2i(floori(prepared.bounds.end.x / GRID_CELL_SIZE),
+		floori(prepared.bounds.end.y / GRID_CELL_SIZE))
+	for cell_x in range(first_cell.x, last_cell.x + 1):
+		for cell_y in range(first_cell.y, last_cell.y + 1):
+			var cell_key := Vector2i(cell_x, cell_y)
+			if not _spatial_grid.has(cell_key):
+				_spatial_grid[cell_key] = []
+			_spatial_grid[cell_key].append(id)
+	return true
+
+
+func replace_country_regions_prepared(data: MapData, country_id: String,
+		prepared_regions: Dictionary) -> Error:
+	if not _configured or data == null or country_id.is_empty() or prepared_regions.is_empty():
+		return ERR_INVALID_PARAMETER
+	var ids: Array[String] = data.get_catalog().get_region_ids_at_level(country_id, 1)
+	if ids.is_empty() or prepared_regions.size() != ids.size():
+		return ERR_INVALID_DATA
+	var pending: Array[Dictionary] = []
+	for region_id in ids:
+		var prepared: Variant = prepared_regions.get(region_id)
+		if not prepared is Dictionary or prepared.get("id") != region_id \
+				or prepared.get("country_id") != country_id \
+				or not prepared.get("parts") is Array or prepared.parts.is_empty():
+			return ERR_INVALID_DATA
+		pending.append(prepared)
+	for region_id in _regions_by_country.get(country_id, []).duplicate():
+		_remove_region(str(region_id))
+	for prepared_region in pending:
+		if not _index_region(prepared_region):
+			return ERR_INVALID_DATA
+	_regions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id < b.id)
+	for candidates in _spatial_grid.values():
+		candidates.sort()
+	return OK
+
+
+func _remove_region(region_id: String) -> void:
+	var prepared: Dictionary = _regions_by_id.get(region_id, {})
+	if prepared.is_empty():
+		return
+	_regions_by_id.erase(region_id)
+	var country_id := str(prepared.get("country_id", ""))
+	if _regions_by_country.has(country_id):
+		_regions_by_country[country_id].erase(region_id)
+		if _regions_by_country[country_id].is_empty():
+			_regions_by_country.erase(country_id)
+	for index in range(_regions.size() - 1, -1, -1):
+		if _regions[index].get("id") == region_id:
+			_regions.remove_at(index)
+	for cell_key in _spatial_grid.keys().duplicate():
+		_spatial_grid[cell_key].erase(region_id)
+		if _spatial_grid[cell_key].is_empty():
+			_spatial_grid.erase(cell_key)
 
 
 ## Returns value-copied packed rings from the immutable hit-test cache.
@@ -259,7 +345,7 @@ func find_region(map_position: Vector2) -> String:
 	return first_boundary_id
 
 
-func _packed_ring(source: Array) -> PackedVector2Array:
+static func _packed_ring(source: Array) -> PackedVector2Array:
 	var ring := PackedVector2Array()
 	for point in source:
 		if not point is Array or point.size() != 2 or not (point[0] is int or point[0] is float) or not (point[1] is int or point[1] is float):
@@ -271,7 +357,7 @@ func _packed_ring(source: Array) -> PackedVector2Array:
 	return ring
 
 
-func _ring_bounds(ring: PackedVector2Array) -> Rect2:
+static func _ring_bounds(ring: PackedVector2Array) -> Rect2:
 	var minimum := ring[0]
 	var maximum := ring[0]
 	for point in ring:
@@ -285,7 +371,7 @@ func _contains(bounds: Rect2, point: Vector2) -> bool:
 		and point.x <= bounds.end.x + EDGE_EPSILON and point.y <= bounds.end.y + EDGE_EPSILON
 
 
-func _ring_y_buckets(ring: PackedVector2Array) -> Dictionary:
+static func _ring_y_buckets(ring: PackedVector2Array) -> Dictionary:
 	var buckets := {}
 	for index in ring.size() - 1:
 		var first_y: float = ring[index].y

@@ -135,6 +135,76 @@ func is_adm1_country_loaded(country_id: String) -> bool:
 	return _loaded_adm1_countries.has(country_id)
 
 
+func is_adm1_country_failed(country_id: String) -> bool:
+	return _failed_adm1_countries.has(country_id)
+
+
+func create_adm1_stream_job(country_id: String) -> Dictionary:
+	if is_adm1_country_loaded(country_id) or _failed_adm1_countries.has(country_id) \
+			or not _adm1_geometry_resources.has(country_id) or _data_directory.is_empty():
+		return {}
+	return {"country_id": country_id, "data_directory": _data_directory,
+		"resource": _adm1_geometry_resources[country_id].duplicate(true),
+		"metadata": _metadata.duplicate(true)}
+
+
+func can_install_adm1_stream_payload(country_id: String, payload: Dictionary) -> bool:
+	if is_adm1_country_loaded(country_id) or payload.get("success") != true \
+			or payload.get("country_id") != country_id or not _adm1_geometry_resources.has(country_id):
+		return false
+	var resource: Dictionary = _adm1_geometry_resources[country_id]
+	if payload.get("geometry_sha256") != resource.get("geometry_sha256") \
+			or payload.get("mesh_sha256") != resource.get("mesh_sha256") \
+			or not payload.get("geometry_regions") is Dictionary:
+		return false
+	var rows: Dictionary = payload.geometry_regions
+	var expected_ids: Array = resource.get("region_ids", [])
+	if rows.size() != expected_ids.size():
+		return false
+	for region_id in expected_ids:
+		var row: Variant = rows.get(region_id)
+		var definition = _catalog.get_region(str(region_id))
+		if not row is Dictionary or definition == null or definition.country_id != country_id \
+				or definition.admin_level != 1 or definition.parent_id != country_id \
+				or row.get("region_id") != region_id or not row.get("polygons") is Array:
+			return false
+	return true
+
+
+func install_adm1_stream_payload(country_id: String, payload: Dictionary) -> Error:
+	if not can_install_adm1_stream_payload(country_id, payload):
+		return ERR_INVALID_DATA
+	var base_id := "ADM0-" + country_id
+	if not _base_geometry.has(base_id):
+		return ERR_UNAVAILABLE
+	_geometry.erase(base_id)
+	_geometry.merge(payload.geometry_regions, true)
+	_loaded_adm1_countries[country_id] = true
+	_failed_adm1_countries.erase(country_id)
+	return OK
+
+
+func unload_adm1_country(country_id: String) -> bool:
+	if not is_adm1_country_loaded(country_id):
+		return false
+	var base_id := "ADM0-" + country_id
+	if not _base_geometry.has(base_id):
+		return false
+	var resource: Dictionary = _adm1_geometry_resources.get(country_id, {})
+	for region_id in resource.get("region_ids", []):
+		_geometry.erase(str(region_id))
+	_geometry[base_id] = _base_geometry[base_id]
+	_loaded_adm1_countries.erase(country_id)
+	return true
+
+
+func mark_adm1_country_failed(country_id: String, reason: String) -> void:
+	if is_adm1_country_loaded(country_id) or not _adm1_geometry_resources.has(country_id):
+		return
+	_failed_adm1_countries[country_id] = true
+	_record_diagnostic("ADM1 %s package unavailable; retaining ADM0: %s" % [country_id, reason])
+
+
 func load_adm1_country(country_id: String) -> Error:
 	if is_adm1_country_loaded(country_id):
 		return OK

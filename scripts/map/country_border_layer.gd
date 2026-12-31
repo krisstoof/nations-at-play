@@ -94,6 +94,23 @@ func get_region_neighbors() -> Dictionary:
 	return _region_neighbors.duplicate(true)
 
 
+func replace_country_region_neighbors(country_id: String, region_neighbors: Dictionary) -> void:
+	var prefix := country_id + "-ADM1-"
+	var remove_ids: Array[String] = []
+	for region_id in _region_neighbors.keys():
+		if str(region_id).begins_with(prefix):
+			remove_ids.append(str(region_id))
+	for region_id in remove_ids:
+		for neighbor_id in _region_neighbors.get(region_id, {}).keys():
+			if _region_neighbors.has(neighbor_id):
+				_region_neighbors[neighbor_id].erase(region_id)
+		_region_neighbors.erase(region_id)
+	for region_id in region_neighbors:
+		if not str(region_id).begins_with(prefix) or not region_neighbors[region_id] is Dictionary:
+			continue
+		_region_neighbors[region_id] = region_neighbors[region_id].duplicate(true)
+
+
 func get_administrative_vertices_by_country() -> Dictionary:
 	return _administrative_vertices_by_country.duplicate(true)
 
