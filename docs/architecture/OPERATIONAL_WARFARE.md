@@ -14,6 +14,8 @@ Liczebności oznaczają osoby, a zapasy — osobodni, czyli liczbę osób pomno�
 
 ## Rozkaz i rozstrzygnięcie dnia
 
+Dzienne pokrycie zaopatrzenia wynosi `min(pozostałe_osobodni, liczebność_rozkazu) / liczebność_rozkazu`. Wpływa proporcjonalnie na skuteczność, morale i koszt zużytych zapasów; prognoza używa tej samej reguły co symulacja. Przy zerowym zapasie i `halt_on_supply_exhaustion` rozkaz zatrzymuje się przed walką.
+
 Gracz wycenia rozkaz przed jego wydaniem. Prognoza pokazuje przybliżony czas, koszt, pokrycie zaopatrzeniem i to, czy koszt przekracza limit rządu. Koszt równy limitowi mieści się w limicie. Przekroczenie wstrzymuje rozkaz do jawnej zgody rządu.
 
 Codzienny wynik jest deterministyczny dla stanu kampanii. Siła natarcia zależy od przydzielonych osób, wyposażenia, gotowości, wyszkolenia, morale, umiejętności dowódcy, zapasów i modyfikatora ataku terenu. Siła obrony zależy od liczebności obrońców, wyposażenia, gotowości, wyszkolenia, morale, przygotowania obrony i terenu. Ich stosunek wyznacza dzienny postęp i presję, od której liczone są agregowane straty obu stron. Bez zapasów tempo natarcia spada, a morale szybciej maleje.
@@ -21,6 +23,8 @@ Codzienny wynik jest deterministyczny dla stanu kampanii. Siła natarcia zależy
 Rozkaz zatrzymuje się po przekroczeniu warunku strat, spadku morale do progu, wyczerpaniu zapasów (jeśli gracz wybrał taki warunek), decyzji gracza albo przekroczeniu zatwierdzonego limitu kosztu. Niezależne siły i zapasy niewykorzystane po zatrzymaniu wracają do puli. Przejęcie regionu zmienia wyłącznie jego kontrolę; własność pozostaje bez zmian.
 
 ## Cel polityczny i pokój
+
+Odtworzenie zapisanej operacji jest sprawdzane na podstawie historycznej zmiany kontroli z #23. Rozejm sprawdza aktualny kontroler; ponowna utrata regionu przed podpisaniem pozostawia sukces operacyjny w historii, ale wyklucza sukces polityczny.
 
 Osiągnięcie celu „przywrócenie kontroli” kończy operację, ale samo nie zapisuje sukcesu politycznego. Sukces wymaga późniejszego podpisania zawieszenia broni. Zawieszenie podpisane przed odzyskaniem kontroli zatrzymuje aktywną operację i pozostaje wynikiem bez osiągnięcia celu.
 
@@ -35,6 +39,8 @@ Ten moduł rozstrzyga kampanię operacyjną i próg wydatków. Nie pobiera koszt
 ## Integracja kontroli terytorium i decyzje rządu
 
 Po integracji #23 właściciel regionu i jego kontroler pozostają osobnymi wartościami `TerritorialControl`. Teatr może obejmować region należący do gracza, jeśli kontroluje go przeciwnik. Zmiana po operacji aktualizuje kontrolera w ramach dziennej partii stanów regionów i zachowuje właściciela.
+
+Operacja zachowuje także `is_disputed`; rozstrzygnięcie sporu należy do mechanizmów politycznych. Historia rozkazów jest kompletna, a mapa pokazuje najwyżej jeden bieżący front na region. Rozkaz odrzucony przed startem nie tworzy konturu, zwycięstwo usuwa starszy kontur regionu, a rozejm czyści wszystkie fronty.
 
 Prognozę ponad limit rząd może zatwierdzić albo odrzucić. Odrzucenie kończy oczekujący rozkaz i zwraca pozostałe rezerwy. Flaga `resources_returned` chroni przed ponownym zwrotem.
 

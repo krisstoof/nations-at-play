@@ -1374,7 +1374,7 @@ func restore_save_state(snapshot: Dictionary) -> Error:
 	var saved_warfare_state: Variant = snapshot.get("operational_warfare_state") \
 		if snapshot.has("operational_warfare_state") else null
 	var candidate_warfare_restore := _operational_warfare_system.prepare_restore(
-		saved_warfare_state, current_date, controller_by_region)
+		saved_warfare_state, current_date, controller_by_region, control_history)
 	if not candidate_warfare_restore.get("success", false):
 		return ERR_INVALID_DATA
 	var country_ids: Array[String] = _catalog.get_country_ids()
@@ -3300,8 +3300,12 @@ func _execute_operational_command(command: Dictionary, result: Dictionary) -> Di
 			if outcome.get("success", false):
 				result["operation"] = outcome.order.duplicate(true)
 		"sign_operational_ceasefire":
+			var controller_by_region := {}
+			for region_id in _world.get_active_region_ids():
+				var region_state: RegionState = _world.get_region_state(region_id)
+				controller_by_region[region_id] = region_state.territorial_control.controller_country_id
 			outcome = _operational_warfare_system.sign_ceasefire(
-				str(command.get("operation_id", "")), _current_date)
+				str(command.get("operation_id", "")), _current_date, controller_by_region)
 			if outcome.get("success", false):
 				if outcome.get("order") is Dictionary and not outcome.order.is_empty():
 					result["operation"] = outcome.order.duplicate(true)
@@ -3875,7 +3879,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 			return result
 		var controller_country_id: String = str(operational_warfare_preview.control_updates[region_id])
 		var updated_control := TerritorialControl.new(
-			control_target.territorial_control.owner_country_id, controller_country_id)
+			control_target.territorial_control.owner_country_id, controller_country_id,
+			control_target.territorial_control.is_disputed)
 		var control_replacement: RegionState = _world.build_region_state_with_territorial_control(
 			control_target, updated_control)
 		if control_replacement == null:

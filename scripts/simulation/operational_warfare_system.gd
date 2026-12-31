@@ -217,9 +217,22 @@ func get_front_orders() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if bool(_state.get("ceasefire_signed", false)):
 		return result
-	for order: Dictionary in _state.get("orders", []):
-		if order.get("status", "") in [STATUS_AWAITING_GOVERNMENT, STATUS_ACTIVE, STATUS_HALTED]:
-			result.append(order.duplicate(true))
+	var seen_region_ids := {}
+	var orders: Array = _state.get("orders", [])
+	for index in range(orders.size() - 1, -1, -1):
+		var order: Dictionary = orders[index]
+		var region_id := str(order.get("target_region_id", ""))
+		if region_id.is_empty() or seen_region_ids.has(region_id):
+			continue
+		var status: String = str(order.get("status", ""))
+		if status == STATUS_COMPLETED:
+			seen_region_ids[region_id] = true
+		elif status == STATUS_HALTED \
+				and str(order.get("halt_reason", "")) == "government_rejected_cost_forecast":
+			continue
+		elif status in [STATUS_AWAITING_GOVERNMENT, STATUS_ACTIVE, STATUS_HALTED]:
+			seen_region_ids[region_id] = true
+			result.push_front(order.duplicate(true))
 	return result
 
 
@@ -269,13 +282,15 @@ func quote_operation(command: Dictionary, controller_country_id: String) -> Dict
 		return _unavailable("another_operation_is_in_progress")
 	var commander: Dictionary = _commanders[commander_id]
 	var profile: Dictionary = _region_profiles[region_id]
+	var first_day_supply := _supply_used_for_day(supply_person_days, force_people)
+	var coverage_bps := _supply_coverage_bps(first_day_supply, force_people)
 	var combat := _combat_snapshot(force_people, int(_force_profile.morale_bps),
-		int(supply_person_days), profile, int(commander.skill_bps))
-	var estimated_days: int = maxi(1, int(ceil(10_000.0 / float(combat.progress_per_day_bps))))
-	var daily_cost := force_people * int(_force_profile.cost_per_person_day_pln)
-	if supply_person_days > 0:
-		daily_cost += force_people * int(_force_profile.supply_cost_per_person_day_pln)
-	var forecast_cost := daily_cost * estimated_days
+		coverage_bps, profile, int(commander.skill_bps))
+	var projection := _project_operation(force_people, supply_person_days,
+		int(_force_profile.morale_bps), 0, profile, int(commander.skill_bps), stop_conditions)
+	var estimated_days := int(projection.estimated_days)
+	var daily_cost := _daily_cost(force_people, first_day_supply)
+	var forecast_cost := int(projection.forecast_cost_pln)
 	if forecast_cost > MAX_COST_PLN:
 		return _unavailable("cost_forecast_overflow")
 	var limit: int = int(_conflict.government_cost_limit_pln)
@@ -283,6 +298,7 @@ func quote_operation(command: Dictionary, controller_country_id: String) -> Dict
 		"commander_id": commander_id, "commander_name": commander.name,
 		"force_people": force_people, "supply_person_days": supply_person_days,
 		"supply_coverage_days": int(floor(float(supply_person_days) / float(force_people))),
+		"supply_coverage_bps": coverage_bps,
 		"stop_conditions": stop_conditions.duplicate(true),
 		"terrain_id": profile.terrain_id, "attack_strength": combat.attack_strength,
 		"defense_strength": combat.defense_strength,
@@ -326,9 +342,25 @@ func _apply_factor(value: int, factor_bps: int) -> int:
 	return int(floor(float(value) * float(factor_bps) / 10_000.0))
 
 
-func _combat_snapshot(force_people: int, morale_bps: int, supply_person_days: int,
+func _supply_used_for_day(supply_person_days: int, force_people: int) -> int:
+	return mini(maxi(0, supply_person_days), maxi(0, force_people))
+
+
+func _supply_coverage_bps(supplied_person_days: int, force_people: int) -> int:
+	if force_people <= 0 or supplied_person_days <= 0:
+		return 0
+	return clampi(int(round(10_000.0 * float(mini(supplied_person_days, force_people)) \
+		/ float(force_people))), 0, 10_000)
+
+
+func _daily_cost(force_people: int, supplied_person_days: int) -> int:
+	return force_people * int(_force_profile.cost_per_person_day_pln) \
+		+ supplied_person_days * int(_force_profile.supply_cost_per_person_day_pln)
+
+
+func _combat_snapshot(force_people: int, morale_bps: int, supply_coverage_bps: int,
 		region_profile: Dictionary, commander_skill_bps: int) -> Dictionary:
-	var supply_factor := 3_500 if supply_person_days <= 0 else 10_000
+	var supply_factor := 3_500 + int(round(6_500.0 * float(supply_coverage_bps) / 10_000.0))
 	var attack := force_people
 	for factor in [int(_force_profile.equipment_bps), int(_force_profile.readiness_bps),
 			int(_force_profile.training_bps), morale_bps, commander_skill_bps, supply_factor,
@@ -343,7 +375,45 @@ func _combat_snapshot(force_people: int, morale_bps: int, supply_person_days: in
 	var pressure := float(attack) / maxf(float(attack + defense), 1.0)
 	var progress := clampi(200 + int(round(pressure * 1_200.0)), 100, 1_600)
 	return {"attack_strength": attack, "defense_strength": defense,
-		"progress_per_day_bps": progress, "attacker_pressure": pressure}
+		"progress_per_day_bps": progress, "attacker_pressure": pressure,
+		"supply_coverage_bps": supply_coverage_bps, "supply_factor_bps": supply_factor}
+
+
+func _project_operation(force_people: int, supply_person_days: int, morale_bps: int,
+		progress_bps: int, region_profile: Dictionary, commander_skill_bps: int,
+		stop_conditions: Dictionary, initial_losses_people: int = 0) -> Dictionary:
+	var projected_progress := progress_bps
+	var projected_morale := morale_bps
+	var projected_supply := supply_person_days
+	var projected_losses := initial_losses_people
+	var forecast_cost := 0
+	var estimated_days := 0
+	while projected_progress < 10_000 and estimated_days < 1_000:
+		if projected_supply <= 0 and bool(stop_conditions.halt_on_supply_exhaustion):
+			break
+		var supplied := _supply_used_for_day(projected_supply, force_people)
+		var coverage_bps := _supply_coverage_bps(supplied, force_people)
+		var combat := _combat_snapshot(force_people, projected_morale, coverage_bps,
+			region_profile, commander_skill_bps)
+		var pressure: float = float(combat.attacker_pressure)
+		var attacker_loss_rate_bps := 15 + int(round((1.0 - pressure) * 100.0))
+		var attacker_losses := mini(force_people - projected_losses,
+			maxi(1, int(ceil(float(force_people * attacker_loss_rate_bps) / 10_000.0))))
+		projected_losses += maxi(0, attacker_losses)
+		projected_progress = mini(10_000, projected_progress + int(combat.progress_per_day_bps))
+		projected_morale = maxi(0, projected_morale - _morale_drop(coverage_bps) \
+			- int(round(float(attacker_losses) * 10_000.0 / float(maxi(1, force_people)))))
+		projected_supply -= supplied
+		forecast_cost += _daily_cost(force_people, supplied)
+		estimated_days += 1
+		if projected_losses >= int(stop_conditions.max_losses_people) \
+				or projected_morale <= int(stop_conditions.minimum_morale_bps):
+			break
+	return {"estimated_days": estimated_days, "forecast_cost_pln": forecast_cost}
+
+
+func _morale_drop(supply_coverage_bps: int) -> int:
+	return int(round(90.0 - 70.0 * float(supply_coverage_bps) / 10_000.0))
 
 
 func start_operation(command: Dictionary, current_date: String,
@@ -423,7 +493,8 @@ func stop_operation(operation_id: String, current_date: String) -> Dictionary:
 	return {"success": true, "order": order.duplicate(true)}
 
 
-func sign_ceasefire(operation_id: String = "", current_date: String = "") -> Dictionary:
+func sign_ceasefire(operation_id: String = "", current_date: String = "",
+		controller_by_region: Dictionary = {}) -> Dictionary:
 	if not is_configured():
 		return {"success": false, "reason": "conflict_not_configured"}
 	if not DomainDate.is_valid(current_date):
@@ -444,7 +515,9 @@ func sign_ceasefire(operation_id: String = "", current_date: String = "") -> Dic
 	_state.ceasefire_signed = true
 	_state.ceasefire_date = current_date
 	var objective_complete := not selected_order.is_empty() \
-		and bool(selected_order.get("objective_complete", false))
+		and bool(selected_order.get("objective_complete", false)) \
+		and str(controller_by_region.get(str(selected_order.get("target_region_id", "")), "")) \
+			== _player_country_id
 	_state.political_status = POLITICAL_SUCCESS if objective_complete \
 		else POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE
 	if not selected_order.is_empty():
@@ -528,16 +601,24 @@ func preview_day(current_date: String, controller_by_region: Dictionary) -> Dict
 		var commander: Dictionary = _commanders[str(order.commander_id)]
 		var supply_left := int(order.supply_person_days_remaining)
 		var force_people := int(order.force_people)
-		var has_supply := supply_left > 0
+		if supply_left <= 0 and bool(order.stop_conditions.halt_on_supply_exhaustion):
+			order.status = STATUS_HALTED
+			order.halt_reason = "supply_exhausted"
+			order.halted_date = current_date
+			order.last_updated_date = current_date
+			_return_resources_from_state(next_state, order)
+			any_changed = true
+			continue
+		var supplied_person_days := _supply_used_for_day(supply_left, force_people)
+		var coverage_bps := _supply_coverage_bps(supplied_person_days, force_people)
 		var combat := _combat_snapshot(force_people, int(order.current_morale_bps),
-			1 if has_supply else 0, profile, int(commander.skill_bps))
+			coverage_bps, profile, int(commander.skill_bps))
 		var progress_rate := int(combat.progress_per_day_bps)
-		var remaining_days := maxi(1, int(ceil(float(10_000 - int(order.progress_basis_points)) \
-			/ float(progress_rate))))
-		var daily_cost := force_people * int(_force_profile.cost_per_person_day_pln)
-		if has_supply:
-			daily_cost += force_people * int(_force_profile.supply_cost_per_person_day_pln)
-		var projected_cost := int(order.cost_incurred_pln) + daily_cost * remaining_days
+		var projection := _project_operation(force_people, supply_left,
+			int(order.current_morale_bps), int(order.progress_basis_points), profile,
+			int(commander.skill_bps), order.stop_conditions,
+			int(order.attacker_losses_people))
+		var projected_cost := int(order.cost_incurred_pln) + int(projection.forecast_cost_pln)
 		order.forecast_cost_pln = projected_cost
 		if projected_cost > int(order.approved_cost_limit_pln):
 			order.status = STATUS_AWAITING_GOVERNMENT
@@ -545,7 +626,8 @@ func preview_day(current_date: String, controller_by_region: Dictionary) -> Dict
 			order.last_updated_date = current_date
 			any_changed = true
 			continue
-		order.cost_incurred_pln = int(order.cost_incurred_pln) + daily_cost
+		order.cost_incurred_pln = int(order.cost_incurred_pln) \
+			+ _daily_cost(force_people, supplied_person_days)
 		order.last_updated_date = current_date
 		var pressure: float = float(combat.attacker_pressure)
 		var attacker_loss_rate_bps := 15 + int(round((1.0 - pressure) * 100.0))
@@ -557,13 +639,11 @@ func preview_day(current_date: String, controller_by_region: Dictionary) -> Dict
 			if defender_people > 0 else 0
 		order.attacker_losses_people = int(order.attacker_losses_people) + maxi(0, attacker_losses)
 		order.defender_losses_people = int(order.defender_losses_people) + defender_losses
-		var morale_drop := 20 if has_supply else 90
-		order.current_morale_bps = maxi(0, int(order.current_morale_bps) - morale_drop \
+		order.current_morale_bps = maxi(0, int(order.current_morale_bps) - _morale_drop(coverage_bps) \
 			- int(round(float(attacker_losses) * 10_000.0 / float(maxi(1, force_people)))))
 		order.progress_basis_points = mini(10_000,
 			int(order.progress_basis_points) + progress_rate)
-		if has_supply:
-			order.supply_person_days_remaining = maxi(0, supply_left - force_people)
+		order.supply_person_days_remaining = maxi(0, supply_left - supplied_person_days)
 		if int(order.attacker_losses_people) >= int(order.stop_conditions.max_losses_people):
 			order.halt_reason = "maximum_losses_reached"
 			order.status = STATUS_HALTED
@@ -620,7 +700,7 @@ func export_save_state() -> Dictionary:
 
 
 func prepare_restore(snapshot: Variant, current_date: String,
-		controller_by_region: Dictionary) -> Dictionary:
+		controller_by_region: Dictionary, control_history: Array = []) -> Dictionary:
 	var candidate := _new_state() if is_configured() else _empty_state()
 	if snapshot == null:
 		return {"success": true, "state": candidate}
@@ -710,8 +790,8 @@ func prepare_restore(snapshot: Variant, current_date: String,
 		if order.status in [STATUS_ACTIVE, STATUS_AWAITING_GOVERNMENT]:
 			active_count += 1
 		if bool(order.objective_complete) \
-				and str(controller_by_region.get(order.target_region_id, "")) != _player_country_id:
-			return {"success": false, "reason": "objective_control_mismatch"}
+				and not _has_historical_capture(order, control_history):
+			return {"success": false, "reason": "objective_capture_missing_from_history"}
 		if order.political_status == POLITICAL_SUCCESS \
 				and (not bool(order.ceasefire_signed) or not bool(order.objective_complete)):
 			return {"success": false, "reason": "political_success_without_both_conditions"}
@@ -739,6 +819,25 @@ func prepare_restore(snapshot: Variant, current_date: String,
 	candidate = normalized_snapshot
 	candidate.orders = orders
 	return {"success": true, "state": candidate}
+
+
+func _has_historical_capture(order: Dictionary, control_history: Array) -> bool:
+	if control_history.is_empty():
+		return false
+	for event in control_history:
+		if not event is Dictionary or event.get("region_id", "") != order.target_region_id \
+				or not event.get("date", "") is String \
+				or str(event.date) < str(order.created_date) \
+				or str(event.date) > str(order.completed_date):
+			continue
+		var previous_control: Variant = event.get("previous_control")
+		var new_control: Variant = event.get("new_control")
+		if previous_control is Dictionary and new_control is Dictionary \
+				and str(previous_control.get("controller_country_id", "")) \
+					!= _player_country_id \
+				and str(new_control.get("controller_country_id", "")) == _player_country_id:
+			return true
+	return false
 
 
 func _operation_sequence(operation_id: Variant) -> int:

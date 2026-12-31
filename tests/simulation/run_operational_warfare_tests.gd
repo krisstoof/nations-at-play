@@ -97,14 +97,18 @@ func _apply_day(system: OperationalWarfare, day_offset: int,
 func _run() -> void:
 	_test_order_and_aggregate_force_validation()
 	_test_supply_terrain_and_defense_change_the_outcome()
+	_test_proportional_supply_coverage()
 	_test_cost_approval_and_stop_conditions()
 	_test_cost_overrun_rejection_returns_reservations_once()
 	_test_preview_is_atomic_and_refunds_once()
 	_test_operational_and_political_success_are_separate()
 	_test_conflict_ceasefire_lifecycle()
 	_test_stopped_state_round_trip_and_rejection()
+	_test_front_history_and_reissue_round_trip()
 	_test_engine_step_control_transfer_and_save_load()
 	_test_owned_region_recovery()
+	_test_recovery_then_loss_before_ceasefire_round_trip()
+	_test_disputed_region_recovery_round_trip()
 	_test_save_service_multistate_round_trips()
 	_test_manual_demo_scenario()
 	print("Operational warfare checks: %d passed, %d failed" % [_checks - _errors, _errors])
@@ -165,6 +169,84 @@ func _test_supply_terrain_and_defense_change_the_outcome() -> void:
 		"daily simulation records aggregate losses and morale changes")
 
 
+func _test_proportional_supply_coverage() -> void:
+	var stocks := [0, 1, 10_000, 20_000, 40_000]
+	var quotes: Array[Dictionary] = []
+	var orders: Array[Dictionary] = []
+	var final_orders: Array[Dictionary] = []
+	for stock: int in stocks:
+		var system := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000,
+			20_000, 40_000, stock))
+		var command := _command(stock, {"max_losses_people": 20_000,
+			"minimum_morale_bps": 0, "halt_on_supply_exhaustion": false})
+		var quote: Dictionary = system.quote_operation(command, "CZ")
+		var started: Dictionary = system.start_operation(command, START_DATE, "CZ")
+		var preview: Dictionary = system.preview_day("2025-01-02", {TARGET_REGION: "CZ"})
+		quotes.append(quote)
+		orders.append(preview.get("state", {}).get("orders", [{}])[0])
+		_check(quote.get("available", false) and started.get("success", false)
+			and preview.get("success", false),
+			"a 20,000-person force accepts supply stock %d and previews one day" % stock)
+		if preview.get("success", false):
+			system.apply_preview(preview)
+			for day in range(2, 150):
+				if system.get_orders()[0].status != OperationalWarfare.STATUS_ACTIVE:
+					break
+				var next_preview: Dictionary = system.preview_day(
+					DomainDate.add_days(START_DATE, day), {TARGET_REGION: "CZ"})
+				if not next_preview.get("success", false):
+					break
+				system.apply_preview(next_preview)
+		final_orders.append(system.get_orders()[0])
+	var expected_coverage := [0, 1, 5_000, 10_000, 10_000]
+	var expected_daily_supply_cost := [0, 25, 250_000, 500_000, 500_000]
+	var coverage_matches := true
+	var cost_matches := true
+	var first_day_matches := true
+	var forecast_matches := true
+	for index in stocks.size():
+		coverage_matches = coverage_matches \
+			and int(quotes[index].get("supply_coverage_bps", -1)) == expected_coverage[index]
+		cost_matches = cost_matches \
+			and int(quotes[index].get("daily_cost_pln", -1)) == 2_000_000 + expected_daily_supply_cost[index]
+		first_day_matches = first_day_matches \
+			and int(orders[index].get("cost_incurred_pln", -1)) \
+				== 2_000_000 + expected_daily_supply_cost[index]
+		forecast_matches = forecast_matches \
+			and final_orders[index].status == OperationalWarfare.STATUS_COMPLETED \
+			and int(final_orders[index].cost_incurred_pln) \
+				== int(quotes[index].forecast_cost_pln) \
+			and int(quotes[index].forecast_cost_pln) \
+				== 2_000_000 * int(quotes[index].estimated_days) + stocks[index] * 25
+	_check(coverage_matches,
+		"supply coverage reports the actual 0, 1, 10,000, 20,000 and 40,000 person-days")
+	_check(cost_matches and first_day_matches,
+		"forecast and simulation charge only the person-days actually consumed each day")
+	_check(forecast_matches,
+		"the full forecast matches actual cost after operations finish with each tested stock level")
+	_check(int(quotes[2].progress_per_day_bps) > int(quotes[0].progress_per_day_bps)
+		and int(quotes[3].progress_per_day_bps) > int(quotes[2].progress_per_day_bps)
+		and int(orders[2].current_morale_bps) > int(orders[0].current_morale_bps)
+		and int(orders[3].current_morale_bps) > int(orders[2].current_morale_bps),
+		"partial daily supply proportionally improves effectiveness and morale in forecast and simulation")
+	var zero_stock := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000,
+		20_000, 40_000, 0))
+	var halt_command := _command(0, {"max_losses_people": 20_000,
+		"minimum_morale_bps": 0, "halt_on_supply_exhaustion": true})
+	var halt_start: Dictionary = zero_stock.start_operation(halt_command, START_DATE, "CZ")
+	var before_halt: Dictionary = zero_stock.export_save_state()
+	var halt_preview: Dictionary = zero_stock.preview_day("2025-01-02", {TARGET_REGION: "CZ"})
+	var halt_order: Dictionary = halt_preview.get("state", {}).get("orders", [{}])[0]
+	_check(halt_start.get("success", false) and halt_preview.get("success", false)
+		and halt_order.get("status", "") == OperationalWarfare.STATUS_HALTED
+		and halt_order.get("halt_reason", "") == "supply_exhausted"
+		and int(halt_order.get("cost_incurred_pln", -1)) == 0
+		and int(halt_order.get("attacker_losses_people", -1)) == 0
+		and int(halt_order.get("defender_losses_people", -1)) == 0
+		and int(halt_preview.state.available_personnel) == int(before_halt.available_personnel) + 20_000,
+		"zero stock with halt_on_supply_exhaustion stops before fighting, losses, cost, and refunds once")
+
+
 func _test_cost_approval_and_stop_conditions() -> void:
 	var quote_system := _system(_configuration())
 	var quote: Dictionary = quote_system.quote_operation(_command(), "CZ")
@@ -212,7 +294,8 @@ func _test_operational_and_political_success_are_separate() -> void:
 		and order.get("status", "") == OperationalWarfare.STATUS_COMPLETED
 		and order.get("political_status", "") == OperationalWarfare.POLITICAL_UNRESOLVED,
 		"recovering territorial control completes the operation but leaves political success unresolved")
-	var ceasefire: Dictionary = system.sign_ceasefire(str(order.get("operation_id", "")), "2025-06-01")
+	var ceasefire: Dictionary = system.sign_ceasefire(str(order.get("operation_id", "")),
+		"2025-06-01", {TARGET_REGION: "PL"})
 	_check(ceasefire.success and ceasefire.political_success
 		and ceasefire.order.political_status == OperationalWarfare.POLITICAL_SUCCESS,
 		"political success is recorded only after a ceasefire follows the operational objective")
@@ -278,9 +361,9 @@ func _test_conflict_ceasefire_lifecycle() -> void:
 	var order_id := str(start.get("order", {}).get("operation_id", ""))
 	var completed := system.preview_day("2025-01-02", {TARGET_REGION: "PL"})
 	system.apply_preview(completed)
-	var signed: Dictionary = system.sign_ceasefire("", "2025-01-03")
+	var signed: Dictionary = system.sign_ceasefire("", "2025-01-03", {TARGET_REGION: "PL"})
 	var after_sign: Dictionary = system.get_state()
-	var repeated: Dictionary = system.sign_ceasefire(order_id, "2025-01-04")
+	var repeated: Dictionary = system.sign_ceasefire(order_id, "2025-01-04", {TARGET_REGION: "CZ"})
 	var blocked: Dictionary = system.start_operation(_command(), "2025-01-04", "CZ")
 	_check(start.success and completed.success and signed.success
 		and after_sign.ceasefire_signed and after_sign.ceasefire_date == "2025-01-03"
@@ -294,7 +377,10 @@ func _test_conflict_ceasefire_lifecycle() -> void:
 	var saved := system.export_save_state()
 	var restored := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000,
 		1_000, 100_000, 5_000_000))
-	var restore_result := restored.prepare_restore(saved, "2025-01-04", {TARGET_REGION: "PL"})
+	var capture_history: Array[Dictionary] = [_control_event(TARGET_REGION,
+		"2025-01-02", "CZ", "PL")]
+	var restore_result := restored.prepare_restore(saved, "2025-01-04",
+		{TARGET_REGION: "PL"}, capture_history)
 	if restore_result.get("success", false):
 		restored.apply_preview({"success": true, "state": restore_result.state})
 	_check(restore_result.get("success", false) and restored.get_state().ceasefire_signed
@@ -343,6 +429,69 @@ func _test_stopped_state_round_trip_and_rejection() -> void:
 	var rejected := restored.prepare_restore(invalid, "2025-01-02", {TARGET_REGION: "CZ"})
 	_check(not rejected.success,
 		"save validation rejects political success without both control restoration and ceasefire")
+
+
+func _test_front_history_and_reissue_round_trip() -> void:
+	var config := _configuration(5_000_000, 20_000, 5_000, 0, 100_000, 1_000_000)
+	var engine := _engine(config)
+	var rejected_command := _command(1_000_000, {"max_losses_people": 40_000,
+		"minimum_morale_bps": 0, "halt_on_supply_exhaustion": false})
+	rejected_command.force_people = 40_000
+	var pending: Dictionary = engine.execute_command(rejected_command)
+	var rejected: Dictionary = engine.execute_command({"type": "reject_operational_cost_overrun",
+		"operation_id": str(pending.get("operation", {}).get("operation_id", ""))})
+	var after_rejection: Array[Dictionary] = engine.get_operational_warfare_orders()
+	var fronts_after_rejection: Array[Dictionary] = engine.get_operational_front_orders()
+	var first_reissue := _command(0, {"max_losses_people": 1_000,
+		"minimum_morale_bps": 0, "halt_on_supply_exhaustion": false})
+	first_reissue.force_people = 1_000
+	var started_again: Dictionary = engine.execute_command(first_reissue)
+	var first_reissue_id := str(started_again.get("operation", {}).get("operation_id", ""))
+	var stopped_again: Dictionary = engine.execute_command({"type": "stop_operational_order",
+		"operation_id": first_reissue_id})
+	var halted_fronts: Array[Dictionary] = engine.get_operational_front_orders()
+	var started_latest: Dictionary = engine.execute_command(first_reissue)
+	var latest_id := str(started_latest.get("operation", {}).get("operation_id", ""))
+	var latest_fronts: Array[Dictionary] = engine.get_operational_front_orders()
+	var victory_step: Dictionary = {}
+	for _day in 150:
+		victory_step = engine.step()
+		if not engine.get_operational_warfare_orders().is_empty() \
+				and bool(engine.get_operational_warfare_orders().back().get("objective_complete", false)):
+			break
+	var historical_orders: Array[Dictionary] = engine.get_operational_warfare_orders()
+	var victory_fronts: Array[Dictionary] = engine.get_operational_front_orders()
+	_check(pending.get("success", false) and rejected.get("success", false)
+		and after_rejection.size() == 1
+		and after_rejection[0].halt_reason == "government_rejected_cost_forecast"
+		and fronts_after_rejection.is_empty(),
+		"a government rejection preserves order history without creating a front")
+	_check(started_again.get("success", false) and stopped_again.get("success", false)
+		and halted_fronts.size() == 1 and halted_fronts[0].operation_id == first_reissue_id
+		and started_latest.get("success", false) and latest_fronts.size() == 1
+		and latest_fronts[0].operation_id == latest_id,
+		"a new order replaces the previous halted front for the same region")
+	_check(victory_step.get("success", false) and historical_orders.size() == 3
+		and historical_orders.back().objective_complete and victory_fronts.is_empty(),
+		"victory removes prior region contours while preserving every order in history")
+	var service := SaveService.new()
+	service.repository = SaveRepository.new("res://.godot/operational-front-history-%d" % Time.get_ticks_usec())
+	var clock := SimulationClock.new()
+	var restore_engine := _engine(config)
+	var restore_clock := SimulationClock.new()
+	var saved: Dictionary = {}
+	var loaded: Dictionary = {}
+	if clock.configure(engine) == OK and restore_clock.configure(restore_engine) == OK:
+		saved = service.save("slot_01", engine, clock, "Operational front history",
+			_save_compatibility(engine))
+		if saved.get("success", false):
+			loaded = service.restore("slot_01", restore_engine, restore_clock,
+				_save_compatibility(restore_engine))
+	var restored_orders: Array[Dictionary] = restore_engine.get_operational_warfare_orders()
+	_check(saved.get("success", false) and loaded.get("success", false)
+		and restored_orders.size() == 3 and restored_orders.back().objective_complete
+		and restore_engine.get_operational_front_orders().is_empty(),
+		"SaveGameService preserves full front history and the cleared post-victory contour")
 
 
 func _engine(config: Dictionary) -> SimulationEngine:
@@ -443,6 +592,127 @@ func _test_owned_region_recovery() -> void:
 		and recovery_events[0].new_control.controller_country_id == "PL"
 		and emitted_control_changes.size() == 1 and emitted_control_changes[0] == recovery_events[0],
 		"an operation restores enemy-controlled player-owned territory through the #23 control history and signal while preserving ownership")
+
+
+func _test_recovery_then_loss_before_ceasefire_round_trip() -> void:
+	var config := _configuration(9_000_000_000_000_000, 20_000, 5_000,
+		1_000, 100_000, 5_000_000)
+	config.theater_region_ids = [OWN_TARGET_REGION]
+	config.regions = {OWN_TARGET_REGION: config.regions[TARGET_REGION].duplicate(true)}
+	var engine := _owned_target_engine(config, "test-recovery-loss-before-truce")
+	var command := _command(5_000_000)
+	command.target_region_id = OWN_TARGET_REGION
+	var start: Dictionary = engine.execute_command(command)
+	for _day in 150:
+		var target_state = engine.get_reader().get_region_state(OWN_TARGET_REGION)
+		if not start.get("success", false) or target_state.territorial_control.controller_country_id == "PL":
+			break
+		engine.step()
+	var recovered = engine.get_reader().get_region_state(OWN_TARGET_REGION)
+	var loss_error: Error = engine.apply_territorial_control_change({
+		"region_id": OWN_TARGET_REGION, "owner_country_id": "PL",
+		"controller_country_id": "CZ", "is_disputed": false,
+		"reason_id": "test_second_loss"})
+	var service := SaveService.new()
+	service.repository = SaveRepository.new("res://.godot/operational-loss-before-truce-%d" % Time.get_ticks_usec())
+	var source_clock := SimulationClock.new()
+	var restored := _owned_target_engine(config, "test-recovery-loss-before-truce")
+	var restored_clock := SimulationClock.new()
+	var saved: Dictionary = {}
+	var loaded: Dictionary = {}
+	if source_clock.configure(engine) == OK and restored_clock.configure(restored) == OK:
+		saved = service.save("slot_01", engine, source_clock,
+			"Recovered region lost before ceasefire", _save_compatibility(engine))
+		if saved.get("success", false):
+			loaded = service.restore("slot_01", restored, restored_clock,
+				_save_compatibility(restored))
+	var before_truce_orders: Array[Dictionary] = restored.get_operational_warfare_orders()
+	var truce: Dictionary = restored.execute_command({"type": "sign_operational_ceasefire"})
+	var after_truce: Dictionary = restored.get_operational_warfare_state()
+	var control_history: Array[Dictionary] = restored.export_save_state().get(
+		"territorial_control_history", [])
+	_check(start.get("success", false) and recovered != null
+		and recovered.territorial_control.controller_country_id == "PL" and loss_error == OK
+		and saved.get("success", false) and loaded.get("success", false)
+		and before_truce_orders.size() == 1 and before_truce_orders[0].objective_complete
+		and before_truce_orders[0].status == OperationalWarfare.STATUS_COMPLETED
+		and restored.get_reader().get_region_state(OWN_TARGET_REGION) \
+			.territorial_control.controller_country_id == "CZ"
+		and control_history.size() == 2,
+		"SaveGameService restores historical success after #23 records a second loss of the target")
+	_check(truce.get("success", false) and not truce.get("political_success", true)
+		and after_truce.get("political_status", "") \
+			== OperationalWarfare.POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE
+		and not after_truce.get("orders", []).is_empty()
+		and after_truce.orders[0].objective_complete
+		and after_truce.orders[0].political_status == OperationalWarfare.POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE,
+		"a ceasefire after target loss preserves operation success but records no political success")
+
+
+func _test_disputed_region_recovery_round_trip() -> void:
+	var config := _configuration(9_000_000_000_000_000, 20_000, 5_000,
+		1_000, 100_000, 5_000_000)
+	config.theater_region_ids = [OWN_TARGET_REGION]
+	config.regions = {OWN_TARGET_REGION: config.regions[TARGET_REGION].duplicate(true)}
+	var engine := _owned_target_engine(config, "test-disputed-region-recovery")
+	var dispute_error: Error = engine.apply_territorial_control_change({
+		"region_id": OWN_TARGET_REGION, "owner_country_id": "PL",
+		"controller_country_id": "CZ", "is_disputed": true,
+		"reason_id": "test_dispute_opened"})
+	var command := _command(5_000_000)
+	command.target_region_id = OWN_TARGET_REGION
+	var start: Dictionary = engine.execute_command(command)
+	for _day in 150:
+		var target_state = engine.get_reader().get_region_state(OWN_TARGET_REGION)
+		if not start.get("success", false) or target_state.territorial_control.controller_country_id == "PL":
+			break
+		engine.step()
+	var recovered = engine.get_reader().get_region_state(OWN_TARGET_REGION)
+	var config_copy: Dictionary = config.duplicate(true)
+	var service := SaveService.new()
+	service.repository = SaveRepository.new("res://.godot/disputed-region-recovery-%d" % Time.get_ticks_usec())
+	var source_clock := SimulationClock.new()
+	var restored := _owned_target_engine(config_copy, "test-disputed-region-recovery")
+	var restored_clock := SimulationClock.new()
+	var saved: Dictionary = {}
+	var loaded: Dictionary = {}
+	if source_clock.configure(engine) == OK and restored_clock.configure(restored) == OK:
+		saved = service.save("slot_01", engine, source_clock,
+			"Disputed region recovery", _save_compatibility(engine))
+		if saved.get("success", false):
+			loaded = service.restore("slot_01", restored, restored_clock,
+				_save_compatibility(restored))
+	var restored_control = restored.get_reader().get_region_state(OWN_TARGET_REGION).territorial_control
+	_check(dispute_error == OK and start.get("success", false) and recovered != null
+		and recovered.territorial_control.owner_country_id == "PL"
+		and recovered.territorial_control.controller_country_id == "PL"
+		and recovered.territorial_control.is_disputed
+		and saved.get("success", false) and loaded.get("success", false)
+		and restored_control.owner_country_id == "PL"
+		and restored_control.controller_country_id == "PL" and restored_control.is_disputed,
+		"operational recovery changes only control and save/load preserves disputed status")
+
+
+func _owned_target_engine(config: Dictionary, scenario_id: String) -> SimulationEngine:
+	var engine := SimulationEngine.new()
+	var engine_config := {"scenario_id": scenario_id, "country_id": "PL",
+		"start_date": START_DATE, "admin_level": 1, "infrastructure_index": 25,
+		"expected_region_count": 3,
+		"active_region_ids": [PLAYER_REGION, OWN_TARGET_REGION, TARGET_REGION],
+		"initial_controller_by_region": {OWN_TARGET_REGION: "CZ"},
+		"operational_warfare": config}
+	_check(engine.initialize(_catalog(), engine_config) == OK,
+		"the owned target conflict fixture initializes with a player-owned enemy-controlled region")
+	return engine
+
+
+func _control_event(region_id: String, date: String, previous_controller: String,
+		new_controller: String) -> Dictionary:
+	return {"region_id": region_id, "date": date, "reason_id": "test_capture",
+		"previous_control": {"owner_country_id": "CZ",
+			"controller_country_id": previous_controller, "is_disputed": false},
+		"new_control": {"owner_country_id": "CZ",
+			"controller_country_id": new_controller, "is_disputed": false}}
 
 
 func _test_save_service_multistate_round_trips() -> void:
