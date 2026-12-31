@@ -1,10 +1,12 @@
 extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
+const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 const MapLabelStyle = preload("res://scripts/map/map_label_style.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
+const TerritorialControlMode = preload("res://scripts/map/modes/territorial_control_map_mode.gd")
 const LodState = preload("res://scripts/map/map_lod_state.gd")
 const DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const CAPTURE_DIRECTORY := "res://artifacts/pr-151-coastal-map"
@@ -64,6 +66,11 @@ func _run() -> void:
 		await process_frame
 		_finish()
 		return
+	var verified_map_data = MapData.new()
+	var map_status: Error = verified_map_data.load_from_directory(
+		data_directory, "", "res://data/europe/country_catalog.json")
+	check(map_status == OK and verified_map_data.get_region_ids().size() == 200,
+		"verified European composite data contain 200 in-view regions")
 	if capture_221_only:
 		for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 			test_viewport.size = size
@@ -500,6 +507,11 @@ func _test_region_view(main: Control) -> void:
 
 
 func _test_foreign_adm1_selection_and_styles(main: Control, size: Vector2i) -> void:
+	var germany_bounds: Rect2 = main._map_data.get_region_spatial_bounds("ADM0-DE")
+	check(germany_bounds.has_area(), "Germany country geometry is available before loading its ADM1")
+	if not germany_bounds.has_area():
+		return
+	await _set_view(main, germany_bounds.get_center(), 3.2)
 	var catalog = main.simulation_engine._catalog
 	var de_region_ids: Array[String] = catalog.get_region_ids_at_level("DE", 1)
 	check(not de_region_ids.is_empty(), "the loaded map package exposes Germany ADM1 regions")
@@ -546,12 +558,21 @@ func _test_foreign_adm1_selection_and_styles(main: Control, size: Vector2i) -> v
 	check(main.region_info_panel._manage_button.disabled
 		and not main.region_info_controller.is_management_panel_open(),
 		"foreign ADM1 preview has no investment management action")
-	for thematic_mode in [MapMode.Mode.POPULATION, MapMode.Mode.POPULATION_CHANGE]:
+	for thematic_mode in [MapMode.Mode.POPULATION, MapMode.Mode.POPULATION_CHANGE,
+			MapMode.Mode.TERRITORIAL_CONTROL]:
 		check(main.map_mode_controller.set_mode(thematic_mode) == OK,
 			"foreign preview enters thematic map mode %d" % thematic_mode)
 		var thematic_color: Color = de_region.get_base_fill_color()
 		var thematic_legend: Dictionary = main.map_mode_controller.get_legend()
-		check(thematic_color == PopulationScale.NO_DATA_COLOR,
+		var expected_no_data_color: Color
+		match thematic_mode:
+			MapMode.Mode.POPULATION:
+				expected_no_data_color = PopulationScale.NO_DATA_COLOR
+			MapMode.Mode.POPULATION_CHANGE:
+				expected_no_data_color = PopulationChange.NO_DATA
+			MapMode.Mode.TERRITORIAL_CONTROL:
+				expected_no_data_color = TerritorialControlMode.NO_DATA_COLOR
+		check(thematic_color == expected_no_data_color,
 			"foreign region keeps its no-data color in thematic mode %d" % thematic_mode)
 		main.renderer.set_player_country_id("DE")
 		check(de_region.get_base_fill_color() == thematic_color
@@ -798,6 +819,79 @@ func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport
 		"country population-change map does not reuse province values")
 	check(main.map_mode_controller.set_mode(MapMode.Mode.ADMINISTRATIVE) == OK,
 		"political country view restores the country fill")
+	await _test_territorial_control_lod(main)
+
+
+func _test_territorial_control_lod(main: Control) -> void:
+	var engine = main.simulation_engine
+	var reader = engine.get_reader()
+	var region_ids: Array[String] = engine._catalog.get_region_ids("PL")
+	var all_provinces_controlled_by_poland := region_ids.size() == 16
+	for region_id in region_ids:
+		var control: Dictionary = reader.get_territorial_control(region_id)
+		all_provinces_controlled_by_poland = all_provinces_controlled_by_poland \
+			and control.get("found", false) and control.get("controller_country_id", "") == "PL" \
+			and not control.get("is_disputed", true)
+	check(all_provinces_controlled_by_poland,
+		"territorial-control transition starts with Poland controlling every voivodeship")
+	if not all_provinces_controlled_by_poland:
+		return
+	check(main.map_mode_controller.set_mode(MapMode.Mode.TERRITORIAL_CONTROL) == OK,
+		"territorial-control mode activates before changing zoom")
+	var polish_color: Color = main.renderer.get_country_fill_color("PL")
+	var initial_country_color_is_uniform := true
+	for region_id in region_ids:
+		initial_country_color_is_uniform = initial_country_color_is_uniform \
+			and main.renderer.get_region(region_id).get_base_fill_color() == polish_color
+	check(initial_country_color_is_uniform,
+		"country view uses the uniform aggregate color while Poland has full control")
+	var occupied_region_id := "PL-ADM1-14"
+	var occupied: Dictionary = reader.get_territorial_control(occupied_region_id)
+	check(engine.apply_territorial_control_change({
+		"region_id": occupied_region_id,
+		"owner_country_id": occupied.owner_country_id,
+		"controller_country_id": "DE",
+		"is_disputed": false,
+		"reason_id": "military_occupation",
+	}) == OK, "one Polish voivodeship becomes occupied")
+	var mixed_country: Dictionary = reader.get_territorial_control("PL")
+	var all_country_regions_mixed_color := true
+	for region_id in region_ids:
+		all_country_regions_mixed_color = all_country_regions_mixed_color \
+			and main.renderer.get_region(region_id).get_base_fill_color() == TerritorialControlMode.MIXED_COLOR
+	check(mixed_country.get("is_mixed", false) and all_country_regions_mixed_color
+		and main.map_mode_selector.get_legend_panel()._map_level_note.text.contains("zagregowany stan"),
+		"zoomed-out Poland shows a uniform mixed-control color and its aggregate legend note")
+	await _set_view(main, main.renderer.get_map_bounds().get_center(), 3.2)
+	var another_region_id := region_ids[0] if region_ids[0] != occupied_region_id else region_ids[1]
+	check(not main.renderer.is_country_view()
+		and main.renderer.get_region(occupied_region_id).get_base_fill_color()
+		== main.renderer.get_country_fill_color("DE")
+		and main.renderer.get_region(another_region_id).get_base_fill_color() == polish_color,
+		"zooming in restores individual ADM1 colors and identifies the occupied voivodeship")
+	check(engine.apply_territorial_control_change({
+		"region_id": occupied_region_id,
+		"owner_country_id": occupied.owner_country_id,
+		"controller_country_id": "PL",
+		"is_disputed": false,
+		"reason_id": "control_restored",
+	}) == OK, "Poland regains control of the occupied voivodeship")
+	var restored_country: Dictionary = reader.get_territorial_control("PL")
+	var restored_adm1_colors_are_uniform := true
+	for region_id in region_ids:
+		restored_adm1_colors_are_uniform = restored_adm1_colors_are_uniform \
+			and main.renderer.get_region(region_id).get_base_fill_color() == polish_color
+	check(not restored_country.get("is_mixed", true) and restored_adm1_colors_are_uniform,
+		"regaining control restores one uniform Polish color across ADM1 regions")
+	await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
+	var restored_country_view_is_uniform := true
+	for region_id in region_ids:
+		restored_country_view_is_uniform = restored_country_view_is_uniform \
+			and main.renderer.get_region(region_id).get_base_fill_color() == polish_color
+	check(main.renderer.is_country_view() and restored_country_view_is_uniform,
+		"zooming back out keeps the restored country aggregate color uniform")
+	check(main.map_mode_controller.set_mode(MapMode.Mode.ADMINISTRATIVE) == OK,
+		"territorial-control LOD test restores the administrative mode")
 
 
 func _check_label_collisions(main: Control, context: String) -> void:

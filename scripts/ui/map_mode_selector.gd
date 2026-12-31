@@ -26,6 +26,7 @@ var _available_height := 620.0
 func _ready() -> void:
 	mouse_force_pass_scroll_events = false
 	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 1)
 	add_child(content)
 	var header := HBoxContainer.new()
 	content.add_child(header)
@@ -44,6 +45,7 @@ func _ready() -> void:
 	_add_button(content, MapMode.Mode.ADMINISTRATIVE, "Administracyjna", preload("res://assets/ui/administrative.svg"))
 	_add_button(content, MapMode.Mode.POPULATION, "Ludność", preload("res://assets/ui/population.svg"))
 	_add_button(content, MapMode.Mode.POPULATION_CHANGE, "Zmiana ludności", preload("res://assets/ui/population_change.svg"))
+	_add_button(content, MapMode.Mode.TERRITORIAL_CONTROL, "Kontrola", preload("res://assets/ui/territorial_control.svg"))
 	content.add_child(_divider)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.mouse_force_pass_scroll_events = false
@@ -136,7 +138,15 @@ func _add_button(parent: VBoxContainer, mode: int, caption: String, icon: Textur
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.toggle_mode = true
 	button.button_group = _button_group
-	button.custom_minimum_size.y = 38.0
+	button.custom_minimum_size.y = 30.0
+	for style_name: StringName in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
+		var source_style: StyleBox = button.get_theme_stylebox(style_name)
+		if source_style == null:
+			continue
+		var compact_style := source_style.duplicate()
+		compact_style.content_margin_top = 4.0
+		compact_style.content_margin_bottom = 4.0
+		button.add_theme_stylebox_override(style_name, compact_style)
 	button.focus_mode = Control.FOCUS_ALL
 	button.pressed.connect(func() -> void: mode_requested.emit(mode))
 	_buttons[mode] = button

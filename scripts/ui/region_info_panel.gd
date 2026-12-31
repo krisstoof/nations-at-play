@@ -16,6 +16,10 @@ const ViewModel = preload("res://scripts/ui/region_info_view_model.gd")
 @onready var _sections: VBoxContainer = $Padding/Content/Sections/SectionList
 
 var _country_value: Label
+var _owner_value: Label
+var _controller_value: Label
+var _control_status: Label
+var _control_history: Label
 var _code_caption: Label
 var _code_value: Label
 var _area: Label
@@ -72,6 +76,10 @@ func set_view_model(view_model: ViewModel) -> void:
 		_summary_metrics.text = ""
 		_active_investment_summary.text = ""
 		_country_value.text = ""
+		_owner_value.text = ""
+		_controller_value.text = ""
+		_control_status.text = ""
+		_control_history.text = ""
 		_code_caption.text = "Kod źródłowy"
 		_code_value.text = ""
 		_area.text = ""
@@ -100,6 +108,11 @@ func set_view_model(view_model: ViewModel) -> void:
 	_name_label.text = view_model.region_name
 	_type_label.text = view_model.administrative_type
 	_country_value.text = view_model.country_name
+	_owner_value.text = view_model.owner_country_name
+	_controller_value.text = view_model.controller_country_name
+	_control_status.text = view_model.territorial_control_status
+	_control_history.text = view_model.territorial_control_history_text
+	_control_history.visible = not view_model.territorial_control_history_text.is_empty()
 	_code_caption.text = view_model.source_code_label
 	_code_value.text = view_model.source_code
 	_area.text = "%s\n%s" % [view_model.area_label, view_model.area_text]
@@ -173,7 +186,13 @@ func set_section_open(section_id: String, is_open: bool) -> void:
 
 func _build_sections() -> void:
 	var region_body := _add_section("region", "Dane regionu")
-	_country_value = _add_pair(region_body, "CountryRow", "Państwo")
+	_country_value = _add_pair(region_body, "CountryRow", "Państwo mapy")
+	_owner_value = _add_pair(region_body, "OwnerRow", "Właściciel")
+	_controller_value = _add_pair(region_body, "ControllerRow", "Faktyczny kontroler")
+	_control_status = _add_pair(region_body, "ControlStatusRow", "Status terytorium")
+	_control_history = _new_info_label("TerritorialControlHistory")
+	_control_history.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	region_body.add_child(_control_history)
 	_code_value = _add_pair(region_body, "CodeRow", "Kod źródłowy")
 	_code_caption = region_body.get_node("CodeRow/Caption")
 	_area = _new_info_label("Area")

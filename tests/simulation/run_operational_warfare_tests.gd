@@ -412,6 +412,10 @@ func _test_owned_region_recovery() -> void:
 		"initial_controller_by_region": {OWN_TARGET_REGION: "CZ"},
 		"operational_warfare": config}
 	var initialized: Error = engine.initialize(_catalog(), engine_config)
+	var emitted_control_changes: Array[Dictionary] = []
+	if initialized == OK:
+		engine.territorial_control_changed.connect(func(change: Dictionary) -> void:
+			emitted_control_changes.append(change))
 	var own_target_state = engine.get_reader().get_region_state(OWN_TARGET_REGION) if initialized == OK else null
 	var command := _command(5_000_000)
 	command.target_region_id = OWN_TARGET_REGION
@@ -423,11 +427,22 @@ func _test_owned_region_recovery() -> void:
 			break
 		engine.step()
 	var after_state = engine.get_reader().get_region_state(OWN_TARGET_REGION) if initialized == OK else null
+	var save_state: Dictionary = engine.export_save_state() if initialized == OK else {}
+	var recovery_events: Array[Dictionary] = []
+	for event: Dictionary in save_state.get("territorial_control_history", []):
+		if event.get("region_id", "") == OWN_TARGET_REGION:
+			recovery_events.append(event)
 	_check(initialized == OK and own_target_state.territorial_control.owner_country_id == "PL"
 		and own_target_state.territorial_control.controller_country_id == "CZ" and start.success
 		and after_state.territorial_control.owner_country_id == "PL"
-		and after_state.territorial_control.controller_country_id == "PL",
-		"an operation restores enemy-controlled player-owned territory through shared territorial control while preserving ownership")
+		and after_state.territorial_control.controller_country_id == "PL"
+		and recovery_events.size() == 1 and recovery_events[0].reason_id == "operational_warfare"
+		and recovery_events[0].previous_control.owner_country_id == "PL"
+		and recovery_events[0].previous_control.controller_country_id == "CZ"
+		and recovery_events[0].new_control.owner_country_id == "PL"
+		and recovery_events[0].new_control.controller_country_id == "PL"
+		and emitted_control_changes.size() == 1 and emitted_control_changes[0] == recovery_events[0],
+		"an operation restores enemy-controlled player-owned territory through the #23 control history and signal while preserving ownership")
 
 
 func _test_save_service_multistate_round_trips() -> void:
@@ -507,10 +522,13 @@ func _save_restore_case(service: SaveService, source: SimulationEngine,
 	if not restored_result.get("success", false):
 		printerr("Operational restore failed for ", case_name, ": ", restored_result)
 	var orders: Array[Dictionary] = restored.get_operational_warfare_orders()
+	var source_state: Dictionary = source.export_save_state()
+	var restored_state: Dictionary = restored.export_save_state()
 	return restored_result.get("success", false) and orders.size() == 1 \
 		and orders[0].status == expected_status \
-		and restored.export_save_state().operational_warfare_state \
-			== source.export_save_state().operational_warfare_state
+		and restored_state.operational_warfare_state == source_state.operational_warfare_state \
+		and restored_state.get("territorial_control_history", []) \
+			== source_state.get("territorial_control_history", [])
 
 
 func _peaceful_engine() -> SimulationEngine:

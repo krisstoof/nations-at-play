@@ -423,8 +423,12 @@ func _run() -> void:
 		main._save_compatibility).document
 	_check(saved_document.payload.view.map_mode == Mode.POPULATION_CHANGE, "save records the new mode ID")
 	var invalid_view := saved_document.duplicate(true)
-	invalid_view.payload.view.map_mode = 3
+	invalid_view.payload.view.map_mode = 4
 	_check(SaveValidator.validate_document(invalid_view).error == "INVALID_VIEW_STATE", "unknown mode ID is rejected")
+	var control_mode_view := saved_document.duplicate(true)
+	control_mode_view.payload.view.map_mode = Mode.TERRITORIAL_CONTROL
+	_check(SaveValidator.validate_document(control_mode_view).success,
+		"save validator accepts the territorial-control map mode")
 	selector.get_mode_button(Mode.ADMINISTRATIVE).pressed.emit()
 	main.simulation_engine.step()
 	panel.open_menu()

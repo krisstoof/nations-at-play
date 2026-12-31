@@ -13,6 +13,14 @@ func get_region_state(id: String):
 	return _world.get_region_state(id)
 
 
+func get_territorial_control(area_id: String) -> Dictionary:
+	return _world.get_territorial_control(area_id).duplicate(true)
+
+
+func get_control_change_history(region_id := "") -> Array[Dictionary]:
+	return _world.get_control_change_history(region_id)
+
+
 func get_region_population(id: String):
 	var state = _world.get_region_state(id)
 	return state.population.total_population if state != null and state.population != null else null
