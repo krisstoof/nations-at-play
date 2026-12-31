@@ -1,6 +1,7 @@
 extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
+const MapModeControllerScript = preload("res://scripts/map/modes/map_mode_controller.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const DEFAULT_DURATION_MS := 30000
 const WARMUP_FRAMES := 180
@@ -34,6 +35,10 @@ var _last_panel_action_kind := ""
 var _map_load_ms := 0.0
 var _route_manifest: Dictionary = {}
 var _route_waypoints_by_id: Dictionary = {}
+var _startup_scene_instantiate_ms := 0.0
+var _startup_first_interactive_frame_ms := 0.0
+var _startup_profile_timings: Dictionary = {}
+var _map_package_identity: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -50,7 +55,9 @@ func _run() -> void:
 	DisplayServer.window_set_size(viewport_size)
 	var data_directory := str(_settings.data)
 	var startup_started := Time.get_ticks_usec()
+	var scene_instantiate_started_usec := Time.get_ticks_usec()
 	_main = MainScene.instantiate()
+	_startup_scene_instantiate_ms = float(Time.get_ticks_usec() - scene_instantiate_started_usec) / 1000.0
 	if _main.has_method("set"):
 		_main.set("data_directory", data_directory)
 	root.add_child(_main)
@@ -64,6 +71,13 @@ func _run() -> void:
 		quit(1)
 		return
 	_map_load_ms = float(Time.get_ticks_usec() - startup_started) / 1000.0
+	var first_interactive_frame_started_usec := Time.get_ticks_usec()
+	await RenderingServer.frame_post_draw
+	_startup_first_interactive_frame_ms = \
+		float(Time.get_ticks_usec() - first_interactive_frame_started_usec) / 1000.0
+	if _main.has_method("get_startup_profile_diagnostics"):
+		_startup_profile_timings = _main.call("get_startup_profile_diagnostics")
+	_map_package_identity = _build_map_package_identity(data_directory)
 	_camera = _main.get("camera")
 	_renderer = _main.get("renderer")
 	_renderer.terrain_relief.set_enabled(str(_settings.relief) == "on")
@@ -131,6 +145,10 @@ func _run() -> void:
 		"warmup_frames": WARMUP_FRAMES,
 		"stabilization_frames": STABILIZATION_FRAMES,
 		"map_load_ms": _map_load_ms,
+		"scene_instantiate_ms": _startup_scene_instantiate_ms,
+		"first_interactive_frame_after_map_ready_ms": _startup_first_interactive_frame_ms,
+		"startup_profile_timings": _startup_profile_timings,
+		"map_package_identity": _map_package_identity,
 		"startup_static_memory_peak_bytes": OS.get_static_memory_peak_usage(),
 		"startup_ms": float(Time.get_ticks_usec() - startup_started) / 1000.0,
 		"label_cache_build_ms": float(_label_layer.get("_country_placement_build_usec")) / 1000.0 \
@@ -151,6 +169,15 @@ func _run() -> void:
 			JSON.stringify(test_case)])
 		var route_metrics := {}
 		if str(_settings.suite) == "route":
+			var requested_map_mode := int(test_case.get("map_mode",
+				MapModeControllerScript.Mode.ADMINISTRATIVE))
+			var map_mode_apply_ms := _apply_profile_map_mode(requested_map_mode)
+			if map_mode_apply_ms < 0.0:
+				printerr("ADM0 profile could not apply map mode: ", requested_map_mode)
+				_output.close()
+				_main.queue_free()
+				quit(1)
+				return
 			var from_view_value: Variant = _route_waypoints_by_id.get(str(test_case.from_view), {})
 			var from_view: Dictionary = {}
 			if from_view_value is Dictionary:
@@ -163,6 +190,10 @@ func _run() -> void:
 				str(_settings.labels) != "off", str(_settings.country_labels) != "off",
 				str(_settings.geometry), "paused", from_view)
 			route_metrics = await _apply_route_transition(test_case)
+			route_metrics["map_mode"] = requested_map_mode
+			route_metrics["map_mode_apply_ms"] = map_mode_apply_ms
+			if str(test_case.scenario) in ["pan", "zoom", "wheel"]:
+				_motion_center = _route_map_center(test_case)
 			if str(_settings.game_time) == "running":
 				_clock_set_paused(false)
 		else:
@@ -171,8 +202,22 @@ func _run() -> void:
 		var engine_for_case: Variant = _main.get("simulation_engine")
 		if engine_for_case != null and engine_for_case.has_method("reset_performance_diagnostics"):
 			engine_for_case.reset_performance_diagnostics()
-		var summary := await _measure_scenario(str(_settings.scenario), int(_settings.duration_ms))
+		var summary := await _measure_scenario(str(test_case.get("scenario", _settings.profile_scenario)),
+			int(test_case.get("duration_ms", _settings.duration_ms)))
 		summary.merge(route_metrics, true)
+		summary["startup_scene_instantiate_ms"] = _startup_scene_instantiate_ms
+		summary["startup_map_ready_ms"] = _map_load_ms
+		summary["startup_first_interactive_frame_ms"] = _startup_first_interactive_frame_ms
+		summary["startup_data_file_io_ms"] = float(_startup_profile_timings.get("data_file_io_ms", 0.0))
+		summary["startup_json_parse_ms"] = float(_startup_profile_timings.get("json_parse_ms", 0.0))
+		summary["startup_mesh_buffer_decode_ms"] = float(
+			_startup_profile_timings.get("mesh_buffer_decode_ms", 0.0))
+		summary["startup_scene_build_ms"] = float(_startup_profile_timings.get("scene_build_ms", 0.0))
+		summary["startup_map_renderer_build_ms"] = float(
+			_startup_profile_timings.get("map_renderer_build_ms", 0.0))
+		summary["startup_runtime_triangulation_ms"] = float(
+			_startup_profile_timings.get("runtime_triangulation_ms", 0.0))
+		summary.merge(_map_package_identity, true)
 		summary["relief"] = _settings.relief
 		summary["relief_spacing_m"] = _renderer.terrain_relief.get_active_spacing()
 		_output.store_line(JSON.stringify(summary))
@@ -191,12 +236,30 @@ func _run() -> void:
 	quit(0)
 
 
+func _build_map_package_identity(data_directory: String) -> Dictionary:
+	var map_data: Variant = _main.get("_map_data") if _main != null else null
+	var metadata: Dictionary = map_data.get_metadata() if map_data != null else {}
+	var mesh_path := data_directory.path_join("map_meshes.json")
+	var context_path := data_directory.path_join("map_context_meshes.json")
+	var label_path := data_directory.path_join("map_labels.json")
+	return {
+		"map_dataset_id": str(metadata.get("composite_dataset_id", metadata.get("dataset_id", ""))),
+		"map_geometry_sha256": str(metadata.get("source_geometry_sha256", "")),
+		"map_mesh_package_sha256": FileAccess.get_sha256(mesh_path) \
+			if FileAccess.file_exists(mesh_path) else "",
+		"map_context_package_sha256": FileAccess.get_sha256(context_path) \
+			if FileAccess.file_exists(context_path) else "",
+		"map_label_package_sha256": FileAccess.get_sha256(label_path) \
+			if FileAccess.file_exists(label_path) else ""
+	}
+
+
 func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 	var result := {
 		"revision": "working",
 		"data": DEFAULT_DATA_DIRECTORY,
 		"output": "res://artifacts/pr-120-country-map-lod/adm0-runtime-profile.jsonl",
-		"scenario": "static",
+		"profile_scenario": "static",
 		"zoom": 1.0,
 		"width": 1600,
 		"height": 900,
@@ -211,6 +274,7 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		"route_manifest": "res://artifacts/pr-28-map-performance/map-route.json",
 		"route_repeats": 0,
 		"route_duration_ms": 0,
+		"route_width_px": 0,
 		"relief": "on",
 		"layer_state": "baseline",
 		"selection_probe": "off",
@@ -225,7 +289,8 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		var value := key_value[1]
 		if key in ["zoom"]:
 			result[key] = value.to_float()
-		elif key in ["width", "height", "duration_ms", "clock_speed", "route_repeats", "route_duration_ms"]:
+		elif key in ["width", "height", "duration_ms", "clock_speed", "route_repeats",
+				"route_duration_ms", "route_width_px"]:
 			result[key] = value.to_int()
 		else:
 			result[key] = value
@@ -234,7 +299,7 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 
 func _build_cases(suite: String) -> Array[Dictionary]:
 	if suite == "single":
-		return [{"scenario": _settings.scenario, "zoom": _settings.zoom,
+		return [{"scenario": _settings.profile_scenario, "zoom": _settings.zoom,
 			"width": _settings.width, "height": _settings.height,
 			"duration_ms": _settings.duration_ms, "labels": _settings.labels,
 			"geometry": _settings.geometry, "game_time": _settings.game_time}]
@@ -253,6 +318,13 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 				_route_waypoints_by_id[str(waypoint_value.get("id", ""))] = waypoint_value
 		var settings: Dictionary = _route_manifest.get("measurement_settings", {})
 		var route_resolutions: Array = settings.get("widths_px", resolutions)
+		if int(_settings.route_width_px) > 0:
+			var selected_resolutions: Array = []
+			for resolution_value in route_resolutions:
+				if resolution_value is Array and resolution_value.size() == 2 \
+						and int(resolution_value[0]) == int(_settings.route_width_px):
+					selected_resolutions.append(resolution_value)
+			route_resolutions = selected_resolutions
 		var repeats := int(settings.get("repeats_per_view_and_width", 3))
 		if int(_settings.route_repeats) > 0:
 			repeats = int(_settings.route_repeats)
@@ -274,7 +346,9 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 						resolution.x, resolution.y)
 					var saved_from_camera := _saved_route_camera(
 						str(waypoint.get("from_view", "")), resolution.x, resolution.y)
-					cases.append({"scenario": "route-static", "view": waypoint.get("id", ""),
+					cases.append({"scenario": str(waypoint.get("scenario", "route-static")),
+						"map_mode": int(waypoint.get("map_mode", MapModeControllerScript.Mode.ADMINISTRATIVE)),
+						"view": waypoint.get("id", ""),
 						"from_view": waypoint.get("from_view", ""),
 						"zoom": float(waypoint.get("zoom", 1.0)),
 						"projected_easting_m": float(waypoint.get("projected_easting_m", 0.0)),
@@ -447,6 +521,17 @@ func _route_map_center(waypoint: Dictionary) -> Vector2:
 		/ units_per_map_unit,
 		(origin_northing - center_northing)
 		/ units_per_map_unit)
+
+
+func _apply_profile_map_mode(mode: int) -> float:
+	var controller: Variant = _main.get("map_mode_controller") if _main != null else null
+	if controller == null or not controller.has_method("set_mode"):
+		return -1.0
+	var started_usec := Time.get_ticks_usec()
+	var result: Error = controller.set_mode(mode)
+	if result != OK:
+		return -1.0
+	return float(Time.get_ticks_usec() - started_usec) / 1000.0
 
 
 func _saved_route_camera(view_id: String, width: int, height: int) -> Dictionary:

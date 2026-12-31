@@ -5,10 +5,20 @@ const PROVENANCE := ["schema_version", "dataset_id", "source_crs", "source_archi
 
 var _labels: Array[Dictionary] = []
 var _error := ""
+var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0}
 
 
 func get_last_error() -> String:
 	return _error
+
+
+func get_load_timing_diagnostics() -> Dictionary:
+	return _load_timing_ms.duplicate()
+
+
+func _add_load_timing(key: String, started_usec: int) -> void:
+	_load_timing_ms[key] = float(_load_timing_ms.get(key, 0.0)) \
+		+ float(Time.get_ticks_usec() - started_usec) / 1000.0
 
 
 func get_labels() -> Array[Dictionary]:
@@ -16,6 +26,7 @@ func get_labels() -> Array[Dictionary]:
 
 
 func load_from_directory(path: String, map_metadata: Dictionary, catalog: Variant) -> Error:
+	_load_timing_ms = {"file_io_ms": 0.0, "json_parse_ms": 0.0}
 	_error = ""
 	if catalog == null:
 		_error = "Missing world catalog for map labels"
@@ -27,12 +38,19 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 			or not catalog.has_method("get_region_ids"):
 		_error = "Invalid world catalog for map labels"
 		return ERR_INVALID_DATA
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open(path.path_join("map_labels.json"), FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		_error = "Cannot open map_labels.json. Run python tools/gis/import_prg.py --download"
 		return ERR_FILE_CANT_READ
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
 	var json := JSON.new()
-	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
+	var parse_started_usec := Time.get_ticks_usec()
+	var parse_error := json.parse(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
+	if parse_error != OK or not json.data is Dictionary:
 		_error = "Invalid map_labels.json: %s" % json.get_error_message()
 		return ERR_PARSE_ERROR
 	var data: Dictionary = json.data
@@ -226,11 +244,17 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 
 func _append_capitals(pending: Array[Dictionary], metadata: Dictionary, catalog: Variant,
 		ids: Dictionary, city_names: Dictionary) -> void:
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open("res://data/europe/national_capitals.json", FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		push_warning("Missing optional Europe capitals layer.")
 		return
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
+	var parse_started_usec := Time.get_ticks_usec()
+	var parsed: Variant = JSON.parse_string(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
 	if not parsed is Dictionary or parsed.get("schema_version") != 1 \
 			or parsed.get("projected_crs") != metadata.projected_crs or metadata.projected_crs != "EPSG:3035" \
 			or parsed.get("source") != "Natural Earth Populated Places 5.1.2" \

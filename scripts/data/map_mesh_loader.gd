@@ -7,6 +7,7 @@ var _loaded_adm1_countries := {}
 var _data_directory := ""
 var _error := ""
 var _source_hash := ""
+var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0, "mesh_buffer_decode_ms": 0.0}
 
 
 func get_region_ids() -> Array[String]:
@@ -22,6 +23,22 @@ func get_region_mesh_data(id: String) -> Array:
 
 func get_last_error() -> String:
 	return _error
+
+
+func get_load_timing_diagnostics() -> Dictionary:
+	return _load_timing_ms.duplicate()
+
+
+func _add_load_timing(key: String, started_usec: int) -> void:
+	_load_timing_ms[key] = float(_load_timing_ms.get(key, 0.0)) \
+		+ float(Time.get_ticks_usec() - started_usec) / 1000.0
+
+
+func _file_sha256(file_path: String) -> String:
+	var started_usec := Time.get_ticks_usec()
+	var digest := FileAccess.get_sha256(file_path)
+	_add_load_timing("file_io_ms", started_usec)
+	return digest
 
 
 func matches(data: MapDataLoader) -> bool:
@@ -64,7 +81,7 @@ func _load_adm1_country_mesh(country_id: String, resource: Dictionary,
 	var mesh_path := path.path_join(str(resource.get("mesh_file", "")))
 	var expected_mesh_hash: String = str(resource.get("mesh_sha256", ""))
 	var valid := _valid_digest(expected_mesh_hash) \
-		and FileAccess.get_sha256(mesh_path) == expected_mesh_hash
+		and _file_sha256(mesh_path) == expected_mesh_hash
 	var country_root: Dictionary = {}
 	if valid:
 		country_root = _read_mesh_json(mesh_path)
@@ -90,7 +107,7 @@ func _load_adm1_country_mesh(country_id: String, resource: Dictionary,
 			if not part is Dictionary or not _integer(part.get("component_index"), component_count) \
 					or int(part.component_index) != parts.size():
 				return {"success": false, "error": "mesh component index is invalid"}
-			var buffers := _component(part)
+			var buffers := _decode_component(part)
 			if buffers.is_empty():
 				return {"success": false, "error": "mesh component is invalid"}
 			parts.append(buffers)
@@ -128,13 +145,27 @@ func _valid_digest(value: Variant) -> bool:
 
 
 func _read_mesh_json(file_path: String) -> Dictionary:
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open(file_path, FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		return {}
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
 	var parser := JSON.new()
-	if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
+	var parse_started_usec := Time.get_ticks_usec()
+	var parse_error := parser.parse(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
+	if parse_error != OK or not parser.data is Dictionary:
 		return {}
 	return parser.data
+
+
+func _decode_component(part: Dictionary) -> Array:
+	var started_usec := Time.get_ticks_usec()
+	var buffers := _component(part)
+	_add_load_timing("mesh_buffer_decode_ms", started_usec)
+	return buffers
 
 
 func _component(part: Dictionary) -> Array:
@@ -195,21 +226,29 @@ func _component(part: Dictionary) -> Array:
 
 
 func load_from_directory(path: String, data: MapDataLoader) -> Error:
+	_load_timing_ms = {"file_io_ms": 0.0, "json_parse_ms": 0.0, "mesh_buffer_decode_ms": 0.0}
 	_loaded_adm1_countries.clear()
 	_data_directory = path
 	_error = "Brak map_meshes.json. Uruchom python tools/gis/import_prg.py --download"
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open(path.path_join("map_meshes.json"), FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		return ERR_FILE_CANT_READ
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
 	var json := JSON.new()
 	_error = "Nieprawidłowy plik map_meshes.json"
-	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
+	var parse_started_usec := Time.get_ticks_usec()
+	var parse_error := json.parse(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
+	if parse_error != OK or not json.data is Dictionary:
 		return ERR_PARSE_ERROR
 	var root: Dictionary = json.data
 	_error = "Niezgodna wersja lub suma kontrolna geometrii mapy"
 	if data == null or not _header(root, data.get_metadata()):
 		return ERR_INVALID_DATA
-	if root.source_geometry_sha256 != FileAccess.get_sha256(path.path_join("map_geometry.json")):
+	if root.source_geometry_sha256 != _file_sha256(path.path_join("map_geometry.json")):
 		return ERR_INVALID_DATA
 	_error = "Niekompletny zestaw regionów"
 	if not root.get("regions") is Array or root.regions.size() != data.get_base_region_ids().size():
@@ -229,7 +268,7 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 				return ERR_INVALID_DATA
 			if int(part.component_index) != parts.size():
 				return ERR_INVALID_DATA
-			var buffers := _component(part)
+			var buffers := _decode_component(part)
 			if buffers.is_empty():
 				return ERR_INVALID_DATA
 			parts.append(buffers)

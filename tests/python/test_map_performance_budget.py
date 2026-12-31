@@ -3,7 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.map_performance_budget import compare_profiles, load_profile_rows
+from tools.map_performance_budget import (
+    compare_profiles,
+    load_profile_rows,
+    validate_startup_timing_fields,
+)
 
 
 def row(**overrides):
@@ -27,6 +31,93 @@ def row(**overrides):
 
 
 class MapPerformanceBudgetTests(unittest.TestCase):
+    def test_accepts_complete_startup_stage_timing_record(self):
+        value = row(
+            startup_scene_instantiate_ms=12.0,
+            startup_map_ready_ms=4100.0,
+            startup_first_interactive_frame_ms=7.0,
+            startup_data_file_io_ms=290.0,
+            startup_json_parse_ms=1230.0,
+            startup_mesh_buffer_decode_ms=320.0,
+            startup_scene_build_ms=1700.0,
+            startup_map_renderer_build_ms=900.0,
+            startup_runtime_triangulation_ms=0.0,
+        )
+
+        validate_startup_timing_fields(value)
+
+    def test_rejects_negative_or_incomplete_startup_stage_timing_record(self):
+        with self.assertRaisesRegex(ValueError, "missing startup timing fields"):
+            validate_startup_timing_fields(row(startup_scene_instantiate_ms=12.0))
+
+        fields = {
+            "startup_scene_instantiate_ms": 12.0,
+            "startup_map_ready_ms": 4100.0,
+            "startup_first_interactive_frame_ms": 7.0,
+            "startup_data_file_io_ms": 290.0,
+            "startup_json_parse_ms": 1230.0,
+            "startup_mesh_buffer_decode_ms": 320.0,
+            "startup_scene_build_ms": 1700.0,
+            "startup_map_renderer_build_ms": 900.0,
+            "startup_runtime_triangulation_ms": 0.0,
+        }
+        with self.assertRaisesRegex(ValueError, "must be finite and non-negative"):
+            validate_startup_timing_fields(row(**{**fields, "startup_json_parse_ms": -1.0}))
+
+    def test_rejects_profiles_from_different_map_data_packages(self):
+        identity = {
+            "map_dataset_id": "map-v1",
+            "map_geometry_sha256": "geometry-a",
+            "map_mesh_package_sha256": "mesh-a",
+            "map_context_package_sha256": "context-a",
+            "map_label_package_sha256": "labels-a",
+        }
+
+        with self.assertRaisesRegex(ValueError, "different map data packages"):
+            compare_profiles(
+                [row(**identity)],
+                [row(**{**identity, "map_mesh_package_sha256": "mesh-b"})],
+            )
+
+    def test_m3_followup_route_covers_required_regions_and_ten_lod_round_trips(self):
+        route_path = Path(__file__).parents[2] / "artifacts/pr-28-map-performance/map-route-m3-followup.json"
+        manifest = json.loads(route_path.read_text(encoding="utf-8"))
+        waypoints = manifest["waypoints"]
+        by_id = {waypoint["id"]: waypoint for waypoint in waypoints}
+
+        self.assertEqual(len(by_id), len(waypoints))
+        for waypoint_id in (
+            "europe", "poland", "pl_de_cz", "mierzeja_wislana", "polwysep_helski",
+            "tatry", "sudety", "microstate_monaco", "no_adm1_iceland",
+            "motion-pan-europe", "motion-zoom-poland", "map-mode-administrative",
+            "map-mode-population", "map-mode-population-change", "map-mode-territorial-control",
+        ):
+            self.assertIn(waypoint_id, by_id)
+        self.assertEqual(by_id["motion-pan-europe"]["scenario"], "pan")
+        self.assertEqual(by_id["motion-zoom-poland"]["scenario"], "zoom")
+        self.assertEqual(
+            {by_id[f"map-mode-{mode}"]["map_mode"] for mode in (
+                "administrative", "population", "population-change", "territorial-control"
+            )},
+            {0, 1, 2, 3},
+        )
+
+        expected_cycles = (("lod01", 3.0, 4.5), ("lod12", 5.0, 9.0))
+        for prefix, low_zoom, high_zoom in expected_cycles:
+            for cycle in range(1, 6):
+                low_id = f"{prefix}-{cycle:02d}-low"
+                high_id = f"{prefix}-{cycle:02d}-high"
+                self.assertEqual(by_id[low_id]["zoom"], low_zoom)
+                self.assertEqual(by_id[high_id]["zoom"], high_zoom)
+                self.assertEqual(by_id[high_id]["from_view"], low_id)
+                previous_view = (
+                    "pl_de_cz" if prefix == "lod01" else "tatry"
+                ) if cycle == 1 else f"{prefix}-{cycle - 1:02d}-high"
+                self.assertEqual(by_id[low_id]["from_view"], previous_view)
+        settings = manifest["measurement_settings"]
+        self.assertEqual(settings["widths_px"], [[1600, 900], [1920, 1080]])
+        self.assertEqual(settings["repeats_per_view_and_width"], 3)
+
     def test_accepts_results_within_five_percent_and_no_extra_stutters(self):
         result = compare_profiles(
             [row(), row(mean_fps=101.0)],

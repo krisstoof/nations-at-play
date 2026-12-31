@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from statistics import mean
@@ -40,12 +41,69 @@ PROFILE_CASE_DIMENSIONS = (
     "render_driver",
     "view",
     "from_view",
+    "map_mode",
     "camera_center_easting_m",
     "camera_center_northing_m",
     "from_camera_center_easting_m",
     "from_camera_center_northing_m",
     "layer_state",
 )
+STARTUP_TIMING_FIELDS = (
+    "startup_scene_instantiate_ms",
+    "startup_map_ready_ms",
+    "startup_first_interactive_frame_ms",
+    "startup_data_file_io_ms",
+    "startup_json_parse_ms",
+    "startup_mesh_buffer_decode_ms",
+    "startup_scene_build_ms",
+    "startup_map_renderer_build_ms",
+    "startup_runtime_triangulation_ms",
+)
+PROFILE_DATA_IDENTITY_FIELDS = (
+    "map_dataset_id",
+    "map_geometry_sha256",
+    "map_mesh_package_sha256",
+    "map_context_package_sha256",
+    "map_label_package_sha256",
+)
+
+
+def validate_startup_timing_fields(row: dict[str, Any]) -> None:
+    """Validate the optional staged cold-start metrics in a runtime profile row."""
+    present = {field for field in STARTUP_TIMING_FIELDS if field in row}
+    if not present:
+        return
+    missing = sorted(set(STARTUP_TIMING_FIELDS) - present)
+    if missing:
+        raise ValueError(f"Profile row is missing startup timing fields: {missing}")
+    for field in STARTUP_TIMING_FIELDS:
+        value = row[field]
+        if not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"Profile field {field} must be finite and non-negative")
+
+
+def _profile_dataset_identity(row: dict[str, Any]) -> tuple[str, ...] | None:
+    present = {field for field in PROFILE_DATA_IDENTITY_FIELDS if field in row}
+    if not present:
+        return None
+    missing = sorted(set(PROFILE_DATA_IDENTITY_FIELDS) - present)
+    if missing:
+        raise ValueError(f"Profile row is missing map package identity fields: {missing}")
+    values = tuple(row[field] for field in PROFILE_DATA_IDENTITY_FIELDS)
+    if any(not isinstance(value, str) or not value for value in values):
+        raise ValueError("Profile map package identity fields must be non-empty strings")
+    return values
+
+
+def _validate_comparable_datasets(baseline: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> None:
+    baseline_identities = {_profile_dataset_identity(row) for row in baseline}
+    candidate_identities = {_profile_dataset_identity(row) for row in candidate}
+    if len(baseline_identities) != 1 or len(candidate_identities) != 1:
+        raise ValueError("Each profile must use one complete, consistent map data package identity")
+    baseline_identity = next(iter(baseline_identities))
+    candidate_identity = next(iter(candidate_identities))
+    if baseline_identity != candidate_identity:
+        raise ValueError("Cannot compare profiles from different map data packages")
 
 
 def _coordinate_millimeters(value: Any) -> int | None:
@@ -75,6 +133,7 @@ def load_profile_rows(path: str | Path) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             continue
         if isinstance(value, dict) and {"width", "height", "scenario", "mean_fps"} <= value.keys():
+            validate_startup_timing_fields(value)
             rows.append(value)
     if not rows:
         raise ValueError(f"No Godot ADM0 profile rows found in {path}")
@@ -96,6 +155,8 @@ def compare_profiles(
     fps_drop_limit: float = FPS_DROP_LIMIT,
     frame_time_increase_limit: float = FRAME_TIME_INCREASE_LIMIT,
 ) -> dict[str, Any]:
+    _validate_comparable_datasets(baseline, candidate)
+
     def grouped(rows: list[dict[str, Any]]) -> dict[tuple[str, ...], list[dict[str, Any]]]:
         result: dict[tuple[str, ...], list[dict[str, Any]]] = {}
         for row in rows:

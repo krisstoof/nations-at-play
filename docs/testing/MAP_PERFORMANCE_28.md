@@ -104,12 +104,43 @@ Pozycje trasy zapisano w [manifeście](../../artifacts/pr-28-map-performance/map
 
 ### Scenariusze 32 i 48 inwestycji
 
-Aktualny `benchmark_save_stall.gd` wykonano ponownie trzy razy headless przy 3 dniach gry/s. Scenariusz syntetyczny używa małych inwestycji w 16 regionach i rozkłada je w trzech rundach: zapis przy 32 ukończonych projektach zachował 16 aktywnych zleceń i 32 raporty; odtworzenie i kontynuacja nie powieliły raportów. Po 48 ukończeniach zapis/odczyt zachował datę, budżet i 48 unikalnych raportów. Zapis checkpointu 32 miał medianę 87,543 ms (82,353–106,305); zapis po 48 miał medianę 78,389 ms (74,997–91,833), a odczyt medianę 76,561 ms (71,471–140,581). To są wyniki dla małych projektów i etapowego ukończenia, nie 32/48 dużych projektów aktywnych jednocześnie. Pełny log: [investments-32-48-current.txt](../../artifacts/pr-28-map-performance/investments-32-48-current.txt).
+Benchmark `benchmark_save_stall.gd` wykonano trzykrotnie dla każdej skali, headless, przy 3 dniach gry/s. Każdy przebieg obejmuje 48 projektów rozłożonych na rundy w 16 regionach; limit modelu to 16 aktywnych naraz. Checkpoint po 32 ukończeniach zachowuje też 16 aktywnych projektów, a po 48 ukończeniach zapis/odczyt zachowuje datę, budżet i 48 unikalnych raportów. Wariant LARGE używa kontraktu 500 mln PLN/180 dni, SMALL 50 mln PLN/30 dni.
+
+| Skala | Zapis checkpointu 32 ms, mediana (zakres) | Zapis po 48 ms, mediana (zakres) | Odczyt po 48 ms, mediana (zakres) | Maks. krok symulacji ms, mediana (zakres) | Maks. odświeżenie partii raportów UI ms, mediana (zakres) |
+|---|---:|---:|---:|---:|---:|
+| SMALL | 64,475 (62,888–73,286) | 77,842 (76,246–84,290) | 71,263 (70,584–71,434) | 9,416 (9,368–9,470) | 1,327 (1,276–1,338) |
+| LARGE | 91,193 (90,104–97,567) | 77,103 (73,999–95,008) | 71,186 (70,591–73,923) | 10,152 (8,919–11,561) | 1,403 (1,298–2,209) |
+
+Wersja LARGE ujawniła niespójny fixture finansowy: dodatkowe saldo budżetu nie było dopisywane do początkowego salda akumulatora rocznego. Fixture aktualizuje teraz oba rejestry, zgodnie z kontraktem silnika. Obie skale przeszły trzy przebiegi, w tym zapis i odtworzenie checkpointu oraz 48 raportów końcowych. Logi: [SMALL](../../artifacts/pr-28-map-performance/investment-save-stall-small.log), [LARGE](../../artifacts/pr-28-map-performance/investment-save-stall-large.log).
 
 ## Dalszy zakres pomiarów M3
 
-Bazowa trasa została zapisana dla porównań po #151. Po dostarczeniu #151 należy uruchomić ją ponownie z manifestu na nowej geometrii, a po #191–#195 porównać każdą dekoracyjną warstwę oraz komplet warstw włączony i wyłączony. Wtedy należy zbadać przejścia LOD, ruch wzdłuż brzegu i tryby mapy na tym samym SHA danych, rozdzielczościach i ustawieniach UI. #28 pozostaje otwarte do tych porównań; PR #204 używa `Refs #28`.
+Aktualna trasa obejmuje geometrię po #151 i implementację mapy z rewizji pomiarowej `74767bcf0e016ea12309967ecd8cbd929f303f77`. Nie porównuję jej wyników bezpośrednio ze starszym pakietem `europe-game-5.1.1-prg-2025` sprzed #151, bo identyfikator i SHA geometrii się różnią. #195 i #208 nadal pozostają otwarte; po ich integracji trzeba ponownie zmierzyć każdą warstwę dekoracyjną oraz wszystkie warstwy razem, z tym samym pakietem danych i ustawieniami. #28 pozostaje otwarte do tej części.
 
 Porównywarka grupuje środki kamery EPSG:3035 z precyzją 1 mm. Rekord trasy zapisuje współrzędne widoku docelowego i poprzedzającego przejście. Test automatyczny porównuje rekord bazowy Polski 1920×1080 z rzeczywistym rekordem Polski z dodatkowego przebiegu odtworzenia zimnego cache; nie wykonuje ponownie pełnej trasy.
 
-Optymalizacja pierwszego, zimnego ładowania LOD oraz próba 32/48 dużych inwestycji pozostają do dalszej realizacji w #28. Zapisany koszt pierwszego budowania cache pozostaje punktem odniesienia; kolejne pomiary powinny zachować te same ustawienia i uzupełnić ograniczony scenariusz inwestycji opisany wyżej.
+### Aktualna trasa mapy po #223
+
+Pełną trasę wykonano w trzech świeżych procesach na każdą rozdzielczość. Każdy przebieg ma 35 punktów, 180 klatek rozgrzewki, 60 stabilizacyjnych przed i po zmianie widoku oraz 8,5 s pomiaru na punkt. Trasa obejmuje Europę, Polskę, PL–DE–CZ, Mierzeję Wiślaną, Hel, Tatry, Sudety, Monako i Islandię (bez ADM1), pięć cykli progowych 3,0↔4,5 i pięć cykli 5,0↔9,0, ruch panoramujący Europę, przybliżenie Polski oraz tryby administracyjny, populacji, zmiany populacji i kontroli terytorialnej. Wyniki mierzą ustalony stan po przejściu, a pomiar synchronizacji LOD zapisuje się osobno.
+
+Wspólne środowisko: rewizja `74767bcf0e016ea12309967ecd8cbd929f303f77`, Windows, Godot `4.8.stable.steam.6b1d9928d`, OpenGL Compatibility (`opengl3`), AMD Ryzen 9 8940HX, NVIDIA GeForce RTX 5060 Laptop GPU, VSync 144 Hz, aktywne okno. Obie rozdzielczości miały 3 niezależne przebiegi. Identyfikator danych to `prg-pl-2025+natural-earth-europe-5.1.1`; SHA-256 geometrii `934704eca03b6455c6d369a7c6a6b44f102c3230a68efa87fc4caa9e06d02307`, siatki `ab43671f9139239cc4746b92ce1590de2db9b613fa733cf52c6bbea2a3009aae`, kontekstu `98cc71198854f31d5b0f741056c2ebb4606e080fc2dac125776ce93c16e72526`, etykiet `763aae1ad642f0b1591c77431802a7ce7d461f96c61ebf7111e7a95bb6cc4530`.
+
+| Rozdzielczość | Gotowość mapy ms, mediana (zakres) | I/O / JSON / dekodowanie siatki ms, mediany | Budowa sceny / renderer ms, mediany | FPS, mediana (zakres 3 prób) | 1% low FPS, mediana (zakres) | P95 / P99 ms, mediany | Maks. klatka w trasie ms, mediana (zakres) | Klatki >50 ms | RAM statyczny Godota max / VRAM MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1600×900 | 4111,635 (4088,306–4397,993) | 131,406 / 193,263 / 582,053 | 2537,490 / 1941,237 | 144,096 (144,052–144,139) | 136,893 (134,372–137,118) | 6,987 / 7,305 | 25,528 (15,325–26,325) | 0 | 758,7 / 50,5 |
+| 1920×1080 | 4135,737 (4092,230–4143,448) | 131,034 / 189,538 / 567,288 | 2562,547 / 1960,760 | 144,124 (144,119–144,126) | 138,122 (137,646–138,160) | 6,978 / 7,240 | 22,418 (14,871–22,418) | 0 | 751,3 / 90,9 |
+
+`Gotowość mapy` to pełny czas od utworzenia sceny do danych gotowych. Pierwsza klatka interaktywna trwała medianowo 3,947 ms przy 1600×900 i 2,072 ms przy 1920×1080. Triangulacja runtime wyniosła 0 ms; scena korzysta z prekomputowanej paczki siatek. `Budowa renderera` jest zawarta w `budowie sceny`, więc wartości tych etapów nie sumują się do całkowitego czasu gotowości. W każdej trasie załadowano 375 powierzchni geometrii, 338 535 trójkątów i 1 206 719 wierzchołków oraz 89 instancji kontekstu, 23 132 trójkąty i 69 396 wierzchołków. Cztery główne pliki źródłowe geometrii, siatek, kontekstu i etykiet zajmują 32 507 129 B; wszystkie 11 plików w katalogu danych zajmują 53 340 135 B. To rozmiar danych źródłowych, nie eksportowanego PCK. Liczniki Godota nie są systemowym working set procesu.
+
+Nowa trasa spełnia lokalny cel gotowości poniżej 5 s i przekracza cel 60 FPS; w zarejestrowanych klatkach nie było przekroczeń 50 ms. Nie wyczyszczono systemowego cache plików, więc świeży proces daje zimny cache aplikacji, ale nie gwarantuje zimnego cache dysku. Nie wykonano próby na słabszym sprzęcie. Przełączanie warstw dekoracyjnych i wszystkich warstw naraz pozostaje pominięte do integracji #195/#208. Pamięć statyczna Godota obejmuje całą grę, a nie samą mapę; profil nie odczytuje systemowego working set procesu.
+
+Między trzema próbami tej samej rewizji mediana FPS różni się najwyżej o 0,23% (1600×900) i 0,18% (1920×1080), a P95 o 0,96% i 0,67%. Per-widokowe 1% low/P99 mają większy rozrzut: maksymalnie 7,38%/7,22% przy 1600×900 i 5,91%/5,58% przy 1920×1080. Żaden odchył per-widokowy nie przekroczył 10%. Porównywarka z progiem 5% oznacza część tych różnic między niezależnymi próbami; to nie jest porównanie regresji między rewizjami. Starszego pomiaru sprzed #151 nie używam jako porównywalnej bazy, bo zmieniły się identyfikator i SHA pakietu danych.
+
+| Przejście LOD | Liczba na przebieg | 1600×900, mediana ms / maksimum | 1920×1080, mediana ms / maksimum |
+|---|---:|---:|---:|
+| 0→1 | 8 | 0,369 / 0,464 | 0,361 / 0,720 |
+| 1→0 | 5 | 0,022 / 0,040 | 0,022 / 0,025 |
+| 1→2 | 6 | 0,022 / 0,028 | 0,022 / 0,033 |
+| 2→1 | 6 | 0,022 / 0,031 | 0,022 / 0,026 |
+
+Surowe dane: [manifest trasy](../../artifacts/pr-28-map-performance/map-route-m3-followup.json), [1600×900 przebieg 1](../../artifacts/pr-28-map-performance/map-route-m3-main-1600-1.jsonl), [przebieg 2](../../artifacts/pr-28-map-performance/map-route-m3-main-1600-2.jsonl), [przebieg 3](../../artifacts/pr-28-map-performance/map-route-m3-main-1600-3.jsonl), [1920×1080 przebieg 1](../../artifacts/pr-28-map-performance/map-route-m3-main-1920-1.jsonl), [przebieg 2](../../artifacts/pr-28-map-performance/map-route-m3-main-1920-2.jsonl), [przebieg 3](../../artifacts/pr-28-map-performance/map-route-m3-main-1920-3.jsonl).

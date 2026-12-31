@@ -19,9 +19,14 @@ const RUNS := 3
 const REGION_COUNT := 16
 const PROJECT_COUNT := 48
 const SPEED_LEVEL := 2 # 3 days per second.
+const INVESTMENT_COST_BY_SCALE := {"SMALL": 50_000_000, "LARGE": 500_000_000}
+const INVESTMENT_DURATION_BY_SCALE := {"SMALL": 30, "LARGE": 180}
 
 var _failures := 0
 var _metrics := {}
+var _investment_scale := "SMALL"
+var _investment_cost := int(INVESTMENT_COST_BY_SCALE.SMALL)
+var _investment_duration_days := int(INVESTMENT_DURATION_BY_SCALE.SMALL)
 
 
 class FrameMonitor:
@@ -67,6 +72,15 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--investment_scale="):
+			_investment_scale = argument.get_slice("=", 1).to_upper()
+	if not INVESTMENT_COST_BY_SCALE.has(_investment_scale):
+		printerr("Unsupported investment scale: ", _investment_scale)
+		quit(1)
+		return
+	_investment_cost = int(INVESTMENT_COST_BY_SCALE[_investment_scale])
+	_investment_duration_days = int(INVESTMENT_DURATION_BY_SCALE[_investment_scale])
 	if root is Window:
 		root.size = Vector2i(1280, 720)
 	var background := ColorRect.new()
@@ -81,11 +95,12 @@ func _run() -> void:
 		"repo_write": [], "repo_verify": [], "repo_rotation": [],
 		"max_speed_advance": [], "max_speed_save": [], "checkpoint32": [], "step_max": [],
 		"report_update_max": [], "frame_max": []}
-	print("SAVE_STALL_BENCH game_version=%s godot_version=%s os=%s display=%s renderer=%s runs=%d regions=%d projects=%d speed_days_s=3" % [
+	print("SAVE_STALL_BENCH game_version=%s godot_version=%s os=%s display=%s renderer=%s runs=%d regions=%d projects=%d scale=%s cost_pln=%d duration_days=%d speed_days_s=3" % [
 		str(ProjectSettings.get_setting("application/config/version", "unversioned")),
 		str(Engine.get_version_info().string), OS.get_name(),
 		DisplayServer.get_name(), RenderingServer.get_current_rendering_driver_name(),
-		RUNS, REGION_COUNT, PROJECT_COUNT])
+		RUNS, REGION_COUNT, PROJECT_COUNT, _investment_scale, _investment_cost,
+		_investment_duration_days])
 	for run_index in RUNS:
 		await _run_once(run_index, frame_monitor)
 	for stage: String in _metrics:
@@ -217,13 +232,30 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 
 	var maximum_step_usec := 0
 	var maximum_month_save_usec := 0
-	var expected_reports := {30: 16, 60: 24, 65: 32, 90: 40, 95: 48}
+	var first_completion_day := _investment_duration_days
+	var second_completion_day := _investment_duration_days * 2
+	var checkpoint_day := second_completion_day + 5
+	var final_completion_day := _investment_duration_days * 3 + 5
+	var expected_reports := {
+		first_completion_day: 16,
+		second_completion_day: 24,
+		checkpoint_day: 32,
+		_investment_duration_days * 3: 40,
+		final_completion_day: PROJECT_COUNT
+	}
 	var prior_month_end_date := str(engine.get_last_month_summary().get("end_date", ""))
-	for day in range(2, 96):
+	var step_failure_reported := false
+	for day in range(2, final_completion_day + 1):
 		frame_monitor.phase = "simulation-day-%d" % day
 		var step_started := Time.get_ticks_usec()
 		var step_result: Dictionary = clock.advance(1.0 / float(clock.get_days_per_second()))
 		maximum_step_usec = maxi(maximum_step_usec, Time.get_ticks_usec() - step_started)
+		if not bool(step_result.get("success", false)) and not step_failure_reported:
+			printerr("SAVE_STALL_STEP_FAILURE day=%d result=%s engine_date=%s step_index=%d budget_pln=%d active=%d reports=%d" % [
+				day, JSON.stringify(step_result), engine.get_current_date(), engine.get_step_index(),
+				engine.get_investment_budget("PL"), engine.get_active_investments("PL").size(),
+				engine.get_investment_completion_reports().size()])
+			step_failure_reported = true
 		_check(step_result.success and int(step_result.steps) == 1,
 			"simulation day %d advances at three days per second" % day)
 		var current_month_end_date := str(engine.get_last_month_summary().get("end_date", ""))
@@ -242,13 +274,13 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 			var reports: Array = engine.get_investment_completion_reports()
 			_check(reports.size() == expected_reports[day],
 				"%d reports are preserved after day %d" % [expected_reports[day], day])
-		if day == 30:
+		if day == first_completion_day:
 			_check(_start_batch(engine, ids, 0, 8), "staggered 32-project round starts")
-		elif day == 35:
+		elif day == first_completion_day + 5:
 			_check(_start_batch(engine, ids, 8, 8), "second half of staggered 32-project round starts")
-		elif day == 60:
+		elif day == second_completion_day:
 			_check(_start_batch(engine, ids, 0, 8), "staggered 48-project round starts")
-		elif day == 65:
+		elif day == checkpoint_day:
 			_check(_start_batch(engine, ids, 8, 8), "second half of staggered 48-project round starts")
 			var checkpoint_started_usec := Time.get_ticks_usec()
 			frame_monitor.phase = "checkpoint32-save"
@@ -284,11 +316,12 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 				checkpoint_engine.get_active_investments("PL").size(),
 				checkpoint_engine.get_investment_completion_reports().size()])
 		await process_frame
-		if day == 30 or day == 60 or day == 65 or day == 95:
+		if day == first_completion_day or day == second_completion_day \
+				or day == checkpoint_day or day == final_completion_day:
 			print("SAVE_STALL_RUN run=%d phase=completion day=%d reports=%d date=%s budget_pln=%d" % [
 				run_index, day, engine.get_investment_completion_reports().size(),
 				engine.get_current_date(), engine.get_investment_budget("PL")])
-		if day == 95:
+		if day == final_completion_day:
 			frame_monitor.phase = "after48-diagnostics"
 			var stage_started := Time.get_ticks_usec()
 			var captured := Snapshot.capture(engine, clock.export_save_state(), _empty_view())
@@ -414,7 +447,7 @@ func _make_engine(catalog: Catalog, config: Dictionary) -> SimulationEngine:
 func _start_batch(engine: SimulationEngine, ids: Array[String], start: int, count: int) -> bool:
 	for index in range(start, start + count):
 		var started: Dictionary = engine.execute_command({"type": "start_infrastructure_investment",
-			"region_id": ids[index], "scale": "SMALL"})
+			"region_id": ids[index], "scale": _investment_scale})
 		if not started.success:
 			printerr("Investment setup failed in %s: %s" % [ids[index], str(started.error)])
 			return false
@@ -422,12 +455,18 @@ func _start_batch(engine: SimulationEngine, ids: Array[String], start: int, coun
 
 
 func _set_stress_budget(engine: SimulationEngine) -> void:
-	var required_budget := 50_000_000 * PROJECT_COUNT
+	var required_budget := _investment_cost * PROJECT_COUNT
 	if engine.get_investment_budget("PL") < required_budget:
 		var extra: int = required_budget - engine.get_investment_budget("PL")
 		engine._budget += extra
 		engine._month_finances.opening_balance_pln += extra
 		engine._month_finances.closing_balance_pln += extra
+		var annual_state: Dictionary = engine._annual_report_state.duplicate(true)
+		var annual_accumulator: Dictionary = annual_state.get("accumulator", {}).duplicate(true)
+		annual_accumulator["opening_balance_pln"] = int(annual_accumulator.get("opening_balance_pln", 0)) + extra
+		annual_accumulator["closing_balance_pln"] = int(annual_accumulator.get("closing_balance_pln", 0)) + extra
+		annual_state["accumulator"] = annual_accumulator
+		engine._annual_report_state = annual_state
 
 
 func _measure_thumbnail() -> int:
