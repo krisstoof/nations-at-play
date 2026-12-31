@@ -9,10 +9,11 @@ func prepare(catalog, renderer: Node, reader = null) -> Dictionary:
 	var colors := {}
 	var has_campaign_state := false
 	var rendered_ids: Array[String] = renderer.get_region_ids()
+	var country_view: bool = renderer.has_method("is_country_view") and renderer.is_country_view()
 	for region_id in rendered_ids:
 		var definition = catalog.get_region(region_id)
 		var area_id: String = region_id
-		if definition != null and definition.admin_level == 0:
+		if definition != null and (definition.admin_level == 0 or country_view):
 			area_id = str(definition.country_id)
 		var control: Dictionary = reader.get_territorial_control(area_id) \
 			if reader != null and reader.has_method("get_territorial_control") else {"found": false}
@@ -34,7 +35,7 @@ func prepare(catalog, renderer: Node, reader = null) -> Dictionary:
 		"colors": colors,
 		"legend": {
 			"territorial_control": true,
-			"territorial_control_note": "Kolor pokazuje faktycznego kontrolera. Złoty oznacza spór, jasny złoty — różną kontrolę regionów ADM1, a szary — brak stanu kampanii.",
+			"territorial_control_note": "Kolor pokazuje faktycznego kontrolera. Złoty oznacza spór, jasny złoty — mieszaną kontrolę kraju w widoku państw, a szary — brak stanu kampanii.",
 			"has_data": has_campaign_state,
 		},
 	}
@@ -43,6 +44,6 @@ func prepare(catalog, renderer: Node, reader = null) -> Dictionary:
 static func legend_classes() -> Array[Dictionary]:
 	return [
 		{"label": "Obszar sporny", "color": DISPUTED_COLOR},
-		{"label": "Różna kontrola ADM1", "color": MIXED_COLOR},
+		{"label": "Mieszana kontrola kraju", "color": MIXED_COLOR},
 		{"label": "Brak stanu kampanii", "color": NO_DATA_COLOR},
 	]

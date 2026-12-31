@@ -112,7 +112,9 @@ func _apply_mode(mode: int) -> Error:
 					colors[region_id] = PopulationChangeMode.NO_DATA
 				Mode.TERRITORIAL_CONTROL:
 					continue
-		if mode != Mode.ADMINISTRATIVE:
+		if mode == Mode.TERRITORIAL_CONTROL:
+			legend["country_level_note"] = "Widok państw pokazuje zagregowany stan kontroli; kolor wskazuje kontrolera, a jasny złoty — mieszaną kontrolę województw."
+		elif mode != Mode.ADMINISTRATIVE:
 			legend["country_level_note"] = "Widok państw nie pokazuje wartości zagregowanych z niższych szczebli."
 	for region_id in region_ids:
 		var view = _renderer.get_region(region_id)

@@ -67,8 +67,9 @@ func set_legend(value: Dictionary) -> void:
 	_unit_label.text = "Wypełnienie: faktyczny kontroler" if control_mode else \
 		("Jednostka: osoby" if change_mode else "Liczba mieszkańców · osoby")
 	_period_label.visible = change_mode
-	_map_level_note.text = str(value.get("territorial_control_note", "")) if control_mode \
-		else str(value.get("country_level_note", ""))
+	var country_level_note: String = str(value.get("country_level_note", ""))
+	_map_level_note.text = country_level_note if not country_level_note.is_empty() else \
+		(str(value.get("territorial_control_note", "")) if control_mode else "")
 	_map_level_note.visible = not _map_level_note.text.is_empty()
 	var period: Dictionary = value.get("period", {})
 	for entry in _rows:

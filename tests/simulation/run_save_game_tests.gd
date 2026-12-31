@@ -15,6 +15,14 @@ const Validator = preload("res://scripts/save/save_game_validator.gd")
 const MaintenanceConfig = preload("res://scripts/simulation/infrastructure_maintenance_config.gd")
 const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 
+class RegionChangedReceiver extends RefCounted:
+	var notification_count := 0
+	var received_region_ids: Array[String] = []
+
+	func on_regions_changed(region_ids: Array[String]) -> void:
+		notification_count += 1
+		received_region_ids.assign(region_ids)
+
 var passed := 0
 var failed := 0
 
@@ -223,10 +231,18 @@ func _test_round_trip_and_atomic_rejection() -> void:
 func _test_territorial_control_save_restore() -> void:
 	var source := make_engine()
 	var original_population: Variant = source.get_reader().get_region_population("R02")
+	var first_receiver := RegionChangedReceiver.new()
+	var second_receiver := RegionChangedReceiver.new()
+	source.regions_changed.connect(first_receiver.on_regions_changed)
+	source.regions_changed.connect(second_receiver.on_regions_changed)
 	check(source.apply_territorial_control_change({
 		"region_id": "R02", "owner_country_id": "PL", "controller_country_id": "XX",
 		"is_disputed": true, "reason_id": "military_occupation",
 	}) == OK, "campaign accepts a validated occupation and dispute")
+	check(first_receiver.notification_count == 1 and second_receiver.notification_count == 1
+		and first_receiver.received_region_ids == ["R02"]
+		and second_receiver.received_region_ids == ["R02"],
+		"both typed Array[String] signal receivers get exactly one changed-region notification")
 	check(source.get_country_id() == "PL"
 		and source.get_reader().get_region_population("R02") == original_population,
 		"territorial change keeps player identity and population separate")

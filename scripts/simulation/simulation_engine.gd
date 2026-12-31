@@ -264,7 +264,8 @@ func apply_territorial_control_change(command: Dictionary) -> Error:
 		return error
 	var changes: Array[Dictionary] = _world.get_control_change_history(region_id)
 	var change: Dictionary = changes.back()
-	regions_changed.emit([region_id])
+	var changed_region_ids: Array[String] = [region_id]
+	regions_changed.emit(changed_region_ids)
 	territorial_control_changed.emit(change.duplicate(true))
 	return OK
 
