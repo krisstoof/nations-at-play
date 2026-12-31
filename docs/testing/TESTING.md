@@ -24,6 +24,16 @@ W PowerShell użyj Pythona z projektu. Opcja `--suite` przyjmuje dokładną ści
 
 Jeden import obsługuje wszystkie wskazane zestawy. Błędna ścieżka, brak Godota lub nieudany import przerywają ten przebieg. Wynik `Focused result` obejmuje import i wybrane testy. Pomija uruchomienie sceny głównej, inne zestawy Godota i testy Pythona. Nie łącz `--suite` z `--real` ani `--benchmarks`. Po zmianach kodu wykonaj pełny przebieg bez `--suite`.
 
+### Operacje wojskowe i generałowie (#27)
+
+Uruchom rdzeń symulacji, panel rozkazów i osobny front mapy:
+
+```powershell
+.\.venv\Scripts\python.exe tools/run_tests.py --suite tests/simulation/run_operational_warfare_tests.gd --suite tests/ui/run_operational_warfare_ui_tests.gd --suite tests/map/run_operational_front_overlay_tests.gd
+```
+
+Testy sprawdzają konflikt dwóch państw, wpływ logistyki i terenu, limity strat i kosztów, zgodę rządu, rozdział kontroli od własności, zawieszenie broni, zapis zatrzymanej operacji, rozkazy z panelu oraz kontury frontu. Reguły i granice modelu opisuje [architektura operacji wojskowych](../architecture/OPERATIONAL_WARFARE.md).
+
 Na Windows runner wybiera kolejno `--godot`, `GODOT_BIN`, program z `PATH` i standardową instalację Steam w Program Files (x86) lub Program Files. Preflight korzysta z tej samej funkcji bez argumentu `--godot`. Drukuje ścieżki narzędzi i nie tworzy próbnego pliku w `.git`. Uprawnienia do zapisu sprawdza Git przy operacjach wymagających zapisu.
 
 ### Czysty katalog po debugowaniu

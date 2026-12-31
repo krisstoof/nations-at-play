@@ -170,24 +170,54 @@ func apply_territorial_control_change(region_id: String, control: TerritorialCon
 	if current == null or not _is_valid_control(control) or not DomainDate.is_valid(date) \
 			or not _is_valid_reason_id(reason_id):
 		return ERR_INVALID_PARAMETER
-	if not _control_change_history.is_empty() \
-			and date < str(_control_change_history.back().date):
-		return ERR_INVALID_PARAMETER
 	if current.territorial_control.is_same_as(control):
 		return ERR_ALREADY_EXISTS
-	var event := {
-		"region_id": region_id,
-		"date": date,
-		"reason_id": reason_id,
-		"previous_control": current.territorial_control.to_dictionary(),
-		"new_control": control.to_dictionary(),
-	}
-	var replacement := RegionState.new(region_id, control, current.infrastructure_index,
-		current.population, current.active_order_ids, current.employment_bonus_bps)
-	if not replacement.is_valid():
+	var replacement := build_region_state_with_territorial_control(current, control)
+	if replacement == null:
 		return ERR_INVALID_PARAMETER
-	_states[region_id] = replacement
-	_control_change_history.append(event)
+	return replace_region_states_with_control_changes([replacement], date, reason_id)
+
+
+## Stage a control update for the same atomic batch as other daily region changes.
+## Ownership and the other mutable region fields remain explicit in the result.
+func build_region_state_with_territorial_control(current: RegionState,
+		control: TerritorialControl) -> RegionState:
+	if current == null or control == null or not _states.has(current.region_id):
+		return null
+	var replacement := RegionState.new(current.region_id, control,
+		current.infrastructure_index, current.population, current.active_order_ids,
+		current.employment_bonus_bps)
+	if not _valid_state(_catalog, replacement):
+		return null
+	return replacement
+
+
+## Atomically replace region state and append the same auditable transitions used by #23.
+func replace_region_states_with_control_changes(states: Array, date: String,
+		reason_id: String) -> Error:
+	if _catalog == null or not DomainDate.is_valid(date) or not _is_valid_reason_id(reason_id) \
+			or (not _control_change_history.is_empty() \
+			and date < str(_control_change_history.back().date)):
+		return ERR_INVALID_PARAMETER
+	var pending := {}
+	var events: Array[Dictionary] = []
+	for state in states:
+		if not state is RegionState or not _states.has(state.region_id) or pending.has(state.region_id) \
+				or not _valid_state(_catalog, state):
+			return ERR_INVALID_PARAMETER
+		var current_state: RegionState = _states[state.region_id]
+		if not current_state.territorial_control.is_same_as(state.territorial_control):
+			if not _is_valid_control(state.territorial_control):
+				return ERR_INVALID_PARAMETER
+			events.append({"region_id": state.region_id, "date": date,
+				"reason_id": reason_id,
+				"previous_control": current_state.territorial_control.to_dictionary(),
+				"new_control": state.territorial_control.to_dictionary()})
+		pending[state.region_id] = state
+	if events.is_empty():
+		return ERR_ALREADY_EXISTS
+	_states.merge(pending, true)
+	_control_change_history.append_array(events)
 	return OK
 
 

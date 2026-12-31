@@ -38,6 +38,8 @@ const MonthlyCountryReportPanel = preload("res://scripts/ui/monthly_country_repo
 const DevelopmentProgramPanel = preload("res://scripts/ui/development_program_panel.gd")
 const PoliticalAssessmentPanel = preload("res://scripts/ui/political_assessment_panel.gd")
 const DiplomacyPanel = preload("res://scripts/ui/diplomacy_panel.gd")
+const OperationalWarfarePanel = preload("res://scripts/ui/operational_warfare_panel.gd")
+const OperationalWarfareDemoScenario = preload("res://scripts/simulation/operational_warfare_demo_scenario.gd")
 const DecisionGuidePanelScript = preload("res://scripts/ui/decision_guide_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
@@ -86,6 +88,7 @@ var _region_comparison_panel: RegionComparisonPanelScript
 var _development_program_panel: DevelopmentProgramPanel
 var _political_assessment_panel: PoliticalAssessmentPanel
 var _diplomacy_panel: DiplomacyPanel
+var _operational_warfare_panel: OperationalWarfarePanel
 var _decision_guide_panel: DecisionGuidePanelScript
 var _decision_guide_quote_snapshot: Dictionary = {}
 var _decision_guide_return_pending := false
@@ -212,6 +215,15 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		"expected_region_count": 16 if data_directory == DEFAULT_DATA_DIRECTORY else 0,
 		"regional_problem_signals": RegionalProblemSignalMonitor.defaults(),
 	}
+	var requested_scenario_id := OperationalWarfareDemoScenario.requested_scenario_id(
+		OS.get_cmdline_user_args(), OS.get_environment("NATIONS_GAME_SCENARIO"))
+	if not requested_scenario_id.is_empty():
+		if requested_scenario_id != OperationalWarfareDemoScenario.SCENARIO_ID:
+			return ERR_INVALID_PARAMETER
+		var demo_scenario: Dictionary = OperationalWarfareDemoScenario.build(data.get_catalog(), config)
+		if not demo_scenario.get("success", false):
+			return ERR_INVALID_DATA
+		config = demo_scenario.configuration
 	simulation_engine = SimulationEngine.new()
 	if simulation_engine.initialize(data.get_catalog(), config) != OK:
 		return ERR_INVALID_DATA
@@ -393,6 +405,18 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_diplomacy_panel.configure(simulation_engine, data.get_catalog())
 	$TopBar.diplomacy_requested.connect(_toggle_diplomacy_panel)
 	simulation_engine.diplomacy_changed.connect(_on_diplomacy_changed)
+	_operational_warfare_panel = OperationalWarfarePanel.new()
+	_operational_warfare_panel.name = "OperationalWarfarePanel"
+	_operational_warfare_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_operational_warfare_panel.z_index = 37
+	add_child(_operational_warfare_panel)
+	_operational_warfare_panel.visibility_changed.connect(_queue_investment_notice_layout)
+	_operational_warfare_panel.layout_in_viewport(size, _ui_scale_factor())
+	_operational_warfare_panel.configure(simulation_engine, data.get_catalog())
+	_operational_warfare_panel.front_region_requested.connect(_show_operational_front_region)
+	$TopBar.operational_warfare_requested.connect(_toggle_operational_warfare_panel)
+	simulation_engine.operational_warfare_changed.connect(_on_operational_warfare_changed)
+	_update_operational_fronts()
 	_decision_guide_panel = DecisionGuidePanelScript.new()
 	_decision_guide_panel.name = "DecisionGuidePanel"
 	_decision_guide_panel.anchor_left = 1.0
@@ -660,6 +684,7 @@ func _on_camera_view_changed(effective_scale: float, reset_visibility: bool = fa
 		var country_view_changed := renderer.set_lod_scale(zoom,
 			camera.get_meters_per_pixel(),
 			camera.get_meters_per_pixel(MapLodState.COUNTRY_EXIT_ZOOM), reset_visibility)
+		renderer.set_operational_front_effective_scale(effective_scale)
 		var packages_loaded := renderer.load_visible_adm1_packages(camera.get_visible_map_rect())
 		if packages_loaded:
 			if selection_controller != null:
@@ -941,6 +966,8 @@ func _on_main_resized() -> void:
 		_political_assessment_panel.layout_in_viewport(size, ui_scale)
 	if _diplomacy_panel != null:
 		_diplomacy_panel.layout_in_viewport(size, ui_scale)
+	if _operational_warfare_panel != null:
+		_operational_warfare_panel.layout_in_viewport(size, ui_scale)
 	if _investment_dialog != null:
 		_investment_dialog.layout_in_viewport(size, ui_scale)
 
@@ -1436,6 +1463,8 @@ func _open_active_investment_panel() -> void:
 		_political_assessment_panel.close_panel()
 	if _diplomacy_panel != null:
 		_diplomacy_panel.close_panel()
+	if _operational_warfare_panel != null:
+		_operational_warfare_panel.close_panel()
 	if _event_journal_panel != null:
 		_event_journal_panel.close_panel()
 	if _monthly_country_report_panel != null:
@@ -1476,7 +1505,7 @@ func _open_investment_dialog(region_id: String, preferred_type_id: String = "",
 		return false
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
 			_active_investment_panel, _region_comparison_panel, _development_program_panel,
-			_political_assessment_panel, _diplomacy_panel]:
+			_political_assessment_panel, _diplomacy_panel, _operational_warfare_panel]:
 		if panel != null:
 			panel.close_panel()
 	$TopBar.close_finances()
@@ -1504,6 +1533,8 @@ func _open_region_comparison_panel() -> void:
 		_political_assessment_panel.close_panel()
 	if _diplomacy_panel != null:
 		_diplomacy_panel.close_panel()
+	if _operational_warfare_panel != null:
+		_operational_warfare_panel.close_panel()
 	if region_info_controller != null:
 		region_info_controller.close_management_panel()
 	$TopBar.close_finances()
@@ -1523,7 +1554,7 @@ func _toggle_development_program_panel() -> void:
 		return
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
 			_active_investment_panel, _region_comparison_panel, _political_assessment_panel,
-			_diplomacy_panel]:
+			_diplomacy_panel, _operational_warfare_panel]:
 		if panel != null:
 			panel.close_panel()
 	region_info_controller.close_management_panel()
@@ -1539,7 +1570,7 @@ func _toggle_political_assessment_panel() -> void:
 		return
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
 			_active_investment_panel, _region_comparison_panel, _development_program_panel,
-			_political_assessment_panel, _diplomacy_panel]:
+			_political_assessment_panel, _diplomacy_panel, _operational_warfare_panel]:
 		if panel != null:
 			panel.close_panel()
 	if region_info_controller != null:
@@ -1556,13 +1587,54 @@ func _toggle_diplomacy_panel() -> void:
 		return
 	for panel in [_event_journal_panel, _monthly_country_report_panel,
 			_active_investment_panel, _region_comparison_panel,
-			_development_program_panel, _political_assessment_panel]:
+			_development_program_panel, _political_assessment_panel, _operational_warfare_panel]:
 		if panel != null:
 			panel.close_panel()
 	if region_info_controller != null:
 		region_info_controller.close_management_panel()
 	$TopBar.close_finances()
 	_diplomacy_panel.open_panel()
+
+
+func _toggle_operational_warfare_panel() -> void:
+	if _operational_warfare_panel == null:
+		return
+	if _operational_warfare_panel.visible:
+		_operational_warfare_panel.close_panel()
+		return
+	for panel in [_event_journal_panel, _monthly_country_report_panel,
+			_active_investment_panel, _region_comparison_panel, _development_program_panel,
+			_political_assessment_panel, _diplomacy_panel]:
+		if panel != null:
+			panel.close_panel()
+	if region_info_controller != null:
+		region_info_controller.close_management_panel()
+	$TopBar.close_finances()
+	_operational_warfare_panel.open_panel()
+
+
+func _show_operational_front_region(region_id: String) -> void:
+	if selection_controller != null and selection_controller.restore_selection(region_id):
+		var bounds := selection_controller.get_selected_region_bounds()
+		if bounds.has_area():
+			camera.keep_map_rect_visible(bounds, REGION_SAFE_MARGIN)
+
+
+func _update_operational_fronts() -> void:
+	if renderer == null or simulation_engine == null:
+		return
+	var loaded_front_geometry := renderer.set_operational_fronts(
+		simulation_engine.get_operational_front_orders(),
+		camera.get_effective_scale() if camera != null else 1.0)
+	if loaded_front_geometry and selection_controller != null:
+		selection_controller.refresh_geometry()
+
+
+func _on_operational_warfare_changed(_state: Dictionary) -> void:
+	_update_operational_fronts()
+	if _operational_warfare_panel != null:
+		_operational_warfare_panel.refresh()
+	_mark_campaign_dirty()
 
 
 func _on_development_program_changed(program: Dictionary) -> void:
@@ -1626,6 +1698,8 @@ func _open_event_journal() -> void:
 		_political_assessment_panel.close_panel()
 	if _diplomacy_panel != null:
 		_diplomacy_panel.close_panel()
+	if _operational_warfare_panel != null:
+		_operational_warfare_panel.close_panel()
 	if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 		_monthly_country_report_panel.close_panel()
 	if region_info_controller != null:
@@ -1646,6 +1720,8 @@ func _open_monthly_country_report() -> void:
 		_political_assessment_panel.close_panel()
 	if _diplomacy_panel != null:
 		_diplomacy_panel.close_panel()
+	if _operational_warfare_panel != null:
+		_operational_warfare_panel.close_panel()
 	var report: Dictionary = simulation_engine.get_reader().get_last_month_summary()
 	var annual_report: Dictionary = simulation_engine.get_reader().get_last_annual_report()
 	if not MonthlyCountryReport.has_monthly_report(report) \
@@ -2206,6 +2282,10 @@ func _input(event: InputEvent) -> void:
 			_political_assessment_panel.close_panel()
 			get_viewport().set_input_as_handled()
 			return
+		if _operational_warfare_panel != null and _operational_warfare_panel.visible:
+			_operational_warfare_panel.close_panel()
+			get_viewport().set_input_as_handled()
+			return
 		if _monthly_country_report_panel != null and _monthly_country_report_panel.visible:
 			_monthly_country_report_panel.close_panel()
 			get_viewport().set_input_as_handled()
@@ -2280,7 +2360,10 @@ func _on_game_loaded() -> void:
 		_political_assessment_panel.refresh()
 	if renderer != null and simulation_engine != null:
 		renderer.set_alliance_country_ids(simulation_engine.get_active_alliance_country_ids())
+		_update_operational_fronts()
 	if _diplomacy_panel != null:
 		_diplomacy_panel.refresh()
+	if _operational_warfare_panel != null:
+		_operational_warfare_panel.refresh()
 	_sync_monthly_country_report()
 	_refresh_decision_guide_context()

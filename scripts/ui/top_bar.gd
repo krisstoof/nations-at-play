@@ -11,6 +11,7 @@ signal region_comparison_requested
 signal development_program_requested
 signal political_assessment_requested
 signal diplomacy_requested
+signal operational_warfare_requested
 signal decision_guide_requested
 
 const Money = preload("res://scripts/ui/finance_format.gd")
@@ -24,6 +25,7 @@ const EVENT_BRAND_COLLAPSE_WIDTH := 1800.0
 const NAV_ITEM_DEVELOPMENT_PROGRAM := 101
 const NAV_ITEM_POLITICAL_ASSESSMENT := 102
 const NAV_ITEM_DIPLOMACY := 103
+const NAV_ITEM_OPERATIONAL_WARFARE := 104
 const NAV_ITEM_REGION_COMPARISON := 201
 const NAV_ITEM_ACTIVE_INVESTMENTS := 202
 const NAV_ITEM_EVENT_JOURNAL := 301
@@ -286,6 +288,8 @@ func _build_navigation_menu() -> void:
 		NAV_ITEM_POLITICAL_ASSESSMENT, "Poparcie grup, ocena rządu, zaufanie i stabilność")
 	_add_navigation_item("res://assets/ui/globe.svg", "Dyplomacja",
 		NAV_ITEM_DIPLOMACY, "Relacje bilateralne, oferty i sojusze")
+	_add_navigation_item("res://assets/ui/government.svg", "Wojna i generałowie",
+		NAV_ITEM_OPERATIONAL_WARFARE, "Rozkazy operacyjne, front, straty i zaopatrzenie")
 	_add_navigation_item("res://assets/ui/investment.svg", "Inwestycje · brak aktywnych projektów",
 		NAV_ITEM_ACTIVE_INVESTMENTS, "Aktywne projekty w kraju")
 	_add_navigation_heading("REGIONY")
@@ -357,6 +361,8 @@ func _on_navigation_menu_item_pressed(item_id: int) -> void:
 			political_assessment_requested.emit()
 		NAV_ITEM_DIPLOMACY:
 			diplomacy_requested.emit()
+		NAV_ITEM_OPERATIONAL_WARFARE:
+			operational_warfare_requested.emit()
 		NAV_ITEM_REGION_COMPARISON:
 			region_comparison_requested.emit()
 		NAV_ITEM_ACTIVE_INVESTMENTS:
