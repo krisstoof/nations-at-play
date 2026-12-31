@@ -1,111 +1,115 @@
-# Pomiar wydajności mapy — zadanie #28
+# Profil wydajności mapy i kroku symulacji · #28
 
-Raport wygenerowany automatycznie przez `tools/map_performance_report.py` z surowych plików JSONL wskazanych w sekcji źródeł. Statystyki stabilnych klatek i przejść są liczone osobno.
+## Metoda
 
-## Wyniki według rozdzielczości
+Profil mapy używa rzeczywistej sceny głównej z pakietem Europy PRG 2025, Godotem 4.8 i rendererem OpenGL Compatibility. Każdy profil zapisuje wersję, kartę graficzną, procesor, rozdzielczość, VSync, liczbę klatek, średnie FPS, 1% low, P95/P99 i najdłuższą klatkę. Rejestruje też pamięć alokowaną przez Godota, pamięć wideo, geometrię widoczną w danym LOD oraz koszt i liczbę kroków symulacji.
 
-| Rozdzielczość | Przebiegi | Wiersze | Powierzchnie początkowe | Maks. powierzchnie | Mediana FPS stabilnego | Mediana P95 klatki | Mediana P99 klatki | Mediana maks. klatki na przebieg | Zatrzymania stabilne >50 ms | Zatrzymania przejść >50 ms | Cel 60 FPS |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| 1600x900 | 3 | 108 | 375 | 544 | 144.107 | 6.994 ms | 7.356 ms | 29.304 ms | 9 | 3 | FAIL |
-| 1920x1080 | 3 | 108 | 375 | 544 | 144.107 | 6.993 ms | 7.245 ms | 25.755 ms | 0 | 3 | FAIL |
+Tryb `comparison-panel` porównuje panel porównania zamknięty i otwarty przy tej samej migawce kampanii, skali 1,5× i prędkości zegara 4. Każdą konfigurację uruchamia trzy razy przy 1600×900 i 1920×1080. Pojedynczy przebieg trwa 8,5 s po 180 klatkach rozgrzewki i 60 klatkach stabilizacji. Oddzielny przypadek otwiera i zamyka porównanie co 2,5 s. Profil mierzy czas synchronicznej akcji otwarcia wraz z odświeżeniem oraz czasy klatek HUD. Czas `SimulationEngine.step()` w profilu GUI obejmuje synchroniczne listenery sygnałów, w tym odświeżenia UI. Czysty krok silnika bez grafiki mierzy osobny benchmark headless, bez odbiorców UI.
 
-## Wyniki stabilne historycznego przebiegu M3
+Uruchomienie na Windows z repozytorium i lokalnymi danymi mapy:
 
-Te surowe pomiary poprzedzają instrumentację przejść. Statystyki klatek pozostają porównywalne; zatrzymań podczas przejść w nich nie mierzono, więc same nie potwierdzają celu płynności.
+```powershell
+& 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe' `
+  --path . --script res://tests/map/profile_adm0_runtime.gd -- `
+  --suite=comparison-panel --duration_ms=8500 `
+  --revision=<sha> --output=res://artifacts/pr-28-map-performance/profile.jsonl
+```
 
-| Rozdzielczość | Przebiegi | Wiersze | Powierzchnie początkowe | Maks. powierzchnie | Mediana maks. klatki na przebieg | Zatrzymania stabilne >50 ms | Przejścia zmierzone |
-|---|---:|---:|---:|---:|---:|---:|---|
-| 1600x900 | 3 | 105 | 375 | 544 | 25.528 ms | 0 | nie |
-| 1920x1080 | 3 | 105 | 375 | 544 | 14.996 ms | 0 | nie |
+Wyniki są porównywane konfiguracja po konfiguracji przez `tools/map_performance_budget.py`. Próg regresji tego narzędzia wynosi 5% dla średnich FPS, 1% low, P95 i P99 oraz nie dopuszcza wzrostu liczby klatek dłuższych niż 50 ms. Zgłoszenie #28 wymaga zbadania regresji przekraczających 10%; próg narzędzia jest ostrzejszy.
 
-Źródła tej sekcji są wymienione w polu `historical_source_files` podsumowania JSON.
+Pamięć raportowana przez Godota to jego alokacje statyczne wraz z pamięcią wideo używaną przez renderer. Nie jest to pomiar całego systemowego working set procesu. Profil podaje stan fokusu okna, ponieważ profil FPS działający w tle może zostać ograniczony przez Windows.
 
-Powierzchnie geometrii: wartość początkowa opisuje pierwszy pomiar trasy; maksimum pochodzi z dowolnego wiersza przebiegu. Mediana maksymalnej klatki na przebieg jest medianą z maksimów obliczonych oddzielnie dla każdego surowego pliku.
+## Wyniki porównania panelu
 
-## Przejście i stabilizacja
+Baza `9809d927` na Windows, Godot `4.8.stable.steam.6b1d9928d`, AMD Ryzen 9 8940HX, NVIDIA GeForce RTX 5060 Laptop GPU, VSync 144 Hz. Przebiegi bazowe znajdują się w [comparison-panel-main.jsonl](../../artifacts/pr-28-map-performance/comparison-panel-main.jsonl). Profil obejmuje 18 przypadków.
 
-Przejście obejmuje synchroniczną zmianę widoku, LOD i przywrócenie kamery, a następnie oczekiwanie do pierwszej wyrenderowanej klatki. Pomiar stabilny zaczyna się po 60 klatkach stabilizacji. Zatrzymania przejścia nie są ukrywane w metrykach stabilnych.
+| Widok | Panel | Średnie FPS, zakres 3 prób: przed → po | 1% low, mediana: przed → po | P95/P99 ms, mediana: przed → po | Maks. klatka ms, mediana: przed → po | Krok symulacji średni/maks. ms: przed → po | RAM Godota / VRAM po poprawce |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1600×900 | zamknięty | 144,08–144,19 → 144,09–144,18 | 140,7 → 138,6 | 6,98/7,11 → 7,02/7,22 | 7,96 → 8,35 | 0,568/0,697 → 0,610/0,746 | 207,5/45,2 MiB |
+| 1600×900 | otwarty | 131,44–131,78 → 144,02–144,12 | 25,5 → 133,9 | 7,00/39,28 → 7,03/7,47 | 47,92 → 9,09 | 37,484/45,517 → 1,840/2,227 | 207,5/45,1 MiB |
+| 1920×1080 | zamknięty | 144,08–144,15 → 144,09–144,14 | 139,3 → 138,2 | 6,99/7,18 → 7,02/7,24 | 8,82 → 7,93 | 0,559/0,806 → 0,588/0,771 | 209,4/52,0 MiB |
+| 1920×1080 | otwarty | 131,59–131,83 → 144,09–144,13 | 25,0 → 137,5 | 7,04/40,07 → 7,01/7,28 | 44,50 → 8,16 | 37,447/40,419 → 1,801/2,137 | 209,4/52,0 MiB |
 
-| Rozdzielczość | Mediana przygotowania widoku źródłowego | Mediana zmiany widoku | Mediana zmiany LOD | Mediana przywrócenia kamery | Mediana pierwszej klatki | Mediana do pierwszego renderu | Maks. do pierwszego renderu | Zatrzymania >50 ms |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1600x900 | 1666.582 ms | 1.276 ms | 0.022 ms | 0.930 ms | 5.550 ms | 6.877 ms | 2698.485 ms | 3 |
-| 1920x1080 | 1666.588 ms | 1.365 ms | 0.022 ms | 1.007 ms | 5.513 ms | 6.882 ms | 2688.894 ms | 3 |
+Wartości przed poprawką pochodzą z `comparison-panel-main.jsonl`, a po poprawce z `comparison-panel-after.jsonl`. FPS to zakres średnich z trzech prób. Pozostałe wartości czasu klatki i kroku są medianą trzech prób. Próg porównywarki przeszedł dla wszystkich sześciu grup: bez spadku FPS/1% low ani wzrostu P95/P99 powyżej 5% i bez nowych klatek powyżej 50 ms.
 
-### Pierwsze i ponowne wejście do PL–DE–CZ
+Odświeżenie panelu w scenariuszu otwierania trwało przed poprawką średnio 35,9–48,7 ms na próbę; maksimum wyniosło 57,4 ms. Po poprawce średnie wyniosły 2,01–4,04 ms, maksimum 6,06 ms. W scenariuszu powtarzanego otwierania i zamykania średni krok silnika spadł z 14,30–14,91 ms do 1,04–1,07 ms, a maksymalny z 37,90–43,69 ms do 1,89–2,28 ms. P99 klatki w obu rozdzielczościach wrócił z ok. 38–40 ms do 7,1–7,5 ms. Pamięć Godota i VRAM nie zmieniły się w sposób istotny.
 
-| Rozdzielczość | Faza ADM1 | Widok źródłowy | Próbki | Mediana camera restore | Maks. camera restore | Mediana pierwszej klatki | Mediana do pierwszego renderu | Zatrzymania >50 ms |
-|---|---|---|---:|---:|---:|---:|---:|---:|
-| 1600x900 | first-entry | poland | 3 | 2639.334 ms | 2688.490 ms | 4.672 ms | 2644.411 ms | 3 |
-| 1600x900 | cached-repeat | map-mode-territorial-control | 3 | 1.279 ms | 1.401 ms | 4.879 ms | 6.888 ms | 0 |
-| 1920x1080 | first-entry | poland | 3 | 2673.488 ms | 2683.884 ms | 4.616 ms | 2678.648 ms | 3 |
-| 1920x1080 | cached-repeat | map-mode-territorial-control | 3 | 1.111 ms | 1.127 ms | 5.101 ms | 6.886 ms | 0 |
+Przy otwartym panelu dzienny sygnał daty przechodził po kolei przez każdy dzień trwania projektu dla głównej wyceny i wariantów. Zastąpiono tę pętlę dodawaniem daty w granicach miesięcy i lat. `DomainDate.add_days()` zachowuje obsługę lat przestępnych oraz odrzuca błędne daty i przepełnienie roku.
 
-### Etapy ADM1 podczas przygotowania widoku źródłowego i przejść
+Profil po poprawce zapisuje `window_focused=true` dla każdej próby. Starszy profil bazowy nie zawierał pola fokusu, bo dodano je w tej zmianie; dlatego ta informacja nie może być bezpośrednio porównana w plikach JSONL.
 
-| Rozdzielczość | Etap | Próbki | Mediana | Maksimum |
-|---|---|---:|---:|
-| 1600x900 | `adm1_geometry_build_ms` | 3 | 123.646 ms | 126.634 ms |
-| 1600x900 | `adm1_geometry_decode_ms` | 3 | 26.315 ms | 28.980 ms |
-| 1600x900 | `adm1_geometry_file_io_ms` | 3 | 20.802 ms | 21.177 ms |
-| 1600x900 | `adm1_mesh_buffer_decode_ms` | 3 | 153.631 ms | 166.746 ms |
-| 1600x900 | `adm1_mesh_decode_ms` | 3 | 171.939 ms | 185.176 ms |
-| 1600x900 | `adm1_mesh_file_io_ms` | 3 | 22.806 ms | 23.103 ms |
-| 1600x900 | `adm1_mesh_json_parse_ms` | 3 | 18.430 ms | 18.466 ms |
-| 1600x900 | `adm1_mesh_validation_ms` | 3 | 4.581 ms | 5.038 ms |
-| 1600x900 | `renderer_rebuild_ms` | 3 | 1972.454 ms | 2002.146 ms |
-| 1920x1080 | `adm1_geometry_build_ms` | 3 | 131.688 ms | 137.790 ms |
-| 1920x1080 | `adm1_geometry_decode_ms` | 3 | 26.743 ms | 28.026 ms |
-| 1920x1080 | `adm1_geometry_file_io_ms` | 3 | 21.024 ms | 21.657 ms |
-| 1920x1080 | `adm1_mesh_buffer_decode_ms` | 3 | 159.122 ms | 161.817 ms |
-| 1920x1080 | `adm1_mesh_decode_ms` | 3 | 178.159 ms | 181.500 ms |
-| 1920x1080 | `adm1_mesh_file_io_ms` | 3 | 23.760 ms | 23.940 ms |
-| 1920x1080 | `adm1_mesh_json_parse_ms` | 3 | 19.037 ms | 19.683 ms |
-| 1920x1080 | `adm1_mesh_validation_ms` | 3 | 4.914 ms | 5.252 ms |
-| 1920x1080 | `renderer_rebuild_ms` | 3 | 1988.498 ms | 2010.896 ms |
+## Walidacja
 
-## Benchmark inwestycji
+- `tools/map_performance_budget.py comparison-panel-main.jsonl comparison-panel-after.jsonl`: PASS dla wszystkich sześciu grup.
+- `.venv\Scripts\python.exe -m unittest tests.python.test_map_performance_budget -v`: 8 testów, PASS.
+- `.venv\Scripts\python.exe tools\run_tests.py --suite tests\map\run_map_lod_tests.gd`: 47 PASS, 0 FAIL.
+- `.venv\Scripts\python.exe tools\run_tests.py`: 51 PASS, 0 FAIL, 0 SKIP; w tym 56 testów Pythona i 92 testy GIS. Headless import wyświetlił dwa znane ostrzeżenia startowe Windows o magazynie certyfikatów i `RichTextLabel`; import zakończył się kodem 0.
+- Porównawczy profiler GUI działał na lokalnym pakiecie Europy PRG 2025 przy 1600×900 i 1920×1080.
 
-| Skala | Koszt | Czas kontraktu | Poziom kampanii | Tempo kampanii | Maks. poziom | Maks. tempo | Przebiegi 32→48 | Wynik |
-|---|---:|---:|---:|---:|---:|---:|---:|---|
-| LARGE | 500,000,000 PLN | 180 dni | 2 | 0.50 dnia/s | 4 | 3.00 dnia/s | 3/3 | PASS |
-| LARGE | 500,000,000 PLN | 180 dni | 4 | 3.00 dnia/s | 4 | 3.00 dnia/s | 3/3 | PASS |
-| SMALL | 50,000,000 PLN | 30 dni | 2 | 0.50 dnia/s | 4 | 3.00 dnia/s | 3/3 | PASS |
-| SMALL | 50,000,000 PLN | 30 dni | 4 | 3.00 dnia/s | 4 | 3.00 dnia/s | 3/3 | PASS |
+## Istniejące LOD i uproszczenie geometrii
 
-Logi zachowują konfigurację i przebiegi. W każdym teście sprawdzane są unikalne report_id przed zapisem oraz po odczycie, a checkpoint 32 projektów musi dojść do 48 ukończeń.
+| Kryterium | Dowód w kodzie i testach |
+|---|---|
+| Nie rysuj naraz wszystkich szczegółowych granic | `MapRenderer.set_lod_zoom()` przełącza widoczność państw i ADM1. `Adm2BorderLayer.set_active_lod()` pokazuje najwyżej jeden cache granic powiatów. `tests/map/run_map_lod_tests.gd` sprawdza progi, histerezę i pojedynczy aktywny wariant. |
+| Uprość geometrię mapy według skali | Import Europy zapisuje geometrie `lod0`, `lod1` i `lod2` z tolerancjami 20 000 m i 2 500 m oraz szczegółowym poziomem źródłowym. Importer granic ADM2 tworzy dwa współdzielone LOD z tolerancją do 200 m i 35 m. Walidacja sprawdza topologię, odchylenie i zgodność z pokryciem. |
+| Mierz symulację niezależnie od FPS | Diagnostyka mierzy `SimulationEngine.step()` razem z synchronicznymi listenerami sygnałów w scenie GUI. `tests/simulation/benchmark_simulation_speed.gd` mierzy silnik bez HUD-u i nie traktuje harmonogramu delta jako FPS renderowania. |
 
-Logi benchmarku nie zawierają błędu `user://C:`. Przyczyną była bezwzględna ścieżka Windows przekazana do parametru Godota `--log-file`, który interpretuje wartość jako URI projektu. Runner zapisuje stdout i stderr z procesu bezpośrednio do pliku hosta i nie przekazuje ścieżki Godotowi.
+## Bazowa trasa do porównań po #151
 
-## Diagnoza i decyzja o #207
+Punkt odniesienia zarejestrowano przed zmianami geometrii #151, na rewizji mapy `05080ce6c41b5b1eb24608eba9a35742325a908b`, z pakietem `europe-game-5.1.1-prg-2025`. Trasa obejmuje Europę → Polskę → Zalew Wiślany → Półwysep Helski → Tatry → Sudety. Dla każdego z 6 widoków wykonano 3 próby przy obu rozdzielczościach (36 wierszy w JSONL). Każda próba ustawia widok poprzednika, odczekuje 180 klatek rozgrzewki i 60 stabilizacyjnych, przełącza widok, odczekuje 60 klatek i mierzy 8,5 s.
+Powtórzenie bazowej trasy:
 
-Profil zapisuje osobno odczyt indeksu/geometrii ADM1, dekodowanie JSON i buforów siatek, budowę geometrii, przebudowę renderera, przygotowanie widoku źródłowego, synchroniczne przejście, LOD, kamerę i pierwszą wyrenderowaną klatkę.
+```powershell
+& 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe' `
+  --path . --script res://tests/map/profile_adm0_runtime.gd -- `
+  --suite=route --duration_ms=8500 --clock_speed=4 `
+  --route_manifest=res://artifacts/pr-28-map-performance/map-route.json `
+  --revision=05080ce6c41b5b1eb24608eba9a35742325a908b `
+  --output=res://artifacts/pr-28-map-performance/map-route-baseline.jsonl
+```
 
-| Rozdzielczość | Renderer rebuild, pierwsze wejście | Geometria ADM1: odczyt / dekodowanie / budowa | Siatki ADM1: odczyt / dekodowanie | Pierwsze camera restore | Powtórne camera restore |
-|---|---:|---:|---:|---:|---:|
-| 1600x900 | 1972.454 ms | 20.802 ms / 26.315 ms / 123.646 ms | 22.806 ms / 171.939 ms | 2639.334 ms | 1.279 ms |
-| 1920x1080 | 1988.498 ms | 21.024 ms / 26.743 ms / 131.688 ms | 23.760 ms / 178.159 ms | 2673.488 ms | 1.111 ms |
+Ustawienia wspólne: geometria runtime, etykiety i ich wizualizacje włączone, panel porównania zamknięty, zegar działa na poziomie 4 (3 dni gry/s), stan warstw `baseline`, VSync 1. Okno było aktywne przy wszystkich próbach. Renderowanie używało Godot 4.8.stable.steam.6b1d9928d, OpenGL Compatibility (`opengl3`) i NVIDIA GeForce RTX 5060 Laptop GPU na AMD Ryzen 9 8940HX. Monitor miał 2560×1440 i 144 Hz. Próba zmiany okna z 1600×900 na 1920×1080 potwierdziła rozmiar okna i viewportu 1920×1080; obszar mapy zajmował 1600×836 po uwzględnieniu UI ([probe](../../artifacts/pr-28-map-performance/map-resolution-probe-resized.jsonl)). Godot nie mógł zapisać logu ani cache shaderów w `user://`; uruchomienia mimo to zakończyły się poprawnie. Rozgrzewka poprzedzała pomiary klatek.
 
-Wynik pierwszego wejścia obejmuje stan cache pusty przed przejściem; powtórne wejście ma już załadowane ADM1. Widoki źródłowe są podane w tabeli, a ich przygotowanie jest mierzone oddzielnie. Dane wskazują koszt przebudowy renderera jako dominujący etap pierwszego wejścia. #207 pozostaje osobnym zadaniem do optymalizacji przebudowy i synchronizacji; #28 dostarcza diagnozę bez implementowania #207 ani #206. Cel płynności pozostaje niespełniony, gdy przejścia lub pomiar po stabilizacji zawierają zatrzymania ponad 50 ms.
+| Widok | Rozdzielczość / zoom | FPS mediana (min–maks) | P95 ms mediana (min–maks) / P99 ms mediana (min–maks) | RAM Godota / VRAM MiB mediana (min–maks) | Koszt LOD synchroniczny ms mediana (min–maks) | LOD przed→po | Pierwsza klatka po przejściu ms mediana (min–maks) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Europa | 1600×900, 1,0× | 144,18 (143,83–144,19) | 6,995 (6,988–7,002) / 7,265 (7,252–7,407) | 200,4 (198,1–200,4) / 46,1 (44,2–46,1) | 0,007 (0,007–0,008) | 0->0 | 6,437 (6,341–6,554) |
+| Polska | 1600×900, 3,0× | 144,14 (144,09–144,15) | 6,992 (6,989–6,993) / 7,338 (7,274–7,346) | 200,4 (198,1–200,4) / 46,1 (44,3–46,1) | 0,007 (0,007–0,008) | 0->0 | 5,355 (5,153–5,461) |
+| Zalew Wiślany | 1600×900, 4,5× | 144,13 (144,10–144,17) | 6,995 (6,990–6,997) / 7,410 (7,410–7,421) | 200,4 (198,7–200,4) / 46,1 (44,9–46,1) | 0,071 (0,067–129,212) | 0->1 | 5,293 (3,467–6,108) |
+| Półwysep Helski | 1600×900, 6,0× | 144,13 (144,13–144,19) | 6,994 (6,991–7,017) / 7,360 (7,204–7,425) | 200,4 (198,7–200,4) / 46,1 (44,9–46,1) | 0,007 (0,007–0,008) | 1->1 | 5,662 (5,634–5,666) |
+| Tatry | 1600×900, 9,0× | 144,15 (144,11–144,18) | 6,995 (6,994–6,996) / 7,419 (7,278–7,444) | 200,4 (200,3–200,4) / 46,1 (46,1–46,1) | 0,039 (0,024–413,307) | 1->2 | 5,088 (2,015–5,770) |
+| Sudety | 1600×900, 5,0× | 144,15 (144,08–144,16) | 6,991 (6,991–6,992) / 7,274 (7,207–7,291) | 200,4 (200,4–200,4) / 46,1 (46,1–46,1) | 0,025 (0,023–0,025) | 2->1 | 5,345 (5,293–5,480) |
+| Europa | 1920×1080, 1,0× | 144,13 (144,12–144,13) | 6,990 (6,985–7,002) / 7,439 (7,161–7,513) | 202,4 (202,4–202,4) / 53,0 (53,0–53,0) | 0,007 (0,007–0,008) | 0->0 | 6,400 (6,237–6,481) |
+| Polska | 1920×1080, 3,0× | 144,10 (144,10–144,15) | 6,987 (6,986–6,990) / 7,292 (7,047–7,502) | 203,3 (203,3–203,3) / 53,8 (53,8–53,8) | 0,007 (0,007–0,007) | 0->0 | 6,785 (6,142–6,961) |
+| Zalew Wiślany | 1920×1080, 4,5× | 144,13 (144,10–144,19) | 6,990 (6,990–6,990) / 7,295 (7,177–7,442) | 203,2 (203,2–203,2) / 53,7 (53,7–53,7) | 0,069 (0,066–0,101) | 0->1 | 5,336 (4,805–5,493) |
+| Półwysep Helski | 1920×1080, 6,0× | 144,18 (144,12–144,19) | 6,994 (6,981–6,994) / 7,412 (7,023–7,535) | 203,2 (203,2–203,2) / 53,7 (53,7–53,7) | 0,008 (0,008–0,008) | 1->1 | 5,723 (5,559–5,781) |
+| Tatry | 1920×1080, 9,0× | 144,13 (144,11–144,13) | 6,989 (6,989–6,993) / 7,257 (7,198–7,418) | 203,2 (203,2–203,2) / 53,7 (53,7–53,7) | 0,028 (0,024–0,028) | 1->2 | 5,784 (5,705–5,811) |
+| Sudety | 1920×1080, 5,0× | 144,18 (144,18–144,19) | 6,991 (6,983–6,996) / 7,365 (7,249–7,390) | 203,3 (203,3–203,3) / 53,8 (53,8–53,8) | 0,029 (0,026–0,030) | 2->1 | 5,405 (5,302–5,534) |
 
-## Ograniczenia porównywalności historycznej
+RAM w tabeli to bieżąca alokacja statyczna Godota; maksimum procesu w tych przebiegach wyniosło 732,3 MiB. Koszt LOD mierzy wyłącznie synchroniczne wywołanie `set_lod_zoom`; ustawienie kamery i czas pierwszej klatki zapisano osobno. Trasa nie przełącza dekoracyjnych ani nowych warstw geograficznych.
 
-Starsze pliki nie zawierają pełnych hashy indeksu i zasobów ADM1 ani konfiguracji reliefu. Porównywarka zachowuje ich odczyt, oznacza te braki ostrzeżeniem i nie traktuje ich jako dowodu zgodności konfiguracji. Porównanie z różnym stanem reliefu albo niezgodnym pakietem danych jest odrzucane.
+Pierwsze wejście w niezaładowany LOD buduje cache `ArrayMesh` synchronicznie. W pierwszej trasie przy 1600×900 zmiana 0→1 trwała 129,212 ms, a 1→2 413,307 ms. W dodatkowym świeżym procesie 1920×1080 odpowiednio 124,012 ms i 399,752 ms. Po zbudowaniu cache kolejne przejścia mierzyły około 0,03–0,1 ms. Te skoki wystąpiły przed rozpoczęciem zbierania klatek dla danego widoku, więc P95/P99 w tabeli opisują ustalony stan i ich nie obejmują. Dodatkowy log zimnego cache jest w [map-route-cold-cache-1920.jsonl](../../artifacts/pr-28-map-performance/map-route-cold-cache-1920.jsonl); odtworzony środek kamery różnił się od zapisu o mniej niż 0,001 jednostki mapy.
 
-## Źródła surowe
+Czas ładowania oznacza czas od utworzenia sceny głównej do gotowości danych mapy. Zebrano go w trzech niezależnych uruchomieniach dla każdej rozdzielczości:
 
-- `map-route-review-1600-1.jsonl`
-- `map-route-review-1600-2.jsonl`
-- `map-route-review-1600-3.jsonl`
-- `map-route-review-1920-1.jsonl`
-- `map-route-review-1920-2.jsonl`
-- `map-route-review-1920-3.jsonl`
+| Rozdzielczość | Trzy pomiary ms | Mediana i zakres ms |
+|---|---:|---:|
+| 1600×900 | 7874,570, 7839,878, 7794,773 | 7839,878 ms (7794,773–7874,570) |
+| 1920×1080 | 7685,352, 7573,865, 7636,680 | 7636,680 ms (7573,865–7685,352) |
 
-Źródła historyczne:
-- `map-route-m3-main-1600-1.jsonl`
-- `map-route-m3-main-1600-2.jsonl`
-- `map-route-m3-main-1600-3.jsonl`
-- `map-route-m3-main-1920-1.jsonl`
-- `map-route-m3-main-1920-2.jsonl`
-- `map-route-m3-main-1920-3.jsonl`
+Pozycje trasy zapisano w [manifeście](../../artifacts/pr-28-map-performance/map-route.json). Oprócz semantycznych kotwic EPSG:3035 manifest przechowuje rzeczywisty środek kamery, zoom i pozycję `MapCameraState` dla każdego widoku i rozdzielczości. Po zmianie geometrii profiler odtwarza środek projekcyjny przez origin nowego pakietu danych; nie wyznacza ponownie kotwic z nowych bboxów. Surowe przebiegi są w [map-route-baseline.jsonl](../../artifacts/pr-28-map-performance/map-route-baseline.jsonl), a podsumowanie w [map-route-summary.json](../../artifacts/pr-28-map-performance/map-route-summary.json).
 
-Podsumowanie maszynowe: `artifacts/pr-28-map-performance/map-route-review-summary.json`.
+### Czas czystej symulacji i krok z UI
+
+`simulation_step_ui_inclusive_mean_ms` i `simulation_step_ui_inclusive_max_ms` z profilu GUI obejmują `SimulationEngine.step()` oraz synchroniczne listenery podłączone do sygnałów, w tym odświeżenia UI. To nie jest czysty czas silnika. Niezależny benchmark headless tworzy silnik bez HUD-u i mierzy bezpośrednio `engine.step()`; nie raportuje renderowanego FPS. W trzech próbach przy 16 regionach zwykły dzień trwał medianowo 0,327 ms (0,283–0,356), zamknięcie miesiąca 1,835 ms (1,694–2,176), a roku 2,165 ms (2,112–3,035). Przy 380 regionach mediany zamknięcia miesiąca i roku wyniosły 135,750 ms i 148,220 ms. Pełne przebiegi są w [simulation-headless-baseline.txt](../../artifacts/pr-28-map-performance/simulation-headless-baseline.txt).
+
+### Scenariusze 32 i 48 inwestycji
+
+Aktualny `benchmark_save_stall.gd` wykonano ponownie trzy razy headless przy 3 dniach gry/s. Scenariusz syntetyczny używa małych inwestycji w 16 regionach i rozkłada je w trzech rundach: zapis przy 32 ukończonych projektach zachował 16 aktywnych zleceń i 32 raporty; odtworzenie i kontynuacja nie powieliły raportów. Po 48 ukończeniach zapis/odczyt zachował datę, budżet i 48 unikalnych raportów. Zapis checkpointu 32 miał medianę 87,543 ms (82,353–106,305); zapis po 48 miał medianę 78,389 ms (74,997–91,833), a odczyt medianę 76,561 ms (71,471–140,581). To są wyniki dla małych projektów i etapowego ukończenia, nie 32/48 dużych projektów aktywnych jednocześnie. Pełny log: [investments-32-48-current.txt](../../artifacts/pr-28-map-performance/investments-32-48-current.txt).
+
+## Dalszy zakres pomiarów M3
+
+Bazowa trasa została zapisana dla porównań po #151. Po dostarczeniu #151 należy uruchomić ją ponownie z manifestu na nowej geometrii, a po #191–#195 porównać każdą dekoracyjną warstwę oraz komplet warstw włączony i wyłączony. Wtedy należy zbadać przejścia LOD, ruch wzdłuż brzegu i tryby mapy na tym samym SHA danych, rozdzielczościach i ustawieniach UI. #28 pozostaje otwarte do tych porównań; PR #204 używa `Refs #28`.
+
+Porównywarka grupuje środki kamery EPSG:3035 z precyzją 1 mm. Rekord trasy zapisuje współrzędne widoku docelowego i poprzedzającego przejście. Test automatyczny porównuje rekord bazowy Polski 1920×1080 z rzeczywistym rekordem Polski z dodatkowego przebiegu odtworzenia zimnego cache; nie wykonuje ponownie pełnej trasy.
+
+Optymalizacja pierwszego, zimnego ładowania LOD oraz próba 32/48 dużych inwestycji pozostają do dalszej realizacji w #28. Zapisany koszt pierwszego budowania cache pozostaje punktem odniesienia; kolejne pomiary powinny zachować te same ustawienia i uzupełnić ograniczony scenariusz inwestycji opisany wyżej.

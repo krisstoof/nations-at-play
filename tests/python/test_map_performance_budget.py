@@ -201,8 +201,8 @@ class MapPerformanceBudgetTests(unittest.TestCase):
         ):
             self.assertIn(waypoint_id, by_id)
         self.assertEqual(by_id["motion-pan-europe"]["scenario"], "pan")
-        self.assertEqual(by_id["pl_de_cz"]["adm1_cache_phase"], "first-entry")
-        self.assertEqual(by_id["pl_de_cz-cached-repeat"]["adm1_cache_phase"], "cached-repeat")
+        self.assertNotIn("adm1_cache_phase", by_id["pl_de_cz"])
+        self.assertNotIn("adm1_cache_phase", by_id["pl_de_cz-cached-repeat"])
         self.assertEqual(by_id["pl_de_cz-cached-repeat"]["from_view"], waypoints[-2]["id"])
         self.assertEqual(by_id["motion-zoom-poland"]["scenario"], "zoom")
         self.assertEqual(

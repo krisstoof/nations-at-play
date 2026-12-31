@@ -27,6 +27,19 @@ def profile_row(**overrides):
         "from_view_setup_sync_ms": 0.5,
         "adm1_cache_phase": "unmarked",
         "adm1_transition_diagnostics": {},
+        "startup_map_ready_ms": 4100.0,
+        "startup_first_interactive_frame_ms": 2.5,
+        "startup_scene_instantiate_ms": 3.0,
+        "startup_data_file_io_ms": 100.0,
+        "startup_json_parse_ms": 200.0,
+        "startup_mesh_buffer_decode_ms": 300.0,
+        "startup_scene_build_ms": 400.0,
+        "startup_map_renderer_build_ms": 500.0,
+        "startup_runtime_triangulation_ms": 0.0,
+        "startup_static_memory_peak_bytes": 512 * 1024 * 1024,
+        "godot_static_memory_bytes": 256 * 1024 * 1024,
+        "godot_static_memory_peak_bytes": 768 * 1024 * 1024,
+        "video_memory_bytes": 64 * 1024 * 1024,
     }
     value.update(overrides)
     return value
@@ -95,8 +108,19 @@ class MapPerformanceReportTests(unittest.TestCase):
             self.assertEqual(resolution["transition_stage_timings"][
                 "adm1_geometry_file_io_ms"]["median"], 12.0)
             self.assertFalse(resolution["smoothness_target_met"])
-            self.assertIn("Powierzchnie geometrii", render_markdown(report))
-            self.assertIn("Mediana zmiany LOD", render_markdown(report))
+            self.assertEqual(resolution["startup_memory"]["startup_map_ready_ms"]["median"], 4100.0)
+            self.assertEqual(resolution["startup_memory"]["godot_static_memory_mib"]["median"], 256.0)
+            self.assertEqual(resolution["startup_memory"]["video_memory_peak_mib"]["median"], 64.0)
+            markdown = render_markdown(report)
+            self.assertIn("Powierzchnie geometrii", markdown)
+            self.assertIn("Mediana zmiany LOD", markdown)
+            self.assertIn("Start i pamięć", markdown)
+            memory_table_header = next(line for line in markdown.splitlines()
+                                       if line.startswith("| Rozdzielczość | Gotowość mapy |"))
+            memory_table_separator = markdown.splitlines()[markdown.splitlines().index(
+                memory_table_header) + 1]
+            self.assertEqual(len(memory_table_header.strip("|").split("|")), 7)
+            self.assertEqual(len(memory_table_separator.strip("|").split("|")), 7)
             report["historical_profile_summary"] = report
             self.assertIn("14.996 ms", render_markdown(report))
 
@@ -166,6 +190,48 @@ class MapPerformanceReportTests(unittest.TestCase):
 
             self.assertEqual(resolution["transition_stops_over_50_ms"], 1)
             self.assertFalse(resolution["smoothness_target_met"])
+
+    def test_rejects_warm_adm1_entries_mislabeled_as_first_entry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "cache-phases.jsonl"
+            cold = profile_row(
+                view="pl_de_cz", adm1_cache_phase="first-entry",
+                adm1_loaded_country_ids_before_transition=[],
+                adm1_loaded_country_ids=["CZ", "DE", "PL"],
+                adm1_transition_diagnostics={
+                    "adm1_country_timings": {country: {} for country in ("CZ", "DE", "PL")}
+                },
+            )
+            warm_rows = [profile_row(
+                view="pl_de_cz-cached-repeat", adm1_cache_phase="first-entry",
+                adm1_loaded_country_ids_before_transition=["CZ", "DE", "PL"],
+                adm1_loaded_country_ids=["CZ", "DE", "PL"],
+                adm1_transition_diagnostics={"adm1_country_timings": {}},
+            ) for index in (2, 3)]
+            path.write_text("\n".join(json.dumps(row) for row in [cold, *warm_rows]) + "\n",
+                            encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "inconsistent ADM1 cache phase"):
+                summarize_profiles([path])
+
+    def test_report_stage_conclusion_uses_the_largest_measured_stage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "dominant-stage.jsonl"
+            row = profile_row(
+                view="pl_de_cz", adm1_cache_phase="first-entry",
+                adm1_loaded_country_ids_before_transition=[],
+                adm1_loaded_country_ids=["DE"],
+                adm1_transition_diagnostics={
+                    "renderer_rebuild_ms": 20.0,
+                    "adm1_country_timings": {"DE": {"adm1_geometry_build_ms": 300.0}},
+                },
+            )
+            path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+            markdown = render_markdown(summarize_profiles([path]))
+
+            self.assertIn("`adm1_geometry_build_ms` (300.000 ms)", markdown)
+            self.assertNotIn("koszt przebudowy renderera jako dominujący", markdown)
 
 
 if __name__ == "__main__":

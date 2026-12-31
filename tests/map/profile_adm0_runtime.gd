@@ -39,7 +39,6 @@ var _route_waypoints_by_id: Dictionary = {}
 var _startup_scene_instantiate_ms := 0.0
 var _startup_first_interactive_frame_ms := 0.0
 var _startup_profile_timings: Dictionary = {}
-var _map_package_identity: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -82,7 +81,7 @@ func _run() -> void:
 		float(Time.get_ticks_usec() - first_interactive_frame_started_usec) / 1000.0
 	if _main.has_method("get_startup_profile_diagnostics"):
 		_startup_profile_timings = _main.call("get_startup_profile_diagnostics")
-	_map_package_identity = _build_map_package_identity(data_directory)
+	var startup_static_memory_peak_bytes := OS.get_static_memory_peak_usage()
 	_camera = _main.get("camera")
 	_renderer = _main.get("renderer")
 	_renderer.terrain_relief.set_enabled(str(_settings.relief) == "on")
@@ -153,8 +152,7 @@ func _run() -> void:
 		"scene_instantiate_ms": _startup_scene_instantiate_ms,
 		"first_interactive_frame_after_map_ready_ms": _startup_first_interactive_frame_ms,
 		"startup_profile_timings": _startup_profile_timings,
-		"map_package_identity": _map_package_identity,
-		"startup_static_memory_peak_bytes": OS.get_static_memory_peak_usage(),
+		"startup_static_memory_peak_bytes": startup_static_memory_peak_bytes,
 		"startup_ms": float(Time.get_ticks_usec() - startup_started) / 1000.0,
 		"label_cache_build_ms": float(_label_layer.get("_country_placement_build_usec")) / 1000.0 \
 			if _label_layer != null else 0.0,
@@ -162,6 +160,7 @@ func _run() -> void:
 		"vsync_mode": DisplayServer.window_get_vsync_mode(),
 		"window_focused": DisplayServer.window_is_focused()
 	}))
+	var measured_summaries: Array[Dictionary] = []
 	for case_index in cases.size():
 		var test_case: Dictionary = cases[case_index]
 		for key in test_case:
@@ -233,9 +232,13 @@ func _run() -> void:
 			_startup_profile_timings.get("map_renderer_build_ms", 0.0))
 		summary["startup_runtime_triangulation_ms"] = float(
 			_startup_profile_timings.get("runtime_triangulation_ms", 0.0))
-		summary.merge(_map_package_identity, true)
+		summary["startup_static_memory_peak_bytes"] = startup_static_memory_peak_bytes
 		summary["relief"] = _settings.relief
 		summary["relief_spacing_m"] = _renderer.terrain_relief.get_active_spacing()
+		measured_summaries.append(summary)
+	var map_package_identity := _build_map_package_identity(data_directory)
+	for summary in measured_summaries:
+		summary.merge(map_package_identity, true)
 		_output.store_line(JSON.stringify(summary))
 		_output.flush()
 		print("ADM0_PROFILE_RESULT %s" % JSON.stringify(summary))
@@ -446,7 +449,6 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 						"clock_speed": int(settings.get("clock_speed", 4)),
 						"panel_state": str(settings.get("comparison_panel", "closed")),
 						"layer_state": str(settings.get("layer_state", "baseline")),
-						"adm1_cache_phase": str(waypoint.get("adm1_cache_phase", "unmarked")),
 						"repeat": repeat_index})
 	elif suite in ["core", "diagnostic"]:
 		for resolution in resolutions:
@@ -691,12 +693,35 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 		"transition_to_first_render_ms": transition_to_first_render_ms,
 		"transition_stalls_over_50_ms": transition_stalls_over_50_ms,
 		"transition_measurement_phase": "synchronous-change-to-first-render",
-		"adm1_cache_phase": test_case.get("adm1_cache_phase", "unmarked"),
+		"adm1_cache_phase": _classify_adm1_cache_phase(
+			loaded_adm1_before, loaded_adm1_country_ids),
 		"adm1_transition_diagnostics": adm1_transition_diagnostics,
 		"adm1_loaded_country_ids_before_transition": loaded_adm1_before,
 		"adm1_loaded_country_ids": loaded_adm1_country_ids,
 		"stabilization_frames_after_transition": STABILIZATION_FRAMES,
 	}
+
+
+static func _classify_adm1_cache_phase(before_country_ids: Array,
+		after_country_ids: Array) -> String:
+	var before := {}
+	var after := {}
+	for country_value in before_country_ids:
+		before[str(country_value)] = true
+	for country_value in after_country_ids:
+		after[str(country_value)] = true
+	var newly_loaded := false
+	for country_id in after:
+		if not before.has(country_id):
+			newly_loaded = true
+			break
+	if before.is_empty() and not after.is_empty():
+		return "first-entry"
+	if not before.is_empty() and not after.is_empty() and not newly_loaded:
+		return "cached-repeat"
+	if not before.is_empty() and newly_loaded:
+		return "partial-entry"
+	return "unmarked"
 
 
 func _remove_country_labels() -> void:

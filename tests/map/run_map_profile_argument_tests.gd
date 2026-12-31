@@ -18,6 +18,17 @@ func _initialize() -> void:
 	if str(invalid.get("argument_error", "")).is_empty():
 		printerr("FAIL an unsupported explicit scenario must be rejected")
 		failures += 1
+	var cold_phase := ProfileScript._classify_adm1_cache_phase([], ["CZ", "DE", "PL"])
+	var first_warm_phase := ProfileScript._classify_adm1_cache_phase(
+		["CZ", "DE", "PL"], ["CZ", "DE", "PL"])
+	var second_warm_phase := ProfileScript._classify_adm1_cache_phase(
+		["CZ", "DE", "PL"], ["CZ", "DE", "PL"])
+	if cold_phase != "first-entry":
+		printerr("FAIL empty-before/populated-after ADM1 cache must be first-entry")
+		failures += 1
+	if first_warm_phase != "cached-repeat" or second_warm_phase != "cached-repeat":
+		printerr("FAIL repeated populated ADM1 cache entries must be cached-repeat")
+		failures += 1
 	if failures == 0:
-		print("PASS map profiler argument compatibility scenarios=8 invalid=1")
+		print("PASS map profiler arguments scenarios=8 invalid=1; ADM1 cache cold=1 warm=2")
 	quit(1 if failures else 0)

@@ -390,6 +390,28 @@ def build_godot_environment(temp_root: Path, project: Path, godot_version: str |
     return environment
 
 
+def benchmark_command_specs() -> list[tuple[str, list[str]]]:
+    specs = [(relative, []) for relative in BENCHMARKS if relative != SAVE_STALL_BENCHMARK]
+    specs.extend(
+        (SAVE_STALL_BENCHMARK, [f"--investment_scale={scale}", f"--speed_level={speed}"])
+        for scale in ("SMALL", "LARGE") for speed in (2, 4)
+    )
+    specs.append((LARGE_SIMULATION_BENCHMARK, ["--benchmarks"]))
+    return specs
+
+
+def benchmark_output_directory(temp_root: Path, requested: Path | None) -> Path:
+    if requested is None:
+        return temp_root / "benchmarks"
+    return (ROOT / requested).resolve() if not requested.is_absolute() else requested.resolve()
+
+
+def benchmark_log_path(output_directory: Path, relative: str, extra_args: list[str]) -> Path:
+    suffix = "_".join(argument.lstrip("-").replace("=", "-") for argument in extra_args)
+    log_name = relative.replace("/", "_") + (f"_{suffix}" if suffix else "")
+    return output_directory / (log_name + "_benchmark.log")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", help="Godot 4 executable path (or set GODOT_BIN)")
@@ -402,9 +424,13 @@ def main() -> int:
     parser.add_argument("--prg-data", type=Path, metavar="DIR",
                         help="Use this standalone PRG package for --real")
     parser.add_argument("--benchmarks", action="store_true", help="Run slower simulation benchmarks")
+    parser.add_argument("--benchmark-output-dir", type=Path, metavar="DIR",
+                        help="Export benchmark logs to this directory (default: temporary directory)")
     parser.add_argument("--suite", action="append", metavar="tests/.../run_NAME_tests.gd",
                         help="Run only selected Godot suites after import. Repeat for more suites.")
     args = parser.parse_args()
+    if args.benchmark_output_dir is not None and not args.benchmarks:
+        parser.error("--benchmark-output-dir requires --benchmarks")
     try:
         map_data_directory = choose_map_data_directory(args.map_data)
     except (FileNotFoundError, ValueError) as error:
@@ -564,25 +590,15 @@ def main() -> int:
         failed += int(not ok)
 
         if godot is not None and args.benchmarks:
-            benchmark_command_specs = [(relative, []) for relative in BENCHMARKS
-                                       if relative != SAVE_STALL_BENCHMARK]
-            benchmark_command_specs.extend(
-                (SAVE_STALL_BENCHMARK, [f"--investment_scale={scale}", f"--speed_level={speed}"])
-                for scale in ("SMALL", "LARGE") for speed in (2, 4)
-            )
-            benchmark_command_specs.append((LARGE_SIMULATION_BENCHMARK, ["--benchmarks"]))
-            for relative, extra_args in benchmark_command_specs:
+            benchmark_directory = benchmark_output_directory(temp_root, args.benchmark_output_dir)
+            print(f"INFO Benchmark logs: {benchmark_directory}")
+            for relative, extra_args in benchmark_command_specs():
                 if not (project / relative).is_file():
                     print(f"SKIP {relative} (not present)")
                     skipped += 1
                     continue
-                suffix = "_".join(argument.lstrip("-").replace("=", "-") for argument in extra_args)
-                log_name = relative.replace("/", "_") + (f"_{suffix}" if suffix else "")
-                if relative == SAVE_STALL_BENCHMARK:
-                    log = ROOT / "artifacts/pr-28-map-performance" / (log_name + "_benchmark.log")
-                    log.parent.mkdir(parents=True, exist_ok=True)
-                else:
-                    log = temp_root / (log_name + "_benchmark.log")
+                log = benchmark_log_path(benchmark_directory, relative, extra_args)
+                log.parent.mkdir(parents=True, exist_ok=True)
                 _, ok = run_process(relative + " benchmark", [godot, "--headless", "--path", str(project),
                     "--script", f"res://{relative}", *( ["--", *extra_args] if extra_args else [])],
                     project, log, timeout=600, env=godot_environment)

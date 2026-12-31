@@ -26,6 +26,10 @@ def _format_ms(value: float | int | None) -> str:
     return "n/a" if value is None else f"{value:.3f} ms"
 
 
+def _format_mib(value: float | int | None) -> str:
+    return "n/a" if value is None else f"{value:.1f} MiB"
+
+
 def _transition_stop_count(row: dict[str, Any]) -> int:
     recorded = int(row.get("transition_stalls_over_50_ms", 0))
     measured = int(any(float(row.get(field, 0.0)) > 50.0
@@ -71,8 +75,50 @@ def _adm1_stage_values(rows: list[dict[str, Any]]) -> dict[str, list[float]]:
     return stages
 
 
+def _observed_adm1_cache_phase(row: dict[str, Any]) -> str | None:
+    before_field = "adm1_loaded_country_ids_before_transition"
+    after_field = "adm1_loaded_country_ids"
+    if before_field not in row or after_field not in row:
+        return None
+    before_values = row[before_field]
+    after_values = row[after_field]
+    if not isinstance(before_values, list) or not isinstance(after_values, list):
+        raise ValueError("ADM1 cache state must contain country ID lists")
+    before = {str(country_id) for country_id in before_values}
+    after = {str(country_id) for country_id in after_values}
+    if not before and after:
+        return "first-entry"
+    if before and after and not (after - before):
+        return "cached-repeat"
+    if before and after - before:
+        return "partial-entry"
+    return "unmarked"
+
+
+def _stats_mib(values: list[int | float]) -> dict[str, float | int | None]:
+    return _stats([float(value) / (1024.0 * 1024.0) for value in values])
+
+
+def _per_run_memory_max(runs: list[tuple[Path, list[dict[str, Any]]]], field: str) -> list[int]:
+    values = []
+    for _, run_rows in runs:
+        present = [int(row[field]) for row in run_rows if field in row]
+        if present:
+            values.append(max(present))
+    return values
+
+
 def summarize_profiles(paths: list[str | Path]) -> dict[str, Any]:
     rows_by_file = [(Path(path), load_profile_rows(path)) for path in paths]
+    for path, rows in rows_by_file:
+        for row_index, row in enumerate(rows, start=1):
+            observed_phase = _observed_adm1_cache_phase(row)
+            recorded_phase = str(row.get("adm1_cache_phase", "unmarked"))
+            if observed_phase is not None and recorded_phase != observed_phase:
+                raise ValueError(
+                    f"inconsistent ADM1 cache phase in {path.name} row {row_index}: "
+                    f"recorded {recorded_phase!r}, observed {observed_phase!r}"
+                )
     by_resolution: dict[str, list[tuple[Path, list[dict[str, Any]]]]] = {}
     for path, rows in rows_by_file:
         for resolution in sorted({(int(row["width"]), int(row["height"])) for row in rows}):
@@ -98,9 +144,31 @@ def summarize_profiles(paths: list[str | Path]) -> dict[str, Any]:
         )
         surfaces = [int(row["geometry_mesh_surfaces"]) for row in all_rows
                     if "geometry_mesh_surfaces" in row]
+        startup_fields = ("startup_map_ready_ms", "startup_first_interactive_frame_ms",
+                          "startup_scene_instantiate_ms")
+        startup_memory = {
+            field: _stats([float(row[field]) for row in first_rows if field in row])
+            for field in startup_fields
+        }
+        startup_memory.update({
+            "startup_static_memory_peak_mib": _stats_mib([
+                int(row["startup_static_memory_peak_bytes"])
+                for row in first_rows if "startup_static_memory_peak_bytes" in row
+            ]),
+            "godot_static_memory_mib": _stats_mib([
+                int(row["godot_static_memory_bytes"])
+                for row in all_rows if "godot_static_memory_bytes" in row
+            ]),
+            "godot_static_memory_peak_mib": _stats_mib(
+                _per_run_memory_max(runs, "godot_static_memory_peak_bytes")),
+            "video_memory_peak_mib": _stats_mib(
+                _per_run_memory_max(runs, "video_memory_bytes")),
+        })
         entries: dict[str, Any] = {}
         for phase in ("first-entry", "cached-repeat"):
-            phase_rows = [row for row in all_rows if row.get("adm1_cache_phase") == phase]
+            phase_rows = [row for row in all_rows
+                          if row.get("view") in ("pl_de_cz", "pl_de_cz-cached-repeat")
+                          and row.get("adm1_cache_phase") == phase]
             if phase_rows:
                 entries[phase] = {
                     "rows": len(phase_rows),
@@ -144,6 +212,7 @@ def summarize_profiles(paths: list[str | Path]) -> dict[str, Any]:
                 if field in row]) for field in (*transition_fields, "from_view_setup_sync_ms")},
             "transition_stage_timings": {field: _stats(values)
                 for field, values in _adm1_stage_values(all_rows).items()},
+            "startup_memory": startup_memory,
             "pl_de_cz_entry_comparison": entries,
             "transition_measurements_complete": transition_measurements_complete,
             "smoothness_target_met": median(stable_fps) >= 60.0 and stable_stops == 0
@@ -223,10 +292,22 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"{item['stable_stops_over_50_ms']} | "
             f"{item['transition_stops_over_50_ms']} | {'PASS' if item['smoothness_target_met'] else 'FAIL'} |"
         )
+    lines += ["", "## Start i pamięć", "",
+              "Czasy startu są liczone raz na surowy plik. Pamięć Godota oznacza pamięć statyczną silnika; VRAM to wartość raportowana przez renderer. Wartości szczytowe są liczone osobno dla każdego przebiegu.", "",
+              "| Rozdzielczość | Gotowość mapy | Pierwsza klatka interaktywna | Szczyt pamięci Godota przy starcie | Pamięć statyczna Godota, mediana | Szczyt pamięci Godota | Szczyt VRAM |", "|---|---:|---:|---:|---:|---:|---:|"]
+    for resolution, item in sorted(report["resolutions"].items()):
+        memory = item["startup_memory"]
+        lines.append(f"| {resolution} | "
+                     f"{_format_ms(memory['startup_map_ready_ms']['median'])} | "
+                     f"{_format_ms(memory['startup_first_interactive_frame_ms']['median'])} | "
+                     f"{_format_mib(memory['startup_static_memory_peak_mib']['median'])} | "
+                     f"{_format_mib(memory['godot_static_memory_mib']['median'])} | "
+                     f"{_format_mib(memory['godot_static_memory_peak_mib']['median'])} | "
+                     f"{_format_mib(memory['video_memory_peak_mib']['median'])} |")
     historical = report.get("historical_profile_summary")
     if historical:
         lines += ["", "## Wyniki stabilne historycznego przebiegu M3", "",
-                  "Te surowe pomiary poprzedzają instrumentację przejść. Statystyki klatek pozostają porównywalne; zatrzymań podczas przejść w nich nie mierzono, więc same nie potwierdzają celu płynności.", "",
+                  "Te surowe pomiary poprzedzają instrumentację przejść. Zatrzymań podczas przejść w nich nie mierzono, więc same nie potwierdzają celu płynności.", "",
                   "| Rozdzielczość | Przebiegi | Wiersze | Powierzchnie początkowe | Maks. powierzchnie | Mediana maks. klatki na przebieg | Zatrzymania stabilne >50 ms | Przejścia zmierzone |", "|---|---:|---:|---:|---:|---:|---:|---|"]
         for resolution, item in sorted(historical["resolutions"].items()):
             run_max = item["stable_run_max_frame_ms_median"]
@@ -235,6 +316,8 @@ def render_markdown(report: dict[str, Any]) -> str:
                          f"{item['maximum_geometry_mesh_surfaces']} | "
                          f"{_format_ms(run_max)} | {item['stable_stops_over_50_ms']} | "
                          f"{'tak' if item['transition_measurements_complete'] else 'nie'} |")
+        if any(not item["transition_measurements_complete"] for item in historical["resolutions"].values()):
+            lines += ["", "W historycznych wejściach brakuje pełnego pomiaru przejść; nie są one dowodem spełnienia celu płynności."]
         lines += ["", "Źródła tej sekcji są wymienione w polu `historical_source_files` podsumowania JSON."]
     lines += ["", "Powierzchnie geometrii: wartość początkowa opisuje pierwszy pomiar trasy; maksimum pochodzi z dowolnego wiersza przebiegu. Mediana maksymalnej klatki na przebieg jest medianą z maksimów obliczonych oddzielnie dla każdego surowego pliku.", "",
               "## Przejście i stabilizacja", "",
@@ -275,8 +358,14 @@ def render_markdown(report: dict[str, Any]) -> str:
                          f"{item['max_speed_level']} | {item['max_speed_days_per_second']:.2f} dnia/s | "
                          f"{item['checkpoint_continuations_to_48']}/{item['expected_runs']} | "
                          f"{'PASS' if item['passed'] else 'FAIL'} |")
-        lines += ["", "Logi zachowują konfigurację i przebiegi. W każdym teście sprawdzane są unikalne report_id przed zapisem oraz po odczycie, a checkpoint 32 projektów musi dojść do 48 ukończeń.", "",
-                  "Logi benchmarku nie zawierają błędu `user://C:`. Przyczyną była bezwzględna ścieżka Windows przekazana do parametru Godota `--log-file`, który interpretuje wartość jako URI projektu. Runner zapisuje stdout i stderr z procesu bezpośrednio do pliku hosta i nie przekazuje ścieżki Godotowi."]
+        passed_logs = sum(bool(item["passed"]) for item in report["investment_benchmarks"])
+        bad_user_paths = [item["log"] for item in report["investment_benchmarks"]
+                          if item["contains_user_url_drive_path_error"]]
+        lines += ["", f"Zaliczone konfiguracje inwestycji: {passed_logs}/{len(report['investment_benchmarks'])}."]
+        if bad_user_paths:
+            lines.append("Błąd `user://C:` występuje w logach: " + ", ".join(bad_user_paths) + ".")
+        else:
+            lines.append("W przekazanych logach nie znaleziono tekstu błędu `user://C:`.")
     lines += ["", "## Diagnoza i decyzja o #207", "",
               "Profil zapisuje osobno odczyt indeksu/geometrii ADM1, dekodowanie JSON i buforów siatek, budowę geometrii, przebudowę renderera, przygotowanie widoku źródłowego, synchroniczne przejście, LOD, kamerę i pierwszą wyrenderowaną klatkę.", "",
               "| Rozdzielczość | Renderer rebuild, pierwsze wejście | Geometria ADM1: odczyt / dekodowanie / budowa | Siatki ADM1: odczyt / dekodowanie | Pierwsze camera restore | Powtórne camera restore |", "|---|---:|---:|---:|---:|---:|"]
@@ -296,7 +385,31 @@ def render_markdown(report: dict[str, Any]) -> str:
                      f"{_format_ms(stage_median('adm1_mesh_file_io_ms'))} / "
                      f"{_format_ms(stage_median('adm1_mesh_decode_ms'))} | "
                      f"{_format_ms(first_camera)} | {_format_ms(cached_camera)} |")
-    lines += ["", "Wynik pierwszego wejścia obejmuje stan cache pusty przed przejściem; powtórne wejście ma już załadowane ADM1. Widoki źródłowe są podane w tabeli, a ich przygotowanie jest mierzone oddzielnie. Dane wskazują koszt przebudowy renderera jako dominujący etap pierwszego wejścia. #207 pozostaje osobnym zadaniem do optymalizacji przebudowy i synchronizacji; #28 dostarcza diagnozę bez implementowania #207 ani #206. Cel płynności pozostaje niespełniony, gdy przejścia lub pomiar po stabilizacji zawierają zatrzymania ponad 50 ms.", "",
+    measured_stops = sum(item["transition_stops_over_50_ms"]
+                         for item in report["resolutions"].values())
+    measured_entry_stages = [
+        (stage, stats["median"])
+        for item in report["resolutions"].values()
+        for stage, stats in item["pl_de_cz_entry_comparison"].get("first-entry", {}).get(
+            "adm1_stage_timings", {}).items()
+        if stats["median"] is not None
+    ]
+    if measured_entry_stages:
+        dominant_stage, dominant_median = max(measured_entry_stages, key=lambda value: value[1])
+        stage_conclusion = (f"Najwyższa mediana zmierzonego etapu pierwszego wejścia to "
+                            f"`{dominant_stage}` ({dominant_median:.3f} ms).")
+    else:
+        stage_conclusion = "Brak danych etapowych dla pierwszego wejścia, więc nie można wskazać dominującego etapu."
+    if measured_stops:
+        decision = (f"Dane zawierają {measured_stops} zatrzymań przejścia ponad 50 ms; "
+                    "#207 pozostaje uzasadnionym oddzielnym zadaniem diagnostyczno-optymalizacyjnym.")
+    elif report["resolutions"] and all(
+            item["transition_measurements_complete"] for item in report["resolutions"].values()):
+        decision = "W tych kompletnych przebiegach nie zarejestrowano zatrzymań przejścia ponad 50 ms; dane nie wskazują tu regresji opisanej w #207."
+    else:
+        decision = "Pomiary przejść są niekompletne, więc te dane nie rozstrzygają potrzeby prac z #207."
+    lines += ["", "Wynik pierwszego wejścia i powtórnego wejścia wynika z załadowanych identyfikatorów ADM1 przed i po przejściu; widoki źródłowe są mierzone oddzielnie. " + stage_conclusion, "",
+              decision + " #28 dostarcza pomiar bez implementowania #207 ani #206. Cel płynności jest zaliczony tylko wtedy, gdy kompletne pomiary stabilizacji i przejść nie wykazują zatrzymań ponad 50 ms.", "",
               "## Ograniczenia porównywalności historycznej", "",
               "Starsze pliki nie zawierają pełnych hashy indeksu i zasobów ADM1 ani konfiguracji reliefu. Porównywarka zachowuje ich odczyt, oznacza te braki ostrzeżeniem i nie traktuje ich jako dowodu zgodności konfiguracji. Porównanie z różnym stanem reliefu albo niezgodnym pakietem danych jest odrzucane.", "",
               "## Źródła surowe", ""]
