@@ -23,6 +23,8 @@ Test `tests/data/run_composite_map_runtime_tests.gd` działa na wygenerowanym pa
 - brak geometrii zgłasza błąd i zachowuje ADM0.
 - rezerwacja obejmuje zmierzony szczyt przygotowania pakietu, a najdłuższy odcinek pozostaje poniżej 16,7 ms.
 
+Probe wyeksportowanego PCK w `tests/exported_pck_probe.gd` również czeka na gotowość Niemiec. Najpierw sprawdza kliknięcie ADM0 podczas oczekiwania, a po aktywacji paczki wybór Berlina na poziomie ADM1.
+
 Trzy uruchomienia tego testu wykazały następujące wartości dla Niemiec.
 
 | Miernik | Mediana | Zakres |
