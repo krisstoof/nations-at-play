@@ -65,6 +65,8 @@ func _run() -> void:
 		await process_frame
 		_finish()
 		return
+	check(main.simulation_engine.get_active_region_ids().size() == 200,
+		"verified European composite data contain 200 active regions")
 	if capture_221_only:
 		for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 			test_viewport.size = size
@@ -553,7 +555,15 @@ func _test_foreign_adm1_selection_and_styles(main: Control, size: Vector2i) -> v
 			"foreign preview enters thematic map mode %d" % thematic_mode)
 		var thematic_color: Color = de_region.get_base_fill_color()
 		var thematic_legend: Dictionary = main.map_mode_controller.get_legend()
-		check(thematic_color == PopulationScale.NO_DATA_COLOR,
+		var expected_no_data_color: Color
+		match thematic_mode:
+			MapMode.Mode.POPULATION:
+				expected_no_data_color = PopulationScale.NO_DATA_COLOR
+			MapMode.Mode.POPULATION_CHANGE:
+				expected_no_data_color = PopulationChange.NO_DATA
+			MapMode.Mode.TERRITORIAL_CONTROL:
+				expected_no_data_color = TerritorialControlMode.NO_DATA_COLOR
+		check(thematic_color == expected_no_data_color,
 			"foreign region keeps its no-data color in thematic mode %d" % thematic_mode)
 		main.renderer.set_player_country_id("DE")
 		check(de_region.get_base_fill_color() == thematic_color
