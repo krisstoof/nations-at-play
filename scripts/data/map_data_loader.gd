@@ -350,10 +350,13 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 		else:
 			var expected_snapshot: Variant = data.get("adm1_geometry_snapshot_date")
 			var snapshot_text := "" if expected_snapshot == null else str(expected_snapshot)
+			var identity_reference_value: Variant = row.get("identity_reference_date")
+			var identity_reference_date := "" if identity_reference_value == null \
+				else str(identity_reference_value)
 			if unit_type == "country" \
 					or ref.dataset_id != data.get("adm1_source_dataset_id", "") \
 					or ref.source_crs != data.get("adm1_source_crs", "") \
-					or ref.administrative_reference_date != data.get("adm1_administrative_reference_date", "") \
+					or ref.administrative_reference_date != identity_reference_date \
 					or ref.geometry_snapshot_date != snapshot_text:
 				_error = "Mismatched neighboring ADM1 geometry provenance for " + row.id
 				return false
@@ -524,11 +527,14 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 			_record_diagnostic("ADM1 %s index entry is empty; retaining ADM0" % country_id)
 			continue
 		var expected_ids: Array = expected_by_country[country_id]
+		var expected_identity_datasets: Variant = entry.get("identity_dataset_ids", [])
+		var expected_identity_date: Variant = entry.get("identity_reference_date")
 		var resource_regions := {}
 		var failure := "invalid index metadata"
 		if entry.get("base_region_id") != "ADM0-" + country_id \
 				or not base_geometry.has("ADM0-" + country_id) \
 				or not entry.get("region_ids") is Array or entry.region_ids != expected_ids \
+				or not expected_identity_datasets is Array or expected_identity_datasets.is_empty() \
 				or not _safe_country_resource_path(entry.get("geometry_file"), "adm1_geometry/") \
 				or not _safe_country_resource_path(entry.get("mesh_file"), "adm1_meshes/") \
 				or not _valid_digest(entry.get("geometry_sha256")) \
@@ -537,7 +543,32 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 			continue
 		if _identity_registry != null:
 			var registry_ids := _identity_registry.get_adm1_region_ids(country_id)
-			if registry_ids != expected_ids or _identity_registry.get_coverage(country_id, "adm1").get("count") != expected_ids.size():
+			var reconciliation: Variant = entry.get("reconciliation", {})
+			if not reconciliation is Dictionary \
+					or not reconciliation.get("out_of_view_region_ids") is Array:
+				_record_diagnostic("ADM1 %s reconciliation metadata is invalid; retaining ADM0" % country_id)
+				continue
+			var out_of_view_ids: Array = reconciliation.out_of_view_region_ids
+			var complete_registry_ids: Array = expected_ids.duplicate()
+			var valid_source_audit := true
+			if valid_source_audit:
+				for raw_region_id: Variant in out_of_view_ids:
+					if not raw_region_id is String or raw_region_id.is_empty() \
+							or not raw_region_id.begins_with(country_id + "-ADM1-") \
+							or complete_registry_ids.has(raw_region_id):
+						valid_source_audit = false
+						break
+					complete_registry_ids.append(raw_region_id)
+				complete_registry_ids.sort()
+			var source_feature_count: Variant = reconciliation.get("source_feature_count", -1)
+			var visible_feature_count: Variant = reconciliation.get("visible_feature_count", -1)
+			var registry_coverage_count: Variant = _identity_registry.get_coverage(country_id, "adm1").get("count")
+			if not valid_source_audit or not _number(source_feature_count) \
+					or int(source_feature_count) != complete_registry_ids.size() \
+					or not _number(visible_feature_count) or int(visible_feature_count) != expected_ids.size() \
+					or registry_ids != complete_registry_ids \
+					or not _number(registry_coverage_count) \
+					or int(registry_coverage_count) != complete_registry_ids.size():
 				_record_diagnostic("ADM1 %s index differs from identity registry; retaining ADM0" % country_id)
 				continue
 		loaded_resources[country_id] = entry.duplicate(true)
@@ -555,7 +586,8 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 				or product.get("source_crs") != data.get("adm1_source_crs", "") \
 				or product.get("projected_crs") != data.get("projected_crs") \
 				or product.get("base_geometry_sha256") != base_hash \
-				or product.get("identity_reference_date") != data.get("nuts_2024_reference_date", "") \
+				or product.get("identity_reference_date") != expected_identity_date \
+				or not expected_identity_datasets.has(product.get("identity_dataset_id")) \
 				or not product.get("regions") is Array or product.regions.size() != expected_ids.size():
 			_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, failure])
 			continue
@@ -563,6 +595,8 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 		for row in product.regions:
 			if not row is Dictionary or not _strings(row, ["region_id"]) \
 					or resource_regions.has(row.region_id) or not expected_ids.has(row.region_id) \
+					or not expected_identity_datasets.has(row.get("identity_dataset_id")) \
+					or row.get("identity_reference_date") != expected_identity_date \
 					or catalog.get_region(row.region_id) == null or not _valid_geometry(row):
 				valid = false
 				break

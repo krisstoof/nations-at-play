@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 from datetime import date
 import json
 import sys
@@ -17,8 +18,10 @@ PRG_MANIFEST_PATH = ROOT / "data/manifests/prg-pl-2025.json"
 POPULATION_METADATA_PATH = ROOT / "data/population/pl-adm1-2024/metadata.json"
 ADM1_REGISTRY_PATH = ROOT / "docs/data/PL_ADM1_REGISTRY.csv"
 NEIGHBOR_ADM1_REGISTRY_PATH = ROOT / "docs/data/NEIGHBOR_ADM1_REGISTRY.csv"
+NEIGHBOR_ADM1_IDENTITY_EXCEPTIONS_PATH = ROOT / "docs/data/ADM1_IDENTITY_EXCEPTIONS.csv"
 NEIGHBOR_ADM1_MANIFEST_PATH = ROOT / "data/manifests/natural-earth-admin1-5.1.1.json"
 NUTS_MANIFEST_PATH = ROOT / "data/manifests/nuts-2024-adm1-register.json"
+ADM1_COVERAGE_REPORT_PATH = ROOT / "docs/data/ADM1_EUROPE_COVERAGE.csv"
 
 SOURCE_ALPHA3 = {
     "AD": "AND", "AL": "ALB", "AT": "AUT", "AX": "ALA", "BA": "BIH",
@@ -55,6 +58,10 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def source_ref(dataset_id: str, field: str, value: str) -> dict:
     return {"dataset_id": dataset_id, "field": field, "value": value}
 
@@ -74,49 +81,118 @@ def _read_adm1_registry() -> list[dict]:
         raise ValueError(f"Expected 16 Polish ADM1 rows, found {len(rows)}")
     return [{
         "id": row["region_id"], "country_id": "PL", "parent_id": "PL",
-        "admin_level": 1, "source_code": row["teryt_code"], "name": row["name"],
+        "admin_level": 1, "identity_code": row["teryt_code"],
+        "source_code": row["teryt_code"], "name": row["name"],
+        "identity_dataset_id": "terc-pl-2025", "identity_reference_date": "2025-01-01",
+        "name_source": source_ref("prg-pl-2025", "name", row["name"]),
         "administrative_unit_type": "voivodeship",
-        "source_ids": [source_ref("prg-pl-2025", "JPT_KOD_JE", row["teryt_code"])],
+        "territorial_status": "standard", "territorial_note": "",
+        "source_ids": [source_ref("terc-pl-2025", "JPT_KOD_JE", row["teryt_code"]),
+                       source_ref("prg-pl-2025", "JPT_KOD_JE", row["teryt_code"])],
     } for row in rows]
 
 
 def _read_neighbor_adm1_registry() -> list[dict]:
     with NEIGHBOR_ADM1_REGISTRY_PATH.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
-    expected_counts = {"DE": 16, "CZ": 14, "SK": 8}
+    manifest = read_json(NEIGHBOR_ADM1_MANIFEST_PATH)
+    nuts_manifest = read_json(NUTS_MANIFEST_PATH)
+    expected_counts = manifest["expected_feature_counts"]
     actual_counts = {country_id: sum(row.get("country_id") == country_id for row in rows)
                      for country_id in expected_counts}
     if actual_counts != expected_counts or len(rows) != sum(expected_counts.values()):
-        raise ValueError(f"Neighbor ADM1 registry counts differ from NUTS 2024: {actual_counts}")
-    required = {"country_id", "nuts_2024_code", "ne_adm1_code", "iso_3166_2", "local_name",
-                "name_pl", "administrative_unit_type"}
+        raise ValueError(f"European ADM1 registry counts differ from the pinned manifest: {actual_counts}")
+    required = {"country_id", "identity_code", "identity_dataset_id", "ne_adm1_code",
+                "iso_3166_2", "local_name", "source_name", "local_name_field", "name_pl",
+                "administrative_unit_type", "territorial_status", "territorial_note"}
     if not rows or set(rows[0]) != required:
         raise ValueError("Invalid neighboring ADM1 registry columns")
+    with NEIGHBOR_ADM1_IDENTITY_EXCEPTIONS_PATH.open(encoding="utf-8-sig", newline="") as stream:
+        exception_rows = list(csv.DictReader(stream))
+    exception_fields = {"country_id", "identity_dataset_id", "ne_adm1_code", "source_field",
+                        "source_code", "canonical_code", "reason"}
+    if not exception_rows or set(exception_rows[0]) != exception_fields:
+        raise ValueError("Invalid neighboring ADM1 identity exception columns")
+    exceptions = {row["ne_adm1_code"]: row for row in exception_rows}
+    if len(exceptions) != len(exception_rows):
+        raise ValueError("Duplicate neighboring ADM1 identity exception feature")
     region_ids = set()
     source_codes = set()
+    used_exceptions = set()
     regions = []
     for row in rows:
         country_id = row["country_id"]
-        nuts_code = row["nuts_2024_code"]
+        identity_code = row["identity_code"]
+        identity_dataset_id = row["identity_dataset_id"]
         ne_code = row["ne_adm1_code"]
-        region_id = f"{country_id}-ADM1-{nuts_code}"
-        if not country_id or not nuts_code or not ne_code or not row["local_name"].strip():
+        region_id = f"{country_id}-ADM1-{identity_code}"
+        if (not country_id or not identity_code or not ne_code or not row["local_name"].strip()
+                or not row["source_name"].strip()):
             raise ValueError(f"Incomplete neighboring ADM1 registry row: {row}")
-        if region_id in region_ids or (country_id, nuts_code) in source_codes:
+        if region_id in region_ids or (country_id, identity_code) in source_codes:
             raise ValueError(f"Duplicate neighboring ADM1 identity: {region_id}")
+        if identity_dataset_id not in {manifest["dataset_id"], nuts_manifest["dataset_id"]}:
+            raise ValueError(f"Unknown ADM1 identity source: {identity_dataset_id}")
+        exception = exceptions.get(ne_code)
+        if identity_dataset_id == manifest["dataset_id"]:
+            expected_identity = row["iso_3166_2"]
+            if exception is not None:
+                if (exception["country_id"] != country_id
+                        or exception["identity_dataset_id"] != manifest["dataset_id"]
+                        or exception["source_field"] != "iso_3166_2"
+                        or exception["source_code"] != row["iso_3166_2"]
+                        or exception["canonical_code"] != identity_code
+                        or not exception["reason"].strip()):
+                    raise ValueError(f"Invalid neighboring ADM1 identity exception for {ne_code}")
+                expected_identity = exception["canonical_code"]
+                used_exceptions.add(ne_code)
+            if expected_identity != identity_code:
+                raise ValueError(f"Natural Earth canonical identity differs for {ne_code}")
+        elif exception is not None:
+            raise ValueError(f"Identity exception cannot target NUTS ADM1 feature {ne_code}")
+        if not row["name_pl"].strip() or not row["local_name_field"].strip():
+            raise ValueError(f"Incomplete ADM1 name metadata: {region_id}")
+        if row["territorial_status"] not in {"standard", "de_facto_disputed"}:
+            raise ValueError(f"Invalid ADM1 territorial status: {region_id}")
+        if row["territorial_status"] == "de_facto_disputed" and not row["territorial_note"].strip():
+            raise ValueError(f"Disputed ADM1 identity needs a status note: {region_id}")
         region_ids.add(region_id)
-        source_codes.add((country_id, nuts_code))
+        source_codes.add((country_id, identity_code))
+        identity_reference_date = nuts_manifest["reference_date"] \
+            if identity_dataset_id == nuts_manifest["dataset_id"] else None
+        source_references = [
+            source_ref(identity_dataset_id,
+                       "NUTS_ID" if identity_dataset_id == nuts_manifest["dataset_id"] else "iso_3166_2",
+                       identity_code if identity_dataset_id == nuts_manifest["dataset_id"]
+                       else row["iso_3166_2"]),
+            source_ref(manifest["dataset_id"], "adm1_code", ne_code),
+        ]
+        if identity_dataset_id == nuts_manifest["dataset_id"]:
+            source_references.append(source_ref(manifest["dataset_id"], "iso_3166_2", row["iso_3166_2"]))
+        source_name_dataset = nuts_manifest["dataset_id"] if identity_dataset_id == nuts_manifest["dataset_id"] \
+            else manifest["dataset_id"]
+        source_name_field = "NAME_LATN" if identity_dataset_id == nuts_manifest["dataset_id"] \
+            else row["local_name_field"]
         regions.append({
             "id": region_id, "country_id": country_id, "parent_id": country_id,
-            "admin_level": 1, "source_code": nuts_code, "name": row["local_name"],
+            "admin_level": 1, "identity_code": identity_code, "source_code": identity_code,
+            "source_code_field": "NUTS_ID" if identity_dataset_id == nuts_manifest["dataset_id"]
+            else "iso_3166_2",
+            "identity_dataset_id": identity_dataset_id,
+            "identity_reference_date": identity_reference_date,
+            "name": row["local_name"],
+            "source_name": row["source_name"],
+            "source_name_field": source_name_field,
             "name_pl": row["name_pl"],
             "administrative_unit_type": row["administrative_unit_type"],
-            "source_ids": [
-                source_ref("nuts-2024-adm1-register", "NUTS_ID", nuts_code),
-                source_ref("natural-earth-admin1-5.1.1", "adm1_code", ne_code),
-                source_ref("natural-earth-admin1-5.1.1", "iso_3166_2", row["iso_3166_2"]),
-            ],
+            "territorial_status": row["territorial_status"],
+            "territorial_note": row["territorial_note"],
+            "name_source": source_ref(source_name_dataset, source_name_field, row["source_name"]),
+            "source_ids": source_references,
         })
+    if used_exceptions != set(exceptions):
+        raise ValueError(f"Neighbor ADM1 identity exceptions were not applied: "
+                         f"{sorted(set(exceptions).difference(used_exceptions))}")
     return regions
 
 
@@ -153,7 +229,13 @@ def build_catalog() -> dict:
             "license": neighbor_ne["license"], "license_url": neighbor_ne["license_url"],
             "redistribution_scope": neighbor_ne["redistribution_scope"],
             "boundary_date_note": neighbor_ne["boundary_date_note"],
-            "import_id_fields": {"adm1_code": "Natural Earth feature", "nuts_2024_code": "stable unit code"},
+            "identity_exception_register_path": str(NEIGHBOR_ADM1_IDENTITY_EXCEPTIONS_PATH.relative_to(ROOT)),
+            "identity_exception_register_sha256": sha256_file(NEIGHBOR_ADM1_IDENTITY_EXCEPTIONS_PATH),
+            "canonical_identity_registry_path": str(NEIGHBOR_ADM1_REGISTRY_PATH.relative_to(ROOT)),
+            "canonical_identity_registry_sha256": sha256_file(NEIGHBOR_ADM1_REGISTRY_PATH),
+            "import_id_fields": {"adm1_code": "Natural Earth feature key",
+                                  "iso_3166_2": "original Natural Earth source identifier; canonical identity_code is registered separately",
+                                  "identity_code": "canonical administrative identity from docs/data/NEIGHBOR_ADM1_REGISTRY.csv"},
         },
         {
             "dataset_id": nuts["dataset_id"], "publisher": nuts["source"],
@@ -163,6 +245,7 @@ def build_catalog() -> dict:
             "license": nuts["license"], "license_url": nuts["license_url"],
             "redistribution_scope": nuts["redistribution_scope"],
             "registry_artifact_path": nuts["registry_path"],
+            "import_id_fields": {"NUTS_ID": "identity registry source for canonical LT/CZ/DE/SK identity_code"},
         },
         {
             "dataset_id": prg["dataset_id"], "publisher": "GUGiK", "version": prg["edition"],
@@ -234,9 +317,11 @@ def build_catalog() -> dict:
             "adm0": layer("available", 1, [source_ref(
                 ne["dataset_id"], "import.iso_alpha3", SOURCE_ALPHA3[country_id])]),
             "adm1": layer("available", 16, [source_ref(prg["dataset_id"], "admin_level", "ADM1")]) if polish else
-                    layer("available", {"DE": 16, "CZ": 14, "SK": 8}[country_id], [source_ref(
-                        nuts["dataset_id"], "country_id", country_id)]) if country_id in {"DE", "CZ", "SK"} else
-                    layer("no_data", None, reason="No accepted ADM1 source is included for this country in the M3 catalog."),
+                    layer("available", neighbor_ne["expected_feature_counts"][country_id], [source_ref(
+                        nuts["dataset_id"] if country_id in {"DE", "CZ", "LT", "SK"} else neighbor_ne["dataset_id"],
+                        "country_id" if country_id in {"DE", "CZ", "LT", "SK"} else "iso_a2", country_id)])
+                    if country_id in neighbor_ne["expected_feature_counts"] else
+                    layer("no_data", None, reason="No source-backed ADM1 dataset is included for this country in the current M3 batch. This status records a data gap, not the absence of administrative divisions."),
             "adm2": layer("not_applicable", 0, reason="Strategic map coverage ends at ADM1."),
             "simulation": layer("available", 16, [source_ref(population["dataset_id"], "admin_level", "ADM1")]) if polish else
                           layer("no_data", None, reason="No dated regional simulation input is included for this country in the M3 catalog."),
@@ -247,9 +332,9 @@ def build_catalog() -> dict:
 
     return {
         "schema_version": 1,
-        "catalog_id": "europe-m3-2026-12-29",
+        "catalog_id": "europe-m3-2026-12-30",
         "catalog_scope": "Natural Earth Europe feature set; its boundary convention is de facto.",
-        "identity_policy": "Country IDs are the existing map ISO alpha-2 IDs, except the documented Natural Earth Kosovo mapping XK. Region IDs include country ID, level and source code.",
+        "identity_policy": "Country IDs are existing map ISO alpha-2 IDs. ADM1 identity_code is canonical and country-qualified; source_ids retain original Natural Earth/NUTS values. Natural Earth identity deviations are limited to the explicit docs/data/ADM1_IDENTITY_EXCEPTIONS.csv register.",
         "sources": sources,
         "countries": countries,
         "regions": regions,
@@ -452,8 +537,12 @@ def validate_catalog(catalog: dict) -> list[str]:
             errors.append(f"{region_id}: missing local name or administrative type")
         if not isinstance(region.get("source_ids"), list) or not region["source_ids"]:
             errors.append(f"{region_id}: missing source ID mapping")
+        canonical_code = region.get("identity_code", region.get("source_code", ""))
+        if level == 1 and (not isinstance(region.get("identity_code"), str)
+                           or region.get("identity_code") != region.get("source_code")):
+            errors.append(f"{region_id}: ADM1 canonical identity_code must match source_code")
         expected_id = (f"ADM0-{country_id}" if level == 0 else
-                       f"{country_id}-ADM{level}-{region.get('source_code', '')}")
+                       f"{country_id}-ADM{level}-{canonical_code}")
         if region_id != expected_id:
             errors.append(f"{region_id}: ID is not stable and country-qualified")
         for ref in region.get("source_ids", []) if isinstance(region.get("source_ids"), list) else []:
@@ -569,6 +658,57 @@ def coverage_report(catalog: dict) -> dict:
     return report
 
 
+def adm1_coverage_rows(catalog: dict) -> list[dict[str, str | int]]:
+    """Return one auditable ADM1 coverage row for every country in the catalog."""
+    sources = {row["dataset_id"]: row for row in catalog["sources"]}
+    europe = sources["natural-earth-europe-5.1.1"]
+    neighbor_manifest = read_json(NEIGHBOR_ADM1_MANIFEST_PATH)
+    disputed_codes = {row["iso_3166_2"] for row in neighbor_manifest.get("disputed_features", [])}
+    country_names = {row["id"]: row["name"] for row in catalog["countries"]}
+    regions_by_country = {
+        country_id: [row for row in catalog["regions"]
+                     if row.get("country_id") == country_id and row.get("admin_level") == 1]
+        for country_id in country_names
+    }
+    rows = []
+    for country_id in sorted(country_names):
+        coverage = catalog["coverage"][country_id]["adm1"]
+        regions = regions_by_country[country_id]
+        geometry_dataset_id = "prg-pl-2025" if country_id == "PL" else (
+            "natural-earth-admin1-5.1.1" if regions else "")
+        geometry_source = sources.get(geometry_dataset_id, {})
+        identity_sources = sorted({row.get("identity_dataset_id", "") for row in regions} - {""})
+        identity_dates = sorted({row.get("identity_reference_date") or "" for row in regions} - {""})
+        exceptions = []
+        if country_id == "RU":
+            exceptions.append("RU-ADM1-UA-43 and RU-ADM1-UA-40 are disputed de facto Natural Earth assignments; RUS+99? is not_applicable (source marks minor island, no ADM1 identity).")
+        elif country_id == "UA" and {"UA-43", "UA-40"}.issubset(disputed_codes):
+            exceptions.append("Natural Earth 5.1.1 assigns Crimea and Sevastopol to RU; this de facto map convention does not resolve sovereignty.")
+        rows.append({
+            "country_id": country_id,
+            "country_name_pl": country_names[country_id],
+            "adm1_status": coverage["status"],
+            "adm1_unit_count": coverage["count"] if coverage["count"] is not None else "",
+            "adm1_geometry_dataset_id": geometry_dataset_id,
+            "adm1_geometry_version": geometry_source.get("version", ""),
+            "adm1_geometry_reference_date": geometry_source.get("reference_date") or "",
+            "adm1_geometry_snapshot_date": geometry_source.get("geometry_snapshot_date") or "",
+            "adm1_identity_datasets": ";".join(identity_sources),
+            "adm1_identity_reference_dates": ";".join(identity_dates),
+            "adm1_geometry_sha256": geometry_source.get("sha256", ""),
+            "adm1_license": geometry_source.get("license", ""),
+            "adm1_attribution": geometry_source.get("attribution", ""),
+            "adm0_fallback_dataset_id": europe["dataset_id"],
+            "adm0_fallback_version": europe["version"],
+            "adm0_fallback_sha256": europe["sha256"],
+            "adm0_fallback_license": europe["license"],
+            "adm0_fallback_attribution": europe["attribution"],
+            "territorial_exceptions": "; ".join(exceptions),
+            "status_reason": coverage.get("reason", "ADM1 available for geographic browsing. This does not add simulation or campaign readiness."),
+        })
+    return rows
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="write the generated production catalog")
@@ -582,9 +722,27 @@ def main(argv: list[str] | None = None) -> int:
     payload = json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
     if args.write:
         CATALOG_PATH.write_text(payload, encoding="utf-8", newline="\n")
+        rows = adm1_coverage_rows(catalog)
+        fields = list(rows[0])
+        with ADM1_COVERAGE_REPORT_PATH.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
     elif CATALOG_PATH.exists() and CATALOG_PATH.read_text(encoding="utf-8") != payload:
         print("FAIL generated catalog differs from data/europe/country_catalog.json", file=sys.stderr)
         return 1
+    else:
+        rows = adm1_coverage_rows(catalog)
+        fields = list(rows[0])
+        import io
+        report_buffer = io.StringIO(newline="")
+        writer = csv.DictWriter(report_buffer, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        if not ADM1_COVERAGE_REPORT_PATH.is_file() \
+                or ADM1_COVERAGE_REPORT_PATH.read_text(encoding="utf-8") != report_buffer.getvalue():
+            print("FAIL ADM1 coverage report differs from docs/data/ADM1_EUROPE_COVERAGE.csv", file=sys.stderr)
+            return 1
     report = coverage_report(catalog)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
