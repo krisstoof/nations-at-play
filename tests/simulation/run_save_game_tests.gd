@@ -15,6 +15,14 @@ const Validator = preload("res://scripts/save/save_game_validator.gd")
 const MaintenanceConfig = preload("res://scripts/simulation/infrastructure_maintenance_config.gd")
 const MigrationConfig = preload("res://scripts/simulation/migration_config.gd")
 
+class RegionChangedReceiver extends RefCounted:
+	var notification_count := 0
+	var received_region_ids: Array[String] = []
+
+	func on_regions_changed(region_ids: Array[String]) -> void:
+		notification_count += 1
+		received_region_ids.assign(region_ids)
+
 var passed := 0
 var failed := 0
 
@@ -30,6 +38,7 @@ func check(value: bool, message: String) -> void:
 func make_engine(start_date: String = "2025-01-01") -> SimulationEngine:
 	var catalog := Catalog.new()
 	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	catalog.add_country(Country.new("XX", "Państwo testowe", "XX"))
 	for i in 16:
 		var id := "R%02d" % i
 		catalog.add_region(Region.new(id, id, "PL", "PL", 1, id,
@@ -52,6 +61,7 @@ func check_atomic_restore_rejection(engine: SimulationEngine, invalid_state: Dic
 func _initialize() -> void:
 	_test_codec()
 	_test_round_trip_and_atomic_rejection()
+	_test_territorial_control_save_restore()
 	_test_investment_cancellation_round_trip()
 	_test_legacy_migration_save_compatibility()
 	_test_legacy_upkeep_save_compatibility()
@@ -216,6 +226,64 @@ func _test_round_trip_and_atomic_rejection() -> void:
 	bad_compatibility.dataset_id = "different"
 	check(not service.load_slot("slot_01", bad_compatibility).success, "incompatible dataset rejected")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_dir))
+
+
+func _test_territorial_control_save_restore() -> void:
+	var source := make_engine()
+	var original_population: Variant = source.get_reader().get_region_population("R02")
+	var first_receiver := RegionChangedReceiver.new()
+	var second_receiver := RegionChangedReceiver.new()
+	source.regions_changed.connect(first_receiver.on_regions_changed)
+	source.regions_changed.connect(second_receiver.on_regions_changed)
+	check(source.apply_territorial_control_change({
+		"region_id": "R02", "owner_country_id": "PL", "controller_country_id": "XX",
+		"is_disputed": true, "reason_id": "military_occupation",
+	}) == OK, "campaign accepts a validated occupation and dispute")
+	check(first_receiver.notification_count == 1 and second_receiver.notification_count == 1
+		and first_receiver.received_region_ids == ["R02"]
+		and second_receiver.received_region_ids == ["R02"],
+		"both typed Array[String] signal receivers get exactly one changed-region notification")
+	check(source.get_country_id() == "PL"
+		and source.get_reader().get_region_population("R02") == original_population,
+		"territorial change keeps player identity and population separate")
+	var saved: Dictionary = source.export_save_state()
+	var target := make_engine()
+	check(target.restore_save_state(saved) == OK, "disputed occupation restores from campaign save")
+	var restored_control = target.get_reader().get_region_state("R02").territorial_control
+	var restored_history: Array[Dictionary] = target.get_reader().get_control_change_history("R02")
+	check(restored_control.owner_country_id == "PL" and restored_control.controller_country_id == "XX"
+		and restored_control.is_disputed and restored_history.size() == 1
+		and restored_history[0].date == "2025-01-01"
+		and restored_history[0].reason_id == "military_occupation"
+		and restored_history[0].previous_control.controller_country_id == "PL",
+		"save preserves owner, controller, dispute, date, cause, and previous state")
+	var unknown_history := saved.duplicate(true)
+	unknown_history.territorial_control_history[0].region_id = "UNKNOWN"
+	check_atomic_restore_rejection(target, unknown_history,
+		"unknown control-history region is rejected before campaign state changes")
+
+	var legacy := make_engine()
+	var legacy_snapshot: Dictionary = make_engine().export_save_state()
+	legacy_snapshot.erase("territorial_control_history")
+	for row: Dictionary in legacy_snapshot.regions:
+		row.erase("is_disputed")
+	check(legacy.restore_save_state(legacy_snapshot) == OK
+		and legacy.get_reader().get_control_change_history().is_empty()
+		and not legacy.get_reader().get_region_state("R02").territorial_control.is_disputed,
+		"pre-feature save initializes no dispute and empty control history")
+	var unsupported_legacy := legacy_snapshot.duplicate(true)
+	unsupported_legacy.regions[2].controller_country_id = "XX"
+	var before: Dictionary = legacy.export_save_state()
+	check(legacy.restore_save_state(unsupported_legacy) != OK and legacy.export_save_state() == before,
+		"legacy save with unrecorded changed control is rejected atomically")
+	var fresh := make_engine()
+	check(fresh.get_reader().get_region_state("R02").territorial_control.controller_country_id == "PL"
+		and fresh.get_reader().get_control_change_history().is_empty(),
+		"new campaign starts from scenario ownership and control")
+	source = null
+	target = null
+	legacy = null
+	fresh = null
 
 
 func _test_investment_cancellation_round_trip() -> void:

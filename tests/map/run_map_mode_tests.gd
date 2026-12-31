@@ -11,6 +11,7 @@ const PopulationLoader = preload("res://scripts/data/population_data_loader.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
+const TerritorialControlMode = preload("res://scripts/map/modes/territorial_control_map_mode.gd")
 const ModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
 const CameraState = preload("res://scripts/map/map_camera_state.gd")
 const RegionView = preload("res://scripts/map/region_map_view.gd")
@@ -30,8 +31,8 @@ class FakeRenderer extends Node:
 	func is_country_view() -> bool:
 		return country_view
 
-	func get_country_fill_color(_country_id: String) -> Color:
-		return Color("82a59a")
+	func get_country_fill_color(country_id: String) -> Color:
+		return Color("c95460") if country_id == "XX" else Color("82a59a")
 
 	func get_region_ids() -> Array[String]:
 		var ids: Array[String] = []
@@ -65,6 +66,15 @@ class ChangeReader extends RefCounted:
 	func get_last_region_migration(id: String) -> Dictionary:
 		return rows.get(id, {})
 
+
+class ControlReader extends RefCounted:
+	var controls := {}
+	var queries: Array[String] = []
+
+	func get_territorial_control(id: String) -> Dictionary:
+		queries.append(id)
+		return controls.get(id, {"found": false}).duplicate(true)
+
 var passed := 0
 var failed := 0
 var mode_changed_count := 0
@@ -80,6 +90,8 @@ func _initialize() -> void:
 	production_data_tests(catalog, renderer)
 	catalog_coverage_tests(catalog)
 	mode_transition_tests(catalog, renderer)
+	await territorial_control_mode_tests(catalog)
+	territorial_control_transition_tests()
 	await country_level_mode_tests(catalog)
 	legend_data_tests()
 	await main_scene_integration_test()
@@ -410,6 +422,154 @@ func mode_transition_tests(catalog: WorldCatalog, renderer: FakeRenderer) -> voi
 		check(view.get_base_fill_color() == original_colors[id], "administrative color remains exact after mode switches " + id)
 		check((view.get_child(0) as MeshInstance2D).mesh == meshes[id], "mode switches preserve ArrayMesh " + id)
 	check(selected.is_selected(), "selection remains active through repeated mode changes")
+
+
+func territorial_control_mode_tests(catalog: WorldCatalog) -> void:
+	var renderer := _renderer_for_catalog(catalog)
+	var reader := ControlReader.new()
+	reader.controls = {
+		"PL-ADM1-14": {"found": true, "owner_country_id": "PL",
+			"controller_country_id": "PL", "is_disputed": false, "is_mixed": false},
+		"PL-ADM1-16": {"found": true, "owner_country_id": "PL",
+			"controller_country_id": "XX", "is_disputed": false, "is_mixed": false},
+		"PL-ADM1-18": {"found": true, "owner_country_id": "PL",
+			"controller_country_id": "XX", "is_disputed": true, "is_mixed": false},
+	}
+	var controller := ModeController.new()
+	check(controller.configure(catalog, renderer, reader) == OK, "territorial-control mode configures")
+	check(controller.set_mode(ModeController.Mode.TERRITORIAL_CONTROL) == OK,
+		"territorial-control mode activates")
+	check(renderer.get_region("PL-ADM1-14").get_base_fill_color() == Color("82a59a")
+		and renderer.get_region("PL-ADM1-16").get_base_fill_color() == Color("c95460"),
+		"territorial-control map colors a region by its actual controller")
+	check(renderer.get_region("PL-ADM1-18").get_base_fill_color() == TerritorialControlMode.DISPUTED_COLOR
+		and renderer.get_region("PL-ADM1-02").get_base_fill_color() == TerritorialControlMode.NO_DATA_COLOR,
+		"disputed and non-campaign regions remain visually distinct")
+	var selector := preload("res://scripts/ui/map_mode_selector.gd").new()
+	root.add_child(selector)
+	await process_frame
+	selector.set_active_mode(ModeController.Mode.TERRITORIAL_CONTROL)
+	selector.set_legend(controller.get_legend())
+	check(selector.get_mode_button(ModeController.Mode.TERRITORIAL_CONTROL) != null
+		and selector.get_legend_panel()._heading.text == "KONTROLA TERYTORIUM"
+		and selector.get_legend_panel()._map_level_note.visible,
+		"control mode has a visible button and explanation")
+	reader.controls["PL"] = {"found": true, "owner_country_id": "PL",
+		"controller_country_id": "", "is_disputed": false, "is_mixed": true}
+	renderer.country_view = true
+	check(controller.refresh() == OK and reader.queries.has("PL"),
+		"country view requests Poland's aggregated territorial control")
+	var mixed_country_is_uniform := true
+	for region_id in renderer.get_region_ids():
+		mixed_country_is_uniform = mixed_country_is_uniform \
+			and renderer.get_region(region_id).get_base_fill_color() == TerritorialControlMode.MIXED_COLOR
+	selector.set_legend(controller.get_legend())
+	check(mixed_country_is_uniform,
+		"country view applies the mixed aggregate color uniformly to every region")
+	var country_control_legend: Dictionary = controller.get_legend()
+	check(country_control_legend.get("country_level_note", "").contains("zagregowany stan"),
+		"country-control mode supplies an aggregate description in the legend")
+	check(selector.get_legend_panel()._map_level_note.text == country_control_legend.get("country_level_note", ""),
+		"country-control legend panel displays its aggregate description")
+	renderer.country_view = false
+	check(controller.refresh() == OK
+		and renderer.get_region("PL-ADM1-14").get_base_fill_color() == Color("82a59a")
+		and renderer.get_region("PL-ADM1-16").get_base_fill_color() == Color("c95460"),
+		"zooming back in restores individual ADM1 control colors")
+	reader.controls["PL-ADM1-16"].controller_country_id = "PL"
+	check(controller.refresh() == OK
+		and renderer.get_region("PL-ADM1-16").get_base_fill_color() == Color("82a59a"),
+		"regaining control restores the matching ADM1 color without changing map geometry")
+	selector.queue_free()
+	await process_frame
+	renderer.free()
+
+
+func territorial_control_transition_tests() -> void:
+	var catalog := WorldCatalog.new()
+	catalog.add_country(Country.new("PL", "Polska", "PL"))
+	catalog.add_country(Country.new("XX", "Państwo testowe", "XX"))
+	for code in REGION_CODES:
+		var region_id: String = "PL-ADM1-" + code
+		var geometry := GeometryReference.new("control-fixture", code, "EPSG:4258", "2025-01-01")
+		catalog.add_region(Region.new(region_id, region_id, "PL", "PL", 1, code, geometry))
+	var engine := SimulationEngine.new()
+	var initialized: Error = engine.initialize(catalog, {
+		"scenario_id": "territorial-control-lod",
+		"country_id": "PL",
+		"start_date": "2025-01-01",
+		"admin_level": 1,
+		"infrastructure_index": 25,
+		"expected_region_count": REGION_CODES.size(),
+	})
+	check(initialized == OK, "territorial-control transition campaign initializes")
+	if initialized != OK:
+		return
+	var renderer := _renderer_for_catalog(catalog)
+	var controller := ModeController.new()
+	check(controller.configure(catalog, renderer, engine.get_reader()) == OK
+		and controller.set_mode(ModeController.Mode.TERRITORIAL_CONTROL) == OK,
+		"territorial-control transition configures its map and world reader")
+	var region_ids: Array[String] = catalog.get_region_ids("PL")
+	var region_meshes := {}
+	for region_id in region_ids:
+		region_meshes[region_id] = (renderer.get_region(region_id).get_child(0) as MeshInstance2D).mesh
+	var all_regions_start_controlled := true
+	for region_id in region_ids:
+		var control: Dictionary = engine.get_reader().get_territorial_control(region_id)
+		all_regions_start_controlled = all_regions_start_controlled \
+			and control.get("found", false) and control.get("controller_country_id", "") == "PL"
+	check(all_regions_start_controlled,
+		"Poland controls all ADM1 regions before the occupation")
+	var occupied_region_id := "PL-ADM1-14"
+	check(engine.apply_territorial_control_change({
+		"region_id": occupied_region_id,
+		"owner_country_id": "PL",
+		"controller_country_id": "XX",
+		"is_disputed": false,
+		"reason_id": "military_occupation",
+	}) == OK, "one Polish ADM1 region changes to foreign control")
+	renderer.country_view = true
+	check(controller.refresh() == OK
+		and engine.get_reader().get_territorial_control("PL").get("is_mixed", false),
+		"zooming out reads the mixed aggregate for Poland")
+	var country_overview_is_uniformly_mixed := true
+	for region_id in region_ids:
+		country_overview_is_uniformly_mixed = country_overview_is_uniformly_mixed \
+			and renderer.get_region(region_id).get_base_fill_color() == TerritorialControlMode.MIXED_COLOR
+	check(country_overview_is_uniformly_mixed,
+		"mixed country control colors every Polish region with MIXED_COLOR at country level")
+	renderer.country_view = false
+	check(controller.refresh() == OK
+		and renderer.get_region(occupied_region_id).get_base_fill_color() == Color("c95460")
+		and renderer.get_region("PL-ADM1-02").get_base_fill_color() == Color("82a59a"),
+		"zooming in restores individual ADM1 control colors")
+	check(engine.apply_territorial_control_change({
+		"region_id": occupied_region_id,
+		"owner_country_id": "PL",
+		"controller_country_id": "PL",
+		"is_disputed": false,
+		"reason_id": "control_restored",
+	}) == OK and controller.refresh() == OK,
+		"regaining control refreshes the individual region map")
+	var restored_country_is_uniform := true
+	for region_id in region_ids:
+		restored_country_is_uniform = restored_country_is_uniform \
+			and renderer.get_region(region_id).get_base_fill_color() == Color("82a59a")
+	check(not engine.get_reader().get_territorial_control("PL").get("is_mixed", true)
+		and restored_country_is_uniform,
+		"regaining control restores one uniform color across Poland")
+	renderer.country_view = true
+	check(controller.refresh() == OK
+		and renderer.get_region(occupied_region_id).get_base_fill_color() == Color("82a59a"),
+		"zooming back out after recovery keeps the country color uniform")
+	var geometry_unchanged := true
+	for region_id in region_ids:
+		geometry_unchanged = geometry_unchanged \
+			and (renderer.get_region(region_id).get_child(0) as MeshInstance2D).mesh == region_meshes[region_id]
+	check(geometry_unchanged,
+		"territorial-control zoom and recovery preserve every region mesh")
+	renderer.free()
 
 
 func country_level_mode_tests(catalog: WorldCatalog) -> void:

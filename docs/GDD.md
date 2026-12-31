@@ -253,7 +253,7 @@ Przegląd statyczny [main po PR #49](https://github.com/krisstoof/nations-at-pla
 
 ## 05 · Architektura i reguły spójności
 
-**[Mapa świata i wybór państwa](architecture/WORLD_MAP.md).** W M3 weryfikujemy uproszczone granice państw i regionów (#219–#222), wybrzeża (#151), nazwy regionów i stolice (#88), główne rzeki oraz delikatny relief (#191–#193). Integracja #195 używa trzech bieżących trybów mapy. Granice prawne, linię brzegową i stan kontroli przechowujemy osobno. Katalog, pakiety offline i doczytywanie (#205–#208) sprawdzamy w pilotażu sześciu państw. Pełny zakres globalny odbieramy w M11.
+**[Mapa świata i wybór państwa](architecture/WORLD_MAP.md).** W M3 weryfikujemy uproszczone granice państw i regionów (#219–#222), wybrzeża (#151), nazwy regionów i stolice (#88), główne rzeki oraz delikatny relief (#191–#193). Integracja #195 używa czterech bieżących trybów mapy. Granice prawne, linię brzegową i stan kontroli przechowujemy osobno; model i zapis własności, kontroli oraz sporów opisuje [stan terytorium](architecture/TERRITORIAL_CONTROL.md). Katalog, pakiety offline i doczytywanie (#205–#208) sprawdzamy w pilotażu sześciu państw. Pełny zakres globalny odbieramy w M11.
 
 **Kierunek techniczny.** Godot 4 i istniejący renderer. Typowany GDScript. Widok wysyła intencję przez polecenie, silnik sprawdza warunki, przygotowuje zmiany i zatwierdza je razem. Widok odczytuje kopię wyniku. Nie przechowujemy równoległego stanu budżetu w interfejsie.
 

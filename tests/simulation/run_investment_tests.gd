@@ -256,7 +256,9 @@ func _initialize() -> void:
 	check(permission_engine.execute_command(command).success, "permission fixture starts an active project")
 	var permission_order: Dictionary = permission_engine.get_active_investment("R00")
 	var permission_state: RegionState = permission_engine._world.get_region_state("R00")
-	check(permission_engine._world.update_territorial_control("R00", TerritorialControl.new("PL", "XX")) == OK,
+	check(permission_engine.apply_territorial_control_change({"region_id": "R00",
+		"owner_country_id": "PL", "controller_country_id": "XX",
+		"is_disputed": false, "reason_id": "test_occupation"}) == OK,
 		"permission fixture removes the player's control")
 	var permission_command := {"type": "cancel_infrastructure_investment", "order_id": permission_order.order_id}
 	check(permission_engine.quote_investment_cancellation(permission_command).reason == "not_controlled"
@@ -683,7 +685,9 @@ func _initialize() -> void:
 	check(controlled.initialize(catalog, synthetic.config(2)) == OK, "control fixture")
 	var inactive := {"type": "start_infrastructure_investment", "region_id": "child", "scale": "SMALL"}
 	check(controlled.quote_infrastructure_investment(inactive).reason == "inactive_region", "inactive ADM2 rejected")
-	controlled._world.update_territorial_control("R0000", TerritorialControl.new("PL", "XX"))
+	controlled.apply_territorial_control_change({"region_id": "R0000",
+		"owner_country_id": "PL", "controller_country_id": "XX",
+		"is_disputed": false, "reason_id": "test_occupation"})
 	var foreign := {"type": "start_infrastructure_investment", "region_id": "R0000", "scale": "SMALL"}
 	check(controlled.quote_infrastructure_investment(foreign).reason == "not_controlled", "uncontrolled region rejected")
 	for count in [0, 16, 380]:

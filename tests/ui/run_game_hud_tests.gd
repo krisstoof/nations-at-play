@@ -875,7 +875,8 @@ func _test_management_panel_position_stability(viewport: SubViewport, main, regi
 				and side_panel_rect.end.y <= first_display_rect.position.y + 0.1,
 				"side region panel lifts above the full-width panel at %s, UI scale %.1f" % [
 					resolution, ui_scale])
-			for mode in [Modes.Mode.ADMINISTRATIVE, Modes.Mode.POPULATION, Modes.Mode.POPULATION_CHANGE]:
+			for mode in [Modes.Mode.ADMINISTRATIVE, Modes.Mode.POPULATION,
+					Modes.Mode.POPULATION_CHANGE, Modes.Mode.TERRITORIAL_CONTROL]:
 				var mode_button: Button = main.map_mode_selector.get_mode_button(mode)
 				_check(not first_display_rect.intersects(mode_button.get_global_rect()),
 					"full-width panel leaves map mode %s accessible at %s, UI scale %.1f" % [

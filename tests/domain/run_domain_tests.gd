@@ -31,8 +31,9 @@ func _initialize() -> void:
 	_population()
 	_partitions()
 	_updates()
+	_territorial_control()
 	_dates()
-	check(completed_groups == 5, "all test groups finished")
+	check(completed_groups == 6, "all test groups finished")
 	print("Domain tests: %d passed, %d failed" % [passed, failed])
 	if failed == 0:
 		quit(0)
@@ -194,15 +195,18 @@ func _partitions() -> void:
 func _updates() -> void:
 	var original := catalog.get_region(ROOT)
 	check(world.get_region_state(ROOT).territorial_control == control, "initial control")
-	check(world.update_territorial_control(ROOT, TerritorialControl.new("PL", "T")) == OK, "transfer control")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("PL", "T"),
+		"2025-01-01", "occupation") == OK, "transfer control")
 	var current := world.get_region_state(ROOT).territorial_control
 	check(current.owner_country_id == "PL" and current.controller_country_id == "T", "split control")
 	check(world.get_initial_territorial_control(ROOT).controller_country_id == "PL", "initial baseline")
 	check(original == catalog.get_region(ROOT) and original.parent_id == "PL" and original.country_id == "PL"
 		and original.geometry_reference.feature_id == "14" and original.geometry_reference.geometry_snapshot_date == "",
 		"source preserved")
-	check(world.update_territorial_control(ROOT, TerritorialControl.new("X", "T")) != OK, "bad owner")
-	check(world.update_territorial_control(ROOT, TerritorialControl.new("PL", "X")) != OK, "bad controller")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("X", "T"),
+		"2025-01-02", "occupation") != OK, "bad owner")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("PL", "X"),
+		"2025-01-02", "occupation") != OK, "bad controller")
 	check(world.update_population(ROOT, PopulationState.new(-1)) != OK, "invalid replacement")
 	check(world.replace_region_state(RegionState.new(ROOT, control, -1)) != OK, "low index")
 	check(world.replace_region_state(RegionState.new(ROOT, control, 101)) != OK, "high index")
@@ -216,6 +220,63 @@ func _updates() -> void:
 	orders.clear()
 	world.get_region_state(ROOT).active_order_ids.clear()
 	check(world.get_region_state(ROOT).active_order_ids == ["a"], "order isolation")
+	completed_groups += 1
+
+
+func _territorial_control() -> void:
+	var population_before: int = world.get_region_state(ROOT).population.total_population
+	var history_before := world.get_control_change_history()
+	check(world.apply_territorial_control_change("unknown", TerritorialControl.new("PL", "T"),
+		"2025-01-02", "occupation") != OK, "unknown area is rejected")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("PL", "T", true),
+		"2025-01-00", "dispute") != OK, "invalid date is rejected")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("PL", "T", true),
+		"2025-01-02", "bad reason") != OK, "invalid reason id is rejected")
+	check(world.get_control_change_history() == history_before,
+		"rejected changes leave the campaign history intact")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("T", "T"),
+		"2025-01-02", "treaty_cession") == OK, "ownership can transfer to another country")
+	check(world.get_region_state(ROOT).territorial_control.owner_country_id == "T"
+		and world.get_region_state(ROOT).territorial_control.controller_country_id == "T",
+		"owner and controller can change together")
+	var cession_summary := world.get_territorial_control("PL")
+	check(cession_summary.is_owner_mixed and cession_summary.is_controller_mixed,
+		"country summary separately flags mixed ownership and control")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("PL", "PL"),
+		"2025-01-03", "treaty_return") == OK, "ownership can return to its original country")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("PL", "T", true),
+		"2025-01-04", "territory_disputed") == OK, "area can become disputed while occupied")
+	var occupied_summary := world.get_territorial_control("PL")
+	check(occupied_summary.is_mixed and not occupied_summary.is_owner_mixed
+		and occupied_summary.is_controller_mixed and occupied_summary.owner_country_id == "PL"
+		and occupied_summary.controller_country_id.is_empty(),
+		"country summary keeps uniform ownership separate from mixed controllers")
+	check(world.apply_territorial_control_change(ROOT, TerritorialControl.new("PL", "PL"),
+		"2025-01-05", "control_restored") == OK, "owner can regain control without changing geometry")
+	var history := world.get_control_change_history(ROOT)
+	check(history.size() == 5 and history[1].previous_control.owner_country_id == "PL"
+		and history[1].new_control.owner_country_id == "T"
+		and history[2].previous_control.owner_country_id == "T"
+		and history[2].new_control.owner_country_id == "PL"
+		and not history[3].previous_control.is_disputed
+		and history[3].new_control.is_disputed
+		and history[3].previous_control.controller_country_id == "PL"
+		and history[3].new_control.controller_country_id == "T"
+		and history[4].previous_control.controller_country_id == "T"
+		and history[4].new_control.controller_country_id == "PL",
+		"control history records date, cause, and previous and next states")
+	check(world.get_control_change_history("PL").size() == 5,
+		"country history aggregates changes from its active regions")
+	var state = world.get_region_state(ROOT)
+	check(state.territorial_control.controller_country_id == "PL"
+		and not state.territorial_control.is_disputed
+		and state.population.total_population == population_before,
+		"control transitions preserve population and clear occupation on recovery")
+	check(world.get_territorial_control("PL").region_count == 16
+		and not world.get_territorial_control("PL").is_mixed,
+		"country summary returns to uniform control after recovery")
+	check(catalog.get_region(ROOT).geometry_reference.feature_id == "14"
+		and catalog.get_region(ROOT).parent_id == "PL", "control transitions preserve source geography")
 	completed_groups += 1
 
 

@@ -17,6 +17,11 @@ var is_country_selection := false
 var region_name := ""
 var administrative_type := ""
 var country_name := NO_DATA
+var owner_country_name := "Brak stanu kampanii"
+var controller_country_name := "Brak stanu kampanii"
+var territorial_control_status := "Brak stanu kampanii"
+var territorial_control_history_text := ""
+var has_territorial_control := false
 var source_code := NO_DATA
 var source_code_label := "Kod źródłowy"
 var has_population := false
@@ -67,6 +72,8 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 	var country: CountryDefinition = catalog.get_country(region.country_id)
 	if country != null and not country.name.strip_edges().is_empty():
 		country_name = country.name
+	_set_territorial_control_details(catalog,
+		region.country_id if region.admin_level == 0 else region.id, reader)
 	region_name = country.name if region.administrative_unit_type == "country" \
 		else region.name
 	if not region.source_code.strip_edges().is_empty():
@@ -178,6 +185,7 @@ func _initialize_country(catalog: WorldCatalog, country: CountryDefinition,
 	is_country_selection = true
 	region_name = country.name
 	country_name = country.name
+	_set_territorial_control_details(catalog, country.id, reader)
 	administrative_type = "Państwo · ADM0"
 	source_code = country.source_code
 	source_code_label = "Kod państwa"
@@ -207,6 +215,80 @@ func _initialize_country(catalog: WorldCatalog, country: CountryDefinition,
 	economy_text = "GOSPODARKA\nBrak zagregowanych danych dla poziomu państwa"
 	demography_text = "DEMOGRAFIA\nBrak zagregowanych danych dla poziomu państwa"
 	migration_text = "MIGRACJE\nBrak zagregowanych danych dla poziomu państwa"
+
+
+func _set_territorial_control_details(catalog: WorldCatalog, area_id: String, reader) -> void:
+	if reader == null or not reader.has_method("get_territorial_control"):
+		return
+	var control: Dictionary = reader.get_territorial_control(area_id)
+	if not control.get("found", false):
+		return
+	has_territorial_control = true
+	if control.get("is_mixed", false):
+		var owner_mixed: bool = control.get("is_owner_mixed", true)
+		var controller_mixed: bool = control.get("is_controller_mixed", true)
+		var dispute_mixed: bool = control.get("is_dispute_mixed", false)
+		var owner_id := str(control.get("owner_country_id", ""))
+		var controller_id := str(control.get("controller_country_id", ""))
+		var owner: CountryDefinition = catalog.get_country(owner_id)
+		var controller: CountryDefinition = catalog.get_country(controller_id)
+		owner_country_name = "Różni właściciele" if owner_mixed else (owner.name if owner != null else NO_DATA)
+		controller_country_name = "Różni kontrolerzy" if controller_mixed \
+			else (controller.name if controller != null else NO_DATA)
+		var region_count := int(control.get("region_count", 0))
+		var region_word := "regionów"
+		if region_count == 1:
+			region_word = "region"
+		elif not [12, 13, 14].has(region_count % 100) and [2, 3, 4].has(region_count % 10):
+			region_word = "regiony"
+		var status_label := "Zróżnicowana kontrola"
+		if dispute_mixed:
+			status_label = "Zróżnicowana kontrola i spór" \
+				if owner_mixed or controller_mixed else "Zróżnicowany status sporu"
+		territorial_control_status = "%s (%d %s)" % [status_label, region_count, region_word]
+		_set_control_history_details(catalog, area_id, reader)
+		return
+	var owner_id := str(control.get("owner_country_id", ""))
+	var controller_id := str(control.get("controller_country_id", ""))
+	var owner: CountryDefinition = catalog.get_country(owner_id)
+	var controller: CountryDefinition = catalog.get_country(controller_id)
+	owner_country_name = owner.name if owner != null else NO_DATA
+	controller_country_name = controller.name if controller != null else NO_DATA
+	var occupied := not owner_id.is_empty() and owner_id != controller_id
+	var disputed: bool = control.get("is_disputed", false)
+	if disputed and occupied:
+		territorial_control_status = "Sporny · okupowany"
+	elif disputed:
+		territorial_control_status = "Sporny"
+	elif occupied:
+		territorial_control_status = "Okupowany"
+	else:
+		territorial_control_status = "Kontrola właściciela"
+	_set_control_history_details(catalog, area_id, reader)
+
+
+func _set_control_history_details(catalog: WorldCatalog, area_id: String, reader) -> void:
+	if reader.has_method("get_control_change_history"):
+		var history: Array[Dictionary] = reader.get_control_change_history(area_id)
+		if not history.is_empty():
+			var latest: Dictionary = history.back()
+			var previous: Dictionary = latest.get("previous_control", {})
+			var previous_owner: CountryDefinition = catalog.get_country(
+				str(previous.get("owner_country_id", "")))
+			var previous_controller: CountryDefinition = catalog.get_country(
+				str(previous.get("controller_country_id", "")))
+			var previous_owner_name := previous_owner.name if previous_owner != null else NO_DATA
+			var previous_controller_name := previous_controller.name if previous_controller != null else NO_DATA
+			var previous_dispute := " · spór" if previous.get("is_disputed", false) else ""
+			var change_region_id := str(latest.get("region_id", ""))
+			var change_region: RegionDefinition = catalog.get_region(change_region_id)
+			var change_region_name := change_region.name if change_region != null else change_region_id
+			var change_region_suffix := " · " + change_region_name if area_id != change_region_id else ""
+			territorial_control_history_text = "Ostatnia zmiana%s: %s · %s\nPoprzednio: właściciel %s, kontroler %s%s" % [
+				change_region_suffix, format_date(str(latest.get("date", ""))), str(latest.get("reason_id", "")),
+				previous_owner_name, previous_controller_name, previous_dispute]
+		else:
+			territorial_control_history_text = "Zmian kontroli jeszcze nie zapisano."
 
 
 func _set_investment_details(reader, selected_region_id: String) -> void:
