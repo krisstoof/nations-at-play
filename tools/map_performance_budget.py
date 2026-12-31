@@ -42,6 +42,8 @@ PROFILE_CASE_DIMENSIONS = (
     "view",
     "from_view",
     "map_mode",
+    "relief",
+    "relief_spacing_m",
     "camera_center_easting_m",
     "camera_center_northing_m",
     "from_camera_center_easting_m",
@@ -66,6 +68,11 @@ PROFILE_DATA_IDENTITY_FIELDS = (
     "map_context_package_sha256",
     "map_label_package_sha256",
 )
+PROFILE_ADM1_IDENTITY_FIELDS = (
+    "map_adm1_index_sha256",
+    "map_adm1_geometry_bundle_sha256",
+    "map_adm1_mesh_bundle_sha256",
+)
 
 
 def validate_startup_timing_fields(row: dict[str, Any]) -> None:
@@ -82,28 +89,73 @@ def validate_startup_timing_fields(row: dict[str, Any]) -> None:
             raise ValueError(f"Profile field {field} must be finite and non-negative")
 
 
+def validate_transition_timing_fields(row: dict[str, Any]) -> None:
+    fields = ("view_transition_sync_ms", "lod_transition_sync_ms", "camera_restore_sync_ms",
+              "first_frame_after_transition_ms", "transition_to_first_render_ms")
+    for field in fields:
+        if field not in row:
+            continue
+        value = row[field]
+        if not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"Profile field {field} must be finite and non-negative")
+    if "transition_stalls_over_50_ms" in row:
+        value = row["transition_stalls_over_50_ms"]
+        if not isinstance(value, int) or value < 0:
+            raise ValueError("Profile transition_stalls_over_50_ms must be a non-negative integer")
+
+
 def _profile_dataset_identity(row: dict[str, Any]) -> tuple[str, ...] | None:
-    present = {field for field in PROFILE_DATA_IDENTITY_FIELDS if field in row}
+    all_fields = PROFILE_DATA_IDENTITY_FIELDS + PROFILE_ADM1_IDENTITY_FIELDS
+    present = {field for field in all_fields if field in row}
     if not present:
         return None
     missing = sorted(set(PROFILE_DATA_IDENTITY_FIELDS) - present)
     if missing:
         raise ValueError(f"Profile row is missing map package identity fields: {missing}")
-    values = tuple(row[field] for field in PROFILE_DATA_IDENTITY_FIELDS)
+    adm1_present = set(PROFILE_ADM1_IDENTITY_FIELDS) & present
+    if adm1_present and len(adm1_present) != len(PROFILE_ADM1_IDENTITY_FIELDS):
+        missing_adm1 = sorted(set(PROFILE_ADM1_IDENTITY_FIELDS) - present)
+        raise ValueError(f"Profile row is missing ADM1 package identity fields: {missing_adm1}")
+    identity_fields = PROFILE_DATA_IDENTITY_FIELDS + (
+        PROFILE_ADM1_IDENTITY_FIELDS if adm1_present else ()
+    )
+    values = tuple(row[field] for field in identity_fields)
     if any(not isinstance(value, str) or not value for value in values):
         raise ValueError("Profile map package identity fields must be non-empty strings")
-    return values
+    return ("adm1-complete" if adm1_present else "historical-no-adm1", *values)
 
 
-def _validate_comparable_datasets(baseline: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> None:
+def _validate_comparable_datasets(
+    baseline: list[dict[str, Any]], candidate: list[dict[str, Any]]
+) -> list[str]:
     baseline_identities = {_profile_dataset_identity(row) for row in baseline}
     candidate_identities = {_profile_dataset_identity(row) for row in candidate}
     if len(baseline_identities) != 1 or len(candidate_identities) != 1:
         raise ValueError("Each profile must use one complete, consistent map data package identity")
     baseline_identity = next(iter(baseline_identities))
     candidate_identity = next(iter(candidate_identities))
-    if baseline_identity != candidate_identity:
+    warnings: list[str] = []
+    if baseline_identity is None and candidate_identity is None:
+        warnings = ["Historical profiles have no map package identity; dataset comparability is unverified"]
+    elif baseline_identity is None or candidate_identity is None:
+        raise ValueError("Cannot compare identified and unidentified map data packages")
+    elif baseline_identity[0] != candidate_identity[0]:
+        if baseline_identity[1:6] != candidate_identity[1:6]:
+            raise ValueError("Cannot compare profiles from different map data packages")
+        warnings.append("One profile predates ADM1 resource hashes; ADM1 geometry and mesh identity is unverified")
+    if (baseline_identity is not None and candidate_identity is not None
+            and baseline_identity[0] == candidate_identity[0]
+            and baseline_identity != candidate_identity):
         raise ValueError("Cannot compare profiles from different map data packages")
+    for label, rows in (("baseline", baseline), ("candidate", candidate)):
+        relief_pairs = ["relief" in row and "relief_spacing_m" in row for row in rows]
+        if any(("relief" in row) != ("relief_spacing_m" in row) for row in rows):
+            raise ValueError(f"{label} profile has an incomplete relief configuration")
+        if any(relief_pairs) and not all(relief_pairs):
+            raise ValueError(f"{label} profile mixes historical and configured relief states")
+        if all("relief" not in row or "relief_spacing_m" not in row for row in rows):
+            warnings.append(f"{label} historical profile has no relief configuration")
+    return warnings
 
 
 def _coordinate_millimeters(value: Any) -> int | None:
@@ -134,6 +186,7 @@ def load_profile_rows(path: str | Path) -> list[dict[str, Any]]:
             continue
         if isinstance(value, dict) and {"width", "height", "scenario", "mean_fps"} <= value.keys():
             validate_startup_timing_fields(value)
+            validate_transition_timing_fields(value)
             rows.append(value)
     if not rows:
         raise ValueError(f"No Godot ADM0 profile rows found in {path}")
@@ -155,13 +208,19 @@ def compare_profiles(
     fps_drop_limit: float = FPS_DROP_LIMIT,
     frame_time_increase_limit: float = FRAME_TIME_INCREASE_LIMIT,
 ) -> dict[str, Any]:
-    _validate_comparable_datasets(baseline, candidate)
+    comparability_warnings = _validate_comparable_datasets(baseline, candidate)
+    relief_configuration_complete = all(
+        "relief" in row and "relief_spacing_m" in row for row in (*baseline, *candidate)
+    )
 
     def grouped(rows: list[dict[str, Any]]) -> dict[tuple[str, ...], list[dict[str, Any]]]:
         result: dict[tuple[str, ...], list[dict[str, Any]]] = {}
         for row in rows:
+            dimensions = (PROFILE_CASE_DIMENSIONS if relief_configuration_complete else
+                          tuple(dimension for dimension in PROFILE_CASE_DIMENSIONS
+                                if dimension not in {"relief", "relief_spacing_m"}))
             key = tuple(json.dumps(_group_dimension_value(dimension, row.get(dimension)), sort_keys=True)
-                        for dimension in PROFILE_CASE_DIMENSIONS)
+                        for dimension in dimensions)
             result.setdefault(key, []).append(row)
         return result
 
@@ -174,6 +233,9 @@ def compare_profiles(
 
     summaries: list[dict[str, Any]] = []
     failures: list[str] = []
+    transition_metrics = ("view_transition_sync_ms", "camera_restore_sync_ms",
+                          "lod_transition_sync_ms", "first_frame_after_transition_ms",
+                          "transition_to_first_render_ms")
     for key in sorted(base_groups):
         base = base_groups[key]
         current = candidate_groups[key]
@@ -197,14 +259,41 @@ def compare_profiles(
         current_max = max(float(row["wall_frame_ms_max"]) for row in current)
         base_stutters = sum(int(row["wall_frames_over_50_ms"]) for row in base)
         current_stutters = sum(int(row["wall_frames_over_50_ms"]) for row in current)
+        details = " ".join(f"{field}={value}" for field, value in dimensions.items()
+                           if field not in {"width", "height", "scenario"})
+        name = f"{width}x{height} {scenario}" + (f" {details}" if details else "")
+        base_transition: dict[str, float] = {}
+        current_transition: dict[str, float] = {}
+        for field in transition_metrics:
+            base_values = [float(row[field]) for row in base if field in row]
+            current_values = [float(row[field]) for row in current if field in row]
+            if base_values:
+                base_transition[field] = mean(base_values)
+            if current_values:
+                current_transition[field] = mean(current_values)
+            if base_values and len(current_values) != len(current):
+                failures.append(f"{name} candidate is missing transition metric {field}")
+            if base_values and current_values:
+                metric_delta = (mean(current_values) / mean(base_values) - 1.0
+                                if mean(base_values) > 0 else (math.inf if mean(current_values) > 0 else 0.0))
+                if metric_delta > frame_time_increase_limit:
+                    failures.append(f"{name} transition {field} grew by {metric_delta:.1%}, "
+                                    f"over {frame_time_increase_limit:.0%}")
+        transition_stalls = sum(max(
+            int(row.get("transition_stalls_over_50_ms", 0)),
+            int(any(float(row.get(field, 0.0)) > STUTTER_THRESHOLD_MS
+                    for field in ("view_transition_sync_ms", "lod_transition_sync_ms",
+                                  "camera_restore_sync_ms", "first_frame_after_transition_ms",
+                                  "transition_to_first_render_ms")))
+        ) for row in current)
+        if transition_stalls:
+            failures.append(f"{name} contains {transition_stalls} transition stop(s) over "
+                            f"{STUTTER_THRESHOLD_MS:.0f} ms")
         fps_delta = (current_fps / base_fps) - 1.0 if base_fps > 0 else 0.0
         low_delta = (current_low / base_low) - 1.0 if base_low > 0 else 0.0
         p95_delta = (current_p95 / base_p95) - 1.0 if base_p95 > 0 else 0.0
         p99_delta = (current_p99 / base_p99) - 1.0 if base_p99 > 0 else 0.0
         max_delta = (current_max / base_max) - 1.0 if base_max > 0 else 0.0
-        details = " ".join(f"{field}={value}" for field, value in dimensions.items()
-                           if field not in {"width", "height", "scenario"})
-        name = f"{width}x{height} {scenario}" + (f" {details}" if details else "")
         if fps_delta < -fps_drop_limit:
             failures.append(f"{name} mean FPS fell by {-fps_delta:.1%}, over {fps_drop_limit:.0%}")
         if low_delta < -fps_drop_limit:
@@ -239,6 +328,9 @@ def compare_profiles(
             "max_delta_pct": max_delta * 100.0,
             "baseline_frames_over_50_ms": base_stutters,
             "candidate_frames_over_50_ms": current_stutters,
+            "baseline_transition_ms": base_transition,
+            "candidate_transition_ms": current_transition,
+            "candidate_transition_stops_over_50_ms": transition_stalls,
             "baseline_draw_calls_mean": mean(float(row["draw_calls_mean"]) for row in base),
             "candidate_draw_calls_mean": mean(float(row["draw_calls_mean"]) for row in current),
             "baseline_render_cpu_ms_mean": mean(float(row["render_cpu_ms_mean"]) for row in base),
@@ -257,7 +349,10 @@ def compare_profiles(
             "candidate_comparison_refresh_ms_mean": mean_action_ms(current, "comparison_open_refresh"),
             "simulation_steps": sum(int(row["simulation_steps"]) for row in current),
         })
-    return {"passed": not failures, "groups": summaries, "failures": failures}
+    if any(not any(field in row for field in transition_metrics) for row in baseline):
+        comparability_warnings.append("Historical profile lacks transition-phase timings")
+    return {"passed": not failures, "groups": summaries, "failures": failures,
+            "comparability_warnings": sorted(set(comparability_warnings))}
 
 
 def main() -> int:
@@ -288,6 +383,9 @@ def main() -> int:
             f"{row['baseline_simulation_step_ms_max']:.3f} -> "
             f"{row['candidate_simulation_step_ms_max']:.3f} ms max"
         )
+        for field in row["baseline_transition_ms"]:
+            metrics += f", transition {field} {row['baseline_transition_ms'][field]:.2f} -> " \
+                f"{row['candidate_transition_ms'].get(field, 0.0):.2f} ms"
         refresh_before = row["baseline_comparison_refresh_ms_mean"]
         refresh_after = row["candidate_comparison_refresh_ms_mean"]
         if refresh_before is not None or refresh_after is not None:
@@ -298,6 +396,8 @@ def main() -> int:
         )
     for failure in result["failures"]:
         print(f"FAIL: {failure}")
+    for warning in result["comparability_warnings"]:
+        print(f"COMPARABILITY: {warning}")
     return 0 if result["passed"] else 1
 
 

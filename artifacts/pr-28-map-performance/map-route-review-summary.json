@@ -1,0 +1,874 @@
+{
+  "schema_version": 1,
+  "source_files": [
+    "map-route-review-1600-1.jsonl",
+    "map-route-review-1600-2.jsonl",
+    "map-route-review-1600-3.jsonl",
+    "map-route-review-1920-1.jsonl",
+    "map-route-review-1920-2.jsonl",
+    "map-route-review-1920-3.jsonl"
+  ],
+  "resolutions": {
+    "1600x900": {
+      "independent_runs": 3,
+      "rows": 108,
+      "run_files": [
+        "map-route-review-1600-1.jsonl",
+        "map-route-review-1600-2.jsonl",
+        "map-route-review-1600-3.jsonl"
+      ],
+      "initial_geometry_mesh_surfaces_median": 375,
+      "maximum_geometry_mesh_surfaces": 544,
+      "stable_mean_fps": {
+        "count": 108,
+        "min": 143.005827252254,
+        "median": 144.10708486141198,
+        "mean": 252.6890364939064,
+        "max": 1885.57518513412
+      },
+      "stable_p95_ms": {
+        "count": 108,
+        "min": 0.622,
+        "median": 6.9935,
+        "mean": 6.368861111111111,
+        "max": 13.933
+      },
+      "stable_p99_ms": {
+        "count": 108,
+        "min": 0.793,
+        "median": 7.3555,
+        "mean": 6.9569074074074075,
+        "max": 34.823
+      },
+      "stable_frame_max_ms_median_per_row": 10.098500000000001,
+      "stable_run_max_frame_ms_median": 29.304,
+      "stable_stops_over_50_ms": 9,
+      "transition_stops_over_50_ms": 3,
+      "transition_timings": {
+        "view_transition_sync_ms": {
+          "count": 108,
+          "min": 0.423,
+          "median": 1.2765,
+          "mean": 75.09288888888888,
+          "max": 2693.341
+        },
+        "lod_transition_sync_ms": {
+          "count": 108,
+          "min": 0.007,
+          "median": 0.022,
+          "mean": 0.1436111111111111,
+          "max": 4.571
+        },
+        "camera_restore_sync_ms": {
+          "count": 108,
+          "min": 0.133,
+          "median": 0.93,
+          "mean": 74.62083333333332,
+          "max": 2688.49
+        },
+        "first_frame_after_transition_ms": {
+          "count": 108,
+          "min": 0.936,
+          "median": 5.5504999999999995,
+          "mean": 5.0899074074074075,
+          "max": 11.538
+        },
+        "transition_to_first_render_ms": {
+          "count": 108,
+          "min": 1.481,
+          "median": 6.877,
+          "mean": 80.1827962962963,
+          "max": 2698.485
+        },
+        "from_view_setup_sync_ms": {
+          "count": 108,
+          "min": 151.828,
+          "median": 1666.5815,
+          "mean": 1490.300175925926,
+          "max": 1791.537
+        }
+      },
+      "transition_stage_timings": {
+        "adm1_geometry_file_io_ms": {
+          "count": 3,
+          "min": 20.184000000000008,
+          "median": 20.802,
+          "mean": 20.721,
+          "max": 21.176999999999992
+        },
+        "adm1_geometry_decode_ms": {
+          "count": 3,
+          "min": 25.42899999999998,
+          "median": 26.315000000000023,
+          "mean": 26.907999999999998,
+          "max": 28.97999999999999
+        },
+        "adm1_geometry_build_ms": {
+          "count": 3,
+          "min": 121.50799999999998,
+          "median": 123.64600000000002,
+          "mean": 123.92933333333335,
+          "max": 126.63400000000003
+        },
+        "adm1_mesh_file_io_ms": {
+          "count": 3,
+          "min": 22.721,
+          "median": 22.805999999999997,
+          "mean": 22.876666666666665,
+          "max": 23.103
+        },
+        "adm1_mesh_decode_ms": {
+          "count": 3,
+          "min": 171.6659999999994,
+          "median": 171.93899999999977,
+          "mean": 176.2603333333328,
+          "max": 185.17599999999922
+        },
+        "adm1_mesh_json_parse_ms": {
+          "count": 3,
+          "min": 18.308000000000014,
+          "median": 18.43000000000001,
+          "mean": 18.40133333333333,
+          "max": 18.465999999999966
+        },
+        "adm1_mesh_buffer_decode_ms": {
+          "count": 3,
+          "min": 153.1999999999995,
+          "median": 153.63099999999977,
+          "mean": 157.8589999999995,
+          "max": 166.7459999999992
+        },
+        "adm1_mesh_validation_ms": {
+          "count": 3,
+          "min": 4.368000000000292,
+          "median": 4.581000000000538,
+          "mean": 4.662333333333878,
+          "max": 5.038000000000806
+        },
+        "renderer_rebuild_ms": {
+          "count": 3,
+          "min": 1970.687,
+          "median": 1972.454,
+          "mean": 1981.7623333333333,
+          "max": 2002.146
+        }
+      },
+      "pl_de_cz_entry_comparison": {
+        "first-entry": {
+          "rows": 3,
+          "from_views": [
+            "poland"
+          ],
+          "camera_restore_sync_ms": {
+            "count": 3,
+            "min": 2623.397,
+            "median": 2639.334,
+            "mean": 2650.4069999999997,
+            "max": 2688.49
+          },
+          "view_transition_sync_ms": {
+            "count": 3,
+            "min": 2623.846,
+            "median": 2639.778,
+            "mean": 2652.3216666666667,
+            "max": 2693.341
+          },
+          "first_frame_after_transition_ms": {
+            "count": 3,
+            "min": 4.633,
+            "median": 4.672,
+            "mean": 4.816333333333334,
+            "max": 5.144
+          },
+          "transition_to_first_render_ms": {
+            "count": 3,
+            "min": 2628.518,
+            "median": 2644.411,
+            "mean": 2657.138,
+            "max": 2698.485
+          },
+          "lod_transition_sync_ms": {
+            "count": 3,
+            "min": 0.134,
+            "median": 0.153,
+            "mean": 1.6193333333333333,
+            "max": 4.571
+          },
+          "transition_stops_over_50_ms": 3,
+          "adm1_stage_timings": {
+            "adm1_geometry_file_io_ms": {
+              "count": 3,
+              "min": 20.184000000000008,
+              "median": 20.802,
+              "mean": 20.721,
+              "max": 21.176999999999992
+            },
+            "adm1_geometry_decode_ms": {
+              "count": 3,
+              "min": 25.42899999999998,
+              "median": 26.315000000000023,
+              "mean": 26.907999999999998,
+              "max": 28.97999999999999
+            },
+            "adm1_geometry_build_ms": {
+              "count": 3,
+              "min": 121.50799999999998,
+              "median": 123.64600000000002,
+              "mean": 123.92933333333335,
+              "max": 126.63400000000003
+            },
+            "adm1_mesh_file_io_ms": {
+              "count": 3,
+              "min": 22.721,
+              "median": 22.805999999999997,
+              "mean": 22.876666666666665,
+              "max": 23.103
+            },
+            "adm1_mesh_decode_ms": {
+              "count": 3,
+              "min": 171.6659999999994,
+              "median": 171.93899999999977,
+              "mean": 176.2603333333328,
+              "max": 185.17599999999922
+            },
+            "adm1_mesh_json_parse_ms": {
+              "count": 3,
+              "min": 18.308000000000014,
+              "median": 18.43000000000001,
+              "mean": 18.40133333333333,
+              "max": 18.465999999999966
+            },
+            "adm1_mesh_buffer_decode_ms": {
+              "count": 3,
+              "min": 153.1999999999995,
+              "median": 153.63099999999977,
+              "mean": 157.8589999999995,
+              "max": 166.7459999999992
+            },
+            "adm1_mesh_validation_ms": {
+              "count": 3,
+              "min": 4.368000000000292,
+              "median": 4.581000000000538,
+              "mean": 4.662333333333878,
+              "max": 5.038000000000806
+            },
+            "renderer_rebuild_ms": {
+              "count": 3,
+              "min": 1970.687,
+              "median": 1972.454,
+              "mean": 1981.7623333333333,
+              "max": 2002.146
+            }
+          }
+        },
+        "cached-repeat": {
+          "rows": 3,
+          "from_views": [
+            "map-mode-territorial-control"
+          ],
+          "camera_restore_sync_ms": {
+            "count": 3,
+            "min": 1.109,
+            "median": 1.279,
+            "mean": 1.263,
+            "max": 1.401
+          },
+          "view_transition_sync_ms": {
+            "count": 3,
+            "min": 1.758,
+            "median": 1.98,
+            "mean": 1.948,
+            "max": 2.106
+          },
+          "first_frame_after_transition_ms": {
+            "count": 3,
+            "min": 4.815,
+            "median": 4.879,
+            "mean": 4.941333333333334,
+            "max": 5.13
+          },
+          "transition_to_first_render_ms": {
+            "count": 3,
+            "min": 6.859,
+            "median": 6.888,
+            "mean": 6.889333333333333,
+            "max": 6.921
+          },
+          "lod_transition_sync_ms": {
+            "count": 3,
+            "min": 0.36,
+            "median": 0.374,
+            "mean": 0.38366666666666666,
+            "max": 0.417
+          },
+          "transition_stops_over_50_ms": 0,
+          "adm1_stage_timings": {}
+        }
+      },
+      "transition_measurements_complete": true,
+      "smoothness_target_met": false
+    },
+    "1920x1080": {
+      "independent_runs": 3,
+      "rows": 108,
+      "run_files": [
+        "map-route-review-1920-1.jsonl",
+        "map-route-review-1920-2.jsonl",
+        "map-route-review-1920-3.jsonl"
+      ],
+      "initial_geometry_mesh_surfaces_median": 375,
+      "maximum_geometry_mesh_surfaces": 544,
+      "stable_mean_fps": {
+        "count": 108,
+        "min": 143.513473327197,
+        "median": 144.107390003866,
+        "mean": 144.09704736039856,
+        "max": 144.191341204111
+      },
+      "stable_p95_ms": {
+        "count": 108,
+        "min": 6.971,
+        "median": 6.993,
+        "mean": 6.995388888888889,
+        "max": 7.046
+      },
+      "stable_p99_ms": {
+        "count": 108,
+        "min": 7.016,
+        "median": 7.2445,
+        "mean": 7.275203703703704,
+        "max": 7.749
+      },
+      "stable_frame_max_ms_median_per_row": 9.059999999999999,
+      "stable_run_max_frame_ms_median": 25.755,
+      "stable_stops_over_50_ms": 0,
+      "transition_stops_over_50_ms": 3,
+      "transition_timings": {
+        "view_transition_sync_ms": {
+          "count": 108,
+          "min": 0.442,
+          "median": 1.3645,
+          "mean": 75.67632407407407,
+          "max": 2684.338
+        },
+        "lod_transition_sync_ms": {
+          "count": 108,
+          "min": 0.007,
+          "median": 0.022,
+          "mean": 0.0986574074074074,
+          "max": 0.419
+        },
+        "camera_restore_sync_ms": {
+          "count": 108,
+          "min": 0.132,
+          "median": 1.007,
+          "mean": 75.25935185185185,
+          "max": 2683.884
+        },
+        "first_frame_after_transition_ms": {
+          "count": 108,
+          "min": 3.311,
+          "median": 5.513,
+          "mean": 5.415175925925926,
+          "max": 6.519
+        },
+        "transition_to_first_render_ms": {
+          "count": 108,
+          "min": 6.691,
+          "median": 6.882,
+          "mean": 81.0915,
+          "max": 2688.894
+        },
+        "from_view_setup_sync_ms": {
+          "count": 108,
+          "min": 1661.426,
+          "median": 1666.588,
+          "mean": 1666.9905833333332,
+          "max": 1687.415
+        }
+      },
+      "transition_stage_timings": {
+        "adm1_geometry_file_io_ms": {
+          "count": 3,
+          "min": 20.39799999999999,
+          "median": 21.024,
+          "mean": 21.026333333333326,
+          "max": 21.65699999999999
+        },
+        "adm1_geometry_decode_ms": {
+          "count": 3,
+          "min": 26.58400000000001,
+          "median": 26.74300000000003,
+          "mean": 27.11766666666668,
+          "max": 28.025999999999996
+        },
+        "adm1_geometry_build_ms": {
+          "count": 3,
+          "min": 129.138,
+          "median": 131.688,
+          "mean": 132.872,
+          "max": 137.79000000000002
+        },
+        "adm1_mesh_file_io_ms": {
+          "count": 3,
+          "min": 23.113,
+          "median": 23.760000000000012,
+          "mean": 23.60433333333334,
+          "max": 23.940000000000012
+        },
+        "adm1_mesh_decode_ms": {
+          "count": 3,
+          "min": 177.65100000000007,
+          "median": 178.15899999999917,
+          "mean": 179.10333333333304,
+          "max": 181.49999999999986
+        },
+        "adm1_mesh_json_parse_ms": {
+          "count": 3,
+          "min": 18.61599999999999,
+          "median": 19.036999999999995,
+          "mean": 19.111999999999995,
+          "max": 19.683000000000003
+        },
+        "adm1_mesh_buffer_decode_ms": {
+          "count": 3,
+          "min": 159.03500000000008,
+          "median": 159.1219999999992,
+          "mean": 159.99133333333302,
+          "max": 161.8169999999998
+        },
+        "adm1_mesh_validation_ms": {
+          "count": 3,
+          "min": 4.887000000000211,
+          "median": 4.914000000000779,
+          "mean": 5.017666666666994,
+          "max": 5.251999999999992
+        },
+        "renderer_rebuild_ms": {
+          "count": 3,
+          "min": 1985.793,
+          "median": 1988.498,
+          "mean": 1995.0623333333333,
+          "max": 2010.896
+        }
+      },
+      "pl_de_cz_entry_comparison": {
+        "first-entry": {
+          "rows": 3,
+          "from_views": [
+            "poland"
+          ],
+          "camera_restore_sync_ms": {
+            "count": 3,
+            "min": 2662.888,
+            "median": 2673.488,
+            "mean": 2673.42,
+            "max": 2683.884
+          },
+          "view_transition_sync_ms": {
+            "count": 3,
+            "min": 2663.344,
+            "median": 2673.92,
+            "mean": 2673.8673333333336,
+            "max": 2684.338
+          },
+          "first_frame_after_transition_ms": {
+            "count": 3,
+            "min": 4.556,
+            "median": 4.616,
+            "mean": 4.633333333333333,
+            "max": 4.728
+          },
+          "transition_to_first_render_ms": {
+            "count": 3,
+            "min": 2667.96,
+            "median": 2678.648,
+            "mean": 2678.500666666667,
+            "max": 2688.894
+          },
+          "lod_transition_sync_ms": {
+            "count": 3,
+            "min": 0.134,
+            "median": 0.136,
+            "mean": 0.13633333333333333,
+            "max": 0.139
+          },
+          "transition_stops_over_50_ms": 3,
+          "adm1_stage_timings": {
+            "adm1_geometry_file_io_ms": {
+              "count": 3,
+              "min": 20.39799999999999,
+              "median": 21.024,
+              "mean": 21.026333333333326,
+              "max": 21.65699999999999
+            },
+            "adm1_geometry_decode_ms": {
+              "count": 3,
+              "min": 26.58400000000001,
+              "median": 26.74300000000003,
+              "mean": 27.11766666666668,
+              "max": 28.025999999999996
+            },
+            "adm1_geometry_build_ms": {
+              "count": 3,
+              "min": 129.138,
+              "median": 131.688,
+              "mean": 132.872,
+              "max": 137.79000000000002
+            },
+            "adm1_mesh_file_io_ms": {
+              "count": 3,
+              "min": 23.113,
+              "median": 23.760000000000012,
+              "mean": 23.60433333333334,
+              "max": 23.940000000000012
+            },
+            "adm1_mesh_decode_ms": {
+              "count": 3,
+              "min": 177.65100000000007,
+              "median": 178.15899999999917,
+              "mean": 179.10333333333304,
+              "max": 181.49999999999986
+            },
+            "adm1_mesh_json_parse_ms": {
+              "count": 3,
+              "min": 18.61599999999999,
+              "median": 19.036999999999995,
+              "mean": 19.111999999999995,
+              "max": 19.683000000000003
+            },
+            "adm1_mesh_buffer_decode_ms": {
+              "count": 3,
+              "min": 159.03500000000008,
+              "median": 159.1219999999992,
+              "mean": 159.99133333333302,
+              "max": 161.8169999999998
+            },
+            "adm1_mesh_validation_ms": {
+              "count": 3,
+              "min": 4.887000000000211,
+              "median": 4.914000000000779,
+              "mean": 5.017666666666994,
+              "max": 5.251999999999992
+            },
+            "renderer_rebuild_ms": {
+              "count": 3,
+              "min": 1985.793,
+              "median": 1988.498,
+              "mean": 1995.0623333333333,
+              "max": 2010.896
+            }
+          }
+        },
+        "cached-repeat": {
+          "rows": 3,
+          "from_views": [
+            "map-mode-territorial-control"
+          ],
+          "camera_restore_sync_ms": {
+            "count": 3,
+            "min": 1.091,
+            "median": 1.111,
+            "mean": 1.1096666666666666,
+            "max": 1.127
+          },
+          "view_transition_sync_ms": {
+            "count": 3,
+            "min": 1.74,
+            "median": 1.785,
+            "mean": 1.773,
+            "max": 1.794
+          },
+          "first_frame_after_transition_ms": {
+            "count": 3,
+            "min": 5.081,
+            "median": 5.101,
+            "mean": 5.109666666666667,
+            "max": 5.147
+          },
+          "transition_to_first_render_ms": {
+            "count": 3,
+            "min": 6.875,
+            "median": 6.886,
+            "mean": 6.882666666666666,
+            "max": 6.887
+          },
+          "lod_transition_sync_ms": {
+            "count": 3,
+            "min": 0.347,
+            "median": 0.368,
+            "mean": 0.36533333333333334,
+            "max": 0.381
+          },
+          "transition_stops_over_50_ms": 0,
+          "adm1_stage_timings": {}
+        }
+      },
+      "transition_measurements_complete": true,
+      "smoothness_target_met": false
+    }
+  },
+  "interpretation": {
+    "stable_measurement": "wall-frame metrics after the 60-frame transition stabilization window",
+    "transition_measurement": "synchronous view/LOD/camera change through the first post-draw frame",
+    "stop_threshold_ms": 50.0,
+    "target_rule": "60 FPS is met only when stable FPS is at least 60, both measurement phases are complete, and no stop exceeds 50 ms in either phase"
+  },
+  "investment_benchmarks": [
+    {
+      "log": "tests_simulation_benchmark_save_stall.gd_investment_scale-LARGE_speed_level-2_benchmark.log",
+      "scale": "LARGE",
+      "cost_pln": 500000000,
+      "duration_days": 180,
+      "speed_level": 2,
+      "speed_days_per_second": 0.5,
+      "max_speed_level": 4,
+      "max_speed_days_per_second": 3.0,
+      "expected_runs": 3,
+      "checkpoint_continuations_to_48": 3,
+      "final_48_report_runs": 3,
+      "contains_user_url_drive_path_error": false,
+      "passed": true
+    },
+    {
+      "log": "tests_simulation_benchmark_save_stall.gd_investment_scale-LARGE_speed_level-4_benchmark.log",
+      "scale": "LARGE",
+      "cost_pln": 500000000,
+      "duration_days": 180,
+      "speed_level": 4,
+      "speed_days_per_second": 3.0,
+      "max_speed_level": 4,
+      "max_speed_days_per_second": 3.0,
+      "expected_runs": 3,
+      "checkpoint_continuations_to_48": 3,
+      "final_48_report_runs": 3,
+      "contains_user_url_drive_path_error": false,
+      "passed": true
+    },
+    {
+      "log": "tests_simulation_benchmark_save_stall.gd_investment_scale-SMALL_speed_level-2_benchmark.log",
+      "scale": "SMALL",
+      "cost_pln": 50000000,
+      "duration_days": 30,
+      "speed_level": 2,
+      "speed_days_per_second": 0.5,
+      "max_speed_level": 4,
+      "max_speed_days_per_second": 3.0,
+      "expected_runs": 3,
+      "checkpoint_continuations_to_48": 3,
+      "final_48_report_runs": 3,
+      "contains_user_url_drive_path_error": false,
+      "passed": true
+    },
+    {
+      "log": "tests_simulation_benchmark_save_stall.gd_investment_scale-SMALL_speed_level-4_benchmark.log",
+      "scale": "SMALL",
+      "cost_pln": 50000000,
+      "duration_days": 30,
+      "speed_level": 4,
+      "speed_days_per_second": 3.0,
+      "max_speed_level": 4,
+      "max_speed_days_per_second": 3.0,
+      "expected_runs": 3,
+      "checkpoint_continuations_to_48": 3,
+      "final_48_report_runs": 3,
+      "contains_user_url_drive_path_error": false,
+      "passed": true
+    }
+  ],
+  "historical_profile_summary": {
+    "schema_version": 1,
+    "source_files": [
+      "map-route-m3-main-1600-1.jsonl",
+      "map-route-m3-main-1600-2.jsonl",
+      "map-route-m3-main-1600-3.jsonl",
+      "map-route-m3-main-1920-1.jsonl",
+      "map-route-m3-main-1920-2.jsonl",
+      "map-route-m3-main-1920-3.jsonl"
+    ],
+    "resolutions": {
+      "1600x900": {
+        "independent_runs": 3,
+        "rows": 105,
+        "run_files": [
+          "map-route-m3-main-1600-1.jsonl",
+          "map-route-m3-main-1600-2.jsonl",
+          "map-route-m3-main-1600-3.jsonl"
+        ],
+        "initial_geometry_mesh_surfaces_median": 375,
+        "maximum_geometry_mesh_surfaces": 544,
+        "stable_mean_fps": {
+          "count": 105,
+          "min": 143.74796347249,
+          "median": 144.096032653925,
+          "mean": 144.07652121123252,
+          "max": 144.198243651278
+        },
+        "stable_p95_ms": {
+          "count": 105,
+          "min": 6.969,
+          "median": 6.994,
+          "mean": 7.003904761904762,
+          "max": 7.077
+        },
+        "stable_p99_ms": {
+          "count": 105,
+          "min": 7.003,
+          "median": 7.365,
+          "mean": 7.354647619047619,
+          "max": 7.729
+        },
+        "stable_frame_max_ms_median_per_row": 10.749,
+        "stable_run_max_frame_ms_median": 25.528,
+        "stable_stops_over_50_ms": 0,
+        "transition_stops_over_50_ms": 3,
+        "transition_timings": {
+          "view_transition_sync_ms": {
+            "count": 0,
+            "min": null,
+            "median": null,
+            "mean": null,
+            "max": null
+          },
+          "lod_transition_sync_ms": {
+            "count": 105,
+            "min": 0.007,
+            "median": 0.022,
+            "mean": 0.09477142857142858,
+            "max": 0.464
+          },
+          "camera_restore_sync_ms": {
+            "count": 105,
+            "min": 0.137,
+            "median": 0.924,
+            "mean": 84.22120952380952,
+            "max": 3523.615
+          },
+          "first_frame_after_transition_ms": {
+            "count": 105,
+            "min": 3.253,
+            "median": 5.626,
+            "mean": 5.502095238095238,
+            "max": 8.686
+          },
+          "transition_to_first_render_ms": {
+            "count": 0,
+            "min": null,
+            "median": null,
+            "mean": null,
+            "max": null
+          },
+          "from_view_setup_sync_ms": {
+            "count": 0,
+            "min": null,
+            "median": null,
+            "mean": null,
+            "max": null
+          }
+        },
+        "transition_stage_timings": {},
+        "pl_de_cz_entry_comparison": {},
+        "transition_measurements_complete": false,
+        "smoothness_target_met": false
+      },
+      "1920x1080": {
+        "independent_runs": 3,
+        "rows": 105,
+        "run_files": [
+          "map-route-m3-main-1920-1.jsonl",
+          "map-route-m3-main-1920-2.jsonl",
+          "map-route-m3-main-1920-3.jsonl"
+        ],
+        "initial_geometry_mesh_surfaces_median": 375,
+        "maximum_geometry_mesh_surfaces": 544,
+        "stable_mean_fps": {
+          "count": 105,
+          "min": 143.884012558347,
+          "median": 144.125453566094,
+          "mean": 144.11608176021957,
+          "max": 144.194783865427
+        },
+        "stable_p95_ms": {
+          "count": 105,
+          "min": 6.968,
+          "median": 6.978,
+          "mean": 6.979533333333333,
+          "max": 7.037
+        },
+        "stable_p99_ms": {
+          "count": 105,
+          "min": 7.035,
+          "median": 7.253,
+          "mean": 7.273447619047619,
+          "max": 7.804
+        },
+        "stable_frame_max_ms_median_per_row": 9.105,
+        "stable_run_max_frame_ms_median": 14.996,
+        "stable_stops_over_50_ms": 0,
+        "transition_stops_over_50_ms": 3,
+        "transition_timings": {
+          "view_transition_sync_ms": {
+            "count": 0,
+            "min": null,
+            "median": null,
+            "mean": null,
+            "max": null
+          },
+          "lod_transition_sync_ms": {
+            "count": 105,
+            "min": 0.007,
+            "median": 0.022,
+            "mean": 0.09754285714285714,
+            "max": 0.72
+          },
+          "camera_restore_sync_ms": {
+            "count": 105,
+            "min": 0.134,
+            "median": 1.012,
+            "mean": 76.40233333333333,
+            "max": 2669.174
+          },
+          "first_frame_after_transition_ms": {
+            "count": 105,
+            "min": 3.096,
+            "median": 5.513,
+            "mean": 5.439104761904762,
+            "max": 6.894
+          },
+          "transition_to_first_render_ms": {
+            "count": 0,
+            "min": null,
+            "median": null,
+            "mean": null,
+            "max": null
+          },
+          "from_view_setup_sync_ms": {
+            "count": 0,
+            "min": null,
+            "median": null,
+            "mean": null,
+            "max": null
+          }
+        },
+        "transition_stage_timings": {},
+        "pl_de_cz_entry_comparison": {},
+        "transition_measurements_complete": false,
+        "smoothness_target_met": false
+      }
+    },
+    "interpretation": {
+      "stable_measurement": "wall-frame metrics after the 60-frame transition stabilization window",
+      "transition_measurement": "synchronous view/LOD/camera change through the first post-draw frame",
+      "stop_threshold_ms": 50.0,
+      "target_rule": "60 FPS is met only when stable FPS is at least 60, both measurement phases are complete, and no stop exceeds 50 ms in either phase"
+    }
+  },
+  "historical_source_files": [
+    "map-route-m3-main-1600-1.jsonl",
+    "map-route-m3-main-1600-2.jsonl",
+    "map-route-m3-main-1600-3.jsonl",
+    "map-route-m3-main-1920-1.jsonl",
+    "map-route-m3-main-1920-2.jsonl",
+    "map-route-m3-main-1920-3.jsonl"
+  ]
+}

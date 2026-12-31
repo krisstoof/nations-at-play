@@ -238,6 +238,7 @@ class TestRunnerPathsAndSkips(unittest.TestCase):
             "godot", Path("project"), "tests/map/run_map_render_tests.gd",
             Path("render.log"), "C:/map-data")
         self.assertEqual(command[-3:], ["--", "--real", "--real-data=C:/map-data"])
+        self.assertNotIn("--log-file", command)
 
     def test_project_copy_ignores_task_checkouts_and_preserves_project_tests(self) -> None:
         with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as destination:

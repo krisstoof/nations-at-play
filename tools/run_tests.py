@@ -36,6 +36,7 @@ BENCHMARKS = (
     "tests/simulation/benchmark_event_journal_time_filter.gd",
 )
 LARGE_SIMULATION_BENCHMARK = "tests/simulation/run_simulation_tests.gd"
+SAVE_STALL_BENCHMARK = "tests/simulation/benchmark_save_stall.gd"
 MAP_DATA_INTEGRATION_SUITES = {
     "tests/data/run_composite_map_tests.gd",
     "tests/data/run_composite_map_runtime_tests.gd",
@@ -219,7 +220,7 @@ def environment_with_map_data(environment: dict[str, str], map_data_directory: s
 def godot_suite_command(godot: str, project: Path, relative: str, log: Path,
                         map_data_directory: str | None = None) -> list[str]:
     command = [godot, "--headless", "--path", str(project), "--script",
-               f"res://{relative}", "--log-file", str(log)]
+               f"res://{relative}"]
     if relative == "tests/map/run_map_render_tests.gd" and map_data_directory is not None:
         command.extend(["--", "--real", f"--real-data={map_data_directory}"])
     return command
@@ -490,7 +491,7 @@ def main() -> int:
         else:
             import_log = temp_root / "godot-import.log"
             _, ok = run_process("Godot headless import", [godot, "--headless", "--path", str(project),
-                "--editor", "--import", "--quit", "--log-file", str(import_log)], project, import_log,
+                "--editor", "--import", "--quit"], project, import_log,
                 env=godot_environment, allow_windows_import_diagnostic=os.name == "nt")
             passed += int(ok)
             failed += int(not ok)
@@ -502,7 +503,7 @@ def main() -> int:
             if not args.suite:
                 smoke_log = temp_root / "godot-main-smoke.log"
                 _, ok = run_process("main-scene smoke (120 frames)", [godot, "--headless", "--path", str(project),
-                    "--quit-after", "120", "--log-file", str(smoke_log)], project, smoke_log,
+                    "--quit-after", "120"], project, smoke_log,
                     env=environment_with_map_data(godot_environment, game_map_path))
                 passed += int(ok)
                 failed += int(not ok)
@@ -550,7 +551,7 @@ def main() -> int:
                         log = temp_root / (relative.replace("/", "_") + "_real.log")
                         tests_run += 1
                         _, ok = run_process(relative + " --real", [godot, "--headless", "--path", str(project),
-                            "--script", f"res://{relative}", "--log-file", str(log), "--", "--real"], project, log,
+                            "--script", f"res://{relative}", "--", "--real"], project, log,
                             env=godot_environment)
                         passed += int(ok)
                         failed += int(not ok)
@@ -563,16 +564,27 @@ def main() -> int:
         failed += int(not ok)
 
         if godot is not None and args.benchmarks:
-            benchmark_command_specs = [(relative, []) for relative in BENCHMARKS]
+            benchmark_command_specs = [(relative, []) for relative in BENCHMARKS
+                                       if relative != SAVE_STALL_BENCHMARK]
+            benchmark_command_specs.extend(
+                (SAVE_STALL_BENCHMARK, [f"--investment_scale={scale}", f"--speed_level={speed}"])
+                for scale in ("SMALL", "LARGE") for speed in (2, 4)
+            )
             benchmark_command_specs.append((LARGE_SIMULATION_BENCHMARK, ["--benchmarks"]))
             for relative, extra_args in benchmark_command_specs:
                 if not (project / relative).is_file():
                     print(f"SKIP {relative} (not present)")
                     skipped += 1
                     continue
-                log = temp_root / (relative.replace("/", "_") + "_benchmark.log")
+                suffix = "_".join(argument.lstrip("-").replace("=", "-") for argument in extra_args)
+                log_name = relative.replace("/", "_") + (f"_{suffix}" if suffix else "")
+                if relative == SAVE_STALL_BENCHMARK:
+                    log = ROOT / "artifacts/pr-28-map-performance" / (log_name + "_benchmark.log")
+                    log.parent.mkdir(parents=True, exist_ok=True)
+                else:
+                    log = temp_root / (log_name + "_benchmark.log")
                 _, ok = run_process(relative + " benchmark", [godot, "--headless", "--path", str(project),
-                    "--script", f"res://{relative}", "--log-file", str(log), *( ["--", *extra_args] if extra_args else [])],
+                    "--script", f"res://{relative}", *( ["--", *extra_args] if extra_args else [])],
                     project, log, timeout=600, env=godot_environment)
                 passed += int(ok)
                 failed += int(not ok)

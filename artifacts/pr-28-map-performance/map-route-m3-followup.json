@@ -73,7 +73,8 @@
       "wgs84_lon": 14.82,
       "wgs84_lat": 50.87,
       "zoom": 4.5,
-      "anchor_source": "fixed WGS84 route anchor at the Germany-Poland-Czechia tripoint"
+      "anchor_source": "fixed WGS84 route anchor at the Germany-Poland-Czechia tripoint",
+      "adm1_cache_phase": "first-entry"
     },
     {
       "id": "mierzeja_wislana",
@@ -434,6 +435,18 @@
       "zoom": 1.0,
       "map_mode": 3,
       "anchor_source": "existing Europe route anchor; native map mode controller"
+    },
+    {
+      "id": "pl_de_cz-cached-repeat",
+      "label_pl": "Pogranicze PL-DE-CZ",
+      "from_view": "map-mode-territorial-control",
+      "projected_easting_m": 4660023.712,
+      "projected_northing_m": 3095452.428,
+      "wgs84_lon": 14.82,
+      "wgs84_lat": 50.87,
+      "zoom": 4.5,
+      "anchor_source": "same saved camera center as first pl_de_cz entry after ADM1 warm-up",
+      "adm1_cache_phase": "cached-repeat"
     }
   ],
   "camera_position_policy": "Projected EPSG:3035 waypoint coordinates plus zoom are canonical. Each replay derives MapCameraState center from the loaded package origin and records the resulting local camera position and viewport for every resolution.",

@@ -8,6 +8,7 @@ var _data_directory := ""
 var _error := ""
 var _source_hash := ""
 var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0, "mesh_buffer_decode_ms": 0.0}
+var _last_adm1_load_diagnostics := {}
 
 
 func get_region_ids() -> Array[String]:
@@ -27,6 +28,10 @@ func get_last_error() -> String:
 
 func get_load_timing_diagnostics() -> Dictionary:
 	return _load_timing_ms.duplicate()
+
+
+func get_last_adm1_load_diagnostics() -> Dictionary:
+	return _last_adm1_load_diagnostics.duplicate(true)
 
 
 func _add_load_timing(key: String, started_usec: int) -> void:
@@ -60,6 +65,8 @@ func load_adm1_country(country_id: String, data: MapDataLoader) -> Error:
 		data.fallback_country_to_adm0(country_id, "mesh resource is unavailable")
 		return ERR_UNAVAILABLE
 	var resource: Dictionary = data.get_adm1_geometry_resources()[country_id]
+	var started_usec := Time.get_ticks_usec()
+	var timing_before := _load_timing_ms.duplicate()
 	var loaded := _load_adm1_country_mesh(country_id, resource, data, _data_directory)
 	if not loaded.get("success", false):
 		_error = str(loaded.get("error", "ADM1 mesh geometry is invalid"))
@@ -72,6 +79,16 @@ func load_adm1_country(country_id: String, data: MapDataLoader) -> Error:
 	_regions.erase("ADM0-" + country_id)
 	_regions.merge(loaded.regions, true)
 	_loaded_adm1_countries[country_id] = true
+	var elapsed_ms := float(Time.get_ticks_usec() - started_usec) / 1000.0
+	var file_io_ms := float(_load_timing_ms.file_io_ms - timing_before.file_io_ms)
+	var json_parse_ms := float(_load_timing_ms.json_parse_ms - timing_before.json_parse_ms)
+	var buffer_decode_ms := float(_load_timing_ms.mesh_buffer_decode_ms - timing_before.mesh_buffer_decode_ms)
+	_last_adm1_load_diagnostics = {"country_id": country_id,
+		"adm1_mesh_file_io_ms": file_io_ms,
+		"adm1_mesh_decode_ms": json_parse_ms + buffer_decode_ms,
+		"adm1_mesh_json_parse_ms": json_parse_ms,
+		"adm1_mesh_buffer_decode_ms": buffer_decode_ms,
+		"adm1_mesh_validation_ms": maxf(0.0, elapsed_ms - file_io_ms - json_parse_ms - buffer_decode_ms)}
 	_error = ""
 	return OK
 

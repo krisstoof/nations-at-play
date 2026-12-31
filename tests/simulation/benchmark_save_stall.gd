@@ -14,11 +14,11 @@ const Codec = preload("res://scripts/save/save_game_codec.gd")
 const Validator = preload("res://scripts/save/save_game_validator.gd")
 const SavePanel = preload("res://scripts/ui/save_game_panel.gd")
 const EventPanel = preload("res://scripts/ui/event_journal_panel.gd")
+const SpeedConfig = preload("res://scripts/simulation/simulation_speed_config.gd")
 
 const RUNS := 3
 const REGION_COUNT := 16
 const PROJECT_COUNT := 48
-const SPEED_LEVEL := 2 # 3 days per second.
 const INVESTMENT_COST_BY_SCALE := {"SMALL": 50_000_000, "LARGE": 500_000_000}
 const INVESTMENT_DURATION_BY_SCALE := {"SMALL": 30, "LARGE": 180}
 
@@ -27,6 +27,7 @@ var _metrics := {}
 var _investment_scale := "SMALL"
 var _investment_cost := int(INVESTMENT_COST_BY_SCALE.SMALL)
 var _investment_duration_days := int(INVESTMENT_DURATION_BY_SCALE.SMALL)
+var _speed_level := 2
 
 
 class FrameMonitor:
@@ -75,10 +76,19 @@ func _run() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--investment_scale="):
 			_investment_scale = argument.get_slice("=", 1).to_upper()
+		elif argument.begins_with("--speed_level="):
+			_speed_level = argument.get_slice("=", 1).to_int()
 	if not INVESTMENT_COST_BY_SCALE.has(_investment_scale):
 		printerr("Unsupported investment scale: ", _investment_scale)
 		quit(1)
 		return
+	if not SpeedConfig.is_valid_level(_speed_level):
+		printerr("Unsupported simulation speed level: ", _speed_level)
+		quit(1)
+		return
+	_check(is_equal_approx(SpeedConfig.days_per_second(2), 0.5)
+		and is_equal_approx(SpeedConfig.days_per_second(SpeedConfig.MAX_LEVEL), 3.0),
+		"benchmark simulation rates match SimulationSpeedConfig for ordinary and maximum speed")
 	_investment_cost = int(INVESTMENT_COST_BY_SCALE[_investment_scale])
 	_investment_duration_days = int(INVESTMENT_DURATION_BY_SCALE[_investment_scale])
 	if root is Window:
@@ -95,12 +105,13 @@ func _run() -> void:
 		"repo_write": [], "repo_verify": [], "repo_rotation": [],
 		"max_speed_advance": [], "max_speed_save": [], "checkpoint32": [], "step_max": [],
 		"report_update_max": [], "frame_max": []}
-	print("SAVE_STALL_BENCH game_version=%s godot_version=%s os=%s display=%s renderer=%s runs=%d regions=%d projects=%d scale=%s cost_pln=%d duration_days=%d speed_days_s=3" % [
+	print("SAVE_STALL_BENCH game_version=%s godot_version=%s os=%s display=%s renderer=%s runs=%d regions=%d projects=%d scale=%s cost_pln=%d duration_days=%d speed_level=%d speed_days_s=%.2f max_speed_level=%d max_speed_days_s=%.2f" % [
 		str(ProjectSettings.get_setting("application/config/version", "unversioned")),
 		str(Engine.get_version_info().string), OS.get_name(),
 		DisplayServer.get_name(), RenderingServer.get_current_rendering_driver_name(),
 		RUNS, REGION_COUNT, PROJECT_COUNT, _investment_scale, _investment_cost,
-		_investment_duration_days])
+		_investment_duration_days, _speed_level, SpeedConfig.days_per_second(_speed_level),
+		SpeedConfig.MAX_LEVEL, SpeedConfig.days_per_second(SpeedConfig.MAX_LEVEL)])
 	for run_index in RUNS:
 		await _run_once(run_index, frame_monitor)
 	for stage: String in _metrics:
@@ -125,7 +136,7 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 	_set_stress_budget(engine)
 	var clock := Clock.new()
 	_check(clock.configure(engine) == OK, "clock configures for run %d" % run_index)
-	clock.set_speed(SPEED_LEVEL)
+	clock.set_speed(_speed_level)
 	clock.set_paused(false)
 	var compatibility := Service.build_compatibility(engine, catalog,
 		{"dataset_id": "save-stall-synthetic", "schema_version": 1,
@@ -141,7 +152,7 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 		"maximum-speed investment fixture starts")
 	var max_speed_clock := Clock.new()
 	_check(max_speed_clock.configure(max_speed_engine) == OK, "maximum-speed clock configures")
-	max_speed_clock.set_speed(4)
+	max_speed_clock.set_speed(SpeedConfig.MAX_LEVEL)
 	max_speed_clock.set_paused(false)
 	var max_advance_started := Time.get_ticks_usec()
 	var max_advance: Dictionary = max_speed_clock.advance(1.0)
@@ -169,8 +180,9 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 		and max_restored_engine.get_step_index() == max_speed_engine.get_step_index()
 		and max_restored_engine.get_active_investments("PL").size() == REGION_COUNT,
 		"maximum-speed save restores the current day and all active projects once")
-	print("SAVE_STALL_RUN run=%d phase=max-speed speed_days_s=3 steps=%d advance_ms=%.3f save_ms=%.3f date=%s" % [
-		run_index, int(max_advance.steps), max_advance_usec / 1000.0,
+	print("SAVE_STALL_RUN run=%d phase=max-speed speed_level=%d speed_days_s=%.2f steps=%d advance_ms=%.3f save_ms=%.3f date=%s" % [
+		run_index, SpeedConfig.MAX_LEVEL, SpeedConfig.days_per_second(SpeedConfig.MAX_LEVEL),
+		int(max_advance.steps), max_advance_usec / 1000.0,
 		max_speed_save_usec / 1000.0, max_speed_engine.get_current_date()])
 	var event_panel := EventPanel.new()
 	root.add_child(event_panel)
@@ -207,7 +219,8 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 	frame_monitor.phase = "first-active-day"
 	var first_active_day := clock.advance(1.0 / float(clock.get_days_per_second()))
 	_check(first_active_day.success and int(first_active_day.steps) == 1,
-		"first active day advances at three days per second")
+		"first active day advances at configured speed level %d (%.2f days/s)" % [
+			_speed_level, SpeedConfig.days_per_second(_speed_level)])
 	await process_frame
 	frame_monitor.phase = "manual-save"
 	var manual_started := Time.get_ticks_usec()
@@ -257,7 +270,8 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 				engine.get_investment_completion_reports().size()])
 			step_failure_reported = true
 		_check(step_result.success and int(step_result.steps) == 1,
-			"simulation day %d advances at three days per second" % day)
+			"simulation day %d advances at configured speed level %d (%.2f days/s)" % [
+				day, _speed_level, SpeedConfig.days_per_second(_speed_level)])
 		var current_month_end_date := str(engine.get_last_month_summary().get("end_date", ""))
 		if not current_month_end_date.is_empty() and current_month_end_date != prior_month_end_date:
 			prior_month_end_date = current_month_end_date
@@ -274,6 +288,8 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 			var reports: Array = engine.get_investment_completion_reports()
 			_check(reports.size() == expected_reports[day],
 				"%d reports are preserved after day %d" % [expected_reports[day], day])
+			_check(_report_ids_are_unique(reports),
+				"completion report IDs are unique before saving at day %d" % day)
 		if day == first_completion_day:
 			_check(_start_batch(engine, ids, 0, 8), "staggered 32-project round starts")
 		elif day == first_completion_day + 5:
@@ -282,6 +298,8 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 			_check(_start_batch(engine, ids, 0, 8), "staggered 48-project round starts")
 		elif day == checkpoint_day:
 			_check(_start_batch(engine, ids, 8, 8), "second half of staggered 48-project round starts")
+			_check(_report_ids_are_unique(engine.get_investment_completion_reports()),
+				"32 completion report IDs are unique before checkpoint save")
 			var checkpoint_started_usec := Time.get_ticks_usec()
 			frame_monitor.phase = "checkpoint32-save"
 			var checkpoint: Dictionary = service.save_named("after-32-%d" % run_index,
@@ -300,21 +318,35 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 			await process_frame
 			var checkpoint_date: String = checkpoint_engine.get_current_date()
 			var checkpoint_step: int = checkpoint_engine.get_step_index()
+			var checkpoint_reports: Array = checkpoint_engine.get_investment_completion_reports().duplicate(true)
 			_check(checkpoint_loaded.success and checkpoint_engine.get_investment_budget("PL")
 				== engine.get_investment_budget("PL")
 				and checkpoint_engine.get_active_investments("PL").size() == REGION_COUNT
-				and checkpoint_engine.get_investment_completion_reports().size() == 32,
+				and checkpoint_engine.get_investment_completion_reports().size() == 32
+				and _report_ids_are_unique(checkpoint_engine.get_investment_completion_reports())
+				and _report_ids_match(checkpoint_engine.get_investment_completion_reports(),
+					engine.get_investment_completion_reports()),
 				"32-project continuation restores budget, active orders and reports")
-			var continued := checkpoint_clock.advance_one_day()
 			frame_monitor.phase = "checkpoint32-continue"
-			_check(continued.success and checkpoint_engine.get_step_index() == checkpoint_step + 1
+			var continuation_ok := true
+			for continuation_day in range(checkpoint_day + 1, final_completion_day + 1):
+				var continued := checkpoint_clock.advance_one_day()
+				if not bool(continued.get("success", false)):
+					continuation_ok = false
+					break
+			var continued_reports: Array = checkpoint_engine.get_investment_completion_reports()
+			_check(continuation_ok and checkpoint_engine.get_step_index()
+				== checkpoint_step + final_completion_day - checkpoint_day
 				and checkpoint_engine.get_current_date() != checkpoint_date
-				and checkpoint_engine.get_investment_completion_reports().size() == 32,
-				"continuation advances one day without replaying or duplicating completion reports")
-			print("SAVE_STALL_RUN run=%d phase=checkpoint-32 save_ms=%.3f date=%s active=%d reports=%d" % [
+				and continued_reports.size() == PROJECT_COUNT
+				and checkpoint_engine.get_active_investments("PL").is_empty()
+				and _report_ids_are_unique(continued_reports)
+				and _report_ids_contain(checkpoint_reports, continued_reports),
+				"restored 32-project checkpoint continues through all 48 projects without duplicate reports")
+			print("SAVE_STALL_RUN run=%d phase=checkpoint-32 save_ms=%.3f date=%s active=%d reports=%d continued_to_48=%s" % [
 				run_index, checkpoint_usec / 1000.0, checkpoint_date,
 				checkpoint_engine.get_active_investments("PL").size(),
-				checkpoint_engine.get_investment_completion_reports().size()])
+				continued_reports.size(), str(continuation_ok)])
 		await process_frame
 		if day == first_completion_day or day == second_completion_day \
 				or day == checkpoint_day or day == final_completion_day:
@@ -322,6 +354,8 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 				run_index, day, engine.get_investment_completion_reports().size(),
 				engine.get_current_date(), engine.get_investment_budget("PL")])
 		if day == final_completion_day:
+			_check(_report_ids_are_unique(engine.get_investment_completion_reports()),
+				"48 completion report IDs are unique before final save")
 			frame_monitor.phase = "after48-diagnostics"
 			var stage_started := Time.get_ticks_usec()
 			var captured := Snapshot.capture(engine, clock.export_save_state(), _empty_view())
@@ -360,7 +394,10 @@ func _run_once(run_index: int, frame_monitor: FrameMonitor) -> void:
 			await process_frame
 			_check(restored.success and restore_engine.get_current_date() == engine.get_current_date()
 				and restore_engine.get_investment_budget("PL") == engine.get_investment_budget("PL")
-				and restore_engine.get_investment_completion_reports().size() == PROJECT_COUNT,
+				and restore_engine.get_investment_completion_reports().size() == PROJECT_COUNT
+				and _report_ids_are_unique(restore_engine.get_investment_completion_reports())
+				and _report_ids_match(restore_engine.get_investment_completion_reports(),
+					engine.get_investment_completion_reports()),
 				"48-project load preserves date, budget and each completion report")
 			_metrics.step_max.append(maximum_step_usec)
 			_metrics.month_autosave.append(maximum_month_save_usec)
@@ -505,6 +542,44 @@ func _check(value: bool, message: String) -> void:
 	if not value:
 		_failures += 1
 		printerr("FAIL: ", message)
+
+
+func _report_ids_are_unique(reports: Array) -> bool:
+	var seen := {}
+	for report_value in reports:
+		if not report_value is Dictionary:
+			return false
+		var report_id := str(report_value.get("report_id", ""))
+		if report_id.is_empty() or seen.has(report_id):
+			return false
+		seen[report_id] = true
+	return true
+
+
+func _report_ids_match(left: Array, right: Array) -> bool:
+	if left.size() != right.size() or not _report_ids_are_unique(left) or not _report_ids_are_unique(right):
+		return false
+	var left_ids: Array[String] = []
+	var right_ids: Array[String] = []
+	for report_value in left:
+		left_ids.append(str(report_value.report_id))
+	for report_value in right:
+		right_ids.append(str(report_value.report_id))
+	left_ids.sort()
+	right_ids.sort()
+	return left_ids == right_ids
+
+
+func _report_ids_contain(expected: Array, actual: Array) -> bool:
+	if not _report_ids_are_unique(expected) or not _report_ids_are_unique(actual):
+		return false
+	var actual_ids := {}
+	for report_value in actual:
+		actual_ids[str(report_value.report_id)] = true
+	for report_value in expected:
+		if not actual_ids.has(str(report_value.report_id)):
+			return false
+	return true
 
 
 func _remove_absolute_tree(path: String) -> void:

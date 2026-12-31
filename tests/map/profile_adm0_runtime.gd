@@ -8,6 +8,7 @@ const WARMUP_FRAMES := 180
 const STABILIZATION_FRAMES := 60
 const CLOCK_SPEED_LEVEL := 1
 const RENDER_SERVER_SAMPLE_INTERVAL := 10
+const PROFILE_SCENARIOS := ["static", "route-static", "pan", "zoom", "wheel", "select", "panels", "comparison-refresh"]
 
 var _main: Node
 var _camera: Node
@@ -47,6 +48,10 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_settings = _parse_arguments(OS.get_cmdline_user_args())
+	if not str(_settings.get("argument_error", "")).is_empty():
+		printerr("ADM0 runtime profile arguments are invalid: ", _settings.argument_error)
+		quit(2)
+		return
 	if DisplayServer.get_name() == "headless":
 		printerr("ADM0 runtime profile requires the graphical Godot renderer")
 		quit(1)
@@ -186,10 +191,20 @@ func _run() -> void:
 				"from_camera_center_easting_m", from_view.get("projected_easting_m", 0.0))
 			from_view["camera_center_northing_m"] = test_case.get(
 				"from_camera_center_northing_m", from_view.get("projected_northing_m", 0.0))
+			var from_view_setup_sync_ms := 0.0
+			var adm1_pre_transition_diagnostics: Dictionary = {}
+			if _renderer.has_method("reset_adm1_load_diagnostics"):
+				_renderer.reset_adm1_load_diagnostics()
+			var from_view_setup_started_usec := Time.get_ticks_usec()
 			await _reset_case(float(from_view.get("zoom", _settings.zoom)),
 				str(_settings.labels) != "off", str(_settings.country_labels) != "off",
 				str(_settings.geometry), "paused", from_view)
+			from_view_setup_sync_ms = float(Time.get_ticks_usec() - from_view_setup_started_usec) / 1000.0
+			if _renderer.has_method("get_last_adm1_load_diagnostics"):
+				adm1_pre_transition_diagnostics = _renderer.get_last_adm1_load_diagnostics()
 			route_metrics = await _apply_route_transition(test_case)
+			route_metrics["from_view_setup_sync_ms"] = from_view_setup_sync_ms
+			route_metrics["adm1_pre_transition_diagnostics"] = adm1_pre_transition_diagnostics
 			route_metrics["map_mode"] = requested_map_mode
 			route_metrics["map_mode_apply_ms"] = map_mode_apply_ms
 			if str(test_case.scenario) in ["pan", "zoom", "wheel"]:
@@ -205,6 +220,7 @@ func _run() -> void:
 		var summary := await _measure_scenario(str(test_case.get("scenario", _settings.profile_scenario)),
 			int(test_case.get("duration_ms", _settings.duration_ms)))
 		summary.merge(route_metrics, true)
+		summary["measurement_phase"] = "stabilized"
 		summary["startup_scene_instantiate_ms"] = _startup_scene_instantiate_ms
 		summary["startup_map_ready_ms"] = _map_load_ms
 		summary["startup_first_interactive_frame_ms"] = _startup_first_interactive_frame_ms
@@ -242,7 +258,16 @@ func _build_map_package_identity(data_directory: String) -> Dictionary:
 	var mesh_path := data_directory.path_join("map_meshes.json")
 	var context_path := data_directory.path_join("map_context_meshes.json")
 	var label_path := data_directory.path_join("map_labels.json")
-	return {
+	var adm1_index_path := data_directory.path_join("adm1_geometry_index.json")
+	var adm1_index := _read_json_dictionary(adm1_index_path)
+	var geometry_paths: Array[String] = []
+	var mesh_paths: Array[String] = []
+	for country_value in adm1_index.get("countries", []):
+		if not country_value is Dictionary:
+			continue
+		geometry_paths.append(str(country_value.get("geometry_file", "")))
+		mesh_paths.append(str(country_value.get("mesh_file", "")))
+	var identity := {
 		"map_dataset_id": str(metadata.get("composite_dataset_id", metadata.get("dataset_id", ""))),
 		"map_geometry_sha256": str(metadata.get("source_geometry_sha256", "")),
 		"map_mesh_package_sha256": FileAccess.get_sha256(mesh_path) \
@@ -254,7 +279,38 @@ func _build_map_package_identity(data_directory: String) -> Dictionary:
 	}
 
 
-func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
+	if FileAccess.file_exists(adm1_index_path):
+		identity["map_adm1_index_sha256"] = FileAccess.get_sha256(adm1_index_path)
+	else:
+		identity["map_adm1_index_sha256"] = "missing-index"
+	identity["map_adm1_geometry_bundle_sha256"] = _bundle_sha256(data_directory, geometry_paths)
+	identity["map_adm1_mesh_bundle_sha256"] = _bundle_sha256(data_directory, mesh_paths)
+	return identity
+
+
+func _read_json_dictionary(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return parsed if parsed is Dictionary else {}
+
+
+func _bundle_sha256(data_directory: String, relative_paths: Array[String]) -> String:
+	var paths := relative_paths.duplicate()
+	paths.sort()
+	var hasher := HashingContext.new()
+	hasher.start(HashingContext.HASH_SHA256)
+	for relative_path: String in paths:
+		var safe_path: bool = not relative_path.is_empty() and not relative_path.contains("..") and not relative_path.contains("\\") and not relative_path.begins_with("/")
+		var path := data_directory.path_join(relative_path) if safe_path else ""
+		var digest := "invalid-or-missing"
+		if safe_path and FileAccess.file_exists(path):
+			digest = FileAccess.get_sha256(path)
+		hasher.update((relative_path + "=" + digest + "|").to_utf8_buffer())
+	return hasher.finish().hex_encode()
+
+
+static func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 	var result := {
 		"revision": "working",
 		"data": DEFAULT_DATA_DIRECTORY,
@@ -283,9 +339,13 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 	}
 	for argument in arguments:
 		var key_value := argument.trim_prefix("--").split("=", false, 1)
-		if key_value.size() != 2 or not result.has(key_value[0]):
+		if key_value.size() != 2:
 			continue
 		var key := key_value[0]
+		if key == "scenario":
+			key = "profile_scenario"
+		if not result.has(key):
+			continue
 		var value := key_value[1]
 		if key in ["zoom"]:
 			result[key] = value.to_float()
@@ -294,6 +354,8 @@ func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 			result[key] = value.to_int()
 		else:
 			result[key] = value
+	if not PROFILE_SCENARIOS.has(str(result.profile_scenario)):
+		result["argument_error"] = "unsupported --scenario=%s" % result.profile_scenario
 	return result
 
 
@@ -342,11 +404,17 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 					var waypoint: Dictionary = waypoint_value
 					var predecessor: Dictionary = _route_waypoints_by_id.get(
 						str(waypoint.get("from_view", "")), {})
+					var waypoint_scenario := str(waypoint.get("scenario", "route-static"))
+					if not PROFILE_SCENARIOS.has(waypoint_scenario):
+						printerr("Unsupported route waypoint scenario: ", waypoint_scenario,
+							" view=", waypoint.get("id", ""))
+						cases.clear()
+						return cases
 					var saved_camera := _saved_route_camera(str(waypoint.get("id", "")),
 						resolution.x, resolution.y)
 					var saved_from_camera := _saved_route_camera(
 						str(waypoint.get("from_view", "")), resolution.x, resolution.y)
-					cases.append({"scenario": str(waypoint.get("scenario", "route-static")),
+					cases.append({"scenario": waypoint_scenario,
 						"map_mode": int(waypoint.get("map_mode", MapModeControllerScript.Mode.ADMINISTRATIVE)),
 						"view": waypoint.get("id", ""),
 						"from_view": waypoint.get("from_view", ""),
@@ -378,6 +446,7 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 						"clock_speed": int(settings.get("clock_speed", 4)),
 						"panel_state": str(settings.get("comparison_panel", "closed")),
 						"layer_state": str(settings.get("layer_state", "baseline")),
+						"adm1_cache_phase": str(waypoint.get("adm1_cache_phase", "unmarked")),
 						"repeat": repeat_index})
 	elif suite in ["core", "diagnostic"]:
 		for resolution in resolutions:
@@ -549,10 +618,15 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 	var from_view := str(test_case.from_view)
 	var target_view := str(test_case.view)
 	var target_zoom := float(test_case.zoom)
+	if _renderer.has_method("reset_adm1_load_diagnostics"):
+		_renderer.reset_adm1_load_diagnostics()
+	var loaded_adm1_before: Array = _renderer.get_loaded_adm1_country_ids() \
+		if _renderer.has_method("get_loaded_adm1_country_ids") else []
 	var renderer_lod_before := int(_renderer.call("get_hydrography_lod")) \
 		if _renderer.has_method("get_hydrography_lod") else -1
 	var country_view_before := bool(_renderer.call("is_country_view")) \
 		if _renderer.has_method("is_country_view") else false
+	var transition_started_usec := Time.get_ticks_usec()
 	var lod_started_usec := Time.get_ticks_usec()
 	if _renderer.has_method("set_lod_zoom"):
 		_renderer.set_lod_zoom(target_zoom)
@@ -565,10 +639,20 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 	var camera_started_usec := Time.get_ticks_usec()
 	var camera_restored: bool = _camera.restore_view(camera_position, target_zoom)
 	var camera_restore_sync_ms := float(Time.get_ticks_usec() - camera_started_usec) / 1000.0
+	var view_transition_sync_ms := float(Time.get_ticks_usec() - transition_started_usec) / 1000.0
+	var adm1_transition_diagnostics: Dictionary = {}
+	if _renderer.has_method("get_last_adm1_load_diagnostics"):
+		adm1_transition_diagnostics = _renderer.get_last_adm1_load_diagnostics()
+	var loaded_adm1_country_ids: Array = []
+	if _renderer.has_method("get_loaded_adm1_country_ids"):
+		loaded_adm1_country_ids = _renderer.get_loaded_adm1_country_ids()
 	var first_frame_started_usec := Time.get_ticks_usec()
 	await RenderingServer.frame_pre_draw
 	await RenderingServer.frame_post_draw
 	var first_frame_after_transition_ms := float(Time.get_ticks_usec() - first_frame_started_usec) / 1000.0
+	var transition_to_first_render_ms := view_transition_sync_ms + first_frame_after_transition_ms
+	var transition_stalls_over_50_ms := int(view_transition_sync_ms > 50.0
+		or transition_to_first_render_ms > 50.0)
 	for _frame in range(maxi(STABILIZATION_FRAMES - 1, 0)):
 		await RenderingServer.frame_post_draw
 	var actual_center: Vector2 = camera_state.screen_to_map(camera_state.viewport_size * 0.5)
@@ -602,7 +686,15 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 			if _renderer.has_method("is_country_view") else false,
 		"lod_transition_sync_ms": lod_transition_sync_ms,
 		"camera_restore_sync_ms": camera_restore_sync_ms,
+		"view_transition_sync_ms": view_transition_sync_ms,
 		"first_frame_after_transition_ms": first_frame_after_transition_ms,
+		"transition_to_first_render_ms": transition_to_first_render_ms,
+		"transition_stalls_over_50_ms": transition_stalls_over_50_ms,
+		"transition_measurement_phase": "synchronous-change-to-first-render",
+		"adm1_cache_phase": test_case.get("adm1_cache_phase", "unmarked"),
+		"adm1_transition_diagnostics": adm1_transition_diagnostics,
+		"adm1_loaded_country_ids_before_transition": loaded_adm1_before,
+		"adm1_loaded_country_ids": loaded_adm1_country_ids,
 		"stabilization_frames_after_transition": STABILIZATION_FRAMES,
 	}
 

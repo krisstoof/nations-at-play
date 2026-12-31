@@ -32,6 +32,7 @@ var _population_error := ""
 var _polish_outlines := {}
 var _diagnostics: Array[String] = []
 var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0}
+var _last_adm1_load_diagnostics := {}
 
 
 func get_polish_outlines() -> Dictionary:
@@ -141,6 +142,8 @@ func load_adm1_country(country_id: String) -> Error:
 		return ERR_UNAVAILABLE
 	if _data_directory.is_empty() or _source_map_metadata.is_empty() or _admin_metadata.is_empty():
 		return ERR_UNAVAILABLE
+	var started_usec := Time.get_ticks_usec()
+	var timing_before := _load_timing_ms.duplicate()
 	var result := _load_adm1_resources(_data_directory, _source_map_metadata,
 		_admin_metadata, _catalog, _base_geometry,
 		str(_metadata.get("source_geometry_sha256", "")), [country_id])
@@ -162,6 +165,13 @@ func load_adm1_country(country_id: String) -> Error:
 	_geometry.merge(pending_regions, true)
 	_adm1_geometry_resources[country_id] = resource.duplicate(true)
 	_loaded_adm1_countries[country_id] = true
+	var elapsed_ms := float(Time.get_ticks_usec() - started_usec) / 1000.0
+	var file_io_ms := float(_load_timing_ms.file_io_ms - timing_before.file_io_ms)
+	var json_parse_ms := float(_load_timing_ms.json_parse_ms - timing_before.json_parse_ms)
+	_last_adm1_load_diagnostics = {"country_id": country_id,
+		"adm1_geometry_file_io_ms": file_io_ms,
+		"adm1_geometry_decode_ms": json_parse_ms,
+		"adm1_geometry_build_ms": maxf(0.0, elapsed_ms - file_io_ms - json_parse_ms)}
 	return OK
 
 
@@ -197,6 +207,10 @@ func get_last_error() -> String:
 
 func get_load_timing_diagnostics() -> Dictionary:
 	return _load_timing_ms.duplicate()
+
+
+func get_last_adm1_load_diagnostics() -> Dictionary:
+	return _last_adm1_load_diagnostics.duplicate(true)
 
 
 func _add_load_timing(key: String, started_usec: int) -> void:

@@ -79,6 +79,113 @@ class MapPerformanceBudgetTests(unittest.TestCase):
                 [row(**{**identity, "map_mesh_package_sha256": "mesh-b"})],
             )
 
+    def test_rejects_profiles_with_different_adm1_index_geometry_or_mesh(self):
+        identity = {
+            "map_dataset_id": "map-v1",
+            "map_geometry_sha256": "geometry-a",
+            "map_mesh_package_sha256": "mesh-a",
+            "map_context_package_sha256": "context-a",
+            "map_label_package_sha256": "labels-a",
+            "map_adm1_index_sha256": "index-a",
+            "map_adm1_geometry_bundle_sha256": "adm1-geometry-a",
+            "map_adm1_mesh_bundle_sha256": "adm1-mesh-a",
+        }
+        for field in (
+            "map_adm1_index_sha256",
+            "map_adm1_geometry_bundle_sha256",
+            "map_adm1_mesh_bundle_sha256",
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(
+                ValueError, "different map data packages"
+            ):
+                compare_profiles([row(**identity)], [row(**{**identity, field: "different"})])
+
+    def test_rejects_comparison_with_different_relief_state(self):
+        with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
+            compare_profiles(
+                [row(relief="on", relief_spacing_m=1000)],
+                [row(relief="off", relief_spacing_m=0)],
+            )
+
+    def test_rejects_comparison_with_different_relief_spacing(self):
+        with self.assertRaisesRegex(ValueError, "scenarios/configurations differ"):
+            compare_profiles(
+                [row(relief="on", relief_spacing_m=1000)],
+                [row(relief="on", relief_spacing_m=2000)],
+            )
+
+    def test_historical_profiles_are_accepted_with_comparability_warning(self):
+        result = compare_profiles([row()], [row()])
+        self.assertTrue(result["passed"])
+        self.assertTrue(any("no map package identity" in warning
+                            for warning in result["comparability_warnings"]))
+
+    def test_historical_relief_state_is_accepted_with_a_comparability_warning(self):
+        result = compare_profiles([row()], [row(relief="on", relief_spacing_m=1000)])
+        self.assertTrue(result["passed"])
+        self.assertTrue(any("no relief configuration" in warning
+                            for warning in result["comparability_warnings"]))
+
+    def test_historical_adm1_hash_limitation_is_reported_when_common_identity_matches(self):
+        legacy = {
+            "map_dataset_id": "map-v1",
+            "map_geometry_sha256": "geometry-a",
+            "map_mesh_package_sha256": "mesh-a",
+            "map_context_package_sha256": "context-a",
+            "map_label_package_sha256": "labels-a",
+        }
+        current = {
+            **legacy,
+            "map_adm1_index_sha256": "index-a",
+            "map_adm1_geometry_bundle_sha256": "adm1-geometry-a",
+            "map_adm1_mesh_bundle_sha256": "adm1-mesh-a",
+        }
+        result = compare_profiles([row(**legacy)], [row(**current)])
+        self.assertTrue(result["passed"])
+        self.assertTrue(any("predates ADM1 resource hashes" in warning
+                            for warning in result["comparability_warnings"]))
+
+    def test_rejects_partially_recorded_relief_configuration(self):
+        with self.assertRaisesRegex(ValueError, "incomplete relief configuration"):
+            compare_profiles([row(relief="on")], [row(relief="on")])
+
+    def test_rejects_camera_restore_regression_from_one_to_3500_ms(self):
+        result = compare_profiles(
+            [row(camera_restore_sync_ms=1.0, view_transition_sync_ms=1.2,
+                 lod_transition_sync_ms=0.2, first_frame_after_transition_ms=16.0,
+                 transition_to_first_render_ms=17.2, transition_stalls_over_50_ms=0)],
+            [row(camera_restore_sync_ms=3500.0, view_transition_sync_ms=3500.2,
+                 lod_transition_sync_ms=0.2, first_frame_after_transition_ms=16.0,
+                 transition_to_first_render_ms=3516.2, transition_stalls_over_50_ms=0)],
+        )
+        self.assertFalse(result["passed"])
+        self.assertTrue(any("transition camera_restore_sync_ms" in failure
+                            for failure in result["failures"]))
+        self.assertTrue(any("transition stop(s) over 50 ms" in failure
+                            for failure in result["failures"]))
+
+    def test_rejects_missing_transition_metrics_after_the_baseline_recorded_them(self):
+        baseline = row(camera_restore_sync_ms=1.0, view_transition_sync_ms=1.2,
+                       lod_transition_sync_ms=0.2, first_frame_after_transition_ms=16.0,
+                       transition_to_first_render_ms=17.2)
+        candidate = row()
+
+        result = compare_profiles([baseline], [candidate])
+
+        self.assertFalse(result["passed"])
+        self.assertTrue(any("candidate is missing transition metric" in failure
+                            for failure in result["failures"]))
+
+    def test_counts_total_transition_over_50_ms_when_components_are_under_limit(self):
+        candidate = row(view_transition_sync_ms=30.0, camera_restore_sync_ms=29.0,
+                        lod_transition_sync_ms=1.0, first_frame_after_transition_ms=22.0,
+                        transition_to_first_render_ms=52.0, transition_stalls_over_50_ms=0)
+
+        result = compare_profiles([row()], [candidate])
+
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["groups"][0]["candidate_transition_stops_over_50_ms"], 1)
+
     def test_m3_followup_route_covers_required_regions_and_ten_lod_round_trips(self):
         route_path = Path(__file__).parents[2] / "artifacts/pr-28-map-performance/map-route-m3-followup.json"
         manifest = json.loads(route_path.read_text(encoding="utf-8"))
@@ -94,6 +201,9 @@ class MapPerformanceBudgetTests(unittest.TestCase):
         ):
             self.assertIn(waypoint_id, by_id)
         self.assertEqual(by_id["motion-pan-europe"]["scenario"], "pan")
+        self.assertEqual(by_id["pl_de_cz"]["adm1_cache_phase"], "first-entry")
+        self.assertEqual(by_id["pl_de_cz-cached-repeat"]["adm1_cache_phase"], "cached-repeat")
+        self.assertEqual(by_id["pl_de_cz-cached-repeat"]["from_view"], waypoints[-2]["id"])
         self.assertEqual(by_id["motion-zoom-poland"]["scenario"], "zoom")
         self.assertEqual(
             {by_id[f"map-mode-{mode}"]["map_mode"] for mode in (
