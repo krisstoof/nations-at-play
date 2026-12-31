@@ -54,7 +54,11 @@ func _verify() -> void:
 		"res://data/raw/NUTS_AT_2024.csv",
 		"res://data/generated/natural-earth-admin1-5.1.1/DE.json",
 		"res://data/generated/natural-earth-admin1-5.1.1/CZ.json",
+		"res://data/generated/natural-earth-admin1-5.1.1/BY.json",
+		"res://data/generated/natural-earth-admin1-5.1.1/LT.json",
+		"res://data/generated/natural-earth-admin1-5.1.1/RU.json",
 		"res://data/generated/natural-earth-admin1-5.1.1/SK.json",
+		"res://data/generated/natural-earth-admin1-5.1.1/UA.json",
 		"res://data/generated/europe-5.1.1/countries.json",
 		"res://data/generated/europe-5.1.1/geometry/DE.json",
 		"res://data/generated/prg-pl-2025/map_geometry.json",
@@ -65,7 +69,7 @@ func _verify() -> void:
 	var index_file := FileAccess.open(directory.path_join("adm1_geometry_index.json"), FileAccess.READ)
 	var adm1_index: Variant = JSON.parse_string(index_file.get_as_text()) if index_file != null else null
 	if not adm1_index is Dictionary or not adm1_index.get("countries") is Array \
-			or adm1_index.countries.size() != 3 or adm1_index.has("regions"):
+			or adm1_index.countries.size() != 7 or adm1_index.has("regions"):
 		_fail("neighbor ADM1 package index is missing, invalid or contains full geometry")
 		return
 	var bdot_file := FileAccess.open(directory.path_join("source/bdot10k/manifest.json"), FileAccess.READ)
@@ -104,8 +108,8 @@ func _verify() -> void:
 	if data.get_metadata().get("projected_crs") != "EPSG:3035":
 		_fail("expected EPSG:3035")
 		return
-	if data.get_region_ids().size() != 101:
-		_fail("expected 101 rendered regions")
+	if data.get_region_ids().size() != 200:
+		_fail("expected 200 in-view rendered regions")
 		return
 	if data.get_polish_outlines().is_empty():
 		_fail("Polish political and hydrography outlines are unavailable in PCK")
@@ -115,11 +119,15 @@ func _verify() -> void:
 			_fail("Offline county product is unexpectedly included in PCK: " + product)
 			return
 	if data.get_catalog().get_region_ids_at_level("PL", 1).size() != 16 \
+			or data.get_catalog().get_region_ids_at_level("BY", 1).size() != 7 \
 			or data.get_catalog().get_region_ids_at_level("DE", 1).size() != 16 \
 			or data.get_catalog().get_region_ids_at_level("CZ", 1).size() != 14 \
+			or data.get_catalog().get_region_ids_at_level("LT", 1).size() != 10 \
+			or data.get_catalog().get_region_ids_at_level("RU", 1).size() != 61 \
 			or data.get_catalog().get_region_ids_at_level("SK", 1).size() != 8 \
+			or data.get_catalog().get_region_ids_at_level("UA", 1).size() != 25 \
 			or not data.get_catalog().get_region_ids_at_level("PL", 2).is_empty():
-		_fail("expected complete PL/DE/CZ/SK ADM1 coverage and no ADM2 map entries")
+		_fail("expected complete in-view PL and seven-country neighbor ADM1 coverage with no ADM2 map entries")
 		return
 	var context_data := MapContextData.new()
 	if context_data.load_from_directory(directory, data) != OK or context_data.get_components().is_empty():
@@ -181,7 +189,7 @@ func _verify() -> void:
 	if selection.get_selected_region_id() != "ADM0-DE":
 		_fail("Berlin click after zooming back to 1x did not select Germany")
 		return
-	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | BDOT10k source and license verified | ADM0 overview | 16 simulated | neighbor ADM1 available | Berlin capital visible")
+	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | 200 rendered | BDOT10k source and license verified | ADM0 overview | 16 simulated | neighbor ADM1 available | Berlin capital visible")
 	main.queue_free()
 	quit(0)
 

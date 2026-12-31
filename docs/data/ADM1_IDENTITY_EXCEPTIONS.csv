@@ -1,0 +1,3 @@
+country_id,identity_dataset_id,ne_adm1_code,source_field,source_code,canonical_code,reason
+RU,natural-earth-admin1-5.1.1,RUS-2365,iso_3166_2,RU-MOS,RU-MOW,Natural Earth 5.1.1 assigns RU-MOS to Moscow city; canonical administrative code RU-MOW is used.
+RU,natural-earth-admin1-5.1.1,RUS-2364,iso_3166_2,RU-MOW,RU-MOS,Natural Earth 5.1.1 assigns RU-MOW to Moscow Oblast; canonical administrative code RU-MOS is used.

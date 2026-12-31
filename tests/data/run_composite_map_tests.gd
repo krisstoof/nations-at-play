@@ -28,27 +28,37 @@ func _run() -> void:
 		return
 	var data := MapData.new()
 	var data_load_started := Time.get_ticks_usec()
-	var status: Error = data.load_from_directory(directory, "")
+	var status: Error = data.load_from_directory(directory, "", "res://data/europe/country_catalog.json")
 	var data_load_elapsed_usec := Time.get_ticks_usec() - data_load_started
 	_check(status == OK, "composite map loads: %s" % data.get_last_error())
 	if status != OK:
 		_finish()
 		return
 	_check(data.get_metadata().get("projected_crs") == "EPSG:3035", "Poland and Europe use EPSG:3035")
-	_check(data.get_region_ids().size() == 101,
-		"16 Polish regions, 47 European ADM0 regions and 38 neighboring ADM1 regions are present")
+	_check(data.get_region_ids().size() == 200,
+		"16 Polish regions, 43 European ADM0 fallbacks and 141 visible European ADM1 regions are present")
 	_check(data.get_catalog().get_region_ids_at_level("PL", 1).size() == 16,
 		"Polish campaign retains all 16 ADM1 simulation regions")
-	_check(data.get_catalog().get_region_ids_at_level("DE", 1).size() == 16
+	_check(data.get_catalog().get_region_ids_at_level("BY", 1).size() == 7
+		and data.get_catalog().get_region_ids_at_level("DE", 1).size() == 16
 		and data.get_catalog().get_region_ids_at_level("CZ", 1).size() == 14
-		and data.get_catalog().get_region_ids_at_level("SK", 1).size() == 8,
-		"Germany, Czechia and Slovakia have complete registered ADM1 coverage")
+		and data.get_catalog().get_region_ids_at_level("LT", 1).size() == 10
+		and data.get_catalog().get_region_ids_at_level("RU", 1).size() == 61
+		and data.get_catalog().get_region_ids_at_level("SK", 1).size() == 8
+		and data.get_catalog().get_region_ids_at_level("UA", 1).size() == 25,
+		"the seven European batch countries have complete in-view ADM1 coverage")
 	var composite_file := FileAccess.open(directory.path_join("composite_map_metadata.json"), FileAccess.READ)
 	var composite: Variant = JSON.parse_string(composite_file.get_as_text()) if composite_file != null else null
 	if composite is Dictionary and composite.get("neighbor_adm1") is Dictionary:
 		print("Neighbor ADM1 package: %d bytes; geometry load: %d µs; resources: %d countries" % [
 			composite.neighbor_adm1.get("package_resource_bytes", 0), data_load_elapsed_usec,
 			data.get_adm1_geometry_resources().size()])
+		var audits: Dictionary = composite.neighbor_adm1.get("country_audits", {})
+		var russian_audit: Dictionary = audits.get("RU", {})
+		_check(russian_audit.get("source_feature_count") == 85
+			and russian_audit.get("visible_feature_count", 85) < 85
+			and not russian_audit.get("out_of_view_region_ids", []).is_empty(),
+			"Russia keeps all source ADM1 units and reports units outside the Europe viewport")
 	_check(data.get_catalog().get_country("DE") != null, "foreign country identity is available")
 	_test_country_display_names(data)
 	var germany = data.get_catalog().get_region("DE-ADM1-DE3")
@@ -507,6 +517,27 @@ func _test_adm1_index_fallbacks(source_directory: String) -> void:
 		_check(false, "read ADM1 index fixture for array reconciliation metadata")
 	_remove_test_tree(array_fixture)
 
+	var missing_out_of_view_fixture := _copy_adm1_index_fixture(source_directory, "missing-out-of-view-ru")
+	var missing_out_of_view_index: Variant = _read_adm1_index(missing_out_of_view_fixture)
+	var russian_entry_found := false
+	if missing_out_of_view_index is Dictionary and missing_out_of_view_index.get("countries") is Array:
+		for entry in missing_out_of_view_index.countries:
+			if entry is Dictionary and entry.get("country_id") == "RU" \
+					and entry.get("reconciliation") is Dictionary \
+					and entry.reconciliation.get("out_of_view_region_ids") is Array \
+					and not entry.reconciliation.out_of_view_region_ids.is_empty():
+				entry.reconciliation.out_of_view_region_ids.pop_back()
+				russian_entry_found = true
+				break
+		_check(russian_entry_found, "find Russian index entry for source coverage audit fixture")
+		if russian_entry_found:
+			_check(_write_adm1_index(missing_out_of_view_fixture, missing_out_of_view_index),
+				"write Russian index fixture with incomplete out-of-view source IDs")
+			_check_adm1_index_fallback(missing_out_of_view_fixture, "RU", "identity registry")
+	else:
+		_check(false, "read Russian index fixture for source coverage audit")
+	_remove_test_tree(missing_out_of_view_fixture)
+
 
 func _copy_adm1_index_fixture(source_directory: String, suffix: String) -> String:
 	var fixture := "user://neighbor-adm1-index-%s-%d" % [suffix, Time.get_ticks_usec()]
@@ -543,7 +574,7 @@ func _write_adm1_index(directory: String, index: Dictionary) -> bool:
 func _check_adm1_index_fallback(directory: String, failed_country: String,
 		diagnostic_text: String) -> void:
 	var fallback := MapData.new()
-	var status: Error = fallback.load_from_directory(directory, "")
+	var status: Error = fallback.load_from_directory(directory, "", "res://data/europe/country_catalog.json")
 	var region_ids := fallback.get_region_ids()
 	var failed_adm1_count := 0
 	for region_id in region_ids:
@@ -551,7 +582,7 @@ func _check_adm1_index_fallback(directory: String, failed_country: String,
 			failed_adm1_count += 1
 	_check(status == OK and region_ids.has("ADM0-" + failed_country) and failed_adm1_count == 0,
 			"%s ADM1 index entry keeps its ADM0 active" % failed_country)
-	var expected_counts := {"DE": 16, "CZ": 14, "SK": 8}
+	var expected_counts := {"BY": 7, "DE": 16, "CZ": 14, "LT": 10, "RU": 61, "SK": 8, "UA": 25}
 	for country_id in expected_counts:
 		if country_id == failed_country:
 			continue
