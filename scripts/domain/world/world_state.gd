@@ -97,10 +97,24 @@ func update_territorial_control(id: String, control: TerritorialControl) -> Erro
 	var current := get_region_state(id)
 	if current == null:
 		return ERR_INVALID_PARAMETER
-	return replace_region_state(RegionState.new(
-		id, control, current.infrastructure_index, current.population,
-		current.active_order_ids, current.employment_bonus_bps
-	))
+	var replacement := build_region_state_with_territorial_control(current, control)
+	if replacement == null:
+		return ERR_INVALID_PARAMETER
+	return replace_region_state(replacement)
+
+
+## Stage a control update for the same atomic batch as other daily region changes.
+## Ownership and the other mutable region fields remain explicit in the result.
+func build_region_state_with_territorial_control(current: RegionState,
+		control: TerritorialControl) -> RegionState:
+	if current == null or control == null or not _states.has(current.region_id):
+		return null
+	var replacement := RegionState.new(current.region_id, control,
+		current.infrastructure_index, current.population, current.active_order_ids,
+		current.employment_bonus_bps)
+	if not _valid_state(_catalog, replacement):
+		return null
+	return replacement
 
 
 func aggregate_population(area_id: String) -> Dictionary:

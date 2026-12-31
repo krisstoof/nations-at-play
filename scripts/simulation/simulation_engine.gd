@@ -64,6 +64,8 @@ var _country_id := ""
 var _budget: int = 0
 var _orders := {}
 var _investment_scale_catalog := {}
+var _initialization_investment_scale_overrides := {}
+var _scenario_config := {}
 var _investment_completion_reports: Array[InvestmentReport] = []
 var _investment_cancellation_reports: Array[InvestmentCancellationReport] = []
 var _next_order_id := 1
@@ -171,6 +173,8 @@ func initialize(catalog, config: Dictionary,
 	_world = initialized_world
 	_catalog = catalog
 	_investment_scale_catalog = investment_scale_catalog
+	_initialization_investment_scale_overrides = investment_scale_overrides.duplicate(true)
+	_scenario_config = config.duplicate(true)
 	_country_id = config.country_id
 	_budget = InvestmentConfig.INITIAL_BUDGET_PLN
 	_scenario_id = config.scenario_id
@@ -1559,18 +1563,26 @@ func validate_save_state(snapshot: Dictionary) -> Error:
 	if _world == null or _catalog == null or not snapshot.get("start_date") is String:
 		return ERR_INVALID_DATA
 	var ids: Array[String] = get_active_region_ids()
-	if ids.is_empty():
+	if ids.is_empty() or _scenario_config.is_empty():
 		return ERR_INVALID_DATA
-	var definition = _catalog.get_region(ids[0])
-	if definition == null:
+	var saved_economy: Variant = snapshot.get("economy_config", _economy_config)
+	var saved_maintenance: Variant = snapshot.get(
+		"infrastructure_maintenance_config", _maintenance_config)
+	var saved_migration: Variant = snapshot.get("migration_config", _migration_config)
+	var saved_regional_signals: Variant = snapshot.get(
+		"regional_problem_signal_config", _regional_problem_signal_config)
+	if not saved_economy is Dictionary or not saved_maintenance is Dictionary \
+			or not saved_migration is Dictionary or not saved_regional_signals is Dictionary:
 		return ERR_INVALID_DATA
 	var probe = get_script().new()
-	var probe_config := {"scenario_id": _scenario_id, "country_id": _country_id,
-		"start_date": snapshot.start_date, "admin_level": definition.admin_level,
-		"infrastructure_index": 0, "expected_region_count": ids.size(),
-		"economy": snapshot.get("economy_config", _economy_config),
-		"migration": snapshot.get("migration_config", _migration_config)}
-	var error: Error = probe.initialize(_catalog, probe_config)
+	var probe_config: Dictionary = _scenario_config.duplicate(true)
+	probe_config["start_date"] = snapshot.start_date
+	probe_config["economy"] = saved_economy.duplicate(true)
+	probe_config["infrastructure_maintenance"] = saved_maintenance.duplicate(true)
+	probe_config["migration"] = saved_migration.duplicate(true)
+	probe_config["regional_problem_signals"] = saved_regional_signals.duplicate(true)
+	var error: Error = probe.initialize(_catalog, probe_config,
+		_initialization_investment_scale_overrides)
 	if error != OK:
 		return ERR_INVALID_DATA
 	return probe.restore_save_state(snapshot)
@@ -3241,6 +3253,11 @@ func _execute_operational_command(command: Dictionary, result: Dictionary) -> Di
 				_current_date)
 			if outcome.get("success", false):
 				result["operation"] = outcome.order.duplicate(true)
+		"reject_operational_cost_overrun":
+			outcome = _operational_warfare_system.reject_cost_overrun(
+				str(command.get("operation_id", "")), _current_date)
+			if outcome.get("success", false):
+				result["operation"] = outcome.order.duplicate(true)
 		"stop_operational_order":
 			outcome = _operational_warfare_system.stop_operation(
 				str(command.get("operation_id", "")), _current_date)
@@ -3250,8 +3267,11 @@ func _execute_operational_command(command: Dictionary, result: Dictionary) -> Di
 			outcome = _operational_warfare_system.sign_ceasefire(
 				str(command.get("operation_id", "")), _current_date)
 			if outcome.get("success", false):
-				result["operation"] = outcome.order.duplicate(true)
+				if outcome.get("order") is Dictionary and not outcome.order.is_empty():
+					result["operation"] = outcome.order.duplicate(true)
 				result["political_success"] = bool(outcome.get("political_success", false))
+				result["conflict_ceasefire_signed"] = bool(
+					outcome.get("conflict_ceasefire_signed", false))
 		_:
 			outcome = {"success": false, "reason": "unknown_operational_command"}
 	if not outcome.get("success", false):
@@ -3276,7 +3296,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 		return result
 	var command_type: Variant = command.get("type")
 	if command_type is String and command_type in ["start_operational_order",
-			"approve_operational_cost_overrun", "stop_operational_order",
+			"approve_operational_cost_overrun", "reject_operational_cost_overrun",
+			"stop_operational_order",
 			"sign_operational_ceasefire"]:
 		return _execute_operational_command(command, result)
 	if command_type is String and command_type == "start_development_program":
@@ -3816,11 +3837,15 @@ func execute_command(command: Dictionary) -> Dictionary:
 			result["reason"] = "operational_target_outside_active_regions"
 			return result
 		var controller_country_id: String = str(operational_warfare_preview.control_updates[region_id])
-		candidate_states[region_id] = RegionState.new(region_id,
-			TerritorialControl.new(control_target.territorial_control.owner_country_id,
-				controller_country_id), control_target.infrastructure_index,
-			control_target.population, control_target.active_order_ids,
-			control_target.employment_bonus_bps)
+		var updated_control := TerritorialControl.new(
+			control_target.territorial_control.owner_country_id, controller_country_id)
+		var control_replacement: RegionState = _world.build_region_state_with_territorial_control(
+			control_target, updated_control)
+		if control_replacement == null:
+			result.error = ERR_INVALID_DATA
+			result["reason"] = "invalid_territorial_control_update"
+			return result
+		candidate_states[region_id] = control_replacement
 	for id in candidate_states:
 		var replacement: RegionState = candidate_states[id]
 		var original: RegionState = _world.get_region_state(id)

@@ -295,7 +295,7 @@ static func build_compatibility(engine, catalog, dataset_metadata: Dictionary = 
 		return {}
 	var ids: Array[String] = engine.get_active_region_ids()
 	var signature := {"scenario_id": engine.get_scenario_id(),
-		"country_id": catalog.get_region(ids[0]).country_id if not ids.is_empty() else "",
+		"country_id": engine.get_country_id(),
 		"dataset_id": dataset_metadata.get("dataset_id", "unknown"),
 		"dataset_schema_version": schema_version,
 		"administrative_reference_date": dataset_metadata.get("administrative_reference_date", "unknown"),

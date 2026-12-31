@@ -7,8 +7,14 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const OperationalWarfare = preload("res://scripts/simulation/operational_warfare_system.gd")
 const SimulationEngine = preload("res://scripts/simulation/simulation_engine.gd")
+const SaveService = preload("res://scripts/save/save_game_service.gd")
+const SaveRepository = preload("res://scripts/save/save_game_repository.gd")
+const SaveCodec = preload("res://scripts/save/save_game_codec.gd")
+const SimulationClock = preload("res://scripts/simulation/simulation_clock.gd")
+const OperationalWarfareDemo = preload("res://scripts/simulation/operational_warfare_demo_scenario.gd")
 
 const PLAYER_REGION := "PL-ADM1-01"
+const OWN_TARGET_REGION := "PL-ADM1-02"
 const TARGET_REGION := "CZ-ADM1-01"
 const START_DATE := "2025-01-01"
 
@@ -33,6 +39,8 @@ func _catalog() -> Catalog:
 	catalog.add_country(Country.new("CZ", "Czechy", "CZ"))
 	catalog.add_region(Region.new(PLAYER_REGION, "Region gracza", "PL", "PL", 1, "01",
 		Geometry.new("fixture", "PL-01", "EPSG:4258", "2025-01-01")))
+	catalog.add_region(Region.new(OWN_TARGET_REGION, "Region odzyskiwany", "PL", "PL", 1, "02",
+		Geometry.new("fixture", "PL-02", "EPSG:4258", "2025-01-01")))
 	catalog.add_region(Region.new(TARGET_REGION, "Region celu", "CZ", "CZ", 1, "01",
 		Geometry.new("fixture", "CZ-01", "EPSG:4258", "2025-01-01")))
 	return catalog
@@ -90,9 +98,15 @@ func _run() -> void:
 	_test_order_and_aggregate_force_validation()
 	_test_supply_terrain_and_defense_change_the_outcome()
 	_test_cost_approval_and_stop_conditions()
+	_test_cost_overrun_rejection_returns_reservations_once()
+	_test_preview_is_atomic_and_refunds_once()
 	_test_operational_and_political_success_are_separate()
+	_test_conflict_ceasefire_lifecycle()
 	_test_stopped_state_round_trip_and_rejection()
 	_test_engine_step_control_transfer_and_save_load()
+	_test_owned_region_recovery()
+	_test_save_service_multistate_round_trips()
+	_test_manual_demo_scenario()
 	print("Operational warfare checks: %d passed, %d failed" % [_checks - _errors, _errors])
 	quit(1 if _errors > 0 else 0)
 
@@ -204,6 +218,105 @@ func _test_operational_and_political_success_are_separate() -> void:
 		"political success is recorded only after a ceasefire follows the operational objective")
 
 
+func _test_cost_overrun_rejection_returns_reservations_once() -> void:
+	var system := _system(_configuration(1))
+	var start: Dictionary = system.start_operation(_command(), START_DATE, "CZ")
+	var pending_order: Dictionary = start.get("order", {})
+	var before_rejection: Dictionary = system.export_save_state()
+	var rejection: Dictionary = system.reject_cost_overrun(
+		str(pending_order.get("operation_id", "")), START_DATE)
+	var after_rejection: Dictionary = system.export_save_state()
+	_check(start.success and pending_order.get("status") == OperationalWarfare.STATUS_AWAITING_GOVERNMENT
+	and rejection.get("success", false)
+		and after_rejection.orders[0].status == OperationalWarfare.STATUS_HALTED
+		and after_rejection.orders[0].halt_reason == "government_rejected_cost_forecast"
+		and after_rejection.orders[0].resources_returned
+		and after_rejection.available_personnel == int(before_rejection.available_personnel) + 20_000
+		and after_rejection.available_supply_person_days
+			== int(before_rejection.available_supply_person_days) + 1_000_000,
+		"rejecting the forecast ends the pending order and returns its reserved personnel and supplies")
+	var repeated: Dictionary = system.reject_cost_overrun(
+		str(pending_order.get("operation_id", "")), START_DATE)
+	_check(not repeated.get("success", false)
+		and system.export_save_state() == after_rejection,
+		"a repeated rejection cannot refund the same order twice")
+
+
+func _test_preview_is_atomic_and_refunds_once() -> void:
+	var system := _system(_configuration(9_000_000_000_000_000))
+	var started: Dictionary = system.start_operation(_command(), START_DATE, "CZ")
+	var before_preview: Dictionary = system.export_save_state()
+	var preview: Dictionary = system.preview_day("2025-01-02", {TARGET_REGION: "PL"})
+	_check(started.success and preview.success and preview.changed
+		and system.export_save_state() == before_preview
+		and preview.state.orders[0].status == OperationalWarfare.STATUS_COMPLETED
+		and preview.state.available_personnel == int(before_preview.available_personnel) + 20_000
+		and preview.state.available_supply_person_days
+			== int(before_preview.available_supply_person_days) + 1_000_000,
+		"previewing a player-controlled target computes completion and refunds only in next_state")
+	system.apply_preview(preview)
+	var committed: Dictionary = system.export_save_state()
+	system.apply_preview(preview)
+	_check(system.export_save_state() == committed
+		and int(committed.available_personnel) == 40_000
+		and int(committed.available_supply_person_days) == 1_000_000,
+		"applying the same completion preview repeatedly commits one resource return")
+
+
+func _test_conflict_ceasefire_lifecycle() -> void:
+	var peaceful := _system({})
+	var peaceful_before := peaceful.export_save_state()
+	var invalid_peaceful_truce := peaceful.sign_ceasefire("", START_DATE)
+	_check(not invalid_peaceful_truce.success
+		and invalid_peaceful_truce.reason == "conflict_not_configured"
+		and peaceful.export_save_state() == peaceful_before,
+		"an unconfigured peaceful campaign cannot acquire conflict-level ceasefire state")
+
+	var system := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000,
+		1_000, 100_000, 5_000_000))
+	var start: Dictionary = system.start_operation(_command(5_000_000), START_DATE, "CZ")
+	var order_id := str(start.get("order", {}).get("operation_id", ""))
+	var completed := system.preview_day("2025-01-02", {TARGET_REGION: "PL"})
+	system.apply_preview(completed)
+	var signed: Dictionary = system.sign_ceasefire("", "2025-01-03")
+	var after_sign: Dictionary = system.get_state()
+	var repeated: Dictionary = system.sign_ceasefire(order_id, "2025-01-04")
+	var blocked: Dictionary = system.start_operation(_command(), "2025-01-04", "CZ")
+	_check(start.success and completed.success and signed.success
+		and after_sign.ceasefire_signed and after_sign.ceasefire_date == "2025-01-03"
+		and after_sign.political_status == OperationalWarfare.POLITICAL_SUCCESS
+		and after_sign.orders.size() == 1 and after_sign.front_orders.is_empty()
+		and repeated.success and repeated.already_signed
+		and system.get_state().ceasefire_date == "2025-01-03"
+		and system.get_state().political_status == OperationalWarfare.POLITICAL_SUCCESS
+		and not blocked.success and blocked.reason == "conflict_ceasefire_signed",
+		"a conflict-level ceasefire is idempotent, preserves order history and outcome, clears fronts, and blocks new orders")
+	var saved := system.export_save_state()
+	var restored := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000,
+		1_000, 100_000, 5_000_000))
+	var restore_result := restored.prepare_restore(saved, "2025-01-04", {TARGET_REGION: "PL"})
+	if restore_result.get("success", false):
+		restored.apply_preview({"success": true, "state": restore_result.state})
+	_check(restore_result.get("success", false) and restored.get_state().ceasefire_signed
+		and restored.get_state().political_status == OperationalWarfare.POLITICAL_SUCCESS
+		and restored.get_state().orders.size() == 1 and restored.get_front_orders().is_empty(),
+		"saving and restoring a signed conflict preserves the truce, political result, and empty front")
+
+	var early := _system(_configuration(9_000_000_000_000_000))
+	var early_start: Dictionary = early.start_operation(_command(), START_DATE, "CZ")
+	var early_id := str(early_start.get("order", {}).get("operation_id", ""))
+	var early_sign := early.sign_ceasefire(early_id, "2025-01-02")
+	var early_state: Dictionary = early.export_save_state()
+	var personnel_after := int(early_state.available_personnel)
+	var early_repeat := early.sign_ceasefire(early_id, "2025-01-03")
+	_check(early_sign.success and early_state.ceasefire_signed
+		and early_state.political_status == OperationalWarfare.POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE
+		and early_state.orders[0].status == OperationalWarfare.STATUS_HALTED
+		and early_state.orders[0].resources_returned and early_repeat.success
+		and early_repeat.already_signed and int(early.export_save_state().available_personnel) == personnel_after,
+		"a truce before the objective halts the operation, records the unresolved political result, and refunds once")
+
+
 func _test_stopped_state_round_trip_and_rejection() -> void:
 	var system := _system(_configuration())
 	var started: Dictionary = system.start_operation(_command(100_000,
@@ -215,6 +328,16 @@ func _test_stopped_state_round_trip_and_rejection() -> void:
 	var prepared: Dictionary = restored.prepare_restore(saved, "2025-01-02", {TARGET_REGION: "CZ"})
 	_check(started.success and prepared.success and prepared.state.orders[0].status == OperationalWarfare.STATUS_HALTED,
 		"a save made while an operation is stopped restores its hold reason and aggregate reports")
+	var legacy_state: Dictionary = saved.duplicate(true)
+	legacy_state.schema_version = 1
+	legacy_state.erase("ceasefire_signed")
+	legacy_state.erase("ceasefire_date")
+	legacy_state.erase("political_status")
+	var legacy_restore := restored.prepare_restore(legacy_state, "2025-01-02", {TARGET_REGION: "CZ"})
+	_check(legacy_restore.success and legacy_restore.state.schema_version == 2
+		and not legacy_restore.state.ceasefire_signed
+		and legacy_restore.state.orders[0].status == OperationalWarfare.STATUS_HALTED,
+		"legacy operational state without conflict-level truce fields migrates without losing order history")
 	var invalid: Dictionary = saved.duplicate(true)
 	invalid.orders[0].political_status = OperationalWarfare.POLITICAL_SUCCESS
 	var rejected := restored.prepare_restore(invalid, "2025-01-02", {TARGET_REGION: "CZ"})
@@ -274,3 +397,193 @@ func _test_engine_step_control_transfer_and_save_load() -> void:
 		and loaded_engine.export_save_state().operational_warfare_state
 		== stopped_engine.export_save_state().operational_warfare_state,
 		"engine save/load preserves a stopped order, logistics, losses, and its reason exactly")
+
+
+func _test_owned_region_recovery() -> void:
+	var config := _configuration(9_000_000_000_000_000, 20_000, 5_000,
+		1_000, 100_000, 5_000_000)
+	config.theater_region_ids = [OWN_TARGET_REGION]
+	config.regions = {OWN_TARGET_REGION: config.regions[TARGET_REGION].duplicate(true)}
+	var engine := SimulationEngine.new()
+	var engine_config := {"scenario_id": "test-own-region-recovery", "country_id": "PL",
+		"start_date": START_DATE, "admin_level": 1, "infrastructure_index": 25,
+		"expected_region_count": 3,
+		"active_region_ids": [PLAYER_REGION, OWN_TARGET_REGION, TARGET_REGION],
+		"initial_controller_by_region": {OWN_TARGET_REGION: "CZ"},
+		"operational_warfare": config}
+	var initialized: Error = engine.initialize(_catalog(), engine_config)
+	var own_target_state = engine.get_reader().get_region_state(OWN_TARGET_REGION) if initialized == OK else null
+	var command := _command(5_000_000)
+	command.target_region_id = OWN_TARGET_REGION
+	var start: Dictionary = engine.execute_command(command) if initialized == OK else {}
+	for _day in 150:
+		var current_region_state = engine.get_reader().get_region_state(OWN_TARGET_REGION) if initialized == OK else null
+		if not start.get("success", false) or current_region_state == null \
+				or current_region_state.territorial_control.controller_country_id == "PL":
+			break
+		engine.step()
+	var after_state = engine.get_reader().get_region_state(OWN_TARGET_REGION) if initialized == OK else null
+	_check(initialized == OK and own_target_state.territorial_control.owner_country_id == "PL"
+		and own_target_state.territorial_control.controller_country_id == "CZ" and start.success
+		and after_state.territorial_control.owner_country_id == "PL"
+		and after_state.territorial_control.controller_country_id == "PL",
+		"an operation restores enemy-controlled player-owned territory through shared territorial control while preserving ownership")
+
+
+func _test_save_service_multistate_round_trips() -> void:
+	var test_dir := "res://.godot/operational-warfare-save-%d" % Time.get_ticks_usec()
+	var service := SaveService.new()
+	service.repository = SaveRepository.new(test_dir)
+	var active_config := _configuration()
+	var active_engine := _engine(active_config)
+	active_engine.execute_command(_command())
+	_check(_save_restore_case(service, active_engine, active_config, "slot_01",
+		OperationalWarfare.STATUS_ACTIVE, "active multi-country order"),
+		"SaveGameService.save and restore persist an active multi-country operation")
+
+	var stopped_config := _configuration()
+	var stopped_engine := _engine(stopped_config)
+	var stopped_start: Dictionary = stopped_engine.execute_command(_command())
+	stopped_engine.execute_command({"type": "stop_operational_order",
+		"operation_id": str(stopped_start.get("operation", {}).get("operation_id", ""))})
+	_check(_save_restore_case(service, stopped_engine, stopped_config, "slot_02",
+		OperationalWarfare.STATUS_HALTED, "stopped multi-country order"),
+		"SaveGameService.save and restore preserve a stopped operation and its reservations")
+
+	var pending_config := _configuration(1)
+	var pending_engine := _engine(pending_config)
+	pending_engine.execute_command(_command())
+	_check(_save_restore_case(service, pending_engine, pending_config, "slot_03",
+		OperationalWarfare.STATUS_AWAITING_GOVERNMENT, "pending multi-country order"),
+		"SaveGameService.save and restore preserve an operation awaiting government approval")
+
+	var completed_config := _configuration(9_000_000_000_000_000, 20_000, 5_000,
+		1_000, 100_000, 5_000_000)
+	var completed_engine := _engine(completed_config)
+	completed_engine.execute_command(_command(5_000_000))
+	for _day in 150:
+		if completed_engine.get_operational_warfare_orders()[0].objective_complete:
+			break
+		completed_engine.step()
+	completed_engine.execute_command({"type": "sign_operational_ceasefire"})
+	_check(_save_restore_case(service, completed_engine, completed_config, "quicksave",
+		OperationalWarfare.STATUS_COMPLETED, "completed multi-country order"),
+		"SaveGameService.save and restore preserve completed operations and the conflict political result")
+
+	var peaceful_engine := _peaceful_engine()
+	_check(_save_restore_peaceful_case(service, peaceful_engine, "named:peaceful-no-conflict"),
+		"SaveGameService keeps campaigns without a configured conflict compatible")
+
+
+func _save_compatibility(engine: SimulationEngine) -> Dictionary:
+	return SaveService.build_compatibility(engine, engine._catalog,
+		{"dataset_id": "operational-warfare-fixture", "schema_version": 1,
+		"administrative_reference_date": "2025-01-01"}, "operational-warfare-pop-v1")
+
+
+func _save_restore_case(service: SaveService, source: SimulationEngine,
+		config: Dictionary, slot: String, expected_status: String, case_name: String) -> bool:
+	var compatibility := _save_compatibility(source)
+	if compatibility.get("country_id", "") != source.get_country_id():
+		printerr("Save compatibility country mismatch: ", compatibility.get("country_id", ""),
+			" != ", source.get_country_id())
+		return false
+	var source_clock := SimulationClock.new()
+	if source_clock.configure(source) != OK:
+		return false
+	var save_id := slot.trim_prefix("named:") if slot.begins_with("named:") else ""
+	var saved: Dictionary = service.save_named(save_id, source, source_clock, case_name, compatibility) \
+		if not save_id.is_empty() else service.save(slot, source, source_clock, case_name, compatibility)
+	if not saved.get("success", false):
+		printerr("Operational save failed for ", case_name, ": ", saved)
+		return false
+	var restored := _engine(config)
+	var restored_clock := SimulationClock.new()
+	if restored_clock.configure(restored) != OK:
+		return false
+	var restored_result: Dictionary = service.restore_save(save_id, restored, restored_clock,
+		_save_compatibility(restored)) if not save_id.is_empty() else service.restore(
+			slot, restored, restored_clock, _save_compatibility(restored))
+	if not restored_result.get("success", false):
+		printerr("Operational restore failed for ", case_name, ": ", restored_result)
+	var orders: Array[Dictionary] = restored.get_operational_warfare_orders()
+	return restored_result.get("success", false) and orders.size() == 1 \
+		and orders[0].status == expected_status \
+		and restored.export_save_state().operational_warfare_state \
+			== source.export_save_state().operational_warfare_state
+
+
+func _peaceful_engine() -> SimulationEngine:
+	var engine := SimulationEngine.new()
+	engine.initialize(_catalog(), {"scenario_id": "peaceful-multistate-fixture",
+		"country_id": "PL", "start_date": START_DATE, "admin_level": 1,
+		"infrastructure_index": 25, "expected_region_count": 2,
+		"active_region_ids": [PLAYER_REGION, TARGET_REGION]})
+	return engine
+
+
+func _save_restore_peaceful_case(service: SaveService, source: SimulationEngine,
+		slot: String) -> bool:
+	var source_clock := SimulationClock.new()
+	if source_clock.configure(source) != OK:
+		return false
+	var save_id := slot.trim_prefix("named:") if slot.begins_with("named:") else ""
+	var saved: Dictionary = service.save_named(save_id, source, source_clock, "Peaceful campaign",
+		_save_compatibility(source)) if not save_id.is_empty() else service.save(
+			slot, source, source_clock, "Peaceful campaign", _save_compatibility(source))
+	if not saved.get("success", false):
+		printerr("Peaceful save failed: ", saved)
+		return false
+	var record: Dictionary = service.repository.find_save(save_id)
+	if record.is_empty() or not FileAccess.file_exists(str(record.get("path", ""))):
+		return false
+	var decoded: Dictionary = SaveCodec.decode(FileAccess.get_file_as_string(str(record.path)))
+	if not decoded.get("success", false):
+		return false
+	var legacy_document: Dictionary = decoded.document
+	legacy_document.payload.simulation.erase("operational_warfare_state")
+	var encoded: Dictionary = SaveCodec.encode(legacy_document)
+	if not encoded.get("success", false):
+		return false
+	var legacy_file := FileAccess.open(str(record.path), FileAccess.WRITE)
+	if legacy_file == null:
+		return false
+	legacy_file.store_string(str(encoded.text))
+	legacy_file.close()
+	var restored := _peaceful_engine()
+	var restored_clock := SimulationClock.new()
+	if restored_clock.configure(restored) != OK:
+		return false
+	var loaded: Dictionary = service.restore_save(save_id, restored, restored_clock,
+		_save_compatibility(restored)) if not save_id.is_empty() else service.restore(
+			slot, restored, restored_clock, _save_compatibility(restored))
+	if not loaded.get("success", false):
+		printerr("Peaceful restore failed: ", loaded)
+	return loaded.get("success", false) and restored.get_operational_warfare_orders().is_empty() \
+		and not restored.get_operational_warfare_configuration().get("configured", false)
+
+
+func _test_manual_demo_scenario() -> void:
+	var requested := OperationalWarfareDemo.requested_scenario_id(
+		PackedStringArray(["--scenario=operational-warfare-demo"]))
+	var environment_requested := OperationalWarfareDemo.requested_scenario_id(
+		PackedStringArray(), OperationalWarfareDemo.SCENARIO_ID)
+	var base_config := {"scenario_id": "poland-2025", "country_id": "PL",
+		"start_date": START_DATE, "admin_level": 1, "infrastructure_index": 25,
+		"expected_region_count": 2}
+	var demo: Dictionary = OperationalWarfareDemo.build(_catalog(), base_config)
+	var config: Dictionary = demo.get("configuration", {})
+	var engine := SimulationEngine.new()
+	var initialized: Error = engine.initialize(_catalog(), config) if demo.get("success", false) else ERR_UNCONFIGURED
+	var default_engine := _peaceful_engine()
+	var target_id := str(demo.get("target_region_id", ""))
+	var target_state = engine.get_reader().get_region_state(target_id) if initialized == OK else null
+	_check(requested == OperationalWarfareDemo.SCENARIO_ID
+		and environment_requested == OperationalWarfareDemo.SCENARIO_ID and initialized == OK
+		and engine.get_scenario_id() == OperationalWarfareDemo.SCENARIO_ID
+		and engine.get_active_region_ids().has(TARGET_REGION)
+		and target_state.territorial_control.owner_country_id == "PL"
+		and target_state.territorial_control.controller_country_id == "CZ"
+		and engine.get_operational_warfare_configuration().get("configured", false)
+		and not default_engine.get_operational_warfare_configuration().get("configured", false),
+		"the opt-in operational warfare demo starts in game with an enemy-controlled player-owned region; default setup remains peaceful")

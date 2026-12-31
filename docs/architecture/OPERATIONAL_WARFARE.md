@@ -31,3 +31,13 @@ Panel „Wojna i generałowie” pokazuje historię rozkazów, pasek postępu, s
 Zapis przechowuje konfigurację konfliktu przez identyfikator scenariusza oraz stan rozkazów, zasobów zbiorczych, kosztów, postępu i wyniku politycznego. Wczytanie waliduje rozkazy i spójność z kontrolą regionów przed zatwierdzeniem stanu świata. Zapis wykonany po zatrzymaniu operacji zachowuje przyczynę zatrzymania i dostępne zasoby.
 
 Ten moduł rozstrzyga kampanię operacyjną i próg wydatków. Nie pobiera kosztów z budżetu państwa ani nie symuluje mobilizacji cywilnej, parlamentu, pełnych warunków traktatu czy pokoju dla całej wojny. Te reguły należą do późniejszych zadań gospodarki, administracji i pokoju.
+
+## Integracja kontroli terytorium i decyzje rządu
+
+Po integracji #23 właściciel regionu i jego kontroler pozostają osobnymi wartościami `TerritorialControl`. Teatr może obejmować region należący do gracza, jeśli kontroluje go przeciwnik. Zmiana po operacji aktualizuje kontrolera w ramach dziennej partii stanów regionów i zachowuje właściciela.
+
+Prognozę ponad limit rząd może zatwierdzić albo odrzucić. Odrzucenie kończy oczekujący rozkaz i zwraca pozostałe rezerwy. Flaga `resources_returned` chroni przed ponownym zwrotem.
+
+Rozejm jest stanem całego konfliktu. Jego podpisanie zatrzymuje oczekujące i aktywne rozkazy, usuwa kontury frontu, zachowuje historię i utrwala wynik polityczny. Kolejne rozkazy są blokowane. Podgląd dnia pracuje na kopii `next_state`; właściwy stan zmienia się dopiero przy `apply_preview()`.
+
+Walidator zapisów odtwarza izolowany silnik z konfiguracją scenariusza, aktywnymi regionami, początkowym podziałem kontroli i konfiguracją konfliktu. Zgodność zapisu wskazuje kraj gracza z `SimulationEngine.get_country_id()`, niezależnie od kolejności regionów w świecie.

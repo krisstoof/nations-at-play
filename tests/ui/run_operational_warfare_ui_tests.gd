@@ -142,7 +142,38 @@ func _run() -> void:
 	await process_frame
 	_check(engine.get_operational_warfare_orders()[0].status == OperationalWarfare.STATUS_HALTED,
 		"the player can stop an active operation from its order card")
+	var ceasefire: Button = panel.find_child("SignOperationalCeasefire", true, false)
+	if ceasefire != null:
+		ceasefire.pressed.emit()
+	await process_frame
+	_check(engine.get_operational_warfare_state().ceasefire_signed
+		and engine.get_operational_warfare_orders().size() == 1
+		and engine.get_operational_front_orders().is_empty(),
+		"the conflict action signs a truce, preserves order history, and removes stale fronts")
 	panel.free()
+
+	var rejection_engine := _engine(1)
+	var rejection_panel := OperationalWarfarePanel.new()
+	root.add_child(rejection_panel)
+	rejection_panel.configure(rejection_engine, _catalog())
+	rejection_panel.open_panel()
+	await process_frame
+	var rejection_start: Button = rejection_panel.find_child("StartOperationalOrder", true, false)
+	if rejection_start != null:
+		rejection_start.pressed.emit()
+	await process_frame
+	var rejection_orders: Array[Dictionary] = rejection_engine.get_operational_warfare_orders()
+	if not rejection_orders.is_empty():
+		var reject: Button = rejection_panel.find_child(
+			"RejectOperationalCost_" + str(rejection_orders[0].operation_id), true, false)
+		if reject != null:
+			reject.pressed.emit()
+	await process_frame
+	_check(rejection_orders.size() == 1
+		and rejection_engine.get_operational_warfare_orders()[0].status == OperationalWarfare.STATUS_HALTED
+		and rejection_engine.get_operational_warfare_state().available_personnel == 40_000,
+		"the government can reject an over-limit forecast and release its reserved forces")
+	rejection_panel.free()
 
 	var approval_engine := _engine(1)
 	var approval_panel := OperationalWarfarePanel.new()

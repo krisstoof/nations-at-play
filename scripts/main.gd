@@ -39,6 +39,7 @@ const DevelopmentProgramPanel = preload("res://scripts/ui/development_program_pa
 const PoliticalAssessmentPanel = preload("res://scripts/ui/political_assessment_panel.gd")
 const DiplomacyPanel = preload("res://scripts/ui/diplomacy_panel.gd")
 const OperationalWarfarePanel = preload("res://scripts/ui/operational_warfare_panel.gd")
+const OperationalWarfareDemoScenario = preload("res://scripts/simulation/operational_warfare_demo_scenario.gd")
 const DecisionGuidePanelScript = preload("res://scripts/ui/decision_guide_panel.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
@@ -214,6 +215,15 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		"expected_region_count": 16 if data_directory == DEFAULT_DATA_DIRECTORY else 0,
 		"regional_problem_signals": RegionalProblemSignalMonitor.defaults(),
 	}
+	var requested_scenario_id := OperationalWarfareDemoScenario.requested_scenario_id(
+		OS.get_cmdline_user_args(), OS.get_environment("NATIONS_GAME_SCENARIO"))
+	if not requested_scenario_id.is_empty():
+		if requested_scenario_id != OperationalWarfareDemoScenario.SCENARIO_ID:
+			return ERR_INVALID_PARAMETER
+		var demo_scenario: Dictionary = OperationalWarfareDemoScenario.build(data.get_catalog(), config)
+		if not demo_scenario.get("success", false):
+			return ERR_INVALID_DATA
+		config = demo_scenario.configuration
 	simulation_engine = SimulationEngine.new()
 	if simulation_engine.initialize(data.get_catalog(), config) != OK:
 		return ERR_INVALID_DATA

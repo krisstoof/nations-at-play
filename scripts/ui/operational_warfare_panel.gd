@@ -231,7 +231,8 @@ func _add_order_form(configuration: Dictionary) -> void:
 	var start := Button.new()
 	start.name = "StartOperationalOrder"
 	start.text = "Wydaj rozkaz operacyjny"
-	start.disabled = force_available <= 0 or _target_select.item_count == 0 \
+	start.disabled = bool(configuration.get("ceasefire_signed", false)) \
+		or force_available <= 0 or _target_select.item_count == 0 \
 		or _commander_select.item_count == 0
 	start.pressed.connect(_start_order)
 	_body.add_child(start)
@@ -239,6 +240,18 @@ func _add_order_form(configuration: Dictionary) -> void:
 
 
 func _add_order_history(orders: Array[Dictionary], configuration: Dictionary) -> void:
+	_add_heading("Stan konfliktu")
+	if bool(configuration.get("ceasefire_signed", false)):
+		_add_text("Rozejm obowiązuje od %s · wynik polityczny: %s." % [
+			str(configuration.get("ceasefire_date", "")),
+			_political_status_name(str(configuration.get("political_status", "unresolved")))])
+	else:
+		var ceasefire := Button.new()
+		ceasefire.name = "SignOperationalCeasefire"
+		ceasefire.text = "Podpisz rozejm dla konfliktu"
+		ceasefire.pressed.connect(_run_operation_command.bind({
+			"type": "sign_operational_ceasefire"}))
+		_body.add_child(ceasefire)
 	_add_heading("Operacje i sytuacja na froncie")
 	if orders.is_empty():
 		_add_text("Nie wydano jeszcze rozkazów operacyjnych.")
@@ -292,6 +305,7 @@ func _add_order_history(orders: Array[Dictionary], configuration: Dictionary) ->
 		var show_front := Button.new()
 		show_front.name = "ShowOperationalFront_" + str(order.get("operation_id", ""))
 		show_front.text = "Pokaż front"
+		show_front.disabled = bool(configuration.get("ceasefire_signed", false))
 		show_front.pressed.connect(func() -> void: front_region_requested.emit(region_id))
 		actions.add_child(show_front)
 		if status == STATUS_ACTIVE:
@@ -310,14 +324,13 @@ func _add_order_history(orders: Array[Dictionary], configuration: Dictionary) ->
 				"operation_id": str(order.get("operation_id", "")),
 				"approved_limit_pln": int(order.get("forecast_cost_pln", 0))}))
 			actions.add_child(approve)
-		if not bool(order.get("ceasefire_signed", false)) and status != STATUS_AWAITING:
-			var ceasefire := Button.new()
-			ceasefire.name = "SignOperationalCeasefire_" + str(order.get("operation_id", ""))
-			ceasefire.text = "Podpisz zawieszenie broni"
-			ceasefire.pressed.connect(_run_operation_command.bind({
-				"type": "sign_operational_ceasefire",
+			var reject := Button.new()
+			reject.name = "RejectOperationalCost_" + str(order.get("operation_id", ""))
+			reject.text = "Odrzuć koszt prognozy"
+			reject.pressed.connect(_run_operation_command.bind({
+				"type": "reject_operational_cost_overrun",
 				"operation_id": str(order.get("operation_id", ""))}))
-			actions.add_child(ceasefire)
+			actions.add_child(reject)
 		card.add_child(actions)
 		_body.add_child(card)
 

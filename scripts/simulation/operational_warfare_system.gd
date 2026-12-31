@@ -35,8 +35,7 @@ func initialize(catalog, player_country_id: String, active_region_ids: Array[Str
 			return ERR_INVALID_PARAMETER
 		_active_region_lookup[region_id] = true
 	if config.is_empty():
-		_state = {"schema_version": 1, "conflict_id": "", "next_order_sequence": 1,
-			"available_personnel": 0, "available_supply_person_days": 0, "orders": []}
+		_state = _empty_state()
 		return OK
 	var validation := _validate_config(config)
 	if not validation.success:
@@ -80,7 +79,8 @@ func _validate_config(config: Dictionary) -> Dictionary:
 				or theater_lookup.has(region_id_value) or not _active_region_lookup.has(region_id_value):
 			return {"success": false}
 		var definition = _catalog.get_region(region_id_value)
-		if definition == null or definition.country_id != opponent or definition.admin_level != 1:
+		if definition == null or definition.admin_level != 1 \
+				or definition.country_id not in [_player_country_id, opponent]:
 			return {"success": false}
 		theater_lookup[region_id_value] = true
 		normalized_theater.append(region_id_value)
@@ -155,16 +155,27 @@ func _is_valid_region_profile(value: Variant) -> bool:
 
 
 func _new_state() -> Dictionary:
-	return {"schema_version": 1, "conflict_id": str(_conflict.conflict_id),
+	return {"schema_version": 2, "conflict_id": str(_conflict.conflict_id),
 		"next_order_sequence": 1,
 		"available_personnel": int(_force_profile.initial_personnel),
 		"available_supply_person_days": int(_force_profile.supply_person_days),
+		"ceasefire_signed": false, "ceasefire_date": "",
+		"political_status": POLITICAL_UNRESOLVED,
 		"orders": []}
+
+
+func _empty_state() -> Dictionary:
+	return {"schema_version": 2, "conflict_id": "", "next_order_sequence": 1,
+		"available_personnel": 0, "available_supply_person_days": 0,
+		"ceasefire_signed": false, "ceasefire_date": "",
+		"political_status": POLITICAL_UNRESOLVED, "orders": []}
 
 
 func get_public_configuration() -> Dictionary:
 	if not is_configured():
-		return {"configured": false, "conflict_id": "", "commanders": [], "targets": []}
+		return {"configured": false, "conflict_id": "", "commanders": [], "targets": [],
+			"ceasefire_signed": false, "ceasefire_date": "",
+			"political_status": POLITICAL_UNRESOLVED}
 	var commanders: Array[Dictionary] = []
 	var commander_ids: Array = _commanders.keys()
 	commander_ids.sort()
@@ -183,6 +194,9 @@ func get_public_configuration() -> Dictionary:
 		"opponent_country_id": _conflict.opponent_country_id,
 		"opponent_country_name": str(opponent.name) if opponent != null else _conflict.opponent_country_id,
 		"government_cost_limit_pln": int(_conflict.government_cost_limit_pln),
+		"ceasefire_signed": bool(_state.get("ceasefire_signed", false)),
+		"ceasefire_date": str(_state.get("ceasefire_date", "")),
+		"political_status": str(_state.get("political_status", POLITICAL_UNRESOLVED)),
 		"available_personnel": int(_state.get("available_personnel", 0)),
 		"available_supply_person_days": int(_state.get("available_supply_person_days", 0)),
 		"equipment_bps": int(_force_profile.equipment_bps),
@@ -201,6 +215,8 @@ func get_orders() -> Array[Dictionary]:
 
 func get_front_orders() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	if bool(_state.get("ceasefire_signed", false)):
+		return result
 	for order: Dictionary in _state.get("orders", []):
 		if order.get("status", "") in [STATUS_AWAITING_GOVERNMENT, STATUS_ACTIVE, STATUS_HALTED]:
 			result.append(order.duplicate(true))
@@ -218,6 +234,8 @@ func get_state() -> Dictionary:
 func quote_operation(command: Dictionary, controller_country_id: String) -> Dictionary:
 	if not is_configured():
 		return _unavailable("conflict_not_configured")
+	if bool(_state.get("ceasefire_signed", false)):
+		return _unavailable("conflict_ceasefire_signed")
 	if command.get("type") != "start_operational_order" \
 			or not command.get("target_region_id") is String \
 			or not command.get("political_objective_id") is String \
@@ -385,6 +403,16 @@ func approve_cost_overrun(operation_id: String, approved_limit_pln: int, current
 	return {"success": true, "order": order.duplicate(true)}
 
 
+func reject_cost_overrun(operation_id: String, current_date: String) -> Dictionary:
+	var order := _find_order(operation_id)
+	if order.is_empty() or order.status != STATUS_AWAITING_GOVERNMENT:
+		return {"success": false, "reason": "operation_not_awaiting_government"}
+	if not DomainDate.is_valid(current_date) or current_date < order.created_date:
+		return {"success": false, "reason": "invalid_date"}
+	_halt_order(order, "government_rejected_cost_forecast", current_date)
+	return {"success": true, "order": order.duplicate(true)}
+
+
 func stop_operation(operation_id: String, current_date: String) -> Dictionary:
 	var order := _find_order(operation_id)
 	if order.is_empty() or order.status != STATUS_ACTIVE:
@@ -395,21 +423,55 @@ func stop_operation(operation_id: String, current_date: String) -> Dictionary:
 	return {"success": true, "order": order.duplicate(true)}
 
 
-func sign_ceasefire(operation_id: String, current_date: String) -> Dictionary:
-	var order := _find_order(operation_id)
-	if order.is_empty() or order.status == STATUS_AWAITING_GOVERNMENT:
-		return {"success": false, "reason": "operation_not_ready_for_ceasefire"}
-	if not DomainDate.is_valid(current_date) or current_date < order.created_date:
+func sign_ceasefire(operation_id: String = "", current_date: String = "") -> Dictionary:
+	if not is_configured():
+		return {"success": false, "reason": "conflict_not_configured"}
+	if not DomainDate.is_valid(current_date):
 		return {"success": false, "reason": "invalid_date"}
-	order.ceasefire_signed = true
-	if bool(order.objective_complete):
-		order.political_status = POLITICAL_SUCCESS
-	else:
-		order.political_status = POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE
-		if order.status == STATUS_ACTIVE:
+	if bool(_state.get("ceasefire_signed", false)):
+		var existing_order := _find_order(operation_id) if not operation_id.is_empty() else {}
+		if not operation_id.is_empty() and existing_order.is_empty():
+			return {"success": false, "reason": "operation_not_found"}
+		return {"success": true, "already_signed": true,
+			"order": existing_order.duplicate(true),
+			"political_success": _state.get("political_status", "") == POLITICAL_SUCCESS,
+			"conflict_ceasefire_signed": true}
+	var selected_order := _find_order(operation_id) if not operation_id.is_empty() else _latest_political_order()
+	if not operation_id.is_empty() and selected_order.is_empty():
+		return {"success": false, "reason": "operation_not_found"}
+	if not selected_order.is_empty() and current_date < str(selected_order.created_date):
+		return {"success": false, "reason": "invalid_date"}
+	_state.ceasefire_signed = true
+	_state.ceasefire_date = current_date
+	var objective_complete := not selected_order.is_empty() \
+		and bool(selected_order.get("objective_complete", false))
+	_state.political_status = POLITICAL_SUCCESS if objective_complete \
+		else POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE
+	if not selected_order.is_empty():
+		selected_order.ceasefire_signed = true
+		selected_order.political_status = str(_state.political_status)
+		selected_order.last_updated_date = current_date
+	for order: Dictionary in _state.get("orders", []):
+		if order.status in [STATUS_ACTIVE, STATUS_AWAITING_GOVERNMENT]:
 			_halt_order(order, "ceasefire_signed_before_objective", current_date)
-	return {"success": true, "order": order.duplicate(true),
-		"political_success": order.political_status == POLITICAL_SUCCESS}
+			order.last_updated_date = current_date
+	return {"success": true,
+		"order": selected_order.duplicate(true) if not selected_order.is_empty() else {},
+		"political_success": _state.political_status == POLITICAL_SUCCESS,
+		"conflict_ceasefire_signed": true}
+
+
+func _latest_political_order() -> Dictionary:
+	var orders: Array = _state.get("orders", [])
+	for index in range(orders.size() - 1, -1, -1):
+		var order: Dictionary = orders[index]
+		if bool(order.get("objective_complete", false)):
+			return order
+	for index in range(orders.size() - 1, -1, -1):
+		var order: Dictionary = orders[index]
+		if order.get("status", "") in [STATUS_ACTIVE, STATUS_AWAITING_GOVERNMENT, STATUS_HALTED]:
+			return order
+	return {}
 
 
 func _find_order(operation_id: String) -> Dictionary:
@@ -423,16 +485,6 @@ func _halt_order(order: Dictionary, reason: String, current_date: String) -> voi
 	order.status = STATUS_HALTED
 	order.halt_reason = reason
 	order.halted_date = current_date
-	_return_resources(order)
-
-
-func _complete_order(order: Dictionary, current_date: String) -> void:
-	order.status = STATUS_COMPLETED
-	order.halt_reason = "objective_achieved"
-	order.completed_date = current_date
-	order.objective_complete = true
-	if bool(order.ceasefire_signed):
-		order.political_status = POLITICAL_SUCCESS
 	_return_resources(order)
 
 
@@ -462,7 +514,7 @@ func preview_day(current_date: String, controller_by_region: Dictionary) -> Dict
 		var current_controller: String = str(controller_by_region.get(target_id, ""))
 		if current_controller == _player_country_id:
 			order.progress_basis_points = 10_000
-			_complete_order(order, current_date)
+			_complete_order_in_state(next_state, order, current_date)
 			any_changed = true
 			continue
 		if current_controller != str(_conflict.opponent_country_id):
@@ -569,28 +621,65 @@ func export_save_state() -> Dictionary:
 
 func prepare_restore(snapshot: Variant, current_date: String,
 		controller_by_region: Dictionary) -> Dictionary:
-	var candidate := _new_state() if is_configured() else {
-		"schema_version": 1, "conflict_id": "", "next_order_sequence": 1,
-		"available_personnel": 0, "available_supply_person_days": 0, "orders": []}
+	var candidate := _new_state() if is_configured() else _empty_state()
 	if snapshot == null:
 		return {"success": true, "state": candidate}
 	if not snapshot is Dictionary or not snapshot.has_all(["schema_version", "conflict_id",
 			"next_order_sequence", "available_personnel", "available_supply_person_days", "orders"]):
 		return {"success": false, "reason": "invalid_operational_warfare_state"}
-	if not snapshot.schema_version is int or snapshot.schema_version != 1 \
+	if not DomainDate.is_valid(current_date) or not snapshot.schema_version is int \
+			or snapshot.schema_version not in [1, 2] \
 			or not snapshot.conflict_id is String or snapshot.conflict_id != str(_conflict.get("conflict_id", "")) \
 			or not snapshot.next_order_sequence is int or snapshot.next_order_sequence < 1 \
 			or not snapshot.available_personnel is int or snapshot.available_personnel < 0 \
 			or not snapshot.available_supply_person_days is int or snapshot.available_supply_person_days < 0 \
 			or not snapshot.orders is Array:
 		return {"success": false, "reason": "invalid_operational_warfare_state"}
+	var normalized_snapshot: Dictionary = snapshot.duplicate(true)
+	if snapshot.schema_version == 1:
+		var legacy_ceasefire_order: Dictionary = {}
+		var legacy_political_success := false
+		for row in snapshot.orders:
+			if row is Dictionary and row.get("ceasefire_signed", false) is bool \
+					and bool(row.get("ceasefire_signed", false)):
+				legacy_ceasefire_order = row
+				legacy_political_success = legacy_political_success \
+					or (bool(row.get("objective_complete", false)) \
+					and str(row.get("political_status", "")) == POLITICAL_SUCCESS)
+		if not legacy_ceasefire_order.is_empty():
+			normalized_snapshot["ceasefire_signed"] = true
+			# Schema 1 stored no conflict-level date; use the last known campaign date.
+			normalized_snapshot["ceasefire_date"] = current_date
+			normalized_snapshot["political_status"] = POLITICAL_SUCCESS if legacy_political_success \
+				else POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE
+		else:
+			normalized_snapshot["ceasefire_signed"] = false
+			normalized_snapshot["ceasefire_date"] = ""
+			normalized_snapshot["political_status"] = POLITICAL_UNRESOLVED
+	elif not snapshot.has_all(["ceasefire_signed", "ceasefire_date", "political_status"]):
+		return {"success": false, "reason": "invalid_operational_warfare_state"}
+	if not normalized_snapshot.ceasefire_signed is bool \
+			or not normalized_snapshot.ceasefire_date is String \
+			or not normalized_snapshot.political_status is String:
+		return {"success": false, "reason": "invalid_operational_warfare_state"}
+	if bool(normalized_snapshot.ceasefire_signed):
+		if not DomainDate.is_valid(normalized_snapshot.ceasefire_date) \
+				or normalized_snapshot.ceasefire_date > current_date \
+				or normalized_snapshot.political_status not in [POLITICAL_SUCCESS,
+					POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE]:
+			return {"success": false, "reason": "invalid_conflict_ceasefire_state"}
+	elif not normalized_snapshot.ceasefire_date.is_empty() \
+			or normalized_snapshot.political_status != POLITICAL_UNRESOLVED:
+		return {"success": false, "reason": "invalid_conflict_ceasefire_state"}
 	if not is_configured():
-		if snapshot.available_personnel != 0 or snapshot.available_supply_person_days != 0 \
-				or not snapshot.orders.is_empty() or snapshot.conflict_id != "":
+		if normalized_snapshot.available_personnel != 0 \
+				or normalized_snapshot.available_supply_person_days != 0 \
+				or not normalized_snapshot.orders.is_empty() or normalized_snapshot.conflict_id != "" \
+				or normalized_snapshot.ceasefire_signed:
 			return {"success": false, "reason": "unexpected_operational_warfare_state"}
-		return {"success": true, "state": snapshot.duplicate(true)}
-	if snapshot.available_personnel > int(_force_profile.initial_personnel) \
-			or snapshot.available_supply_person_days > int(_force_profile.supply_person_days):
+		return {"success": true, "state": normalized_snapshot}
+	if normalized_snapshot.available_personnel > int(_force_profile.initial_personnel) \
+			or normalized_snapshot.available_supply_person_days > int(_force_profile.supply_person_days):
 		return {"success": false, "reason": "invalid_operational_resources"}
 	var seen_ids := {}
 	var reserved_force := 0
@@ -599,7 +688,7 @@ func prepare_restore(snapshot: Variant, current_date: String,
 	var reserved_commanders := {}
 	var active_count := 0
 	var orders: Array[Dictionary] = []
-	for row in snapshot.orders:
+	for row in normalized_snapshot.orders:
 		if not _is_valid_saved_order(row, current_date):
 			return {"success": false, "reason": "invalid_operational_order"}
 		var order: Dictionary = row.duplicate(true)
@@ -627,11 +716,27 @@ func prepare_restore(snapshot: Variant, current_date: String,
 				and (not bool(order.ceasefire_signed) or not bool(order.objective_complete)):
 			return {"success": false, "reason": "political_success_without_both_conditions"}
 		orders.append(order)
-	if active_count > 1 or largest_sequence >= snapshot.next_order_sequence \
-			or snapshot.available_personnel + reserved_force > int(_force_profile.initial_personnel) \
-			or snapshot.available_supply_person_days + reserved_supply > int(_force_profile.supply_person_days):
+	if active_count > 1 or largest_sequence >= normalized_snapshot.next_order_sequence \
+			or normalized_snapshot.available_personnel + reserved_force > int(_force_profile.initial_personnel) \
+			or normalized_snapshot.available_supply_person_days + reserved_supply > int(_force_profile.supply_person_days) \
+			or (normalized_snapshot.ceasefire_signed and active_count > 0):
 		return {"success": false, "reason": "invalid_operational_resource_balance"}
-	candidate = snapshot.duplicate(true)
+	if normalized_snapshot.political_status == POLITICAL_SUCCESS:
+		var found_successful_order := false
+		for order: Dictionary in orders:
+			found_successful_order = found_successful_order or order.political_status == POLITICAL_SUCCESS
+		if not found_successful_order:
+			return {"success": false, "reason": "political_success_without_order"}
+	elif normalized_snapshot.political_status == POLITICAL_CEASEFIRE_WITHOUT_OBJECTIVE:
+		for order: Dictionary in orders:
+			if order.political_status == POLITICAL_SUCCESS:
+				return {"success": false, "reason": "conflict_political_outcome_mismatch"}
+	if not normalized_snapshot.ceasefire_signed:
+		for order: Dictionary in orders:
+			if bool(order.ceasefire_signed):
+				return {"success": false, "reason": "order_ceasefire_without_conflict_truce"}
+	normalized_snapshot.schema_version = 2
+	candidate = normalized_snapshot
 	candidate.orders = orders
 	return {"success": true, "state": candidate}
 
