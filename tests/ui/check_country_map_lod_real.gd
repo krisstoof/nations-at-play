@@ -65,8 +65,8 @@ func _run() -> void:
 		await process_frame
 		_finish()
 		return
-	check(main.simulation_engine.get_active_region_ids().size() == 200,
-		"verified European composite data contain 200 active regions")
+	check(main._map_data.get_region_ids().size() == 200,
+		"verified European composite data contain 200 rendered regions")
 	if capture_221_only:
 		for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 			test_viewport.size = size
