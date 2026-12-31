@@ -31,6 +31,8 @@ var _metadata := {}
 var _population_error := ""
 var _polish_outlines := {}
 var _diagnostics: Array[String] = []
+var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0}
+var _last_adm1_load_diagnostics := {}
 
 
 func get_polish_outlines() -> Dictionary:
@@ -140,6 +142,8 @@ func load_adm1_country(country_id: String) -> Error:
 		return ERR_UNAVAILABLE
 	if _data_directory.is_empty() or _source_map_metadata.is_empty() or _admin_metadata.is_empty():
 		return ERR_UNAVAILABLE
+	var started_usec := Time.get_ticks_usec()
+	var timing_before := _load_timing_ms.duplicate()
 	var result := _load_adm1_resources(_data_directory, _source_map_metadata,
 		_admin_metadata, _catalog, _base_geometry,
 		str(_metadata.get("source_geometry_sha256", "")), [country_id])
@@ -161,6 +165,13 @@ func load_adm1_country(country_id: String) -> Error:
 	_geometry.merge(pending_regions, true)
 	_adm1_geometry_resources[country_id] = resource.duplicate(true)
 	_loaded_adm1_countries[country_id] = true
+	var elapsed_ms := float(Time.get_ticks_usec() - started_usec) / 1000.0
+	var file_io_ms := float(_load_timing_ms.file_io_ms - timing_before.file_io_ms)
+	var json_parse_ms := float(_load_timing_ms.json_parse_ms - timing_before.json_parse_ms)
+	_last_adm1_load_diagnostics = {"country_id": country_id,
+		"adm1_geometry_file_io_ms": file_io_ms,
+		"adm1_geometry_decode_ms": json_parse_ms,
+		"adm1_geometry_build_ms": maxf(0.0, elapsed_ms - file_io_ms - json_parse_ms)}
 	return OK
 
 
@@ -194,17 +205,44 @@ func get_last_error() -> String:
 	return _error
 
 
+func get_load_timing_diagnostics() -> Dictionary:
+	return _load_timing_ms.duplicate()
+
+
+func get_last_adm1_load_diagnostics() -> Dictionary:
+	return _last_adm1_load_diagnostics.duplicate(true)
+
+
+func _add_load_timing(key: String, started_usec: int) -> void:
+	_load_timing_ms[key] = float(_load_timing_ms.get(key, 0.0)) \
+		+ float(Time.get_ticks_usec() - started_usec) / 1000.0
+
+
+func _file_sha256(path: String) -> String:
+	var started_usec := Time.get_ticks_usec()
+	var digest := FileAccess.get_sha256(path)
+	_add_load_timing("file_io_ms", started_usec)
+	return digest
+
+
 func get_population_error() -> String:
 	return _population_error
 
 
 func _read(path: String) -> Dictionary:
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		_error = "Cannot open %s. Generate the composite map with python tools/gis/import_prg.py --download --adm1-only, python tools/gis/import_europe.py --download, then python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1" % path
 		return {}
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
 	var json := JSON.new()
-	if json.parse(file.get_as_text()) != OK:
+	var parse_started_usec := Time.get_ticks_usec()
+	var parse_error := json.parse(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
+	if parse_error != OK:
 		_error = "%s line %d: %s" % [path, json.get_error_line(), json.get_error_message()]
 		return {}
 	if not json.data is Dictionary or json.data.is_empty():
@@ -419,11 +457,18 @@ func _valid_geometry(row: Dictionary) -> bool:
 
 
 func _read_package_json(file_path: String) -> Dictionary:
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open(file_path, FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		return {}
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
 	var parser := JSON.new()
-	if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
+	var parse_started_usec := Time.get_ticks_usec()
+	var parse_error := parser.parse(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
+	if parse_error != OK or not parser.data is Dictionary:
 		return {}
 	return parser.data
 
@@ -575,7 +620,7 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 		if not countries_to_load.has(country_id):
 			continue
 		var geometry_path := path.path_join(entry.geometry_file)
-		if FileAccess.get_sha256(geometry_path) != entry.geometry_sha256:
+		if _file_sha256(geometry_path) != entry.geometry_sha256:
 			_record_diagnostic("ADM1 %s geometry checksum failed; retaining ADM0" % country_id)
 			continue
 		var product := _read_package_json(geometry_path)
@@ -654,6 +699,7 @@ func _map_header(data: Dictionary) -> bool:
 
 func load_from_directory(path: String, population_metadata_path: String = "",
 		country_registry_path: String = "", defer_foreign_adm1: bool = false) -> Error:
+	_load_timing_ms = {"file_io_ms": 0.0, "json_parse_ms": 0.0}
 	_diagnostics.clear()
 	_adm1_geometry_resources.clear()
 	_loaded_adm1_countries.clear()
@@ -664,7 +710,11 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 	_identity_registry = null
 	if not country_registry_path.is_empty():
 		var registry := CountryRegistry.new()
-		if registry.load_from_path(country_registry_path) != OK:
+		var registry_error := registry.load_from_path(country_registry_path)
+		var registry_timing: Dictionary = registry.get_load_timing_diagnostics()
+		_load_timing_ms["file_io_ms"] += float(registry_timing.get("file_io_ms", 0.0))
+		_load_timing_ms["json_parse_ms"] += float(registry_timing.get("json_parse_ms", 0.0))
+		if registry_error != OK:
 			_error = registry.get_last_error()
 			return ERR_INVALID_DATA
 		_identity_registry = registry
@@ -703,9 +753,15 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 		return ERR_INVALID_DATA
 	var spatial_path := path.path_join("country_spatial_index.json")
 	if data.get("projected_crs") == "EPSG:3035" and FileAccess.file_exists(spatial_path):
+		var spatial_io_started_usec := Time.get_ticks_usec()
 		var spatial_file := FileAccess.open(spatial_path, FileAccess.READ)
+		var spatial_text := spatial_file.get_as_text() if spatial_file != null else ""
+		_add_load_timing("file_io_ms", spatial_io_started_usec)
 		var spatial_parser := JSON.new()
-		if spatial_file == null or spatial_parser.parse(spatial_file.get_as_text()) != OK \
+		var spatial_parse_started_usec := Time.get_ticks_usec()
+		var spatial_parse_error := spatial_parser.parse(spatial_text) if spatial_file != null else ERR_FILE_CANT_READ
+		_add_load_timing("json_parse_ms", spatial_parse_started_usec)
+		if spatial_file == null or spatial_parse_error != OK \
 				or not spatial_parser.data is Dictionary:
 			_error = "Invalid country_spatial_index.json"
 			return ERR_INVALID_DATA
@@ -723,7 +779,7 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 				_error = "Country spatial index does not match geometry: " + id
 				return ERR_INVALID_DATA
 			pending_spatial_bounds[id] = Rect2(box[0], box[1], box[2] - box[0], box[3] - box[1])
-	var geometry_hash := FileAccess.get_sha256(path.path_join("map_geometry.json"))
+	var geometry_hash := _file_sha256(path.path_join("map_geometry.json"))
 	if geometry_hash.is_empty():
 		_error = "Cannot hash map_geometry.json"
 		return ERR_FILE_CANT_READ
@@ -761,6 +817,9 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 	if not population_metadata_path.is_empty():
 		var population_loader := PopulationDataLoader.new()
 		var population_status: Error = population_loader.load_into_catalog(population_metadata_path, catalog)
+		var population_timing: Dictionary = population_loader.get_load_timing_diagnostics()
+		_load_timing_ms["file_io_ms"] += float(population_timing.get("file_io_ms", 0.0))
+		_load_timing_ms["json_parse_ms"] += float(population_timing.get("json_parse_ms", 0.0))
 		if population_status != OK:
 			_population_error = population_loader.get_last_error()
 	_metadata = metadata

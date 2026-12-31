@@ -110,6 +110,12 @@ var _month_autosave_pending := false
 var _save_compatibility := {}
 var _shell_menu_open := false
 var _campaign_dirty := false
+var _startup_profile_diagnostics: Dictionary = {}
+var _map_renderer_build_ms := 0.0
+
+
+func get_startup_profile_diagnostics() -> Dictionary:
+	return _startup_profile_diagnostics.duplicate(true)
 
 
 func _ready() -> void:
@@ -145,7 +151,10 @@ func _ready() -> void:
 		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
 	var country_registry_path := "res://data/europe/country_catalog.json" \
 		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
-	if data.load_from_directory(data_directory, population_path, country_registry_path, true) != OK:
+	var map_data_started_usec := Time.get_ticks_usec()
+	var map_data_error := data.load_from_directory(data_directory, population_path, country_registry_path, true)
+	var map_data_load_ms := float(Time.get_ticks_usec() - map_data_started_usec) / 1000.0
+	if map_data_error != OK:
 		_failed(data.get_last_error())
 		campaign_initialization_finished.emit(false)
 		return
@@ -154,29 +163,43 @@ func _ready() -> void:
 	if not data.get_population_error().is_empty():
 		unavailable_layers.append("ludność")
 		optional_layer_warnings.append("Dane ludnościowe są niedostępne: " + data.get_population_error())
-	if meshes.load_from_directory(data_directory, data) != OK:
+	var mesh_data_started_usec := Time.get_ticks_usec()
+	var mesh_data_error := meshes.load_from_directory(data_directory, data)
+	var mesh_data_load_ms := float(Time.get_ticks_usec() - mesh_data_started_usec) / 1000.0
+	if mesh_data_error != OK:
 		_failed(meshes.get_last_error())
 		campaign_initialization_finished.emit(false)
 		return
 	var context_data: MapContextData
+	var context_data_load_ms := 0.0
 	if FileAccess.file_exists(data_directory.path_join("map_context_meshes.json")):
 		context_data = MapContextData.new()
-		if context_data.load_from_directory(data_directory, data) != OK:
+		var context_data_started_usec := Time.get_ticks_usec()
+		var context_data_error := context_data.load_from_directory(data_directory, data)
+		context_data_load_ms = float(Time.get_ticks_usec() - context_data_started_usec) / 1000.0
+		if context_data_error != OK:
 			_failed(context_data.get_last_error())
 			campaign_initialization_finished.emit(false)
 			return
 	var label_data := MapLabelData.new()
 	var label_definitions: Array[Dictionary] = []
 	var label_warning_reason := ""
+	var label_data_load_ms := 0.0
 	if FileAccess.file_exists(data_directory.path_join("map_labels.json")):
-		if label_data.load_from_directory(data_directory, data.get_metadata(), data.get_catalog()) != OK:
+		var label_data_started_usec := Time.get_ticks_usec()
+		var label_data_error := label_data.load_from_directory(data_directory,
+			data.get_metadata(), data.get_catalog())
+		label_data_load_ms = float(Time.get_ticks_usec() - label_data_started_usec) / 1000.0
+		if label_data_error != OK:
 			label_warning_reason = label_data.get_last_error()
 		else:
 			label_definitions = label_data.get_labels()
 	else:
 		label_warning_reason = "Brak pliku map_labels.json."
 	var loaded := Time.get_ticks_msec()
+	var scene_build_started_usec := Time.get_ticks_usec()
 	var setup_error := setup_from_data(data, meshes, label_definitions, context_data)
+	var scene_build_ms := float(Time.get_ticks_usec() - scene_build_started_usec) / 1000.0
 	if setup_error != OK:
 		_failed("Nie można przygotować warstw mapy i panelu regionu.")
 		campaign_initialization_finished.emit(false)
@@ -189,6 +212,31 @@ func _ready() -> void:
 		push_warning(message)
 		status.show_warning("Niedostępne: " + ", ".join(unavailable_layers), message)
 		_layout_hud()
+	var data_timing: Dictionary = data.get_load_timing_diagnostics()
+	var mesh_timing: Dictionary = meshes.get_load_timing_diagnostics()
+	var context_timing: Dictionary = context_data.get_load_timing_diagnostics() \
+		if context_data != null else {}
+	var label_timing: Dictionary = label_data.get_load_timing_diagnostics()
+	_startup_profile_diagnostics = {
+		"map_data_load_ms": map_data_load_ms,
+		"mesh_data_load_ms": mesh_data_load_ms,
+		"context_data_load_ms": context_data_load_ms,
+		"label_data_load_ms": label_data_load_ms,
+		"data_file_io_ms": float(data_timing.get("file_io_ms", 0.0)) \
+			+ float(mesh_timing.get("file_io_ms", 0.0)) \
+			+ float(context_timing.get("file_io_ms", 0.0)) \
+			+ float(label_timing.get("file_io_ms", 0.0)),
+		"json_parse_ms": float(data_timing.get("json_parse_ms", 0.0)) \
+			+ float(mesh_timing.get("json_parse_ms", 0.0)) \
+			+ float(context_timing.get("json_parse_ms", 0.0)) \
+			+ float(label_timing.get("json_parse_ms", 0.0)),
+		"mesh_buffer_decode_ms": float(mesh_timing.get("mesh_buffer_decode_ms", 0.0)) \
+			+ float(context_timing.get("mesh_buffer_decode_ms", 0.0)),
+		"scene_build_ms": scene_build_ms,
+		"map_renderer_build_ms": _map_renderer_build_ms,
+		"runtime_triangulation_ms": 0.0,
+		"runtime_triangulation_source": "precomputed mesh package"
+	}
 	print("Map load: %d ms, construction: %d ms" % [loaded - start, Time.get_ticks_msec() - loaded])
 	campaign_initialization_finished.emit(true)
 
@@ -227,7 +275,10 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	simulation_engine = SimulationEngine.new()
 	if simulation_engine.initialize(data.get_catalog(), config) != OK:
 		return ERR_INVALID_DATA
-	if renderer.build(data, meshes, context_data) != OK:
+	var renderer_build_started_usec := Time.get_ticks_usec()
+	var renderer_build_error := renderer.build(data, meshes, context_data)
+	_map_renderer_build_ms = float(Time.get_ticks_usec() - renderer_build_started_usec) / 1000.0
+	if renderer_build_error != OK:
 		return ERR_INVALID_DATA
 	renderer.set_alliance_country_ids(simulation_engine.get_active_alliance_country_ids())
 	var map_metadata := data.get_metadata()

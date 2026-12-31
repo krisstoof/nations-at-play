@@ -1,0 +1,58 @@
+godot.windows.opt.tools.64.exe : ERROR: Could not create directory: 'user://C:'.
+At line:2 char:1
++ & 'C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.w ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (ERROR: Could no...y: 'user://C:'.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+
+   at: make_dir_recursive (core/io/dir_access.cpp:176)
+Godot Engine v4.8.stable.steam.6b1d9928d - https://godotengine.org
+
+SAVE_STALL_BENCH game_version= godot_version=4.8-stable (steam) os=Windows display=headless renderer=opengl3 runs=3 regions=16 projects=48 scale=LARGE cost_pln=500000000 duration_days=180 speed_days_s=3
+SAVE_STALL_RUN run=0 phase=max-speed speed_days_s=3 steps=3 advance_ms=1.077 save_ms=29.209 date=2025-01-04
+SAVE_STALL_RUN run=0 phase=empty save_ms=11.026 bytes=21115
+SAVE_STALL_RUN run=0 phase=completion day=180 reports=16 date=2025-06-30 budget_pln=12259198952
+SAVE_STALL_RUN run=0 phase=completion day=360 reports=24 date=2025-12-27 budget_pln=4502557187
+SAVE_STALL_RUN run=0 phase=checkpoint-32 save_ms=90.104 date=2026-01-01 active=16 reports=32
+SAVE_STALL_RUN run=0 phase=completion day=365 reports=32 date=2026-01-01 budget_pln=509097112
+SAVE_STALL_RUN run=0 phase=completion day=545 reports=48 date=2026-06-30 budget_pln=736395449
+SAVE_STALL_RUN run=0 phase=after-48 total_save_ms=77.103 snapshot_ms=0.946 encode_ms=21.008 validate_ms=0.048 repo_write_ms=1.082 repo_verify_ms=29.679 load_ms=70.591 reports=48 active=0 reports_ui_max_ms=1.298 step_max_ms=8.919
+SAVE_STALL_RUN run=0 phase=rotation autosaves=10 records=15 rotation_save_ms=83.276 rotation_scan_ms=16.079 catalog_scan_ms=14.476 ui_refresh_ms=91.201 thumbnail_ms=-1.000 frame_max_ms=132.272 frame_max_phase=simulation-day-406
+SAVE_STALL_RUN run=1 phase=max-speed speed_days_s=3 steps=3 advance_ms=1.646 save_ms=35.668 date=2025-01-04
+SAVE_STALL_RUN run=1 phase=empty save_ms=19.434 bytes=21117
+SAVE_STALL_RUN run=1 phase=completion day=180 reports=16 date=2025-06-30 budget_pln=12259198952
+SAVE_STALL_RUN run=1 phase=completion day=360 reports=24 date=2025-12-27 budget_pln=4502557187
+SAVE_STALL_RUN run=1 phase=checkpoint-32 save_ms=91.193 date=2026-01-01 active=16 reports=32
+SAVE_STALL_RUN run=1 phase=completion day=365 reports=32 date=2026-01-01 budget_pln=509097112
+SAVE_STALL_RUN run=1 phase=completion day=545 reports=48 date=2026-06-30 budget_pln=736395449
+SAVE_STALL_RUN run=1 phase=after-48 total_save_ms=95.008 snapshot_ms=0.852 encode_ms=21.316 validate_ms=0.054 repo_write_ms=8.482 repo_verify_ms=39.804 load_ms=73.923 reports=48 active=0 reports_ui_max_ms=1.403 step_max_ms=10.152
+SAVE_STALL_RUN run=1 phase=rotation autosaves=10 records=15 rotation_save_ms=82.781 rotation_scan_ms=16.168 catalog_scan_ms=14.499 ui_refresh_ms=97.323 thumbnail_ms=-1.000 frame_max_ms=224.612 frame_max_phase=exit-save
+SAVE_STALL_RUN run=2 phase=max-speed speed_days_s=3 steps=3 advance_ms=1.155 save_ms=28.476 date=2025-01-04
+SAVE_STALL_RUN run=2 phase=empty save_ms=10.500 bytes=21119
+SAVE_STALL_RUN run=2 phase=completion day=180 reports=16 date=2025-06-30 budget_pln=12259198952
+SAVE_STALL_RUN run=2 phase=completion day=360 reports=24 date=2025-12-27 budget_pln=4502557187
+SAVE_STALL_RUN run=2 phase=checkpoint-32 save_ms=97.567 date=2026-01-01 active=16 reports=32
+SAVE_STALL_RUN run=2 phase=completion day=365 reports=32 date=2026-01-01 budget_pln=509097112
+SAVE_STALL_RUN run=2 phase=completion day=545 reports=48 date=2026-06-30 budget_pln=736395449
+SAVE_STALL_RUN run=2 phase=after-48 total_save_ms=73.999 snapshot_ms=1.079 encode_ms=22.634 validate_ms=0.057 repo_write_ms=0.782 repo_verify_ms=28.717 load_ms=71.186 reports=48 active=0 reports_ui_max_ms=2.209 step_max_ms=11.561
+SAVE_STALL_RUN run=2 phase=rotation autosaves=10 records=15 rotation_save_ms=81.972 rotation_scan_ms=16.071 catalog_scan_ms=14.420 ui_refresh_ms=95.166 thumbnail_ms=-1.000 frame_max_ms=229.811 frame_max_phase=empty-save
+SAVE_STALL_SUMMARY stage=manual_ui runs=3 median_ms=54.816 worst_ms=89.792
+SAVE_STALL_SUMMARY stage=quick runs=3 median_ms=26.776 worst_ms=33.472
+SAVE_STALL_SUMMARY stage=exit runs=3 median_ms=44.839 worst_ms=49.632
+SAVE_STALL_SUMMARY stage=month_autosave runs=3 median_ms=122.972 worst_ms=129.171
+SAVE_STALL_SUMMARY stage=rotation_autosave runs=3 median_ms=82.781 worst_ms=83.276
+SAVE_STALL_SUMMARY stage=snapshot runs=3 median_ms=0.946 worst_ms=1.079
+SAVE_STALL_SUMMARY stage=encode runs=3 median_ms=21.316 worst_ms=22.634
+SAVE_STALL_SUMMARY stage=validation runs=3 median_ms=0.054 worst_ms=0.057
+SAVE_STALL_SUMMARY stage=catalog runs=3 median_ms=14.476 worst_ms=14.499
+SAVE_STALL_SUMMARY stage=ui_refresh runs=3 median_ms=95.166 worst_ms=97.323
+SAVE_STALL_SUMMARY stage=load runs=3 median_ms=71.186 worst_ms=73.923
+SAVE_STALL_SUMMARY stage=repo_write runs=3 median_ms=1.082 worst_ms=8.482
+SAVE_STALL_SUMMARY stage=repo_verify runs=3 median_ms=29.679 worst_ms=39.804
+SAVE_STALL_SUMMARY stage=repo_rotation runs=3 median_ms=16.079 worst_ms=16.168
+SAVE_STALL_SUMMARY stage=max_speed_advance runs=3 median_ms=1.155 worst_ms=1.646
+SAVE_STALL_SUMMARY stage=max_speed_save runs=3 median_ms=29.209 worst_ms=35.668
+SAVE_STALL_SUMMARY stage=checkpoint32 runs=3 median_ms=91.193 worst_ms=97.567
+SAVE_STALL_SUMMARY stage=step_max runs=3 median_ms=10.152 worst_ms=11.561
+SAVE_STALL_SUMMARY stage=report_update_max runs=3 median_ms=1.403 worst_ms=2.209
+SAVE_STALL_SUMMARY stage=frame_max runs=3 median_ms=224.612 worst_ms=229.811

@@ -16,22 +16,39 @@ const REQUIRED_METADATA := [
 ]
 
 var _error := ""
+var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0}
 
 
 func get_last_error() -> String:
 	return _error
 
 
+func get_load_timing_diagnostics() -> Dictionary:
+	return _load_timing_ms.duplicate()
+
+
+func _add_load_timing(key: String, started_usec: int) -> void:
+	_load_timing_ms[key] = float(_load_timing_ms.get(key, 0.0)) \
+		+ float(Time.get_ticks_usec() - started_usec) / 1000.0
+
+
 func _read_json(path: String) -> Variant:
 	if not FileAccess.file_exists(path):
 		_error = "Missing population file: " + path
 		return null
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		_error = "Cannot open population file: " + path
 		return null
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
 	var parser := JSON.new()
-	if parser.parse(file.get_as_text()) != OK:
+	var parse_started_usec := Time.get_ticks_usec()
+	var parse_error := parser.parse(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
+	if parse_error != OK:
 		_error = "%s line %d: %s" % [path, parser.get_error_line(), parser.get_error_message()]
 		return null
 	return parser.data
@@ -97,6 +114,7 @@ func _valid_metadata(metadata: Variant) -> bool:
 
 
 func load_into_catalog(metadata_path: String, catalog: WorldCatalog) -> Error:
+	_load_timing_ms = {"file_io_ms": 0.0, "json_parse_ms": 0.0}
 	_error = ""
 	if catalog == null:
 		_error = "Population target catalog is unavailable"
@@ -107,14 +125,18 @@ func load_into_catalog(metadata_path: String, catalog: WorldCatalog) -> Error:
 			_error = "Invalid population metadata"
 		return ERR_INVALID_DATA
 	var data_path: String = metadata.runtime_data_file
+	var hash_started_usec := Time.get_ticks_usec()
 	var data_hash := FileAccess.get_sha256(data_path)
+	_add_load_timing("file_io_ms", hash_started_usec)
 	if data_hash.is_empty() or data_hash != metadata.runtime_data_sha256:
 		_error = "Population data is missing or its SHA-256 does not match metadata"
 		return ERR_FILE_CANT_READ
 	# The source table is bundled in the project for auditability but excluded from
 	# Godot's importer. Exported builds may contain only the generated runtime JSON.
 	if FileAccess.file_exists(metadata.source_csv):
+		hash_started_usec = Time.get_ticks_usec()
 		var csv_hash := FileAccess.get_sha256(metadata.source_csv)
+		_add_load_timing("file_io_ms", hash_started_usec)
 		if csv_hash.is_empty() or csv_hash != metadata.source_csv_sha256:
 			_error = "Population source CSV SHA-256 does not match metadata"
 			return ERR_INVALID_DATA

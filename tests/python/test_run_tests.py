@@ -30,9 +30,78 @@ class TestAgentStartup(unittest.TestCase):
                 os.environ["GODOT_BIN"] = str(steam)
                 self.assertEqual(run_tests.choose_godot(None), str(steam))
 
+    def test_default_benchmark_execution_keeps_tracked_baseline_logs_unchanged(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            artifact_directory = root / "artifacts/pr-28-map-performance"
+            artifact_directory.mkdir(parents=True)
+            baseline_logs = {
+                f"tests_simulation_benchmark_save_stall.gd_investment_scale-{scale}_speed_level-{speed}_benchmark.log":
+                f"baseline {scale} {speed}\n"
+                for scale in ("SMALL", "LARGE") for speed in (2, 4)
+            }
+            for name, content in baseline_logs.items():
+                (artifact_directory / name).write_text(content, encoding="utf-8")
+
+            seen_benchmark_logs = []
+
+            def fake_run_process(label, command, _cwd, log_path, **_kwargs):
+                log_path = Path(log_path)
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_text(label + "\n", encoding="utf-8")
+                if label.endswith(" benchmark"):
+                    seen_benchmark_logs.append(log_path)
+                return "", True
+
+            def fake_copy_project(project, _include_generated):
+                project.mkdir(parents=True, exist_ok=True)
+                for relative, _extra_args in run_tests.benchmark_command_specs():
+                    script = project / relative
+                    script.parent.mkdir(parents=True, exist_ok=True)
+                    script.touch()
+
+            with mock.patch.object(run_tests, "ROOT", root), \
+                    mock.patch.object(sys, "argv", ["run_tests.py", "--benchmarks"]), \
+                    mock.patch.object(run_tests, "choose_map_data_directory", return_value=None), \
+                    mock.patch.object(run_tests, "choose_godot", return_value="godot"), \
+                    mock.patch.object(run_tests, "choose_python", return_value=sys.executable), \
+                    mock.patch.object(run_tests, "command_version", return_value=("4.8.stable", None)), \
+                    mock.patch.object(run_tests, "copy_project", side_effect=fake_copy_project), \
+                    mock.patch.object(run_tests, "build_godot_environment", return_value={}), \
+                    mock.patch.object(run_tests, "run_process", side_effect=fake_run_process), \
+                    mock.patch.object(run_tests, "python_gis_available", return_value=False), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(run_tests.main(), 0)
+
+            self.assertEqual(len(seen_benchmark_logs), len(run_tests.BENCHMARKS) - 1 + 5)
+            self.assertTrue(all(artifact_directory not in path.parents for path in seen_benchmark_logs))
+            self.assertTrue(all(path.parent.name == "benchmarks" for path in seen_benchmark_logs))
+            for name, expected in baseline_logs.items():
+                self.assertEqual((artifact_directory / name).read_text(encoding="utf-8"), expected)
+
+    def test_benchmark_output_directory_supports_explicit_export(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with mock.patch.object(run_tests, "ROOT", root):
+                self.assertEqual(run_tests.benchmark_output_directory(root / "tmp", None),
+                                 root / "tmp/benchmarks")
+                self.assertEqual(run_tests.benchmark_output_directory(root / "tmp", Path("export")),
+                                 root / "export")
+
+    def test_save_stall_benchmarks_keep_all_scale_and_speed_combinations(self):
+        matrix = [extra_args for relative, extra_args in run_tests.benchmark_command_specs()
+                  if relative == run_tests.SAVE_STALL_BENCHMARK]
+        self.assertEqual(matrix, [
+            ["--investment_scale=SMALL", "--speed_level=2"],
+            ["--investment_scale=SMALL", "--speed_level=4"],
+            ["--investment_scale=LARGE", "--speed_level=2"],
+            ["--investment_scale=LARGE", "--speed_level=4"],
+        ])
+
     def test_unknown_or_incompatible_suite_fails_before_running(self):
         for args in [["--suite", "missing.gd"], ["--suite", "a", "--real"],
-                     ["--suite", "a", "--benchmarks"]]:
+                     ["--suite", "a", "--benchmarks"],
+                     ["--benchmark-output-dir", "results"]]:
             with mock.patch.object(sys, "argv", ["run_tests.py", *args]), mock.patch.object(
                     sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as exc:
                 run_tests.main()
@@ -238,6 +307,7 @@ class TestRunnerPathsAndSkips(unittest.TestCase):
             "godot", Path("project"), "tests/map/run_map_render_tests.gd",
             Path("render.log"), "C:/map-data")
         self.assertEqual(command[-3:], ["--", "--real", "--real-data=C:/map-data"])
+        self.assertNotIn("--log-file", command)
 
     def test_project_copy_ignores_task_checkouts_and_preserves_project_tests(self) -> None:
         with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as destination:

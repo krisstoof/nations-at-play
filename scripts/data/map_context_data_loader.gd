@@ -7,6 +7,7 @@ var _components: Array[Dictionary] = []
 var _camera_bounds := Rect2()
 var _metadata := {}
 var _error := ""
+var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0, "mesh_buffer_decode_ms": 0.0}
 
 
 func get_camera_bounds() -> Rect2:
@@ -23,6 +24,22 @@ func get_metadata() -> Dictionary:
 
 func get_last_error() -> String:
 	return _error
+
+
+func get_load_timing_diagnostics() -> Dictionary:
+	return _load_timing_ms.duplicate()
+
+
+func _add_load_timing(key: String, started_usec: int) -> void:
+	_load_timing_ms[key] = float(_load_timing_ms.get(key, 0.0)) \
+		+ float(Time.get_ticks_usec() - started_usec) / 1000.0
+
+
+func _file_sha256(file_path: String) -> String:
+	var started_usec := Time.get_ticks_usec()
+	var digest := FileAccess.get_sha256(file_path)
+	_add_load_timing("file_io_ms", started_usec)
+	return digest
 
 
 func _finite(value: Variant) -> bool:
@@ -86,17 +103,25 @@ func _read_component(component: Dictionary) -> Array[Dictionary]:
 
 
 func load_from_directory(path: String, data: MapDataLoader) -> Error:
+	_load_timing_ms = {"file_io_ms": 0.0, "json_parse_ms": 0.0, "mesh_buffer_decode_ms": 0.0}
 	_components.clear()
 	_camera_bounds = Rect2()
 	_metadata.clear()
 	_error = "Missing map_context_meshes.json"
 	var file_path := path.path_join("map_context_meshes.json")
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open(file_path, FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		return ERR_FILE_CANT_READ
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
 	var parser := JSON.new()
 	_error = "Invalid map_context_meshes.json"
-	if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
+	var parse_started_usec := Time.get_ticks_usec()
+	var parse_error := parser.parse(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
+	if parse_error != OK or not parser.data is Dictionary:
 		return ERR_PARSE_ERROR
 	var root: Dictionary = parser.data
 	_error = "Context mesh provenance does not match the active map"
@@ -108,7 +133,7 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 			or root.get("origin_easting_m") != data.get_metadata().get("origin_easting_m") \
 			or root.get("origin_northing_m") != data.get_metadata().get("origin_northing_m") \
 			or root.get("active_geometry_sha256") != data.get_metadata().get("source_geometry_sha256") \
-			or root.get("active_geometry_sha256") != FileAccess.get_sha256(path.path_join("map_geometry.json")):
+			or root.get("active_geometry_sha256") != _file_sha256(path.path_join("map_geometry.json")):
 		return ERR_INVALID_DATA
 	var source_hash: Variant = root.get("source_archive_sha256")
 	if not source_hash is String or source_hash.length() != 64:
@@ -118,10 +143,16 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 		if not "0123456789abcdef".contains(character):
 			_error = "Invalid Natural Earth context SHA-256"
 			return ERR_INVALID_DATA
+	var manifest_io_started_usec := Time.get_ticks_usec()
 	var manifest_file := FileAccess.open(path.path_join("source/natural-earth-context/manifest.json"),
 		FileAccess.READ)
+	var manifest_text := manifest_file.get_as_text() if manifest_file != null else ""
+	_add_load_timing("file_io_ms", manifest_io_started_usec)
 	var manifest_parser := JSON.new()
-	if manifest_file == null or manifest_parser.parse(manifest_file.get_as_text()) != OK \
+	var manifest_parse_started_usec := Time.get_ticks_usec()
+	var manifest_parse_error := manifest_parser.parse(manifest_text) if manifest_file != null else ERR_FILE_CANT_READ
+	_add_load_timing("json_parse_ms", manifest_parse_started_usec)
+	if manifest_file == null or manifest_parse_error != OK \
 			or not manifest_parser.data is Dictionary \
 			or manifest_parser.data.get("dataset_id") != CONTEXT_DATASET \
 			or manifest_parser.data.get("sha256") != source_hash \
@@ -145,7 +176,9 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 		if not component is Dictionary or component.has("region_id"):
 			_error = "Context mesh must not define interactive region IDs"
 			return ERR_INVALID_DATA
+		var decode_started_usec := Time.get_ticks_usec()
 		var buffers := _read_component(component)
+		_add_load_timing("mesh_buffer_decode_ms", decode_started_usec)
 		if buffers.is_empty():
 			_error = "Invalid context mesh component"
 			return ERR_INVALID_DATA

@@ -16,16 +16,34 @@ var _country_source_index := {}
 var _region_source_index := {}
 var _adm1_by_country := {}
 var _error := ""
+var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0}
+
+
+func get_load_timing_diagnostics() -> Dictionary:
+	return _load_timing_ms.duplicate()
+
+
+func _add_load_timing(key: String, started_usec: int) -> void:
+	_load_timing_ms[key] = float(_load_timing_ms.get(key, 0.0)) \
+		+ float(Time.get_ticks_usec() - started_usec) / 1000.0
 
 
 func load_from_path(path: String = DEFAULT_PATH) -> Error:
+	_load_timing_ms = {"file_io_ms": 0.0, "json_parse_ms": 0.0}
 	_error = ""
+	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
+		_add_load_timing("file_io_ms", io_started_usec)
 		_error = "Cannot open country catalog: " + path
 		return ERR_FILE_CANT_READ
+	var contents := file.get_as_text()
+	_add_load_timing("file_io_ms", io_started_usec)
 	var parser := JSON.new()
-	if parser.parse(file.get_as_text()) != OK or not parser.data is Dictionary:
+	var parse_started_usec := Time.get_ticks_usec()
+	var parse_error := parser.parse(contents)
+	_add_load_timing("json_parse_ms", parse_started_usec)
+	if parse_error != OK or not parser.data is Dictionary:
 		_error = "Invalid country catalog JSON"
 		return ERR_INVALID_DATA
 	var catalog: Dictionary = parser.data

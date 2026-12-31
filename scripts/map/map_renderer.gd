@@ -50,6 +50,7 @@ var _mesh_data: MeshData
 var _context_data: MapContextData
 var _lod_state := MapLodState.new()
 var terrain_relief: TerrainRelief
+var _last_adm1_load_diagnostics := {}
 
 
 func _set_relief_material(value: ShaderMaterial) -> void:
@@ -96,6 +97,22 @@ func get_region_ids() -> Array[String]:
 	return ids
 
 
+func get_loaded_adm1_country_ids() -> Array[String]:
+	return _map_data.get_loaded_adm1_country_ids() if _map_data != null else []
+
+
+func get_last_adm1_load_diagnostics() -> Dictionary:
+	return _last_adm1_load_diagnostics.duplicate(true)
+
+
+func reset_adm1_load_diagnostics() -> void:
+	_last_adm1_load_diagnostics = {
+		"adm1_country_timings": {},
+		"loaded_country_ids": [],
+		"renderer_rebuild_ms": 0.0,
+	}
+
+
 func load_visible_adm1_packages(visible_map_rect: Rect2) -> bool:
 	if _lod_state.country_view or _map_data == null or _mesh_data == null \
 			or not visible_map_rect.has_area():
@@ -104,6 +121,17 @@ func load_visible_adm1_packages(visible_map_rect: Rect2) -> bool:
 	var load_bounds := visible_map_rect.grow(margin)
 	var country_ids := _map_data.get_adm1_country_ids()
 	var loaded_any := false
+	var country_diagnostics: Dictionary = _last_adm1_load_diagnostics.get(
+		"adm1_country_timings", {}).duplicate(true)
+	var timing_totals := {}
+	for prior_diagnostics in country_diagnostics.values():
+		if not prior_diagnostics is Dictionary:
+			continue
+		for timing_key in prior_diagnostics:
+			var timing_value: Variant = prior_diagnostics[timing_key]
+			if timing_value is float or timing_value is int:
+				timing_totals[timing_key] = float(timing_totals.get(timing_key, 0.0)) \
+					+ float(timing_value)
 	for country_id in country_ids:
 		if _map_data.is_adm1_country_loaded(country_id):
 			continue
@@ -112,15 +140,29 @@ func load_visible_adm1_packages(visible_map_rect: Rect2) -> bool:
 			continue
 		if _map_data.load_adm1_country(country_id) != OK:
 			continue
+		var diagnostics: Dictionary = _map_data.get_last_adm1_load_diagnostics()
 		if _mesh_data.load_adm1_country(country_id, _map_data) != OK:
 			continue
+		diagnostics.merge(_mesh_data.get_last_adm1_load_diagnostics(), true)
+		country_diagnostics[country_id] = diagnostics
+		for timing_key in diagnostics:
+			var timing_value: Variant = diagnostics[timing_key]
+			if timing_value is float or timing_value is int:
+				timing_totals[timing_key] = float(timing_totals.get(timing_key, 0.0)) + float(timing_value)
 		loaded_any = true
+	var renderer_rebuild_ms := float(_last_adm1_load_diagnostics.get("renderer_rebuild_ms", 0.0))
+	_last_adm1_load_diagnostics = timing_totals
+	_last_adm1_load_diagnostics["adm1_country_timings"] = country_diagnostics
+	_last_adm1_load_diagnostics["loaded_country_ids"] = _map_data.get_loaded_adm1_country_ids()
+	_last_adm1_load_diagnostics["renderer_rebuild_ms"] = renderer_rebuild_ms
 	if loaded_any:
 		_rebuild_loaded_regions()
 	return loaded_any
 
 
 func _rebuild_loaded_regions() -> void:
+	var renderer_rebuild_started_usec := Time.get_ticks_usec()
+	var prior_renderer_rebuild_ms := float(_last_adm1_load_diagnostics.get("renderer_rebuild_ms", 0.0))
 	var selected_id := _selected_id
 	var selected_scale := _selected_effective_scale
 	var country_view := _lod_state.country_view
@@ -128,6 +170,8 @@ func _rebuild_loaded_regions() -> void:
 	var alliances := _alliance_country_ids.duplicate()
 	var relief_enabled := terrain_relief != null and terrain_relief._enabled
 	if build(_map_data, _mesh_data, _context_data) != OK:
+		_last_adm1_load_diagnostics["renderer_rebuild_ms"] = prior_renderer_rebuild_ms + float(
+			Time.get_ticks_usec() - renderer_rebuild_started_usec) / 1000.0
 		push_error("Unable to rebuild the map after an ADM1 package became ready")
 		return
 	set_alliance_country_ids(alliances)
@@ -144,6 +188,8 @@ func _rebuild_loaded_regions() -> void:
 	if not selected_id.is_empty():
 		set_selected_region(selected_id, selected_scale, _get_region_rings(selected_id))
 	_sync_operational_front_overlays()
+	_last_adm1_load_diagnostics["renderer_rebuild_ms"] = prior_renderer_rebuild_ms + float(
+		Time.get_ticks_usec() - renderer_rebuild_started_usec) / 1000.0
 
 
 func _get_region_rings(region_id: String) -> Array[PackedVector2Array]:
