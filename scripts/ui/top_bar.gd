@@ -68,6 +68,7 @@ var _event_status_timer := Timer.new()
 
 func _ready() -> void:
 	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 6)
 	add_child(row)
 	var globe := TextureRect.new()

@@ -59,6 +59,68 @@ def pack_batches(points, indices):
         if not ordered and not origin.any():
             unsafe = int((~ok).sum())
             collapsed = int(len(used) - len(counts))
+        if not ok.any():
+            candidates = []
+            sample_positions = sorted({0, len(pending) // 4, len(pending) // 2,
+                                       (3 * len(pending)) // 4, len(pending) - 1})
+            for sample_position in sample_positions:
+                vertices = points[pending[sample_position]]
+                candidates.append(vertices.mean(axis=0).astype(np.float32).astype(float))
+                candidates.extend(point.astype(np.float32).astype(float) for point in vertices)
+            best = None
+            best_count = 0
+            seen = []
+            for candidate in candidates:
+                if np.array_equal(candidate, origin) or any(np.array_equal(candidate, prior) for prior in seen):
+                    continue
+                seen.append(candidate)
+                candidate_local = (points - candidate).astype(np.float32)
+                candidate_used = np.unique(pending)
+                _, candidate_inverse, candidate_counts = np.unique(
+                    candidate_local[candidate_used], axis=0, return_inverse=True, return_counts=True)
+                candidate_duplicates = candidate_used[candidate_counts[candidate_inverse.ravel()] > 1]
+                candidate_faces = candidate_local[pending]
+                candidate_ok = (cross(candidate_faces) > 0) \
+                    & (cross(candidate_faces.astype(float)) > 0)
+                if candidate_duplicates.size:
+                    candidate_ok &= ~np.isin(pending, candidate_duplicates).any(axis=1)
+                safe_count = int(candidate_ok.sum())
+                if safe_count > best_count:
+                    best = (candidate, candidate_local, candidate_ok)
+                    best_count = safe_count
+            if best is not None:
+                origin, local, ok = best
+            else:
+                individually_packed = []
+                still_pending = []
+                for face in pending:
+                    face_points = points[face]
+                    face_origins = [face_points.mean(axis=0).astype(np.float32).astype(float)]
+                    face_origins.extend(point.astype(np.float32).astype(float) for point in face_points)
+                    packed = False
+                    for face_origin in face_origins:
+                        local_face = (face_points - face_origin).astype(np.float32)
+                        if cross(local_face.reshape(1, 3, 2))[0] <= 0:
+                            continue
+                        displacement = local_face.astype(float) + face_origin - face_points
+                        error = float(np.linalg.norm(displacement, axis=1).max())
+                        if error > POSITION_EPS:
+                            continue
+                        individually_packed.append((face.copy(), face_origin, error))
+                        packed = True
+                        break
+                    if not packed:
+                        still_pending.append(face)
+                for face, face_origin, error in individually_packed:
+                    ordered.append(face.reshape(1, 3))
+                    batches.append(dict(origin=face_origin.tolist(), index_count=3))
+                    max_error = max(max_error, error)
+                if individually_packed:
+                    if not still_pending:
+                        break
+                    pending = np.asarray(still_pending, dtype=indices.dtype)
+                    origin = points[pending[0]].mean(axis=0).astype(np.float32).astype(float)
+                    continue
         if ok.any():
             good = pending[ok]
             ids = np.unique(good)
@@ -101,7 +163,10 @@ def component(part, index, key, area_epsilon=AREA_EPS):
     indices = np.take_along_axis(indices, rotate, axis=1)
     indices = indices[np.lexsort(indices.T[::-1])]
     require((cross(points[indices]) > 0).all(), f"{key}: degenerate face")
-    indices, batches, error, unsafe, collapsed = pack_batches(points, indices)
+    try:
+        indices, batches, error, unsafe, collapsed = pack_batches(points, indices)
+    except ValueError as exc:
+        raise ValueError(f"{key}: {exc}") from exc
     require(indices.size % 3 == 0 and indices.min() >= 0 and indices.max() < len(points), "Index range")
     delta = verify_coverage(polygon, points[indices], area_epsilon)
     mesh = dict(component_index=index, vertices=points.ravel().tolist(),

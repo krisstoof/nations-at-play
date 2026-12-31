@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import csv
 import json
 import unittest
 from pathlib import Path
@@ -10,6 +11,8 @@ from tools.country_catalog import (
     CATALOG_PATH,
     FIXTURE_PATH,
     SOURCE_ALPHA3,
+    ADM1_COVERAGE_REPORT_PATH,
+    adm1_coverage_rows,
     build_catalog,
     coverage_report,
     validate_catalog,
@@ -17,21 +20,32 @@ from tools.country_catalog import (
     validate_profile,
 )
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 class CountryCatalogTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
         cls.fixtures = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+        with (ROOT / "docs/data/NEIGHBOR_ADM1_REGISTRY.csv").open(encoding="utf-8-sig", newline="") as stream:
+            cls.neighbor_registry = {
+                (row["country_id"], row["identity_code"]): row for row in csv.DictReader(stream)
+            }
 
     def test_checked_in_catalog_matches_reproducible_sources(self):
         self.assertEqual(self.catalog, build_catalog())
         self.assertEqual(validate_catalog(self.catalog), [])
+        with ADM1_COVERAGE_REPORT_PATH.open(encoding="utf-8", newline="") as stream:
+            checked_in_rows = list(csv.DictReader(stream))
+        expected_rows = [{key: "" if value is None else str(value) for key, value in row.items()}
+                         for row in adm1_coverage_rows(self.catalog)]
+        self.assertEqual(checked_in_rows, expected_rows)
 
     def test_preserves_europe_and_polish_legacy_ids(self):
         self.assertEqual(len(self.catalog["countries"]), 51)
         regions = {row["id"]: row for row in self.catalog["regions"]}
-        self.assertEqual(len([r for r in regions.values() if r["admin_level"] == 1]), 54)
+        self.assertEqual(len([r for r in regions.values() if r["admin_level"] == 1]), 181)
         self.assertTrue(all(r["admin_level"] in (0, 1) for r in regions.values()))
         self.assertIn("PL-ADM1-14", regions)
         self.assertEqual(regions["DE-ADM1-DE1"]["parent_id"], "DE")
@@ -43,19 +57,20 @@ class CountryCatalogTests(unittest.TestCase):
     def test_reports_layer_coverage_independently(self):
         report = coverage_report(self.catalog)
         self.assertEqual(report["adm0"]["countries"]["available"], 51)
-        self.assertEqual(report["adm1"]["countries"]["available"], 4)
-        self.assertEqual(report["adm1"]["available_units"], 54)
+        self.assertEqual(report["adm1"]["countries"]["available"], 8)
+        self.assertEqual(report["adm1"]["available_units"], 181)
         self.assertEqual(report["adm2"]["available_units"], 0)
         self.assertEqual(report["adm2"]["countries"]["not_applicable"], 51)
         self.assertEqual(report["simulation"]["available_units"], 16)
         self.assertEqual(report["sandbox"]["countries"]["available"], 1)
         self.assertEqual(report["political_campaign"]["countries"]["unavailable"], 51)
 
-    def test_neighbor_adm1_registry_matches_country_counts_and_stable_codes(self):
+    def test_europe_adm1_registry_matches_country_counts_and_stable_codes(self):
         regions = [row for row in self.catalog["regions"] if row["admin_level"] == 1]
         counts = {country_id: sum(row["country_id"] == country_id for row in regions)
-                  for country_id in ("DE", "CZ", "SK")}
-        self.assertEqual(counts, {"DE": 16, "CZ": 14, "SK": 8})
+                  for country_id in ("BY", "CZ", "DE", "LT", "RU", "SK", "UA")}
+        self.assertEqual(counts, {"BY": 7, "CZ": 14, "DE": 16, "LT": 10,
+                                  "RU": 85, "SK": 8, "UA": 25})
         for region in regions:
             if region["country_id"] not in counts:
                 continue
@@ -64,14 +79,46 @@ class CountryCatalogTests(unittest.TestCase):
             self.assertTrue(region["name"])
             self.assertTrue(region["name_pl"])
             self.assertNotIn("?", region["name_pl"])
-            self.assertIn({"dataset_id": "nuts-2024-adm1-register", "field": "NUTS_ID",
-                           "value": region["source_code"]}, region["source_ids"])
+            self.assertTrue(region["name_source"]["field"])
+            self.assertEqual(region["identity_code"], region["source_code"])
+            if (region["country_id"], region["identity_code"]) in self.neighbor_registry:
+                source_row = self.neighbor_registry[(region["country_id"], region["identity_code"])]
+                self.assertEqual(region["source_name"], source_row["source_name"])
             self.assertTrue(any(ref["dataset_id"] == "natural-earth-admin1-5.1.1"
                                 and ref["field"] == "adm1_code" for ref in region["source_ids"]))
+            if region["country_id"] in {"BY", "RU", "UA"}:
+                source_row = self.neighbor_registry[(region["country_id"], region["identity_code"])]
+                self.assertIn({"dataset_id": "natural-earth-admin1-5.1.1", "field": "iso_3166_2",
+                               "value": source_row["iso_3166_2"]}, region["source_ids"])
+                self.assertEqual(region["source_code_field"], "iso_3166_2")
+            else:
+                self.assertIn({"dataset_id": "nuts-2024-adm1-register", "field": "NUTS_ID",
+                               "value": region["source_code"]}, region["source_ids"])
+        disputed = [row for row in regions if row["territorial_status"] == "de_facto_disputed"]
+        self.assertEqual({row["id"] for row in disputed}, {"RU-ADM1-UA-40", "RU-ADM1-UA-43"})
         germany = self.catalog["coverage"]["DE"]
         self.assertEqual(germany["adm1"]["status"], "available")
         self.assertEqual(germany["simulation"]["status"], "no_data")
         self.assertEqual(germany["sandbox"]["status"], "unavailable")
+
+    def test_country_catalog_preserves_explicit_no_data_without_claiming_no_subdivisions(self):
+        for country_id in ("AD", "AL", "XK"):
+            record = self.catalog["coverage"][country_id]["adm1"]
+            self.assertEqual(record["status"], "no_data")
+            self.assertIsNone(record["count"])
+            self.assertIn("not the absence of administrative divisions", record["reason"])
+
+    def test_per_country_coverage_report_has_one_row_for_every_catalog_entry(self):
+        rows = adm1_coverage_rows(self.catalog)
+        self.assertEqual(len(rows), len(self.catalog["countries"]))
+        self.assertEqual(len({row["country_id"] for row in rows}), 51)
+        by_country = {row["country_id"]: row for row in rows}
+        self.assertEqual(by_country["BY"]["adm1_unit_count"], 7)
+        self.assertEqual(by_country["LT"]["adm1_identity_reference_dates"], "2024-01-01")
+        self.assertIn("UA-43", by_country["RU"]["territorial_exceptions"])
+        self.assertEqual(by_country["AD"]["adm1_status"], "no_data")
+        self.assertEqual(by_country["AD"]["adm1_geometry_sha256"], "")
+        self.assertEqual(by_country["AD"]["adm0_fallback_dataset_id"], "natural-earth-europe-5.1.1")
 
     def test_adm0_coverage_source_matches_every_country_alpha3(self):
         countries = {country["id"]: country for country in self.catalog["countries"]}
@@ -100,7 +147,7 @@ class CountryCatalogTests(unittest.TestCase):
                           "field": "fixture-local-code", "value": "01"}
             catalog["regions"].append({
                 "id": region_id, "country_id": country_id,
-                "parent_id": country_id, "admin_level": 1,
+                "parent_id": country_id, "admin_level": 1, "identity_code": "01",
                 "source_code": "01", "name": f"Test {country_id}",
                 "administrative_unit_type": "test-region",
                 "source_ids": [source_ref],

@@ -1,12 +1,20 @@
 # Sąsiednie regiony ADM1
 
-Mapa Europy zawiera 16 województw Polski, 16 landów Niemiec, 14 krajów Czech i 8 krajów Słowacji. Identyfikatory są budowane z kodów NUTS 2024 i kraju, np. `DE-ADM1-DE3`, a nie z nazw ani kolejności źródłowych obiektów. Rekord regionu zachowuje lokalną nazwę, polską nazwę, rodzica, kod Natural Earth i referencje obu rejestrów.
+Mapa Europy zawiera 16 województw Polski, 16 landów Niemiec, 14 krajów Czech i 8 krajów Słowacji. Identyfikatory są budowane z kanonicznego kodu administracyjnego i kraju, np. `DE-ADM1-DE3`, a nie z nazw ani kolejności źródłowych obiektów. Rekord regionu zachowuje kanoniczny kod, surowe identyfikatory źródłowe, nazwę lokalną, polską nazwę, rodzica i referencje obu rejestrów.
 
 ## Źródła
 
 Geometrie pochodzą z Natural Earth Admin 1 1:10m, wydanie 5.1.1. Źródłowy CRS to EPSG:4326, a produkt gry EPSG:3035. Natural Earth nie publikuje dokładnej daty migawki geometrii. Dane są w domenie publicznej; projekt zachowuje zalecaną atrybucję. Manifest i SHA-256 znajdują się w [`natural-earth-admin1-5.1.1.json`](../../data/manifests/natural-earth-admin1-5.1.1.json).
 
 Kody i lokalne nazwy sprawdzamy względem tabeli atrybutów NUTS 2024 obowiązującej od 2024-01-01. Jej geometria nie jest używana. W repozytorium pozostaje wybrany rejestr DE/CZ/SK, nie pełna tabela Eurostat. Warunki ponownego użycia i źródło opisuje [`nuts-2024-adm1-register.json`](../../data/manifests/nuts-2024-adm1-register.json), a powiązania kodów [`NEIGHBOR_ADM1_REGISTRY.csv`](../../docs/data/NEIGHBOR_ADM1_REGISTRY.csv).
+
+## Tożsamość źródłowa i kanoniczna
+
+`identity_code` jest kanonicznym kodem administracyjnym używanym w identyfikatorze regionu. `iso_3166_2`, `adm1_code` i `source_name` zachowują oryginalne wartości Natural Earth; w katalogu trafiają do `source_ids` i metadanych pochodzenia. `local_name` i `name_pl` zawierają nazwy przyjęte do wyświetlania. Dla jednostek opartych na NUTS 2024 surowy kod NUTS jest zachowany analogicznie.
+
+Import dopuszcza różnicę między kodem źródłowym a kanonicznym wyłącznie wtedy, gdy istnieje dokładny wpis w [`ADM1_IDENTITY_EXCEPTIONS.csv`](../../docs/data/ADM1_IDENTITY_EXCEPTIONS.csv). Wpis wskazuje kraj, wydanie źródła, obiekt Natural Earth, pole i kod źródłowy, kod kanoniczny oraz powód. Rejestr zawiera wyłącznie dwie zamiany kodów Moskwy: Natural Earth `RUS-2365` z surowym `RU-MOS` staje się kanonicznym `RU-MOW` (miasto Moskwa), a `RUS-2364` z surowym `RU-MOW` staje się `RU-MOS` (obwód moskiewski). Import wymaga użycia każdego wpisu i nadal sprawdza kraj, kompletność, unikatowość, zgodność nazw oraz geometrię. Każda niezarejestrowana niezgodność jest błędem.
+
+Rejestr ADM1 zachowuje źródłowe nazwy równolegle z nazwami kanonicznymi. Obejmuje to `RU-SA` jako republikę z nazwą `Республика Саха (Якутия)`, typy `krai` dla `RU-KAM` i `RU-ZAB` oraz nazwę `Київська область` dla `UA-32`. Wpisy BY, LT, RU i UA są niezależnie sprawdzane testem katalogu pod kątem kodu, nazwy, typu i zachowania nazwy źródłowej.
 
 ## Powtarzalny import
 
