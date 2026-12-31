@@ -98,6 +98,7 @@ func _run() -> void:
 	_test_order_and_aggregate_force_validation()
 	_test_supply_terrain_and_defense_change_the_outcome()
 	_test_proportional_supply_coverage()
+	_test_last_supply_day_completion_ordering()
 	_test_cost_approval_and_stop_conditions()
 	_test_cost_overrun_rejection_returns_reservations_once()
 	_test_preview_is_atomic_and_refunds_once()
@@ -245,6 +246,122 @@ func _test_proportional_supply_coverage() -> void:
 		and int(halt_order.get("defender_losses_people", -1)) == 0
 		and int(halt_preview.state.available_personnel) == int(before_halt.available_personnel) + 20_000,
 		"zero stock with halt_on_supply_exhaustion stops before fighting, losses, cost, and refunds once")
+
+
+func _test_last_supply_day_completion_ordering() -> void:
+	var stop_on_empty := {"max_losses_people": 20_000, "minimum_morale_bps": 0,
+		"halt_on_supply_exhaustion": true}
+	var exhausted_command := _command(1, stop_on_empty)
+	var exhausted := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000,
+		20_000, 40_000, 1))
+	var exhausted_quote: Dictionary = exhausted.quote_operation(exhausted_command, "CZ")
+	var exhausted_start: Dictionary = exhausted.start_operation(exhausted_command,
+		START_DATE, "CZ")
+	var exhausted_preview: Dictionary = exhausted.preview_day("2025-01-02", {TARGET_REGION: "CZ"})
+	var exhausted_order: Dictionary = exhausted_preview.get("state", {}).get("orders", [{}])[0]
+	_check(exhausted_quote.get("available", false) and exhausted_start.get("success", false)
+		and exhausted_preview.get("success", false)
+		and exhausted_order.get("status", "") == OperationalWarfare.STATUS_HALTED
+		and exhausted_order.get("halt_reason", "") == "supply_exhausted"
+		and int(exhausted_order.get("progress_basis_points", 10_000)) < 10_000
+		and int(exhausted_order.get("cost_incurred_pln", -1))
+			== int(exhausted_quote.get("forecast_cost_pln", -2))
+		and not exhausted_preview.get("control_updates", {}).has(TARGET_REGION),
+		"supplies that run out before the objective halt the operation and match its one-day forecast")
+
+	var exact_command := _command(20_000, stop_on_empty)
+	var exact := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000,
+		20_000, 40_000, 20_000))
+	var exact_quote: Dictionary = exact.quote_operation(exact_command, "CZ")
+	var exact_start: Dictionary = exact.start_operation(exact_command, START_DATE, "CZ")
+	_set_order_progress(exact, 10_000 - int(exact_quote.get("progress_per_day_bps", 0)))
+	var exact_before: Dictionary = exact.export_save_state()
+	var exact_preview: Dictionary = exact.preview_day("2025-01-02", {TARGET_REGION: "CZ"})
+	var exact_order: Dictionary = exact_preview.get("state", {}).get("orders", [{}])[0]
+	_check(exact_quote.get("available", false) and exact_start.get("success", false)
+		and exact_preview.get("success", false)
+		and exact_order.get("status", "") == OperationalWarfare.STATUS_COMPLETED
+		and int(exact_order.get("progress_basis_points", 0)) == 10_000
+		and int(exact_order.get("supply_person_days_remaining", -1)) == 0
+		and exact_preview.get("control_updates", {}).get(TARGET_REGION, "") == "PL"
+		and int(exact_order.get("forecast_cost_pln", -1))
+			== int(exact_order.get("cost_incurred_pln", -2))
+		and int(exact_preview.get("state", {}).get("available_supply_person_days", -1)) == 0,
+		"spending the final person-days on exactly 100% completes and transfers regional control")
+	if exact_preview.get("success", false):
+		exact.apply_preview(exact_preview)
+	var exact_committed := exact.export_save_state()
+	if exact_preview.get("success", false):
+		exact.apply_preview(exact_preview)
+	_check(exact.export_save_state() == exact_committed
+		and exact_committed != exact_before
+		and exact_committed.orders[0].resources_returned,
+		"the final-day victory preview commits its resource return only once")
+
+	var leftover_command := _command(20_001, stop_on_empty)
+	var leftover := _system(_configuration(9_000_000_000_000_000, 20_000, 5_000,
+		20_000, 40_000, 20_001))
+	var leftover_quote: Dictionary = leftover.quote_operation(leftover_command, "CZ")
+	var leftover_start: Dictionary = leftover.start_operation(leftover_command, START_DATE, "CZ")
+	_set_order_progress(leftover, 10_000 - int(leftover_quote.get("progress_per_day_bps", 0)))
+	var leftover_preview: Dictionary = leftover.preview_day("2025-01-02", {TARGET_REGION: "CZ"})
+	var leftover_order: Dictionary = leftover_preview.get("state", {}).get("orders", [{}])[0]
+	_check(leftover_quote.get("available", false) and leftover_start.get("success", false)
+		and leftover_preview.get("success", false)
+		and leftover_order.get("status", "") == OperationalWarfare.STATUS_COMPLETED
+		and leftover_order.get("supply_person_days_remaining", -1) == 0
+		and leftover_preview.get("control_updates", {}).get(TARGET_REGION, "") == "PL"
+		and leftover_preview.get("state", {}).get("available_supply_person_days", -1) == 1
+		and int(leftover_order.get("forecast_cost_pln", -1))
+			== int(leftover_order.get("cost_incurred_pln", -2)),
+		"victory with one person-day left returns that remainder and agrees with the forecast")
+
+	var config := _configuration(9_000_000_000_000_000, 20_000, 5_000,
+		20_000, 40_000, 20_000)
+	var engine := _engine(config)
+	var engine_command := _command(20_000, stop_on_empty)
+	var engine_system: OperationalWarfare = engine._operational_warfare_system
+	var engine_quote: Dictionary = engine_system.quote_operation(engine_command, "CZ")
+	var engine_start: Dictionary = engine.execute_command(engine_command)
+	_set_order_progress(engine_system,
+		10_000 - int(engine_quote.get("progress_per_day_bps", 0)))
+	var victory_step: Dictionary = engine.step()
+	var engine_orders: Array[Dictionary] = engine.get_operational_warfare_orders()
+	var engine_control = engine.get_reader().get_region_state(TARGET_REGION).territorial_control
+	var save_service := SaveService.new()
+	var save_dir := "res://.godot/operational-warfare-last-supply-day-%d" % Time.get_ticks_usec()
+	save_service.repository = SaveRepository.new(save_dir)
+	var source_clock := SimulationClock.new()
+	var source_clock_result: Error = source_clock.configure(engine)
+	var compatibility := _save_compatibility(engine)
+	var saved: Dictionary = save_service.save("slot_01", engine, source_clock,
+		"Victory after last supply", compatibility) if source_clock_result == OK else {}
+	var loaded_engine := _engine(config)
+	var loaded_clock := SimulationClock.new()
+	var loaded_clock_result: Error = loaded_clock.configure(loaded_engine)
+	var restored: Dictionary = save_service.restore("slot_01", loaded_engine,
+		loaded_clock, _save_compatibility(loaded_engine)) if loaded_clock_result == OK else {}
+	var loaded_control = loaded_engine.get_reader().get_region_state(TARGET_REGION).territorial_control
+	var loaded_orders: Array[Dictionary] = loaded_engine.get_operational_warfare_orders()
+	_check(engine_start.get("success", false) and engine_quote.get("available", false)
+		and victory_step.get("success", false) and engine_orders.size() == 1
+		and engine_orders[0].get("status", "") == OperationalWarfare.STATUS_COMPLETED
+		and engine_control.controller_country_id == "PL"
+		and saved.get("success", false) and restored.get("success", false)
+		and loaded_orders.size() == 1
+		and loaded_orders[0].get("status", "") == OperationalWarfare.STATUS_COMPLETED
+		and loaded_control.controller_country_id == "PL"
+		and int(loaded_engine.export_save_state().operational_warfare_state
+			.get("available_supply_person_days", -1)) == 0,
+		"SaveGameService save and restore preserve a last-day victory and its control transfer")
+
+
+func _set_order_progress(system: OperationalWarfare, progress_basis_points: int) -> void:
+	var state: Dictionary = system.export_save_state()
+	if state.get("orders", []).is_empty():
+		return
+	state.orders[0].progress_basis_points = clampi(progress_basis_points, 0, 10_000)
+	system.apply_preview({"success": true, "state": state})
 
 
 func _test_cost_approval_and_stop_conditions() -> void:

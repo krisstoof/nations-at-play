@@ -654,16 +654,16 @@ func preview_day(current_date: String, controller_by_region: Dictionary) -> Dict
 			order.status = STATUS_HALTED
 			order.halted_date = current_date
 			_return_resources_from_state(next_state, order)
+		elif int(order.progress_basis_points) >= 10_000:
+			order.progress_basis_points = 10_000
+			_complete_order_in_state(next_state, order, current_date)
+			control_updates[target_id] = _player_country_id
 		elif int(order.supply_person_days_remaining) <= 0 \
 				and bool(order.stop_conditions.halt_on_supply_exhaustion):
 			order.halt_reason = "supply_exhausted"
 			order.status = STATUS_HALTED
 			order.halted_date = current_date
 			_return_resources_from_state(next_state, order)
-		elif int(order.progress_basis_points) >= 10_000:
-			order.progress_basis_points = 10_000
-			_complete_order_in_state(next_state, order, current_date)
-			control_updates[target_id] = _player_country_id
 		any_changed = true
 	return {"success": true, "state": next_state,
 		"control_updates": control_updates, "changed": any_changed}
