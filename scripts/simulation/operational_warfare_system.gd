@@ -1,5 +1,7 @@
 extends RefCounted
 
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
+
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
 const STATUS_AWAITING_GOVERNMENT := "awaiting_government_decision"
@@ -184,7 +186,8 @@ func get_public_configuration() -> Dictionary:
 	var targets: Array[Dictionary] = []
 	for region_id in _conflict.theater_region_ids:
 		var definition = _catalog.get_region(region_id)
-		targets.append({"region_id": region_id, "name": str(definition.name) if definition != null else region_id,
+		targets.append({"region_id": region_id,
+			"name": GeographicNameResolver.region_name(definition) if definition != null else region_id,
 			"terrain_id": str(_region_profiles[region_id].terrain_id)})
 	var player = _catalog.get_country(_player_country_id)
 	var opponent = _catalog.get_country(_conflict.opponent_country_id)

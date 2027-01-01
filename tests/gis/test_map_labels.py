@@ -12,6 +12,7 @@ from pyproj import Transformer
 
 from tools.gis.extract_prng_capitals import GML, MS, WFS, PROVINCES, normalize_projected_position, extract
 from tools.gis.map_label_data import _anchor, build
+from tools.gis.report_map_name_coverage import build_report
 
 
 NAMES = ["Białystok", "Bydgoszcz", "Gdańsk", "Gorzów Wielkopolski", "Katowice", "Kielce",
@@ -34,17 +35,55 @@ CITY_SOURCE = {
                "response_axis_order": ["Northing", "Easting"],
                "normalized_coordinate_order": ["easting", "northing"]},
     "cities": [
-        {"id": f"PL-PRNG-{index+1}", "name": name, "country_id": "PL",
+        {"name": name, "country_id": "PL",
          "region_id": CITY_REGION_IDS[index],
          "role": "country_and_voivodeship_capital" if name == "Warszawa" else "voivodeship_capital",
          "priority": 60, "projected_crs": "EPSG:2180", "projected_xy_m": [index * 1000.0, index * 1000.0],
-         "prng_id": str(index + 1), "simc_id": f"{index+1:07}", "source_feature_id": f"feature-{index+1}"}
+         "prng_id": "144333" if name == "Warszawa" else str(index + 1),
+         "id": f"PL-PRNG-{'144333' if name == 'Warszawa' else index+1}",
+         "simc_id": f"{index+1:07}", "source_feature_id": f"feature-{index+1}"}
         for index, name in enumerate(NAMES)
     ],
 }
 
 
 class MapLabelDataTests(unittest.TestCase):
+    def test_name_coverage_report_distinguishes_identical_names_and_missing_entries(self):
+        report = build_report(
+            {"countries": [{"id": "AA", "name": "Aland"}],
+             "regions": [{"id": "AA-1", "country_id": "AA", "admin_level": 1,
+                          "name": "Berlin", "source_name": "Berlin", "name_pl": "Berlin"},
+                         {"id": "AA-2", "country_id": "AA", "admin_level": 1,
+                          "name": "Westland", "source_name": "Westland", "name_pl": ""}]},
+            {}, {"name_source_field": "NAME_PL", "capitals": {"AA": {"name": "Berlin", "ne_id": "1"}}},
+            {"cities": [{"id": "CITY-2", "country_id": "AA", "name": "Berlin", "prng_id": "2"}]},
+            [{"id": "AA", "name": "Aland"}], ["AA"])
+        self.assertEqual([row["status"] for row in report["adm1"]],
+                         ["same_as_source", "missing_translation"])
+        self.assertEqual(report["countries"][0]["source_name"], "Aland")
+        self.assertEqual(report["countries"][0]["game_name"], "Aland")
+        self.assertEqual(report["countries"][0]["status"], "same_as_source")
+        self.assertEqual(report["summary"]["cities"]["repeated_names_with_distinct_ids"], 1)
+        self.assertEqual(report["duplicate_city_names"][0]["ids"], ["AA:capital", "CITY-2"])
+
+    def test_six_named_country_sources_match_the_game_name_resolver(self):
+        source = [
+            {"id": "AX", "name": "Aland"}, {"id": "GG", "name": "Guernsey"},
+            {"id": "GI", "name": "Gibraltar"}, {"id": "JE", "name": "Jersey"},
+            {"id": "LI", "name": "Liechtenstein"}, {"id": "SM", "name": "San Marino"},
+        ]
+        game_names = {"AX": "Wyspy Alandzkie"}
+        catalogue = {"countries": [{"id": row["id"], "name": row["name"]} for row in source],
+                     "regions": []}
+        report = build_report(catalogue, game_names, {"capitals": {}}, {"cities": []}, source,
+                              ["GG", "GI", "JE", "LI", "SM"])
+        rows = {row["id"]: row for row in report["countries"]}
+        self.assertEqual(rows["AX"]["game_name"], "Wyspy Alandzkie")
+        self.assertEqual(rows["AX"]["status"], "translated")
+        for country_id in ["GG", "GI", "JE", "LI", "SM"]:
+            self.assertEqual(rows[country_id]["source_name"], rows[country_id]["game_name"])
+            self.assertEqual(rows[country_id]["status"], "same_as_source")
+
     def test_polylabel_inside_polygon_and_away_from_edges(self):
         polygon = sh.Polygon([(0, 0), (12, 0), (12, 8), (0, 8), (0, 0)])
         point = sh.Point(_anchor(polygon, "fixture"))
@@ -84,6 +123,7 @@ class MapLabelDataTests(unittest.TestCase):
         self.assertEqual(kinds.count("country"), 1)
         self.assertEqual(kinds.count("region"), 16)
         self.assertEqual(kinds.count("city"), 18)
+        self.assertEqual({row["name"] for row in data["labels"] if row["kind"] == "city"}, set(NAMES))
         warsaw = next(row for row in data["labels"] if row.get("name") == "Warszawa")
         self.assertEqual(warsaw["priority"], 90)
         self.assertEqual(data["meters_per_map_unit"], 1000)
@@ -113,6 +153,26 @@ class MapLabelDataTests(unittest.TestCase):
             build(METADATA, sh.union_all(list(regions.values())), regions, city_source,
                   {"origin_easting_m": origin_easting, "origin_northing_m": origin_northing,
                    "meters_per_map_unit": 1000})
+
+    def test_import_keeps_different_city_ids_with_identical_display_names(self):
+        origin_easting = 620000.0
+        origin_northing = 900000.0
+        regions = {region_id: sh.box(origin_easting + index * 10000,
+                                     origin_northing - (index + 1) * 10000,
+                                     origin_easting + index * 10000 + 9000,
+                                     origin_northing - index * 10000)
+                   for index, region_id in enumerate(REGION_IDS)}
+        city_source = copy.deepcopy(CITY_SOURCE)
+        for city in city_source["cities"]:
+            city["projected_xy_m"] = list(regions[city["region_id"]].representative_point().coords[0])
+        city_source["cities"][14]["name"] = city_source["cities"][1]["name"]
+        data = build(METADATA, sh.union_all(list(regions.values())), regions, city_source,
+                     {"origin_easting_m": origin_easting, "origin_northing_m": origin_northing,
+                      "meters_per_map_unit": 1000})
+        same_name_labels = [row for row in data["labels"]
+                            if row["kind"] == "city" and row["name"] == NAMES[1]]
+        self.assertEqual(len(same_name_labels), 2)
+        self.assertNotEqual(same_name_labels[0]["id"], same_name_labels[1]["id"])
 
     def test_epsg_2180_gml_northing_easting_is_normalized_to_easting_northing(self):
         normalized, axes = normalize_projected_position(

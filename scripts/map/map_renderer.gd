@@ -188,7 +188,20 @@ func request_visible_adm1_packages(visible_map_rect: Rect2) -> void:
 		",".join(PackedStringArray(sorted_ids)),
 	]
 	if signature == _adm1_stream_signature:
-		return
+		var missing_request := false
+		for country_id in sorted_ids:
+			if _map_data.is_adm1_country_loaded(country_id) \
+					or _map_data.is_adm1_country_failed(country_id) \
+					or _adm1_budget_blocked_country_ids.has(country_id) \
+					or _adm1_queued_country_ids.has(country_id) \
+					or (_adm1_worker_active and _adm1_worker_country_id == country_id) \
+					or (not _adm1_stage.is_empty() \
+						and str(_adm1_stage.country_id) == country_id):
+				continue
+			missing_request = true
+			break
+		if not missing_request:
+			return
 	var prior_desired := _adm1_desired_country_ids
 	_adm1_stream_signature = signature
 	_adm1_stream_generation += 1

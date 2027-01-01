@@ -6,6 +6,7 @@ signal cancellation_requested(order_id: String)
 const Money = preload("res://scripts/ui/finance_format.gd")
 const PoliticalAssessment = preload("res://scripts/domain/politics/internal_policy_assessment.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 const EventJournalViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 
 var _engine
@@ -445,7 +446,7 @@ func _commit_decision(option_id: String) -> void:
 
 func _region_name(region_id: String) -> String:
 	var definition = _catalog.get_region(region_id) if _catalog != null else null
-	return str(definition.name) if definition != null else region_id
+	return GeographicNameResolver.region_name(definition) if definition != null else region_id
 
 
 func _add_heading(value: String) -> Label:

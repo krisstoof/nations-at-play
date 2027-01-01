@@ -71,7 +71,6 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 		_error = "Expected a non-empty label set"
 		return ERR_INVALID_DATA
 	var ids := {}
-	var city_names := {}
 	var region_count := 0
 	var city_count := 0
 	var country_count := 0
@@ -179,9 +178,6 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 				if city_name.is_empty():
 					_error = "Invalid city name: " + label_id
 					return ERR_INVALID_DATA
-				if city_names.has(city_name):
-					_error = "Duplicate city name: " + city_name
-					return ERR_INVALID_DATA
 				if not role is String:
 					_error = "Invalid city role: " + label_id
 					return ERR_INVALID_DATA
@@ -205,13 +201,18 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 				if region == null or region.country_id != country_id:
 					_error = "Invalid city region: " + label_id
 					return ERR_INVALID_DATA
-				city_names[city_name] = true
 			_:
 				_error = "Unknown label kind: " + str(kind)
 				return ERR_INVALID_DATA
 		ids[label_id] = true
 		pending.append(row.duplicate(true))
-	if country_count != 1 or region_count != catalog.get_region_ids_at_level(expected_country_id, 1).size() \
+	var expected_primary_regions: Array[String] = catalog.get_region_ids_at_level(expected_country_id, 1)
+	var has_all_primary_regions := true
+	for region_id in expected_primary_regions:
+		if not ids.has(region_id):
+			has_all_primary_regions = false
+			break
+	if country_count != 1 or region_count < expected_primary_regions.size() or not has_all_primary_regions \
 			or city_count != data.labels.size() - region_count - country_count:
 		_error = "Label kind counts are inconsistent"
 		return ERR_INVALID_DATA
@@ -236,14 +237,14 @@ func load_from_directory(path: String, map_metadata: Dictionary, catalog: Varian
 			return ERR_INVALID_DATA
 	# Keep PRNG validation and the Polish-only dataset independent of foreign points.
 	if map_metadata.get("country_source_dataset_id") == "natural-earth-europe-5.1.1":
-		_append_capitals(pending, map_metadata, catalog, ids, city_names)
+		_append_capitals(pending, map_metadata, catalog, ids)
 	_labels = pending
 	_error = ""
 	return OK
 
 
 func _append_capitals(pending: Array[Dictionary], metadata: Dictionary, catalog: Variant,
-		ids: Dictionary, city_names: Dictionary) -> void:
+		ids: Dictionary) -> void:
 	var io_started_usec := Time.get_ticks_usec()
 	var file := FileAccess.open("res://data/europe/national_capitals.json", FileAccess.READ)
 	if file == null:
@@ -270,14 +271,12 @@ func _append_capitals(pending: Array[Dictionary], metadata: Dictionary, catalog:
 		return
 	var added: Array[Dictionary] = []
 	var added_ids := {}
-	var added_names := {}
 	for code: String in parsed.capitals:
 		var city: Variant = parsed.capitals[code]
 		var label_id := code + ":capital"
 		if code in ["PL", "AX", "FO", "GG", "GI", "IM", "JE"] or ids.has(label_id) \
 				or catalog.get_country(code) == null or not city is Dictionary \
 				or not city.get("name") is String or city.name.strip_edges().is_empty() \
-				or city_names.has(city.name) or added_names.has(city.name) \
 				or not city.get("ne_id") is String or city.ne_id.is_empty() \
 				or typeof(city.get("easting_m")) not in [TYPE_FLOAT, TYPE_INT] \
 				or typeof(city.get("northing_m")) not in [TYPE_FLOAT, TYPE_INT]:
@@ -300,10 +299,8 @@ func _append_capitals(pending: Array[Dictionary], metadata: Dictionary, catalog:
 			"country_id": code, "region_id": region_id, "name": city.name, "priority": 85,
 			"map_position": [x, y], "source": {"dataset": parsed.source, "ne_id": city.ne_id}})
 		added_ids[label_id] = true
-		added_names[city.name] = true
 	if added.size() != 44:
 		push_warning("Incomplete optional Europe capitals layer.")
 		return
 	pending.append_array(added)
 	ids.merge(added_ids)
-	city_names.merge(added_names)

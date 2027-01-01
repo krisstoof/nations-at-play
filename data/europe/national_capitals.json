@@ -266,6 +266,7 @@
     }
   },
   "license": "Public domain",
+  "name_source_field": "NAME_PL",
   "projected_crs": "EPSG:3035",
   "schema_version": 1,
   "sha256": "cd149186f03d2603e0410da399b980a4357d0ac32d3a2305a49ed3dffcc41d7b",

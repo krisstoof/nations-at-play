@@ -38,7 +38,8 @@ def export(archive: Path, destination: Path) -> None:
         raise ValueError("Unexpected coverage for the Europe ADM0 registry")
     product = dict(schema_version=1, projected_crs="EPSG:3035", source_crs="EPSG:4326",
                    source="Natural Earth Populated Places 5.1.2", source_url=URL,
-                   sha256=SHA256, license="Public domain", capitals=cities)
+                   name_source_field="NAME_PL", sha256=SHA256,
+                   license="Public domain", capitals=cities)
     destination.parent.mkdir(exist_ok=True, parents=True)
     destination.write_text(json.dumps(product, ensure_ascii=False, sort_keys=True,
                                       indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")

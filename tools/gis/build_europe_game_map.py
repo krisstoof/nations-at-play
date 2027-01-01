@@ -22,7 +22,7 @@ from pyproj import CRS, Transformer
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tools.gis import geojson_converter, mesh_builder
+from tools.gis import geojson_converter, mesh_builder, map_label_data
 from tools.gis.geometry_validation import AREA_TOLERANCE_M2, require, validate
 from tools import country_catalog as country_catalog_tool
 from tools.gis.strategic_geometry import (
@@ -33,6 +33,7 @@ NEIGHBOR_ADM1_DATASET = "natural-earth-admin1-5.1.1"
 NUTS_2024_DATASET = "nuts-2024-adm1-register"
 NEIGHBOR_ADM1_COUNTRIES = ("AT", "BY", "CZ", "DE", "LT", "RU", "SK", "UA")
 NUTS_ADM1_COUNTRIES = {"CZ", "DE", "LT", "SK"}
+FOREIGN_ADM1_LABEL_PRIORITY = 55
 ACTIVE_ADM0_PREMATCH_LIMIT_M = 10_000.0
 ACTIVE_ADM0_PREMATCH_AREA_RATIO_LIMIT = 0.02
 ACTIVE_ADM0_PRG_SEAM_PREMATCH_LIMIT_M = 20_000.0
@@ -64,6 +65,22 @@ def digest(path: Path) -> str:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             hasher.update(chunk)
     return hasher.hexdigest()
+
+
+def append_neighbor_adm1_labels(labels: list[dict], neighbor_adm1: dict, local) -> None:
+    """Append stable, lower-priority anchors for every displayed foreign ADM1."""
+    existing_ids = {row["id"] for row in labels}
+    for country_id in sorted(neighbor_adm1):
+        for region_id, item in sorted(neighbor_adm1[country_id].items()):
+            geometry = item.get("display_geometry")
+            if geometry is None:
+                continue
+            require(region_id not in existing_ids, f"Duplicate map label ID: {region_id}")
+            anchor = map_label_data._anchor(local(geometry), region_id)
+            labels.append({"id": region_id, "kind": "region", "country_id": country_id,
+                           "region_id": region_id, "map_position": anchor,
+                           "priority": FOREIGN_ADM1_LABEL_PRIORITY})
+            existing_ids.add(region_id)
 
 
 def read_surface_water(path: Path, clip_geometry, target_crs: str,
@@ -1067,6 +1084,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 northing = prg_map["origin_northing_m"] - old_y * scale_2180
                 projected_x, projected_y = to_3035(easting, northing)
                 row["map_position"] = [(projected_x - west) / SCALE, (north - projected_y) / SCALE]
+            append_neighbor_adm1_labels(labels["labels"], neighbor_adm1, local)
             labels.update({"projected_crs": TARGET_CRS, "origin_easting_m": west,
                 "origin_northing_m": north})
             write(labels_path, labels)

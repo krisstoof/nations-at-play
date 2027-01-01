@@ -3,6 +3,7 @@ extends PanelContainer
 const DevelopmentProgram = preload("res://scripts/domain/world/development_program.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
 const Money = preload("res://scripts/ui/finance_format.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 var _engine
 var _catalog
@@ -230,7 +231,7 @@ func _update_program_summary(program: Dictionary, mode: String) -> void:
 				var target: Dictionary = targets[index]
 				var region_id: String = str(target.get("region_id", ""))
 				var region = _catalog.get_region(region_id) if _catalog != null else null
-				var region_name: String = region.name if region != null else region_id
+				var region_name: String = GeographicNameResolver.region_name(region) if region != null else region_id
 				_region_widgets[index].text = "%s: %d → %d punktów · obecnie %d · %.2f%%" % [
 					region_name, int(target.get("baseline_value", 0)),
 					int(target.get("target_value", 0)), int(target.get("current_value", 0)),
@@ -269,7 +270,7 @@ func _quote_text(program_type: String, quote: Dictionary) -> String:
 		var names: Array[String] = []
 		for target in quote.get("region_targets", []):
 			var region = _catalog.get_region(str(target.region_id)) if _catalog != null else null
-			names.append(region.name if region != null else str(target.region_id))
+			names.append(GeographicNameResolver.region_name(region) if region != null else str(target.region_id))
 		return "%s · wzrost do 10 punktów, maksymalnie 100 · 24 miesiące" % ", ".join(names)
 	return "6 kolejnych zamkniętych miesięcy z wynikiem netto ≥ 0 · 24 miesiące"
 

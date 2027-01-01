@@ -795,6 +795,7 @@ func _refresh_after_adm1_country_change(country_id: String,
 		var country_view := renderer.is_country_view()
 		if map_label_layer != null:
 			map_label_layer.set_country_view(country_view)
+			map_label_layer.invalidate_layout()
 		if map_change_overlay != null:
 			map_change_overlay.visible = _map_effects_enabled and not country_view
 

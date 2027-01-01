@@ -7,6 +7,7 @@ const Filter = preload("res://scripts/ui/event_journal_filter.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const EffectPresentation = preload("res://scripts/ui/investment_effect_presentation.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 const EVENT_INVESTMENT_COMPLETED := "INVESTMENT_COMPLETED"
 const EVENT_INVESTMENT_CANCELLED := "INVESTMENT_CANCELLED"
@@ -233,7 +234,7 @@ static func build_ai_decision_entry(decision: Dictionary, catalog) -> Dictionary
 	if catalog != null and not region_id.is_empty():
 		var region = catalog.get_region(region_id)
 		if region != null:
-			region_name = str(region.name).strip_edges()
+			region_name = GeographicNameResolver.region_name(region)
 	var action_name := ai_action_name(action_id)
 	var outcome_name := "wykonano" if outcome == "EXECUTED" else \
 		"przekazano graczowi" if outcome == "ESCALATED" else \
@@ -281,7 +282,7 @@ static func build_entry(report: Dictionary, catalog) -> Dictionary:
 	if catalog != null:
 		var definition = catalog.get_region(region_id)
 		if definition != null:
-			region_name = str(definition.name).strip_edges()
+			region_name = GeographicNameResolver.region_name(definition)
 	if region_name.is_empty():
 		region_name = "Nieznany region"
 	var scale := scale_name(str(report.investment_scale))
@@ -324,7 +325,7 @@ static func build_cancellation_entry(report: Dictionary, catalog) -> Dictionary:
 	if catalog != null:
 		var definition = catalog.get_region(region_id)
 		if definition != null:
-			region_name = str(definition.name).strip_edges()
+			region_name = GeographicNameResolver.region_name(definition)
 	if region_name.is_empty():
 		region_name = "Nieznany region"
 	var scale := scale_name(str(report.investment_scale))
@@ -367,8 +368,8 @@ static func build_regional_signal_entry(signal_record: Dictionary, catalog) -> D
 	var region_name := str(signal_record.get("region_name", "")).strip_edges()
 	if not region_id.is_empty() and catalog != null:
 		var definition = catalog.get_region(region_id)
-		if definition != null and not str(definition.name).strip_edges().is_empty():
-			region_name = str(definition.name).strip_edges()
+		if definition != null and not GeographicNameResolver.region_name(definition).is_empty():
+			region_name = GeographicNameResolver.region_name(definition)
 	if region_name.is_empty():
 		region_name = "Kraj %s" % country_id if region_id.is_empty() else "Nieznany region"
 	var title := str(signal_record.get("title",

@@ -329,6 +329,7 @@ static func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		"height": 900,
 		"duration_ms": DEFAULT_DURATION_MS,
 		"labels": "on",
+		"labels_overridden": false,
 		"country_labels": "on",
 		"label_visuals": "on",
 		"geometry": "runtime",
@@ -355,6 +356,8 @@ static func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		if not result.has(key):
 			continue
 		var value := key_value[1]
+		if key == "labels":
+			result.labels_overridden = true
 		if key in ["zoom"]:
 			result[key] = value.to_float()
 		elif key in ["width", "height", "duration_ms", "clock_speed", "route_repeats",
@@ -446,7 +449,8 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 						"from_zoom": float(predecessor.get("zoom", 1.0)),
 						"width": resolution.x, "height": resolution.y,
 						"duration_ms": duration,
-						"labels": str(settings.get("labels", "on")),
+						"labels": str(_settings.labels if _settings.labels_overridden
+							else settings.get("labels", "on")),
 						"country_labels": str(settings.get("country_labels", "on")),
 						"label_visuals": str(settings.get("label_visuals", "on")),
 						"geometry": str(settings.get("geometry", "runtime")),
@@ -488,11 +492,13 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 		for repeat_index in range(1, 4):
 			for resolution in resolutions:
 				for scenario in ["pan", "zoom"]:
-					cases.append({"scenario": scenario, "zoom": 3.6 if scenario == "pan" else 3.1,
-						"width": resolution.x, "height": resolution.y,
-						"duration_ms": _settings.duration_ms, "labels": "on",
-						"geometry": "runtime", "game_time": _settings.game_time,
-						"repeat": repeat_index})
+					for labels in ["on", "off"]:
+						cases.append({"scenario": scenario,
+							"zoom": 3.6 if scenario == "pan" else 3.1,
+							"width": resolution.x, "height": resolution.y,
+							"duration_ms": _settings.duration_ms, "labels": labels,
+							"geometry": "runtime", "game_time": _settings.game_time,
+							"repeat": repeat_index})
 	elif suite == "wheel-motion":
 		for repeat_index in range(1, 4):
 			for resolution in resolutions:
@@ -987,9 +993,8 @@ func _drive_scenario(scenario: String, elapsed_seconds: float,
 		var rate := 1.5 if label_motion else 0.65
 		var zoom := lerpf(low, high, (sin(elapsed_seconds * rate) + 1.0) * 0.5)
 		var camera_state: Variant = _camera.get("camera_state")
-		var position: Vector2 = Vector2(_camera.get("size")) * 0.5 \
-			- _motion_center * camera_state.base_scale * zoom
-		_camera.restore_view(position, zoom)
+		var cursor_position: Vector2 = _camera.map_to_screen(_motion_center)
+		_camera.zoom_at(cursor_position, zoom / camera_state.target_zoom)
 	elif scenario == "wheel":
 		var phase := floori(elapsed_seconds / 0.45)
 		if phase != _last_wheel_phase:
@@ -1118,9 +1123,10 @@ func _set_label_mode(enabled: bool) -> void:
 		return
 	var camera: Variant = _label_layer.get("_camera")
 	if camera != null:
-		var callback := Callable(_label_layer, "_on_camera_transform_changed")
-		if not camera.transform_changed.is_connected(callback):
-			callback = Callable(_label_layer, "refresh_layout")
+		var callback_name := "refresh_layout"
+		if _label_layer.has_method("_on_camera_transform_changed"):
+			callback_name = "_on_camera_transform_changed"
+		var callback := Callable(_label_layer, callback_name)
 		if enabled and not camera.transform_changed.is_connected(callback):
 			camera.transform_changed.connect(callback)
 		elif not enabled and camera.transform_changed.is_connected(callback):
@@ -1129,16 +1135,25 @@ func _set_label_mode(enabled: bool) -> void:
 
 
 func _install_label_timing(enabled: bool) -> void:
-	if _label_layer == null or not enabled:
+	if _label_layer == null:
 		return
-	var callback_name := "_on_camera_transform_changed" \
-		if _label_layer.has_method("_on_camera_transform_changed") else "refresh_layout"
-	var callback := Callable(_label_layer, callback_name)
 	var camera: Variant = _label_layer.get("_camera")
-	if camera == null or not camera.transform_changed.is_connected(callback):
+	if camera == null:
 		return
 	var started_callback := Callable(self, "_label_callback_started")
 	var finished_callback := Callable(self, "_label_callback_finished")
+	if not enabled:
+		if camera.transform_changed.is_connected(started_callback):
+			camera.transform_changed.disconnect(started_callback)
+		if camera.transform_changed.is_connected(finished_callback):
+			camera.transform_changed.disconnect(finished_callback)
+		return
+	var callback_name := "refresh_layout"
+	if _label_layer.has_method("_on_camera_transform_changed"):
+		callback_name = "_on_camera_transform_changed"
+	var callback := Callable(_label_layer, callback_name)
+	if not camera.transform_changed.is_connected(callback):
+		return
 	if camera.transform_changed.is_connected(started_callback):
 		camera.transform_changed.disconnect(started_callback)
 	if camera.transform_changed.is_connected(finished_callback):

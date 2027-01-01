@@ -1,5 +1,7 @@
 extends RefCounted
 
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
+
 signal regions_changed(region_ids: Array[String])
 signal date_changed(date: String)
 signal month_closed(summary: Dictionary)
@@ -630,7 +632,9 @@ func get_region_name(region_id: String) -> String:
 	if _catalog == null:
 		return ""
 	var definition = _catalog.get_region(region_id)
-	return definition.name if definition != null else ""
+	if definition == null:
+		return ""
+	return GeographicNameResolver.region_name(definition)
 
 
 func get_start_date() -> String:
@@ -764,9 +768,11 @@ func quote_administrative_decision() -> Dictionary:
 	var current_metrics: Dictionary = _political_assessment_state.get("metrics", {}).duplicate(true)
 	var current_trust: float = float(current_metrics.get("trust", {}).get("score", 50.0))
 	var housing_result := housing_quote.duplicate(true)
-	housing_result["region_name"] = str(housing_definition.name) if housing_definition != null else housing_region_id
+	housing_result["region_name"] = GeographicNameResolver.region_name(housing_definition) \
+		if housing_definition != null else housing_region_id
 	var alternative_result := alternative_quote.duplicate(true)
-	alternative_result["region_name"] = str(regional_definition.name) if regional_definition != null else regional_region_id
+	alternative_result["region_name"] = GeographicNameResolver.region_name(regional_definition) \
+		if regional_definition != null else regional_region_id
 	var option_a_forecast := _build_policy_option_forecast("A",
 		str(housing_quote.get("end_date", "")), housing_group, regional_group,
 		housing_after_score, float(regional_group.get("satisfaction", 0.0)), housing_support_change_a,
@@ -3830,7 +3836,8 @@ func execute_command(command: Dictionary) -> Dictionary:
 				available_housing = maxi(0,
 					demography_state.housing_capacity_people - state.population.total_population)
 			regional_signal_snapshots.append({"region_id": id,
-				"country_id": str(definition.country_id), "region_name": str(definition.name),
+				"country_id": str(definition.country_id),
+				"region_name": GeographicNameResolver.region_name(definition),
 				"infrastructure_index": state.infrastructure_index,
 				"attractiveness_score": attractiveness.attractiveness_score,
 				"available_housing_people": available_housing})

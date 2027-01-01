@@ -5,6 +5,7 @@ signal show_region_requested(region_id: String)
 
 const Money = preload("res://scripts/ui/finance_format.gd")
 const DateFormat = preload("res://scripts/ui/region_info_view_model.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 var _catalog
 var _report: Dictionary = {}
@@ -505,7 +506,7 @@ func _add_region_metric(region_id: String, value: String, detail: String) -> voi
 
 func _region_name(region_id: String) -> String:
 	var definition = _catalog.get_region(region_id) if _catalog != null else null
-	return definition.name if definition != null else region_id
+	return GeographicNameResolver.region_name(definition) if definition != null else region_id
 
 
 func _format_date(value: String) -> String:

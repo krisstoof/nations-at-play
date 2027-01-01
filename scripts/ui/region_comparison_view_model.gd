@@ -10,6 +10,7 @@ const Money = preload("res://scripts/ui/finance_format.gd")
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const Calendar = preload("res://scripts/simulation/simulation_calendar.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 const PRIORITY_PRODUCTION := "production"
 const PRIORITY_MIGRATION := "migration"
@@ -157,7 +158,7 @@ static func build_rows(reader, catalog, country_id: String,
 			fresh_signal_types.append("blocked_housing_capacity")
 		var row := {
 			"region_id": region_id,
-			"region_name": region.name,
+			"region_name": GeographicNameResolver.region_name(region),
 			"population_people": population,
 			"population_delta_people": migration_balance,
 			"infrastructure_index": infrastructure,
@@ -661,7 +662,7 @@ static func program_context_text(reader, catalog, rows: Array[Dictionary], scale
 			continue
 		var region_id := str(target.get("region_id", ""))
 		var region = catalog.get_region(region_id) if catalog != null else null
-		var region_name: String = region.name if region != null else region_id
+		var region_name: String = GeographicNameResolver.region_name(region) if region != null else region_id
 		var row: Dictionary = rows_by_id.get(region_id, {})
 		var current: Variant = row.get("infrastructure_index", target.get("current_value"))
 		var desired: int = int(target.get("target_value", 0))
