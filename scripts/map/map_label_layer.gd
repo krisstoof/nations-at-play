@@ -84,7 +84,27 @@ func configure(definitions: Array[Dictionary], catalog: Variant, camera: CameraC
 	_hit_tester = hit_tester
 	_exclusion_provider = exclusion_provider
 	_country_view = country_view
+	return set_definitions(definitions)
+
+
+func set_definitions(definitions: Array[Dictionary]) -> Error:
+	if _camera == null or _catalog == null or definitions.is_empty():
+		return ERR_INVALID_PARAMETER
+	for label in _labels.values():
+		if label is Label and is_instance_valid(label):
+			label.free()
+	_definitions.clear()
+	_definitions_by_id.clear()
+	_labels.clear()
+	_visible_state.clear()
+	_visible_markers.clear()
+	_screen_positions.clear()
+	_screen_rects.clear()
 	_country_map_placements.clear()
+	_layout_cache.clear()
+	_layout_order.clear()
+	_label_font_sizes.clear()
+	_text_measurements.clear()
 	_country_map_placement_build_count = 0
 	_country_map_placement_max_effective_scale = 0.0
 	_sync_map_space_transform()

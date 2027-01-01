@@ -3,6 +3,7 @@ extends RefCounted
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
 
 var _regions := {}
+var _base_adm0_regions := {}
 var _loaded_adm1_countries := {}
 var _data_directory := ""
 var _error := ""
@@ -20,6 +21,10 @@ func get_region_ids() -> Array[String]:
 
 func get_region_mesh_data(id: String) -> Array:
 	return _regions.get(id, []).duplicate(true)
+
+
+func get_base_adm0_mesh_data(country_id: String) -> Array:
+	return _base_adm0_regions.get("ADM0-" + country_id, []).duplicate(true)
 
 
 func get_last_error() -> String:
@@ -76,6 +81,8 @@ func load_adm1_country(country_id: String, data: MapDataLoader) -> Error:
 		_error = "Base ADM0 mesh is missing for " + country_id
 		data.fallback_country_to_adm0(country_id, _error)
 		return ERR_INVALID_DATA
+	if not _base_adm0_regions.has("ADM0-" + country_id):
+		_base_adm0_regions["ADM0-" + country_id] = _regions["ADM0-" + country_id]
 	_regions.erase("ADM0-" + country_id)
 	_regions.merge(loaded.regions, true)
 	_loaded_adm1_countries[country_id] = true
@@ -91,6 +98,55 @@ func load_adm1_country(country_id: String, data: MapDataLoader) -> Error:
 		"adm1_mesh_validation_ms": maxf(0.0, elapsed_ms - file_io_ms - json_parse_ms - buffer_decode_ms)}
 	_error = ""
 	return OK
+
+
+func can_install_adm1_stream_payload(country_id: String, data: MapDataLoader,
+		payload: Dictionary) -> bool:
+	if data == null or not data.is_adm1_country_loaded(country_id) \
+			or is_adm1_country_loaded(country_id) or not payload.get("mesh_regions") is Dictionary:
+		return false
+	var resource: Dictionary = data.get_adm1_geometry_resources().get(country_id, {})
+	var expected_ids: Array = resource.get("region_ids", [])
+	var regions: Dictionary = payload.mesh_regions
+	if expected_ids.is_empty() or regions.size() != expected_ids.size() \
+			or not _regions.has("ADM0-" + country_id) \
+			or not _base_adm0_regions.has("ADM0-" + country_id):
+		return false
+	for region_id in expected_ids:
+		var buffers: Variant = regions.get(region_id)
+		if not buffers is Array or buffers.size() != data.get_component_count(str(region_id)):
+			return false
+		for component in buffers:
+			if not component is Array or component.is_empty():
+				return false
+	return true
+
+
+func install_adm1_stream_payload(country_id: String, data: MapDataLoader,
+		payload: Dictionary) -> Error:
+	if not can_install_adm1_stream_payload(country_id, data, payload):
+		return ERR_INVALID_DATA
+	_regions.erase("ADM0-" + country_id)
+	_regions.merge(payload.mesh_regions, true)
+	_loaded_adm1_countries[country_id] = true
+	return OK
+
+
+func unload_adm1_country(country_id: String) -> bool:
+	if not is_adm1_country_loaded(country_id):
+		return false
+	var base_id := "ADM0-" + country_id
+	if not _base_adm0_regions.has(base_id):
+		return false
+	var region_ids: Array[String] = []
+	for region_id in _regions.keys():
+		if str(region_id).begins_with(country_id + "-ADM1-"):
+			region_ids.append(str(region_id))
+	for region_id in region_ids:
+		_regions.erase(region_id)
+	_regions[base_id] = _base_adm0_regions[base_id]
+	_loaded_adm1_countries.erase(country_id)
+	return true
 
 
 func _load_adm1_country_mesh(country_id: String, resource: Dictionary,
@@ -244,6 +300,7 @@ func _component(part: Dictionary) -> Array:
 
 func load_from_directory(path: String, data: MapDataLoader) -> Error:
 	_load_timing_ms = {"file_io_ms": 0.0, "json_parse_ms": 0.0, "mesh_buffer_decode_ms": 0.0}
+	_base_adm0_regions.clear()
 	_loaded_adm1_countries.clear()
 	_data_directory = path
 	_error = "Brak map_meshes.json. Uruchom python tools/gis/import_prg.py --download"
@@ -292,6 +349,9 @@ func load_from_directory(path: String, data: MapDataLoader) -> Error:
 		pending[id] = parts
 		# The validated packed buffers own all the values needed at runtime.
 		row.erase("components")
+	for id in pending:
+		if str(id).begins_with("ADM0-"):
+			_base_adm0_regions[str(id)] = pending[id]
 	var adm1_resources := data.get_adm1_geometry_resources()
 	for country_id in adm1_resources:
 		if not data.is_adm1_country_loaded(str(country_id)):

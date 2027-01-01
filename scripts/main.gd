@@ -280,6 +280,12 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	_map_renderer_build_ms = float(Time.get_ticks_usec() - renderer_build_started_usec) / 1000.0
 	if renderer_build_error != OK:
 		return ERR_INVALID_DATA
+	if not renderer.adm1_country_ready.is_connected(_on_adm1_country_ready):
+		renderer.adm1_country_ready.connect(_on_adm1_country_ready)
+	if not renderer.adm1_country_unloaded.is_connected(_on_adm1_country_unloaded):
+		renderer.adm1_country_unloaded.connect(_on_adm1_country_unloaded)
+	if not renderer.adm1_package_failed.is_connected(_on_adm1_package_failed):
+		renderer.adm1_package_failed.connect(_on_adm1_package_failed)
 	renderer.set_alliance_country_ids(simulation_engine.get_active_alliance_country_ids())
 	var map_metadata := data.get_metadata()
 	_map_projected_crs = str(map_metadata.get("projected_crs", ""))
@@ -736,15 +742,8 @@ func _on_camera_view_changed(effective_scale: float, reset_visibility: bool = fa
 			camera.get_meters_per_pixel(),
 			camera.get_meters_per_pixel(MapLodState.COUNTRY_EXIT_ZOOM), reset_visibility)
 		renderer.set_operational_front_effective_scale(effective_scale)
-		var packages_loaded := renderer.load_visible_adm1_packages(camera.get_visible_map_rect())
-		if packages_loaded:
-			if selection_controller != null:
-				selection_controller.refresh_geometry()
-			renderer.terrain_relief.set_enabled(bool(_user_preferences.get("map", {}).get("terrain_relief", true)))
-			renderer.terrain_relief.set_administrative(
-				map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.ADMINISTRATIVE)
-			_update_terrain_relief_view(effective_scale)
-		if country_view_changed or packages_loaded:
+		renderer.request_visible_adm1_packages(camera.get_visible_map_rect())
+		if country_view_changed:
 			var country_view := renderer.is_country_view()
 			if map_label_layer != null:
 				map_label_layer.set_country_view(country_view)
@@ -759,6 +758,43 @@ func _on_camera_view_changed(effective_scale: float, reset_visibility: bool = fa
 
 func _on_camera_view_restored(effective_scale: float) -> void:
 	_on_camera_view_changed(effective_scale, true)
+
+
+func _on_adm1_country_ready(country_id: String, prepared_hit_regions: Dictionary) -> void:
+	_refresh_after_adm1_country_change(country_id, prepared_hit_regions)
+
+
+func _on_adm1_country_unloaded(country_id: String) -> void:
+	_refresh_after_adm1_country_change(country_id)
+
+
+func _refresh_after_adm1_country_change(country_id: String,
+		prepared_hit_regions: Dictionary = {}) -> void:
+	if selection_controller != null:
+		selection_controller.refresh_country_geometry(country_id, prepared_hit_regions)
+	# ADM0 anchors and source label definitions remain stable while ADM1 changes.
+	# Recreating every label here forces a full collision solve on the ready frame.
+	if renderer != null and renderer.terrain_relief != null and camera != null:
+		renderer.terrain_relief.set_enabled(bool(_user_preferences.get("map", {}).get("terrain_relief", true)))
+		renderer.terrain_relief.set_administrative(
+			map_mode_controller != null
+			and map_mode_controller.get_current_mode() == MapModeControllerScript.Mode.ADMINISTRATIVE)
+		_update_terrain_relief_view(camera.get_effective_scale())
+	if map_mode_controller != null:
+		if map_mode_controller.refresh() == OK:
+			map_mode_selector.set_legend(map_mode_controller.get_legend())
+			map_change_overlay.set_population_labels(map_mode_controller.get_change_labels())
+	if renderer != null and camera != null:
+		var country_view := renderer.is_country_view()
+		if map_label_layer != null:
+			map_label_layer.set_country_view(country_view)
+		if map_change_overlay != null:
+			map_change_overlay.visible = _map_effects_enabled and not country_view
+
+
+func _on_adm1_package_failed(country_id: String, reason: String) -> void:
+	if status != null:
+		status.show_warning("Szczegóły ADM1 niedostępne dla " + country_id, reason)
 
 
 func _country_level_labels(data: MapData, map_renderer: MapRendererScript,
@@ -846,6 +882,7 @@ func _on_map_mode_requested(mode: int) -> void:
 
 func _on_map_mode_changed(_previous_mode: int, current_mode: int) -> void:
 	renderer.terrain_relief.set_administrative(current_mode == MapModeControllerScript.Mode.ADMINISTRATIVE)
+	renderer.request_visible_adm1_packages(camera.get_visible_map_rect())
 	_schedule_layout_reveal()
 	map_mode_selector.set_active_mode(current_mode)
 	map_mode_selector.set_legend(map_mode_controller.get_legend())
@@ -1979,7 +2016,6 @@ func _schedule_selected_region_reveal() -> void:
 
 func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 		use_click_point: bool, map_point: Vector2, bounds: Rect2) -> void:
-	await get_tree().process_frame
 	if generation != _reveal_generation or region_info_controller == null or not region_info_controller.is_open():
 		return
 	if selection_controller.get_selected_region_id() != selected_id:
@@ -2399,6 +2435,9 @@ func _on_game_loaded() -> void:
 	_cached_save_thumbnail = null
 	_set_campaign_dirty(false)
 	_on_decision_guide_campaign_changed()
+	if renderer != null and camera != null:
+		renderer.invalidate_adm1_stream_requests()
+		renderer.request_visible_adm1_packages(camera.get_visible_map_rect())
 	if simulation_runner != null:
 		simulation_runner.synchronize_after_load()
 	if _region_comparison_panel != null:

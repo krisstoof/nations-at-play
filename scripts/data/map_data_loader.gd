@@ -8,11 +8,11 @@ const Region = preload("res://scripts/domain/geography/region_definition.gd")
 const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const PopulationDataLoader = preload("res://scripts/data/population_data_loader.gd")
+const Adm1PackageValidator = preload("res://scripts/data/adm1_package_validator.gd")
 const PROVENANCE := [
 	"schema_version", "dataset_id", "source_crs", "source_archive_sha256",
 	"administrative_reference_date", "geometry_snapshot_date"
 ]
-const MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M := 125.0
 
 var _catalog: WorldCatalog
 var _identity_registry: CountryRegistry
@@ -133,6 +133,80 @@ func get_loaded_adm1_country_ids() -> Array[String]:
 
 func is_adm1_country_loaded(country_id: String) -> bool:
 	return _loaded_adm1_countries.has(country_id)
+
+
+func is_adm1_country_failed(country_id: String) -> bool:
+	return _failed_adm1_countries.has(country_id)
+
+
+func get_adm1_region_ids(country_id: String) -> Array:
+	return _adm1_geometry_resources.get(country_id, {}).get("region_ids", []).duplicate()
+
+
+func create_adm1_stream_job(country_id: String) -> Dictionary:
+	if is_adm1_country_loaded(country_id) or _failed_adm1_countries.has(country_id) \
+			or not _adm1_geometry_resources.has(country_id) or _data_directory.is_empty():
+		return {}
+	return {"country_id": country_id, "data_directory": _data_directory,
+		"resource": _adm1_geometry_resources[country_id].duplicate(true),
+		"metadata": _metadata.duplicate(true)}
+
+
+func can_install_adm1_stream_payload(country_id: String, payload: Dictionary) -> bool:
+	if is_adm1_country_loaded(country_id) or payload.get("success") != true \
+			or payload.get("country_id") != country_id or not _adm1_geometry_resources.has(country_id):
+		return false
+	var resource: Dictionary = _adm1_geometry_resources[country_id]
+	if payload.get("geometry_sha256") != resource.get("geometry_sha256") \
+			or payload.get("mesh_sha256") != resource.get("mesh_sha256") \
+			or not payload.get("geometry_regions") is Dictionary:
+		return false
+	var rows: Dictionary = payload.geometry_regions
+	var expected_ids: Array = resource.get("region_ids", [])
+	if rows.size() != expected_ids.size():
+		return false
+	for region_id in expected_ids:
+		var row: Variant = rows.get(region_id)
+		var definition = _catalog.get_region(str(region_id))
+		if not row is Dictionary or definition == null or definition.country_id != country_id \
+				or definition.admin_level != 1 or definition.parent_id != country_id \
+				or row.get("region_id") != region_id or not row.get("polygons") is Array:
+			return false
+	return true
+
+
+func install_adm1_stream_payload(country_id: String, payload: Dictionary) -> Error:
+	if not can_install_adm1_stream_payload(country_id, payload):
+		return ERR_INVALID_DATA
+	var base_id := "ADM0-" + country_id
+	if not _base_geometry.has(base_id):
+		return ERR_UNAVAILABLE
+	_geometry.erase(base_id)
+	_geometry.merge(payload.geometry_regions, true)
+	_loaded_adm1_countries[country_id] = true
+	_failed_adm1_countries.erase(country_id)
+	return OK
+
+
+func unload_adm1_country(country_id: String) -> bool:
+	if not is_adm1_country_loaded(country_id):
+		return false
+	var base_id := "ADM0-" + country_id
+	if not _base_geometry.has(base_id):
+		return false
+	var resource: Dictionary = _adm1_geometry_resources.get(country_id, {})
+	for region_id in resource.get("region_ids", []):
+		_geometry.erase(str(region_id))
+	_geometry[base_id] = _base_geometry[base_id]
+	_loaded_adm1_countries.erase(country_id)
+	return true
+
+
+func mark_adm1_country_failed(country_id: String, reason: String) -> void:
+	if is_adm1_country_loaded(country_id) or not _adm1_geometry_resources.has(country_id):
+		return
+	_failed_adm1_countries[country_id] = true
+	_record_diagnostic("ADM1 %s package unavailable; retaining ADM0: %s" % [country_id, reason])
 
 
 func load_adm1_country(country_id: String) -> Error:
@@ -415,45 +489,8 @@ func _box(box: Variant) -> bool:
 	return _numbers(box, 4) and box[0] < box[2] and box[1] < box[3]
 
 
-func _ring(ring: Variant, exterior: bool, bounds: Array) -> bool:
-	if not ring is Array or ring.size() < 4:
-		return false
-	var twice_area := 0.0
-	for i in ring.size():
-		var point: Variant = ring[i]
-		if not _numbers(point, 2):
-			return false
-		var x: float = point[0]
-		var y: float = point[1]
-		bounds[0] = minf(bounds[0], x)
-		bounds[1] = minf(bounds[1], y)
-		bounds[2] = maxf(bounds[2], x)
-		bounds[3] = maxf(bounds[3], y)
-		if i > 0:
-			twice_area += (ring[i-1][0] - ring[0][0]) * (y - ring[0][1])
-			twice_area -= (ring[i-1][1] - ring[0][1]) * (x - ring[0][0])
-	return ring[0] == ring[-1] and is_finite(twice_area) and (twice_area < 0 if exterior else twice_area > 0)
-
-
 func _valid_geometry(row: Dictionary) -> bool:
-	if not _box(row.get("bbox")) or not _number(row.get("projected_area_m2")) or row.projected_area_m2 <= 0:
-		return false
-	if not row.get("polygons") is Array or row.polygons.is_empty():
-		return false
-	if not _strings(row, ["source_geometry_type"]) or row.source_geometry_type not in ["Polygon", "MultiPolygon"]:
-		return false
-	if row.source_geometry_type == "Polygon" and row.polygons.size() != 1:
-		return false
-	var bounds := [INF, INF, -INF, -INF]
-	for part in row.polygons:
-		if not part is Dictionary or not part.get("holes") is Array:
-			return false
-		if not _ring(part.get("exterior"), true, bounds):
-			return false
-		for hole in part.holes:
-			if not _ring(hole, false, bounds):
-				return false
-	return bounds == row.bbox
+	return Adm1PackageValidator.is_valid_geometry(row)
 
 
 func _read_package_json(file_path: String) -> Dictionary:
@@ -573,8 +610,6 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 			continue
 		var expected_ids: Array = expected_by_country[country_id]
 		var expected_identity_datasets: Variant = entry.get("identity_dataset_ids", [])
-		var expected_identity_date: Variant = entry.get("identity_reference_date")
-		var resource_regions := {}
 		var failure := "invalid index metadata"
 		if entry.get("base_region_id") != "ADM0-" + country_id \
 				or not base_geometry.has("ADM0-" + country_id) \
@@ -624,57 +659,24 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 			_record_diagnostic("ADM1 %s geometry checksum failed; retaining ADM0" % country_id)
 			continue
 		var product := _read_package_json(geometry_path)
-		failure = "geometry resource header is invalid"
-		if product.get("schema_version") != 1 or product.get("country_id") != country_id \
-				or product.get("dataset_id") != data.get("adm1_source_dataset_id", "") \
-				or product.get("source_archive_sha256") != data.get("adm1_source_archive_sha256", "") \
-				or product.get("source_crs") != data.get("adm1_source_crs", "") \
-				or product.get("projected_crs") != data.get("projected_crs") \
-				or product.get("base_geometry_sha256") != base_hash \
-				or product.get("identity_reference_date") != expected_identity_date \
-				or not expected_identity_datasets.has(product.get("identity_dataset_id")) \
-				or not product.get("regions") is Array or product.regions.size() != expected_ids.size():
-			_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, failure])
+		var validation_metadata := data.duplicate()
+		validation_metadata["source_geometry_sha256"] = base_hash
+		var package_validation := Adm1PackageValidator.validate_geometry_package(
+			country_id, entry, validation_metadata, product)
+		if not package_validation.success:
+			_record_diagnostic("ADM1 %s geometry resource is invalid (%s); retaining ADM0" \
+				% [country_id, package_validation.error])
 			continue
+		var resource_regions: Dictionary = package_validation.regions
 		var valid := true
-		for row in product.regions:
-			if not row is Dictionary or not _strings(row, ["region_id"]) \
-					or resource_regions.has(row.region_id) or not expected_ids.has(row.region_id) \
-					or not expected_identity_datasets.has(row.get("identity_dataset_id")) \
-					or row.get("identity_reference_date") != expected_identity_date \
-					or catalog.get_region(row.region_id) == null or not _valid_geometry(row):
+		for region_id in expected_ids:
+			var definition = catalog.get_region(region_id)
+			if definition == null or definition.country_id != country_id \
+					or definition.admin_level != 1 or definition.parent_id != country_id:
 				valid = false
 				break
-			var definition = catalog.get_region(row.region_id)
-			if definition.country_id != country_id or definition.admin_level != 1 \
-					or definition.parent_id != country_id:
-				valid = false
-				break
-			resource_regions[row.region_id] = row
 		if not valid or resource_regions.size() != expected_ids.size():
 			_record_diagnostic("ADM1 %s geometry records are invalid; retaining ADM0" % country_id)
-			continue
-		var reconciliation: Variant = entry.get("reconciliation", {})
-		if not reconciliation is Dictionary:
-			_record_diagnostic("ADM1 %s reconciliation metadata is invalid; retaining ADM0" % country_id)
-			continue
-		var after_audit: Variant = reconciliation.get("after_reconciliation", {})
-		if not after_audit is Dictionary or after_audit.get("coverage_valid") != true \
-				or not _number(after_audit.get("symmetric_difference_m2")) \
-				or after_audit.symmetric_difference_m2 > 0.1 \
-				or not _number(after_audit.get("boundary_hausdorff_m")) \
-				or after_audit.boundary_hausdorff_m > MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M \
-				or not _number(after_audit.get("maximum_boundary_hausdorff_m")) \
-				or after_audit.maximum_boundary_hausdorff_m != MAX_ADM1_RECONCILED_BOUNDARY_DEVIATION_M:
-			_record_diagnostic("ADM1 %s reconciliation audit failed; retaining ADM0" % country_id)
-			continue
-		var complete := true
-		for region_id in expected_ids:
-			if not resource_regions.has(region_id):
-				complete = false
-				break
-		if not complete:
-			_record_diagnostic("ADM1 %s geometry records are incomplete; retaining ADM0" % country_id)
 			continue
 		for region_id in expected_ids:
 			loaded_regions[region_id] = resource_regions[region_id]

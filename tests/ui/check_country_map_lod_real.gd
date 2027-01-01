@@ -512,6 +512,10 @@ func _test_foreign_adm1_selection_and_styles(main: Control, size: Vector2i) -> v
 	if not germany_bounds.has_area():
 		return
 	await _set_view(main, germany_bounds.get_center(), 3.2)
+	check(await _wait_for_adm1_country(main, "DE"),
+		"Germany ADM1 finishes loading asynchronously after a detailed camera move")
+	if not main._map_data.is_adm1_country_loaded("DE"):
+		return
 	var catalog = main.simulation_engine._catalog
 	var de_region_ids: Array[String] = catalog.get_region_ids_at_level("DE", 1)
 	check(not de_region_ids.is_empty(), "the loaded map package exposes Germany ADM1 regions")
@@ -915,6 +919,17 @@ func _set_view(main: Control, map_anchor: Vector2, zoom: float) -> void:
 	var position: Vector2 = screen_center - map_anchor * state.base_scale * zoom
 	main.camera.restore_view(position, zoom)
 	await create_timer(0.18).timeout
+
+
+func _wait_for_adm1_country(main: Control, country_id: String,
+		max_frames: int = 900) -> bool:
+	var waited_frames := 0
+	while not main._map_data.is_adm1_country_loaded(country_id) \
+			and not main._map_data.is_adm1_country_failed(country_id) \
+			and waited_frames < max_frames:
+		await process_frame
+		waited_frames += 1
+	return main._map_data.is_adm1_country_loaded(country_id)
 
 
 func _capture(viewport: SubViewport, name: String) -> void:

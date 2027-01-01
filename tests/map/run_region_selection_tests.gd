@@ -36,6 +36,8 @@ func _initialize() -> void:
 
 
 func geometry_tests() -> void:
+	check(HitTester.prepare_region("EMPTY", "T", Rect2(0, 0, 1, 1), {"polygons": []}).is_empty(),
+		"empty prepared region geometry is rejected")
 	var fixture := Fixture.new()
 	var fixture_status := fixture.setup()
 	if fixture_status != OK:

@@ -177,6 +177,14 @@ func _verify() -> void:
 		_fail("could not restore the 5x Berlin view")
 		return
 	camera.click_requested.emit(camera.map_to_screen(berlin))
+	if selection.get_selected_region_id() != "ADM0-DE":
+		_fail("Berlin click during PCK background loading did not retain the Germany ADM0 fallback")
+		return
+	selection.get_selection_state().clear()
+	if not await _wait_for_adm1_country(main_data, "DE"):
+		_fail("Germany ADM1 package did not finish loading from the offline PCK")
+		return
+	camera.click_requested.emit(camera.map_to_screen(berlin))
 	if selection.get_selected_region_id() != "DE-ADM1-DE3":
 		_fail("Berlin click at 5x did not select the Berlin ADM1 region")
 		return
@@ -197,3 +205,13 @@ func _verify() -> void:
 func _fail(reason: String) -> void:
 	printerr("FAIL: PCK verify: " + reason)
 	quit(1)
+
+
+func _wait_for_adm1_country(data: MapData, country_id: String,
+		max_frames: int = 900) -> bool:
+	var waited_frames := 0
+	while not data.is_adm1_country_loaded(country_id) \
+			and not data.is_adm1_country_failed(country_id) and waited_frames < max_frames:
+		await process_frame
+		waited_frames += 1
+	return data.is_adm1_country_loaded(country_id)

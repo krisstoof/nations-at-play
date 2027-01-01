@@ -171,6 +171,7 @@ func _test_main_game_scene(directory: String) -> void:
 		and camera.camera_state.camera_bounds == renderer.get_camera_bounds(),
 		"camera extent is separate from unchanged active-map bounds")
 	var closed_panel_min_zoom: float = camera.camera_state.min_zoom
+	var closed_panel_fit_rect: Rect2 = camera.camera_state.fit_rect
 	var poland_bounds := Rect2()
 	for id in renderer.get_region_ids():
 		if not id.begins_with("PL-ADM1-"):
@@ -192,7 +193,9 @@ func _test_main_game_scene(directory: String) -> void:
 		and restored_poland_screen.distance_to(camera.camera_state.fit_rect.get_center()) < 2.0,
 		"older Poland saves keep their zoom and recenter safely on the new Europe map")
 	var state = camera.camera_state
-	_check_berlin_selection_at_zoom(camera, selection, 1.0, "ADM0-DE")
+	await _check_berlin_selection_at_zoom(camera, selection, loaded_data, 1.0, "ADM0-DE")
+	_check(state.min_zoom > closed_panel_min_zoom,
+		"opening the region panel changes the maximum zoom-out fit")
 	_check(not loaded_data.is_adm1_country_loaded("DE"),
 		"clicking Germany in the ADM0 overview does not load its hidden ADM1 package")
 	var portugal_bounds := loaded_data.get_region_spatial_bounds("ADM0-PT")
@@ -204,11 +207,11 @@ func _test_main_game_scene(directory: String) -> void:
 		_check(not loaded_data.is_adm1_country_loaded("DE"),
 			"detail zoom outside Germany does not load the off-screen German package")
 	_check(info_controller.is_open(), "foreign country opens the existing information panel")
-	_check_berlin_selection_at_zoom(camera, selection, 5.0, "DE-ADM1-DE3")
+	await _check_berlin_selection_at_zoom(camera, selection, loaded_data, 5.0, "DE-ADM1-DE3")
 	_check(loaded_data.is_adm1_country_loaded("DE")
 		and renderer.get_region("DE-ADM1-DE3") != null and renderer.get_region("ADM0-DE") == null,
 		"zooming over Germany replaces its ADM0 with the ready ADM1 package")
-	_check_berlin_selection_at_zoom(camera, selection, 1.0, "ADM0-DE")
+	await _check_berlin_selection_at_zoom(camera, selection, loaded_data, 1.0, "ADM0-DE")
 	state = camera.camera_state
 	var visible_bounds: Rect2 = renderer.get_camera_bounds()
 	var minimum_position: Vector2 = state.fit_rect.get_center() \
@@ -216,12 +219,28 @@ func _test_main_game_scene(directory: String) -> void:
 	camera.restore_view(minimum_position, state.min_zoom)
 	var visible_rect := Rect2(camera.map_to_screen(visible_bounds.position),
 		visible_bounds.size * state.get_effective_scale())
-	_check(state.min_zoom > closed_panel_min_zoom
-		and visible_rect.position.x >= state.fit_rect.position.x + state.fit_margin - 0.1
-		and visible_rect.end.x <= state.fit_rect.end.x - state.fit_margin + 0.1
-		and visible_rect.position.y >= state.fit_rect.position.y + state.fit_margin - 0.1
-		and visible_rect.end.y <= state.fit_rect.end.y - state.fit_margin + 0.1,
-		"open region panel is included in maximum zoom-out fit")
+	var panel_rect: Rect2 = camera.get_global_transform().affine_inverse() \
+		* main.region_info_panel.get_global_transform() \
+		* Rect2(Vector2.ZERO, main.region_info_panel.size)
+	var current_fit_rect: Rect2 = main.get_camera_fit_rect()
+	var panel_fit_valid: bool = main.region_info_panel.is_visible_in_tree() \
+		and state.fit_rect.end.x <= panel_rect.position.x + 0.1 \
+		and state.fit_rect.position.distance_to(current_fit_rect.position) <= 0.1 \
+		and state.fit_rect.size.distance_to(current_fit_rect.size) <= 0.1 \
+		and state.fit_rect.end.x < closed_panel_fit_rect.end.x - 0.1 \
+		and visible_rect.position.x >= state.fit_rect.position.x + state.fit_margin - 0.1 \
+		and visible_rect.end.x <= state.fit_rect.end.x - state.fit_margin + 0.1 \
+		and visible_rect.position.y >= state.fit_rect.position.y + state.fit_margin - 0.1 \
+		and visible_rect.end.y <= state.fit_rect.end.y - state.fit_margin + 0.1
+	if not panel_fit_valid:
+		print("MAP_PANEL_FIT_DIAGNOSTICS %s" % JSON.stringify({
+			"min_zoom": state.min_zoom, "closed_panel_fit_rect": closed_panel_fit_rect,
+			"panel_visible": main.region_info_panel.is_visible_in_tree(),
+			"panel_size": main.region_info_panel.size, "panel_rect": panel_rect,
+			"fit_rect": state.fit_rect, "fit_margin": state.fit_margin,
+			"camera_bounds": state.camera_bounds, "visible_rect": visible_rect,
+			"selected_region_id": selection.get_selected_region_id()}))
+	_check(panel_fit_valid, "open region panel is included in maximum zoom-out fit")
 	var voivodeship = renderer.get_region("PL-ADM1-02")
 	var voivodeship_anchor: Vector2 = voivodeship.get_interior_anchor()
 	var voivodeship_position: Vector2 = state.fit_rect.get_center() \
@@ -244,11 +263,18 @@ func _test_main_game_scene(directory: String) -> void:
 
 
 func _check_berlin_selection_at_zoom(camera: CameraController, selection: Variant,
-		zoom: float, expected_id: String) -> void:
+		data: MapData, zoom: float, expected_id: String) -> void:
 	var berlin := Vector2(2759.6840, 2663.9009)
 	var state = camera.camera_state
 	var position: Vector2 = state.fit_rect.get_center() - berlin * state.base_scale * zoom
 	_check(camera.restore_view(position, zoom), "camera restores Berlin view at %.1fx" % zoom)
+	if zoom >= 5.0:
+		_check(not data.is_adm1_country_loaded("DE") and data.get_region_ids().has("ADM0-DE"),
+			"Germany keeps ADM0 until the requested detail package is ready")
+		camera.click_requested.emit(camera.map_to_screen(berlin))
+		_check(selection.get_selected_region_id() == "ADM0-DE", "Berlin still selects ADM0 while waiting")
+		var germany_ready: bool = await _wait_for_adm1_country(data, "DE")
+		_check(germany_ready, "Germany ADM1 finishes loading at %.1fx before the click" % zoom)
 	camera.click_requested.emit(camera.map_to_screen(berlin))
 	_check(selection.get_selected_region_id() == expected_id,
 		"Berlin click at %.1fx selects %s (got %s)" % [
@@ -262,6 +288,11 @@ func _test_foreign_lazy_save_restore(main: Control, directory: String) -> void:
 	var state = camera.camera_state
 	var position: Vector2 = state.fit_rect.get_center() - berlin * state.base_scale * 5.0
 	_check(camera.restore_view(position, 5.0), "camera returns to Berlin before selecting its ADM1 region")
+	var main_data: MapData = main.get("_map_data")
+	var main_germany_ready: bool = await _wait_for_adm1_country(main_data, "DE")
+	_check(main_germany_ready, "Germany ADM1 finishes loading before the foreign selection is saved")
+	if not main_germany_ready:
+		return
 	camera.click_requested.emit(camera.map_to_screen(berlin))
 	_check(main.selection_controller.get_selected_region_id() == selected_region_id,
 		"the visible package supplies its ADM1 selection before saving")
@@ -311,6 +342,12 @@ func _test_foreign_lazy_save_restore(main: Control, directory: String) -> void:
 	position = state.fit_rect.get_center() - berlin * state.base_scale * 5.0
 	_check(country_view_camera.restore_view(position, 5.0),
 		"fresh ADM0 save can zoom back into Berlin")
+	var country_view_germany_ready: bool = await _wait_for_adm1_country(country_view_data, "DE")
+	_check(country_view_germany_ready, "Germany ADM1 loads asynchronously after the saved-view zoom")
+	if not country_view_germany_ready:
+		country_view_main.queue_free()
+		_remove_test_tree(repository_path)
+		return
 	_check(country_view_main.selection_controller.get_selected_region_id() == selected_region_id
 		and country_view_data.is_adm1_country_loaded("DE")
 		and country_view_main.renderer.get_selection_overlay().visible
@@ -365,6 +402,8 @@ func _test_foreign_lazy_save_restore(main: Control, directory: String) -> void:
 		position = state.fit_rect.get_center() - berlin * state.base_scale * 5.0
 		_check(outside_camera.restore_view(position, 5.0),
 			"off-country restored selection can return to Berlin")
+		var outside_germany_ready: bool = await _wait_for_adm1_country(outside_data, "DE")
+		_check(outside_germany_ready, "Germany ADM1 loads after returning from the off-country save")
 		_check(outside_data.is_adm1_country_loaded("DE")
 			and outside_main.selection_controller.get_selected_region_id() == selected_region_id
 			and outside_main.renderer.get_selection_overlay().visible
@@ -517,6 +556,12 @@ func _test_adm1_index_fallbacks(source_directory: String) -> void:
 		_check(false, "read ADM1 index fixture for array reconciliation metadata")
 	_remove_test_tree(array_fixture)
 
+	_test_reconciliation_audit_fallback(source_directory, "coverage_valid", false)
+	_test_reconciliation_audit_fallback(source_directory, "symmetric_difference_m2", 0.11)
+	_test_reconciliation_audit_fallback(source_directory, "boundary_hausdorff_m", 125.01)
+	_test_reconciliation_audit_fallback(source_directory, "maximum_boundary_hausdorff_m", 126.0)
+	_test_identity_dataset_fallback(source_directory)
+
 	var missing_out_of_view_fixture := _copy_adm1_index_fixture(source_directory, "missing-out-of-view-ru")
 	var missing_out_of_view_index: Variant = _read_adm1_index(missing_out_of_view_fixture)
 	var russian_entry_found := false
@@ -537,6 +582,46 @@ func _test_adm1_index_fallbacks(source_directory: String) -> void:
 	else:
 		_check(false, "read Russian index fixture for source coverage audit")
 	_remove_test_tree(missing_out_of_view_fixture)
+
+
+func _test_reconciliation_audit_fallback(source_directory: String, audit_field: String,
+		replacement: Variant) -> void:
+	var fixture := _copy_adm1_index_fixture(source_directory,
+		"invalid-de-audit-%s" % audit_field)
+	var index: Variant = _read_adm1_index(fixture)
+	var entry_found := false
+	if index is Dictionary and index.get("countries") is Array:
+		for entry in index.countries:
+			if entry is Dictionary and entry.get("country_id") == "DE" \
+					and entry.get("reconciliation") is Dictionary \
+					and entry.reconciliation.get("after_reconciliation") is Dictionary:
+				entry.reconciliation.after_reconciliation[audit_field] = replacement
+				entry_found = true
+				break
+	_check(entry_found, "find German %s audit field for rejection fixture" % audit_field)
+	if entry_found:
+		_check(_write_adm1_index(fixture, index),
+			"write invalid German %s reconciliation audit" % audit_field)
+		_check_adm1_index_fallback(fixture, "DE", "reconciliation audit")
+	_remove_test_tree(fixture)
+
+
+func _test_identity_dataset_fallback(source_directory: String) -> void:
+	var fixture := _copy_adm1_index_fixture(source_directory, "invalid-de-identity-dataset")
+	var index: Variant = _read_adm1_index(fixture)
+	var entry_found := false
+	if index is Dictionary and index.get("countries") is Array:
+		for entry in index.countries:
+			if entry is Dictionary and entry.get("country_id") == "DE":
+				entry["identity_dataset_ids"] = ["unexpected-dataset"]
+				entry_found = true
+				break
+	_check(entry_found, "find German identity dataset list for rejection fixture")
+	if entry_found:
+		_check(_write_adm1_index(fixture, index),
+			"write German index entry with a mismatched identity dataset")
+		_check_adm1_index_fallback(fixture, "DE", "geometry resource")
+	_remove_test_tree(fixture)
 
 
 func _copy_adm1_index_fixture(source_directory: String, suffix: String) -> String:
@@ -622,6 +707,15 @@ func _remove_test_tree(path: String) -> void:
 	for folder in directory.get_directories():
 		_remove_test_tree(absolute_path.path_join(folder))
 	DirAccess.remove_absolute(absolute_path)
+
+
+func _wait_for_adm1_country(data: MapData, country_id: String) -> bool:
+	var waited_frames := 0
+	while not data.is_adm1_country_loaded(country_id) and not data.is_adm1_country_failed(country_id) \
+			and waited_frames < 900:
+		await process_frame
+		waited_frames += 1
+	return data.is_adm1_country_loaded(country_id)
 
 
 func _test_legacy_save(main: Control, poland_bounds: Rect2) -> void:

@@ -230,6 +230,24 @@ func _test_border_tiles_preserve_edges() -> void:
 		reconstructed.append_array(child.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 	check(reconstructed == points, "tile partition preserves endpoints of every edge, including tile crossings")
 	group.free()
+	var incremental_state := BorderTiles.create_incremental(points, Color.WHITE)
+	var incremental_steps := 0
+	var complete := false
+	while not complete and incremental_steps < 20:
+		complete = BorderTiles.process_incremental(incremental_state, 2)
+		incremental_steps += 1
+	var incremental_group: Node2D = incremental_state.group
+	var incremental_edges := {}
+	for child in incremental_group.get_children():
+		var vertices: PackedVector2Array = child.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for index in range(0, vertices.size(), 2):
+			incremental_edges["%s>%s" % [vertices[index], vertices[index + 1]]] = true
+	var source_edges := {}
+	for index in range(0, points.size(), 2):
+		source_edges["%s>%s" % [points[index], points[index + 1]]] = true
+	check(complete and incremental_steps > 1 and incremental_edges == source_edges,
+		"incremental border uploads preserve every edge across multiple bounded steps")
+	incremental_group.free()
 
 
 func _test_selection_outline_cache() -> void:

@@ -1,6 +1,8 @@
 extends Node2D
 class_name RegionSelectionOverlay
 
+signal outline_cached(region_id: String, charge_bytes: int)
+
 const OUTLINE_SHADER = preload("res://shaders/region_selection_outline.gdshader")
 const GOLD := Color("f2c66d")
 const OUTLINE_WIDTH := 3.0
@@ -12,6 +14,8 @@ var _mesh_cache: Dictionary = {}
 var _ring_count_cache: Dictionary = {}
 var _build_count := 0
 var _built_vertex_count := 0
+var _outline_admission: Callable
+var _outline_admission_release: Callable
 
 
 func _ready() -> void:
@@ -40,18 +44,45 @@ func get_outline_mesh(region_id: String, rings: Array[PackedVector2Array] = []) 
 	return _mesh_cache[region_id]
 
 
+func set_outline_admission(admission: Callable, admission_release: Callable = Callable()) -> void:
+	_outline_admission = admission
+	_outline_admission_release = admission_release
+
+
+func estimate_outline_byte_count(rings: Array[PackedVector2Array]) -> int:
+	var vertex_count := 0
+	var index_count := 0
+	for ring in rings:
+		var point_count := ring.size()
+		if point_count > 1 and ring[0] == ring[-1]:
+			point_count -= 1
+		if point_count < 3:
+			continue
+		vertex_count += point_count * 2
+		index_count += point_count * 6
+	# Position and custom miter buffers plus indices, with one CPU and one GPU copy.
+	return 2 * (vertex_count * 24 + index_count * 4)
+
+
 func cache_outline(region_id: String, rings: Array[PackedVector2Array]) -> bool:
 	if region_id.is_empty():
 		return false
 	if _mesh_cache.has(region_id):
 		return true
+	var estimated_bytes := estimate_outline_byte_count(rings)
+	if estimated_bytes <= 0 or (_outline_admission.is_valid()
+			and not bool(_outline_admission.call(region_id, estimated_bytes))):
+		return false
 	var mesh := _build_outline_mesh(rings)
 	if mesh == null:
+		if _outline_admission_release.is_valid():
+			_outline_admission_release.call(region_id)
 		return false
 	_mesh_cache[region_id] = mesh
 	_ring_count_cache[region_id] = rings.size()
 	_build_count += 1
 	_built_vertex_count += mesh.surface_get_array_len(0)
+	outline_cached.emit(region_id, estimated_bytes)
 	return true
 
 
@@ -60,6 +91,23 @@ func clear_selection() -> void:
 	_mesh_instance.mesh = null
 	_mesh_instance.hide()
 	name = "RegionSelectionOverlay"
+
+
+func discard_regions(region_ids: Array) -> void:
+	for region_id in region_ids:
+		discard_region(str(region_id))
+
+
+func discard_region(region_id: String) -> void:
+	if _mesh_instance != null and _mesh_instance.mesh != null \
+			and _mesh_instance.mesh == _mesh_cache.get(region_id):
+		clear_selection()
+	_mesh_cache.erase(region_id)
+	_ring_count_cache.erase(region_id)
+
+
+func get_cached_region_ids() -> Array:
+	return _mesh_cache.keys()
 
 
 func has_cached_region(region_id: String) -> bool:
@@ -72,6 +120,14 @@ func get_cached_region_count() -> int:
 
 func get_cached_ring_count(region_id: String) -> int:
 	return int(_ring_count_cache.get(region_id, 0))
+
+
+func get_cached_byte_count(region_id: String) -> int:
+	var mesh: ArrayMesh = _mesh_cache.get(region_id)
+	if mesh == null:
+		return 0
+	# Two floats for position, four for the miter, 32-bit indices and a GPU copy.
+	return 2 * (mesh.surface_get_array_len(0) * 24 + mesh.surface_get_array_index_len(0) * 4)
 
 
 func get_mesh_build_count() -> int:
