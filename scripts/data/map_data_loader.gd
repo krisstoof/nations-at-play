@@ -9,6 +9,8 @@ const GeometryReference = preload("res://scripts/domain/geography/geometry_refer
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const PopulationDataLoader = preload("res://scripts/data/population_data_loader.gd")
 const Adm1PackageValidator = preload("res://scripts/data/adm1_package_validator.gd")
+const LEGACY_PRG_DATASET_ID := "prg-pl-2025"
+const LEGACY_PRG_SOURCE_ARCHIVE_SHA256 := "dfc0fa754a154940feeaa7a9801075e9b1e8d463450c9c42308bb372c749b0fb"
 const PROVENANCE := [
 	"schema_version", "dataset_id", "source_crs", "source_archive_sha256",
 	"administrative_reference_date", "geometry_snapshot_date"
@@ -124,24 +126,46 @@ func is_population_area_territory_complete(region_id: String) -> bool:
 			return _catalog.get_country(country_id) != null \
 				and _sum_complete_base_adm1_area(country_id) > 0.0
 		var base_row: Dictionary = _base_geometry[region_id]
-		if not _population_area_row_is_valid(base_row) or base_row.viewport_clipped:
+		if not _population_area_row_is_valid(base_row, region_id) \
+				or base_row.get("viewport_clipped", false):
 			return false
 		return _country_adm0_population_area_is_complete(country_id)
 	if region == null or not _geometry.has(region_id) and not _base_geometry.has(region_id):
 		return false
 	var geometry_row: Dictionary = _geometry.get(region_id, _base_geometry.get(region_id, {}))
-	return _population_area_row_is_valid(geometry_row) and not geometry_row.viewport_clipped
+	return _population_area_row_is_valid(geometry_row, region_id) \
+		and not geometry_row.get("viewport_clipped", false)
 
 
-func _population_area_row_is_valid(row: Dictionary) -> bool:
+func _population_area_row_is_valid(row: Dictionary, region_id := "") -> bool:
 	var area: Variant = row.get("projected_area_m2")
+	if not (area is float or area is int) or not is_finite(float(area)) or float(area) <= 0.0:
+		return false
+	var audit_fields := ["viewport_clipped", "viewport_omitted_component_count", "viewport_omitted_area_m2"]
+	var audit_field_count := 0
+	for field in audit_fields:
+		audit_field_count += int(row.has(field))
+	if audit_field_count == 0:
+		return _is_verified_legacy_prg_region(region_id)
+	if audit_field_count != audit_fields.size():
+		return false
 	var omitted_count: Variant = row.get("viewport_omitted_component_count")
 	var omitted_area: Variant = row.get("viewport_omitted_area_m2")
-	return row.get("viewport_clipped") is bool and (area is float or area is int) \
-		and is_finite(float(area)) and float(area) > 0.0 \
+	return row.get("viewport_clipped") is bool \
 		and (omitted_count is float or omitted_count is int) and int(omitted_count) == 0 \
 		and (omitted_area is float or omitted_area is int) and is_finite(float(omitted_area)) \
 		and float(omitted_area) <= 0.1
+
+
+func _is_verified_legacy_prg_region(region_id: String) -> bool:
+	if _metadata.get("dataset_id") != LEGACY_PRG_DATASET_ID \
+			or _metadata.get("source_archive_sha256") != LEGACY_PRG_SOURCE_ARCHIVE_SHA256 \
+			or _metadata.get("source_crs") != "EPSG:4258" \
+			or _metadata.get("administrative_reference_date") != "2025-01-01" \
+			or _metadata.get("projected_crs") != "EPSG:2180":
+		return false
+	var region = _catalog.get_region(region_id) if _catalog != null else null
+	return region != null and region.country_id == "PL" and region.admin_level == 1
 
 
 func _sum_complete_base_adm1_area(country_id: String) -> float:
@@ -151,7 +175,8 @@ func _sum_complete_base_adm1_area(country_id: String) -> float:
 	var total := 0.0
 	for child_id in region_ids:
 		var row: Dictionary = _base_geometry.get(child_id, {})
-		if row.is_empty() or not _population_area_row_is_valid(row) or row.viewport_clipped:
+		if row.is_empty() or not _population_area_row_is_valid(row, child_id) \
+				or row.get("viewport_clipped", false):
 			return 0.0
 		total += float(row.projected_area_m2)
 	return total
@@ -183,8 +208,8 @@ func _country_adm0_population_area_is_complete(country_id: String) -> bool:
 	if is_adm1_country_loaded(country_id):
 		for adm1_id in resource.get("region_ids", []):
 			var child_row: Dictionary = _geometry.get(str(adm1_id), {})
-			if child_row.is_empty() or not _population_area_row_is_valid(child_row) \
-					or child_row.viewport_clipped:
+			if child_row.is_empty() or not _population_area_row_is_valid(child_row, str(adm1_id)) \
+					or child_row.get("viewport_clipped", false):
 				return false
 	return true
 
