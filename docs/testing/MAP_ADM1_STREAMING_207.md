@@ -70,6 +70,33 @@ W śladzie zimnego wejścia wystąpiła po jednej klatce powyżej 16 ms i żadna
 
 Manifest i surowe pomiary: [map-route-keypoints-followup.json](../../artifacts/pr-207-adm1-streaming/map-route-keypoints-followup.json), [1600×900 P1](../../artifacts/pr-207-adm1-streaming/map-route-keypoints-review-1600-1.jsonl), [P2](../../artifacts/pr-207-adm1-streaming/map-route-keypoints-review-1600-2.jsonl), [P3](../../artifacts/pr-207-adm1-streaming/map-route-keypoints-review-1600-3.jsonl), [1920×1080 P1](../../artifacts/pr-207-adm1-streaming/map-route-keypoints-review-1920-1.jsonl), [P2](../../artifacts/pr-207-adm1-streaming/map-route-keypoints-review-1920-2.jsonl), [P3](../../artifacts/pr-207-adm1-streaming/map-route-keypoints-review-1920-3.jsonl). Pełna kwalifikowana trasa: [1600×900 P2](../../artifacts/pr-207-adm1-streaming/map-route-review-1600-2.jsonl), [P3](../../artifacts/pr-207-adm1-streaming/map-route-review-1600-3.jsonl), [P5](../../artifacts/pr-207-adm1-streaming/map-route-review-1600-5.jsonl), [1920×1080 P1](../../artifacts/pr-207-adm1-streaming/map-route-review-1920-1.jsonl), [P2](../../artifacts/pr-207-adm1-streaming/map-route-review-1920-2.jsonl), [P3](../../artifacts/pr-207-adm1-streaming/map-route-review-1920-3.jsonl).
 
+## Powtórzenie pełnej trasy i audyt profilera
+
+Pełną trasę M3 z #28 uruchomiłem ponownie na finalnym profilerze, SHA `67c918851dcf86feb2957768a5bc20a8c7cb4137`: po trzy przebiegi dla 1600×900 i 1920×1080. Każdy przebieg zawiera 36 punktów, 180 klatek rozgrzewki, 60 klatek stabilizacji i 8,5 s pomiaru na punkt. Wszystkie 216 rekordów zachowały fokus. Zimne `PL-DE-CZ` ukończyło doczytywanie w każdym przebiegu, a ślad zawiera 233–239 klatek przy 1600×900 i 235–237 przy 1920×1080. Pomiar zaczyna się przy zmianie widoku, obejmuje stabilizację i trwa do gotowości żądanych krajów.
+
+| Rozdzielczość | Mediana FPS | P95 klatki | P99 klatki | Krok symulacji | Gotowość mapy |
+|---|---:|---:|---:|---:|---:|
+| 1600×900 | 144,008 | 7,036 ms | 7,150 ms | 0,610 ms | 4 112,935 ms |
+| 1920×1080 | 144,008 | 6,988 ms | 7,092 ms | 0,605 ms | 4 201,647 ms |
+
+Statystyki klatek i FPS to mediany ze 108 rekordów punktów trasy na rozdzielczość; gotowość mapy jest medianą z trzech uruchomień.
+
+| Rozdzielczość | `adm1_detail_frame_ms[60]` | Maks. klatka śladu | `_measure_scenario()` setup / gap | Snapshot liczników UI przed / po |
+|---|---:|---:|---:|---:|
+| 1600×900 | 6,416 (6,267–6,534) ms | 27,559 (27,454–29,772) ms | 0,480 (0,441–0,616) / 0,666 (0,587–0,777) ms | 0,020 (0,020–0,023) / 0,020 (0,019–0,020) ms |
+| 1920×1080 | 6,302 (6,290–6,367) ms | 26,691 (26,567–26,851) ms | 0,464 (0,412–0,495) / 0,631 (0,566–0,677) ms | 0,020 (0,019–0,023) / 0,019 (0,018–0,020) ms |
+
+| Rozdzielczość | Zimny cache: oczekiwanie | Praca głównego wątku | Praca workera | Ciepły powrót: oczekiwanie / worker |
+|---|---:|---:|---:|---:|
+| 1600×900 | 1 660,387 (1 635,663–1 673,623) ms | 59,799 (57,668–60,721) ms | 892,922 (864,825–902,506) ms | 6,782 (6,694–6,914) / 0 ms |
+| 1920×1080 | 1 653,294 (1 645,776–1 659,676) ms | 59,984 (56,640–62,190) ms | 889,005 (884,910–890,115) ms | 6,852 (6,767–6,858) / 0 ms |
+
+Rozbieżność wcześniejszych śladów da się rozłożyć na dwie różne wielkości. W sześciu kwalifikowanych, pełnych przebiegach stary zapis ma 543,190–626,849 ms pod indeksem 60; w każdym z nich ta pojedyncza wartość jest też maksimum śladu. Próbki bezpośrednio przed i po niej mieszczą się w ok. 2,7–9,3 ms. W sześciu skróconych przebiegach indeks 60 wynosi 6,913–6,979 ms, a 27,034–28,748 ms to maksimum innej klatki. Wartości 27–29 ms nie były więc pomiarem `[60]`.
+
+Stary JSONL nie rozdzielał przerwy synchronizacji profilera od czasu wyrenderowanej klatki, dlatego dokładnej przyczyny dawnego jednorazowego skoku nie da się odzyskać z jego danych. Jego położenie zaraz po 60 klatkach stabilizacji wskazuje na granicę stabilizacja–pomiar, a nie typową klatkę. Nowy profiler zapisuje osobno setup i przerwę: razem pozostają poniżej 0,8 ms. Pobranie liczników UI zajmuje 0,018–0,023 ms. Te operacje nie tłumaczą dawnego skoku; nie wystąpił on w żadnym z sześciu powtórzeń finalną wersją profilera.
+
+Surowe pomiary finalnego SHA: [1600×900 P1](../../artifacts/pr-207-adm1-streaming/map-route-final-1600-1.jsonl), [P2](../../artifacts/pr-207-adm1-streaming/map-route-final-1600-2.jsonl), [P3](../../artifacts/pr-207-adm1-streaming/map-route-final-1600-3.jsonl), [1920×1080 P1](../../artifacts/pr-207-adm1-streaming/map-route-final-1920-1.jsonl), [P2](../../artifacts/pr-207-adm1-streaming/map-route-final-1920-2.jsonl), [P3](../../artifacts/pr-207-adm1-streaming/map-route-final-1920-3.jsonl).
+
 ## Eksport PCK i Berlin offline
 
 Preset `Windows Desktop` wyeksportował PCK o rozmiarze 478 742 668 B. Weryfikacja uruchomiła paczkę z pustego katalogu roboczego, bez dostępu do plików projektu. `tests/exported_pck_probe.gd` kliknął Berlin przy ADM0 i podczas doczytywania, sprawdził wybór `DE-ADM1-DE3` po gotowości oraz powrót do ADM0 po oddaleniu. Wynik `PCK VERIFY: PASS` potwierdził `EPSG:3035`, 200 renderowanych elementów, widoczny kontekst, stolicę Berlina, ADM0 i sąsiedni ADM1. Sprawdzenie potwierdziło też wymagane manifesty/licencje BDOT10k i brak wejściowego ZIP TERC w paczce.
