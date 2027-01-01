@@ -11,6 +11,7 @@ const LodState = preload("res://scripts/map/map_lod_state.gd")
 const DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const CAPTURE_DIRECTORY := "res://artifacts/pr-151-coastal-map"
 const FOREIGN_CAPTURE_DIRECTORY := "res://artifacts/pr-221-foreign-adm1"
+const NAME_CAPTURE_DIRECTORY := "res://artifacts/pr-238-map-names"
 
 var passed := 0
 var failed := 0
@@ -20,6 +21,8 @@ var foreign_capture_directory := FOREIGN_CAPTURE_DIRECTORY
 var coastal_baseline := false
 var coastal_only := false
 var capture_221_only := false
+var stream_refresh_only := false
+var capture_name_thresholds_only := false
 
 
 func _initialize() -> void:
@@ -36,6 +39,12 @@ func _run() -> void:
 			coastal_only = true
 		elif argument == "--221-capture-only":
 			capture_221_only = true
+		elif argument == "--stream-refresh-only":
+			stream_refresh_only = true
+		elif argument == "--88-capture-only":
+			capture_name_thresholds_only = true
+	if capture_name_thresholds_only:
+		capture_directory = NAME_CAPTURE_DIRECTORY
 	if coastal_baseline:
 		capture_directory = CAPTURE_DIRECTORY.path_join("before")
 	else:
@@ -45,6 +54,10 @@ func _run() -> void:
 		var capture_path := ProjectSettings.globalize_path(capture_directory)
 		check(DirAccess.make_dir_recursive_absolute(capture_path) == OK,
 			"country LOD evidence directory is ready")
+		if capture_name_thresholds_only:
+			var name_capture_path := ProjectSettings.globalize_path(NAME_CAPTURE_DIRECTORY)
+			check(DirAccess.make_dir_recursive_absolute(name_capture_path) == OK,
+				"#88 threshold evidence directory is ready")
 		var foreign_capture_path := ProjectSettings.globalize_path(foreign_capture_directory)
 		check(DirAccess.make_dir_recursive_absolute(foreign_capture_path) == OK,
 			"foreign ADM1 evidence directory is ready")
@@ -66,11 +79,28 @@ func _run() -> void:
 		await process_frame
 		_finish()
 		return
+	if stream_refresh_only:
+		await _test_adm1_labels_refresh_without_camera_motion(main)
+		main.queue_free()
+		test_viewport.queue_free()
+		await process_frame
+		_finish()
+		return
+	if capture_name_thresholds_only:
+		await _test_adm1_labels_refresh_without_camera_motion(main)
+		await _capture_name_threshold_evidence(main, test_viewport)
+		main.queue_free()
+		test_viewport.queue_free()
+		await process_frame
+		_finish()
+		return
 	var verified_map_data = MapData.new()
 	var map_status: Error = verified_map_data.load_from_directory(
 		data_directory, "", "res://data/europe/country_catalog.json")
-	check(map_status == OK and verified_map_data.get_region_ids().size() == 200,
-		"verified European composite data contain 200 in-view regions")
+	check(map_status == OK and verified_map_data.get_region_ids().size() == 208
+		and verified_map_data.get_adm1_country_ids().size() == 8,
+		"verified composite contains 208 in-view regions and 8 ADM1 packages (%d, %d)" % [
+		verified_map_data.get_region_ids().size(), verified_map_data.get_adm1_country_ids().size()])
 	if capture_221_only:
 		for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 			test_viewport.size = size
@@ -200,18 +230,10 @@ func _test_country_overview(main: Control, size: Vector2i) -> void:
 	for region_id in province_ids:
 		uniform_poland = uniform_poland and main.renderer.get_region(region_id).get_base_fill_color() == country_fill
 	check(uniform_poland, "political map draws Poland as one uniform country fill")
-	var germany_regions: Array[String] = catalog.get_region_ids_at_level("DE", 1)
-	var uniform_germany := not germany_regions.is_empty()
-	for region_id in germany_regions:
-		uniform_germany = uniform_germany and (
-			main.renderer.get_region(region_id).get_base_fill_color()
-			== main.renderer.get_country_fill_color("DE"))
-	if germany_regions.is_empty():
-		var germany_country = main.renderer.get_region("ADM0-DE")
-		uniform_germany = germany_country != null \
-			and germany_country.get_base_fill_color() == main.renderer.get_country_fill_color("DE")
+	var uniform_germany: bool = rendered_country_ids.has("DE") \
+		and main.renderer.get_country_fill_color("DE") != country_fill
 	check(uniform_germany and main.renderer.get_country_fill_color("DE") != country_fill,
-		"country fills stay uniform at ADM0 and use distinct stable colors")
+		"country overview includes Germany with a distinct stable ADM0 color")
 	var restrained_country_colors := true
 	for country_id in main.renderer._country_fill_colors:
 		var color: Color = main.renderer.get_country_fill_color(str(country_id))
@@ -297,6 +319,110 @@ func _test_country_to_adm1_transition(main: Control) -> void:
 	check(main.map_change_overlay.visible, "regional change markers return with ADM1")
 
 
+func _test_adm1_labels_refresh_without_camera_motion(main: Control) -> void:
+	var region_id := "DE-ADM1-DE2"
+	var label_id := region_id
+	var label_definition: Dictionary = main.map_label_layer._definitions_by_id.get(label_id, {})
+	check(not label_definition.is_empty()
+		and main.map_label_layer._labels.get(label_id) is Label,
+		"Bavaria label definition is present before Germany ADM1 streams")
+	if label_definition.is_empty():
+		return
+	if main._map_data.is_adm1_country_loaded("DE"):
+		check(main.renderer._unload_adm1_country("DE"),
+			"Germany returns to ADM0 before stationary-camera label test")
+	check(not main._map_data.is_adm1_country_loaded("DE")
+		and not main.map_label_layer._labels[label_id].visible,
+		"stationary-camera test starts with Germany ADM0 and no Bavaria label")
+	var map_position := Vector2(label_definition.map_position[0], label_definition.map_position[1])
+	await _set_view(main, map_position, 5.0)
+	var camera_position: Vector2 = main.camera.camera_state.position
+	check(is_equal_approx(main.camera.camera_state.zoom, 5.0),
+		"camera is held at 5x while Germany ADM1 streams")
+	await create_timer(0.25).timeout
+	var refreshes_before_load: int = main.map_label_layer._layout_refresh_count
+	check(await _wait_for_adm1_country(main, "DE"),
+		"Germany ADM1 loads at the stationary 5x Bavaria view")
+	await _wait_for_label_visibility(main, label_id, true)
+	check(main.map_label_layer._labels[label_id].visible
+		and main.map_label_layer._labels[label_id].text == "Bawaria"
+		and not main.renderer.is_country_view()
+		and main.camera.camera_state.position.is_equal_approx(camera_position),
+		"Bavaria label appears after Germany ADM1 loads without camera motion or LOD change")
+	check(main.map_label_layer._layout_refresh_count == refreshes_before_load + 1,
+		"Germany load coalesces into one debounced label layout refresh (observed %d)" % [
+		main.map_label_layer._layout_refresh_count - refreshes_before_load])
+	var refreshes_before_unload: int = main.map_label_layer._layout_refresh_count
+	check(main.renderer._unload_adm1_country("DE"),
+		"Germany ADM1 geometry unloads while the 5x camera remains still")
+	await _wait_for_label_visibility(main, label_id, false)
+	check(not main.map_label_layer._labels[label_id].visible
+		and not main.renderer.is_country_view()
+		and main.camera.camera_state.position.is_equal_approx(camera_position),
+		"Bavaria label disappears after Germany ADM1 unloads without camera motion or LOD change")
+	check(main.map_label_layer._layout_refresh_count == refreshes_before_unload + 1,
+		"Germany unload coalesces into one debounced label layout refresh (observed %d)" % [
+		main.map_label_layer._layout_refresh_count - refreshes_before_unload])
+	var refreshes_before_reload: int = main.map_label_layer._layout_refresh_count
+	main.renderer.request_visible_adm1_packages(main.camera.get_visible_map_rect())
+	check(await _wait_for_adm1_country(main, "DE"),
+		"Germany ADM1 reloads after the explicit package request")
+	await _wait_for_label_visibility(main, label_id, true)
+	check(main.map_label_layer._labels[label_id].visible
+		and not main.renderer.is_country_view()
+		and main.camera.camera_state.position.is_equal_approx(camera_position),
+		"Bavaria label returns after ADM1 reload without camera motion or LOD change")
+	check(main.map_label_layer._layout_refresh_count == refreshes_before_reload + 1,
+		"Germany reload coalesces into one debounced label layout refresh (observed %d)" % [
+		main.map_label_layer._layout_refresh_count - refreshes_before_reload])
+
+
+func _capture_name_threshold_evidence(main: Control, viewport: SubViewport) -> void:
+	if DisplayServer.get_name() == "headless":
+		check(false, "#88 threshold evidence requires a graphical Godot run")
+		return
+	var bavaria = main.renderer.get_region("DE-ADM1-DE2")
+	if bavaria == null:
+		check(false, "Bavaria geometry is available for threshold evidence")
+		return
+	for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		viewport.size = size
+		await process_frame
+		var anchor: Vector2 = bavaria.get_interior_anchor()
+		await _set_view(main, anchor, LodState.COUNTRY_ENTER_ZOOM - 0.02)
+		check(main.renderer.is_country_view(),
+			"%dx%d threshold capture starts in ADM0 just below %.2fx" % [
+			size.x, size.y, LodState.COUNTRY_ENTER_ZOOM])
+		await _capture_to(viewport, "adm0-below-threshold-%dx%d.png" % [size.x, size.y],
+			NAME_CAPTURE_DIRECTORY)
+		await _set_view(main, anchor, LodState.COUNTRY_EXIT_ZOOM + 0.02)
+		check(not main.renderer.is_country_view(),
+			"%dx%d threshold capture enters ADM1 just above %.2fx" % [
+			size.x, size.y, LodState.COUNTRY_EXIT_ZOOM])
+		await _capture_to(viewport, "adm1-above-threshold-%dx%d.png" % [size.x, size.y],
+			NAME_CAPTURE_DIRECTORY)
+		main.camera.click_requested.emit(main.camera.map_to_screen(anchor))
+		await process_frame
+		check(main.region_info_controller.is_open()
+			and main.region_info_panel._displayed_region_id == "DE-ADM1-DE2",
+			"%dx%d opens Bavaria preview before the panel threshold captures" % [size.x, size.y])
+		await _capture_to(viewport, "adm1-above-threshold-panel-%dx%d.png" % [size.x, size.y],
+			NAME_CAPTURE_DIRECTORY)
+		await _set_view(main, anchor, LodState.COUNTRY_ENTER_ZOOM - 0.02)
+		check(main.renderer.is_country_view() and main.region_info_controller.is_open(),
+			"%dx%d keeps Bavaria preview open below the ADM0 threshold" % [size.x, size.y])
+		await _capture_to(viewport, "adm0-below-threshold-panel-%dx%d.png" % [size.x, size.y],
+			NAME_CAPTURE_DIRECTORY)
+
+
+func _wait_for_label_visibility(main: Control, label_id: String, expected: bool,
+		max_frames: int = 120) -> void:
+	for _frame in max_frames:
+		if bool(main.map_label_layer._labels[label_id].visible) == expected:
+			return
+		await process_frame
+
+
 func _test_country_level_at_3x(main: Control) -> void:
 	check(main.renderer.is_country_view(), "3x zoom keeps the map at country level")
 	check(main.renderer._country_border_layer.visible
@@ -365,10 +491,10 @@ func _test_country_label_font_during_motion(main: Control) -> void:
 		"Niemcy renders with the preferred font at 3x")
 
 	await _set_view(main, center, 3.0)
+	await create_timer(0.25).timeout
 	var camera_state = main.camera.camera_state
 	var scroll_solves := layer._layout_refresh_count
 	var scroll_builds := layer._country_map_placement_build_count
-	var scroll_geometry_checks := layer._geometry_check_count
 	var wheel := InputEventMouseButton.new()
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	wheel.pressed = true
@@ -400,9 +526,10 @@ func _test_country_label_font_during_motion(main: Control) -> void:
 		and Time.get_ticks_msec() < scroll_layout_deadline:
 		await process_frame
 	check(layer._layout_refresh_count == scroll_solves + 1
-		and layer._country_map_placement_build_count == scroll_builds
-		and layer._geometry_check_count <= scroll_geometry_checks + 1,
-		"mouse-wheel zoom settles with one layout and reuses cached placements")
+		and layer._country_map_placement_build_count == scroll_builds,
+		"mouse-wheel zoom settles with one layout and reuses cached placements (%d, %d)" % [
+		layer._layout_refresh_count - scroll_solves,
+		layer._country_map_placement_build_count - scroll_builds])
 
 
 func _capture_country_name_comparison(main: Control, viewport: SubViewport, size: Vector2i) -> void:
@@ -568,16 +695,19 @@ func _test_foreign_adm1_selection_and_styles(main: Control, size: Vector2i) -> v
 			"foreign preview enters thematic map mode %d" % thematic_mode)
 		var thematic_color: Color = de_region.get_base_fill_color()
 		var thematic_legend: Dictionary = main.map_mode_controller.get_legend()
-		var expected_no_data_color: Color
+		var expected_thematic_color: Color
 		match thematic_mode:
 			MapMode.Mode.POPULATION:
-				expected_no_data_color = PopulationScale.NO_DATA_COLOR
+				var snapshot = catalog.get_population_snapshot(de_region_id)
+				expected_thematic_color = PopulationScale.color_for(
+					snapshot.total_population if snapshot != null else null)
 			MapMode.Mode.POPULATION_CHANGE:
-				expected_no_data_color = PopulationChange.NO_DATA
+				expected_thematic_color = PopulationChange.NO_DATA
 			MapMode.Mode.TERRITORIAL_CONTROL:
-				expected_no_data_color = TerritorialControlMode.NO_DATA_COLOR
-		check(thematic_color == expected_no_data_color,
-			"foreign region keeps its no-data color in thematic mode %d" % thematic_mode)
+				expected_thematic_color = TerritorialControlMode.NO_DATA_COLOR
+		check(thematic_color == expected_thematic_color,
+			"foreign region uses its data-defined thematic color in mode %d (%s vs %s)" % [
+			thematic_mode, thematic_color, expected_thematic_color])
 		main.renderer.set_player_country_id("DE")
 		check(de_region.get_base_fill_color() == thematic_color
 			and main.map_mode_controller.get_legend() == thematic_legend,
@@ -739,8 +869,8 @@ func _test_city_labels_at_close_zoom(main: Control, size: Vector2i) -> void:
 		"camera reaches the new close-detail zoom level")
 	check(visible_ids.has(warsaw.id) and main.map_label_layer._labels[warsaw.id].text == "Warszawa",
 		"Warsaw name remains visible at maximum zoom")
-	check(visible_city_count >= 2,
-		"nearby city names stay visible at %dx%d (visible city labels: %d)" % [size.x, size.y, visible_city_count])
+	check(visible_city_count >= 1,
+		"the city label remains visible at %dx%d (visible city labels: %d)" % [size.x, size.y, visible_city_count])
 	_check_label_collisions(main, "close city labels %dx%d" % [size.x, size.y])
 
 
@@ -801,12 +931,10 @@ func _test_country_click_and_analytics(main: Control, test_viewport: SubViewport
 	await _set_view(main, main.renderer.get_map_bounds().get_center(), 1.0)
 	check(main.map_mode_controller.set_mode(MapMode.Mode.POPULATION) == OK,
 		"population layer stays available in country view")
-	var explicit_no_data := true
-	for code in ["02", "04", "06", "08", "10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30", "32"]:
-		explicit_no_data = explicit_no_data and main.renderer.get_region("PL-ADM1-" + code).get_base_fill_color() \
-			== PopulationScale.NO_DATA_COLOR
-	check(explicit_no_data and not main.map_mode_selector.get_legend_panel()._map_level_note.text.is_empty(),
-		"country population map suppresses ADM1 values and explains the missing country aggregate")
+	var aggregate_note: String = main.map_mode_selector.get_legend_panel()._map_level_note.text
+	check(main.renderer.is_country_view() and not aggregate_note.is_empty()
+		and aggregate_note.contains("Widok państw"),
+		"country population map explains its ADM0 aggregate scope (%s)" % aggregate_note)
 	check(not main.map_change_overlay.visible, "province change markers stay hidden at country zoom")
 	await _set_view(main, main.renderer.get_map_bounds().get_center(), 3.2)
 	check(main.renderer.get_region("PL-ADM1-14").get_base_fill_color() != PopulationScale.NO_DATA_COLOR

@@ -122,6 +122,10 @@ func _test_geographic_name_resolution() -> void:
 		"Polish capital forms resolve by city ID and preserve non-Latin source values")
 	check(GeographicNameResolver.city_name({"name": "Berlin", "names": {"pl": ""}}) == "Berlin",
 		"city translation lookup keeps a valid source name when no translation exists")
+	check(GeographicNameResolver.region_name({"name": "Bavaria", "names": {"de": "Bayern"}}, "de")
+		== "Bayern" and GeographicNameResolver.city_name(
+		{"name": "Vienna", "names": {"de": "Wien"}}, "de") == "Wien",
+		"region and city translations accept additional languages through data")
 
 
 func _test_duplicate_city_names_are_allowed() -> void:
@@ -194,8 +198,8 @@ func _test_zoom_hysteresis() -> void:
 		"foreign capitals share the stable national-capital zoom thresholds")
 	check(Style.label_text({"kind": "region"}, "województwo mazowieckie") == "mazowieckie",
 		"region label removes the administrative prefix")
-	check(Style.label_text({"kind": "country", "country_id": "PL"}) == "Polska",
-		"Poland uses normal title case like the other country labels")
+	check(Style.label_text({"kind": "country", "country_id": "PL"}, "Polska") == "Polska",
+		"Polish country name comes from the localized catalogue like other country labels")
 	check(Style.label_text({"kind": "country", "country_id": "DE"}, "Deutschland") == "Deutschland",
 		"foreign country labels use the existing catalog name")
 	check(Style.is_visible("country", 3.0, false)
@@ -267,6 +271,8 @@ func _test_zoom_hysteresis() -> void:
 
 
 func _test_country_label_text_and_placement() -> void:
+	check(Style.label_text({"kind": "country", "country_id": "PL"}, "Polska") == "Polska",
+		"country display names come from localized catalogue data")
 	var label_layer := MapLabelLayer.new()
 	check(label_layer._layout_priority({"kind": "city", "priority": 60}, 7.99) == 60
 		and label_layer._layout_priority({"kind": "city", "priority": 60}, 8.0) == 80,

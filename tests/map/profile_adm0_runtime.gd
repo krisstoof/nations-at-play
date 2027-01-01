@@ -329,6 +329,7 @@ static func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		"height": 900,
 		"duration_ms": DEFAULT_DURATION_MS,
 		"labels": "on",
+		"labels_overridden": false,
 		"country_labels": "on",
 		"label_visuals": "on",
 		"geometry": "runtime",
@@ -355,6 +356,8 @@ static func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 		if not result.has(key):
 			continue
 		var value := key_value[1]
+		if key == "labels":
+			result.labels_overridden = true
 		if key in ["zoom"]:
 			result[key] = value.to_float()
 		elif key in ["width", "height", "duration_ms", "clock_speed", "route_repeats",
@@ -446,7 +449,8 @@ func _build_cases(suite: String) -> Array[Dictionary]:
 						"from_zoom": float(predecessor.get("zoom", 1.0)),
 						"width": resolution.x, "height": resolution.y,
 						"duration_ms": duration,
-						"labels": str(settings.get("labels", "on")),
+						"labels": str(_settings.labels if _settings.labels_overridden
+							else settings.get("labels", "on")),
 						"country_labels": str(settings.get("country_labels", "on")),
 						"label_visuals": str(settings.get("label_visuals", "on")),
 						"geometry": str(settings.get("geometry", "runtime")),

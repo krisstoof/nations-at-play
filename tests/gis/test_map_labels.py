@@ -56,12 +56,33 @@ class MapLabelDataTests(unittest.TestCase):
                          {"id": "AA-2", "country_id": "AA", "admin_level": 1,
                           "name": "Westland", "source_name": "Westland", "name_pl": ""}]},
             {}, {"name_source_field": "NAME_PL", "capitals": {"AA": {"name": "Berlin", "ne_id": "1"}}},
-            {"cities": [{"id": "CITY-2", "country_id": "AA", "name": "Berlin", "prng_id": "2"}]})
+            {"cities": [{"id": "CITY-2", "country_id": "AA", "name": "Berlin", "prng_id": "2"}]},
+            [{"id": "AA", "name": "Aland"}], ["AA"])
         self.assertEqual([row["status"] for row in report["adm1"]],
                          ["same_as_source", "missing_translation"])
-        self.assertEqual(report["summary"]["countries"]["source_fallback"], 1)
+        self.assertEqual(report["countries"][0]["source_name"], "Aland")
+        self.assertEqual(report["countries"][0]["game_name"], "Aland")
+        self.assertEqual(report["countries"][0]["status"], "same_as_source")
         self.assertEqual(report["summary"]["cities"]["repeated_names_with_distinct_ids"], 1)
         self.assertEqual(report["duplicate_city_names"][0]["ids"], ["AA:capital", "CITY-2"])
+
+    def test_six_named_country_sources_match_the_game_name_resolver(self):
+        source = [
+            {"id": "AX", "name": "Aland"}, {"id": "GG", "name": "Guernsey"},
+            {"id": "GI", "name": "Gibraltar"}, {"id": "JE", "name": "Jersey"},
+            {"id": "LI", "name": "Liechtenstein"}, {"id": "SM", "name": "San Marino"},
+        ]
+        game_names = {"AX": "Wyspy Alandzkie"}
+        catalogue = {"countries": [{"id": row["id"], "name": row["name"]} for row in source],
+                     "regions": []}
+        report = build_report(catalogue, game_names, {"capitals": {}}, {"cities": []}, source,
+                              ["GG", "GI", "JE", "LI", "SM"])
+        rows = {row["id"]: row for row in report["countries"]}
+        self.assertEqual(rows["AX"]["game_name"], "Wyspy Alandzkie")
+        self.assertEqual(rows["AX"]["status"], "translated")
+        for country_id in ["GG", "GI", "JE", "LI", "SM"]:
+            self.assertEqual(rows[country_id]["source_name"], rows[country_id]["game_name"])
+            self.assertEqual(rows[country_id]["status"], "same_as_source")
 
     def test_polylabel_inside_polygon_and_away_from_edges(self):
         polygon = sh.Polygon([(0, 0), (12, 0), (12, 8), (0, 8), (0, 0)])

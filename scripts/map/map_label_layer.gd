@@ -145,6 +145,10 @@ func set_country_view(country_view: bool) -> void:
 	_schedule_layout_refresh()
 
 
+func invalidate_layout() -> void:
+	_schedule_layout_refresh(true)
+
+
 func set_exclusions_changed() -> void:
 	var exclusions := _get_current_exclusions()
 	if exclusions == _active_exclusions:
@@ -306,8 +310,10 @@ func _on_camera_transform_changed(_effective_scale: float) -> void:
 			_schedule_layout_refresh()
 
 
-func _schedule_layout_refresh() -> void:
-	if _layout_cache.is_empty() or _relayout_timer == null:
+func _schedule_layout_refresh(force_debounce: bool = false) -> void:
+	if _relayout_timer == null:
+		return
+	if _layout_cache.is_empty() and not force_debounce:
 		refresh_layout()
 		return
 	_relayout_deadline_usec = Time.get_ticks_usec() + roundi(RELAYOUT_DEBOUNCE_SECONDS * 1000000.0)

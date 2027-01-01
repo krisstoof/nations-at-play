@@ -56,7 +56,7 @@ static func country_font_step(zoom: float) -> int:
 
 static func label_text(definition: Dictionary, region_name: String = "") -> String:
 	match definition.get("kind", ""):
-		"country": return "Polska" if definition.get("country_id", "") == "PL" else region_name
+		"country": return region_name
 		"region": return region_name.trim_prefix("województwo ").trim_prefix("Województwo ")
 		"city": return str(definition.get("name", ""))
 	return ""
