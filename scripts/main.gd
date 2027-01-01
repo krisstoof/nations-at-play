@@ -1,6 +1,7 @@
 extends Control
 
 signal game_menu_requested
+signal sound_requested(cue: StringName)
 signal save_menu_visibility_changed(is_open: bool)
 signal campaign_initialization_finished(success: bool)
 signal user_preference_changed(section: String, key: String, value: Variant)
@@ -372,8 +373,10 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 	$TopBar.set_country(country.name if country != null else country_id)
 	$TopBar.configure_finances(simulation_engine.get_reader(), country_id)
 	simulation_engine.investment_started.connect(_queue_finance_refresh)
+	simulation_engine.investment_started.connect(func(_order: Dictionary): sound_requested.emit(&"start"))
 	simulation_engine.economy_changed.connect(_queue_finance_refresh)
 	simulation_engine.investment_cancelled.connect(func(_order: Dictionary, _report: Dictionary) -> void:
+		sound_requested.emit(&"cancel")
 		_queue_finance_refresh())
 	_investment_notice_scroll = ScrollContainer.new()
 	_investment_notice_scroll.z_index = 11
@@ -531,6 +534,7 @@ func setup_from_data(data: MapData, meshes: MeshData, label_definitions: Array[D
 		_active_investment_panel.queue_reader_refresh())
 	_sync_monthly_country_report()
 	simulation_engine.investment_completed.connect(func(order):
+		sound_requested.emit(&"complete")
 		var definition = data.get_catalog().get_region(order.region_id)
 		var notice := Label.new()
 		notice.add_to_group("investment_completion_notifications")
@@ -1346,6 +1350,8 @@ func _on_region_selection_changed(_previous_region_id: String, current_region_id
 	_on_decision_guide_campaign_changed()
 	if _suppress_selection_reveal:
 		return
+	if not current_region_id.is_empty():
+		sound_requested.emit(&"select")
 	_preserve_camera_for_region_comparison = false
 	if current_region_id.is_empty() or region_info_controller == null or not region_info_controller.is_open():
 		return
@@ -1796,6 +1802,7 @@ func _open_event_journal() -> void:
 	if region_info_controller != null:
 		region_info_controller.close_management_panel()
 	_event_journal_panel.open_panel()
+	sound_requested.emit(&"report")
 
 
 func _open_monthly_country_report() -> void:
@@ -1822,6 +1829,7 @@ func _open_monthly_country_report() -> void:
 	_event_journal_panel.close_panel()
 	_monthly_country_report_panel.configure(report, simulation_engine._catalog, annual_report)
 	_monthly_country_report_panel.open_panel()
+	sound_requested.emit(&"report")
 
 
 func _open_guide_region_comparison() -> void:
@@ -1949,6 +1957,7 @@ func _open_investment_report(report_id: String) -> void:
 			_active_investment_panel.close_panel()
 		region_info_controller.close_management_panel()
 		_event_journal_panel.open_panel()
+		sound_requested.emit(&"report")
 
 
 func _show_investment_report_region(report: Dictionary) -> void:

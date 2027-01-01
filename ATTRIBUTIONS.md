@@ -46,6 +46,14 @@ Przed publicznym wydaniem należy także umieścić wymagane oznaczenia w grze, 
 
 GUS wymaga podania źródła, czasu wytworzenia i pozyskania oraz informacji o przetworzeniu i nie odpowiada za wynik przetworzenia. Nie deklarujemy licencji CC dla tej publikacji. [Metadane i skróty SHA-256](data/population/pl-adm1-2024/metadata.json) identyfikują użyte pliki. Szczegóły: [format danych ludności](docs/data/POPULATION_DATA_FORMAT.md) i [zasady ponownego wykorzystania GUS](https://bip.stat.gov.pl/kontakt/ponowne-wykorzystywanie-informacji-sektora-publicznego/).
 
+## Muzyka, efekty i animowane tło menu
+
+Na potrzeby Nations at Play wygenerowano w OpenAI Sound trzy instrumentalne utwory. „Południk” gra w menu, a „Gabinet” i „Porozumienie” podczas kampanii. Wyrównano głośność, wygaszono końcówki i zakodowano nagrania do Ogg Vorbis. Sześć efektów WAV pochodzi z prototypu audio Nations at Play z 20 grudnia 2026 r. Powstały przez syntezę bez zewnętrznych sampli.
+
+Made with Natural Earth. Maska globu w menu korzysta z [Admin 0 – Countries 5.1.1](data/manifests/natural-earth-context-5.1.1.json) oraz [Populated Places Simple 5.1.2](https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places_simple.zip) ([domena publiczna](https://www.naturalearthdata.com/about/terms-of-use/)). SHA-256 drugiego archiwum wynosi `2963ee08f7743f13f37d5243acd77a2f7a510e26a36c7e04b920f1b381f2b251`.
+
+W pliku `assets/ui/earth_mask.png` kanał czerwony zawiera lądy, zielony punkty miejscowości, a niebieski ich poświatę. Dane zrasteryzowano w EPSG:4326 na siatce 4096 × 2048. Światła są stylizowane i nie odwzorowują pomiarów oświetlenia ani stanu symulacji.
+
 ## Nazwy i pozycje miast
 
 Źródło: **Główny Urząd Geodezji i Kartografii**, [Państwowy Rejestr Nazw Geograficznych (PRNG)](https://www.geoportal.gov.pl/pl/dane/panstwowy-rejestr-nazw-geograficznych-prng/), warstwa urzędowych nazw miejscowości `M1_UrzedoweNazwyMiejscowosci`, udostępniana przez [WFS PRNG](https://mapy.geoportal.gov.pl/wss/service/PZGiK/PRNG/WFS/GeographicalNames). Wyciąg 18 stolic pobrano 15.12.2026. GUGiK opisuje dane jako bezpłatne i do dowolnego wykorzystania. Zachowujemy ID PRNG i SIMC, identyfikator obiektu, adres usługi, czas pozyskania i SHA-256 odpowiedzi w [`PRNG_CAPITALS.json`](docs/data/PRNG_CAPITALS.json). Dane są w EPSG:2180; Nations at Play przelicza je do lokalnego układu mapy, nie zmieniając współrzędnych wejściowych.

@@ -7,6 +7,8 @@ const UserPreferencesScript = preload("res://scripts/settings/user_preferences.g
 const MAIN_MENU_TITLE := "NATIONS AT PLAY"
 const PROJECT_REPOSITORY := "https://github.com/krisstoof/nations-at-play"
 
+var _audio := preload("res://scripts/audio/game_audio.gd").new()
+var _globe := preload("res://scripts/ui/menu_globe.gd").new()
 var _main
 var _main_initialization_result: Variant = null
 var _campaign_active := false
@@ -60,6 +62,9 @@ func _ready() -> void:
 	_preferences.load_from_disk()
 	_reset_settings_state_from_preferences()
 	_preferences.apply_shortcuts(_applied_settings)
+	add_child(_audio)
+	_audio.configure(_applied_settings.audio)
+	_audio.set_campaign(false)
 	_apply_graphics_preferences(_applied_settings.graphics, true)
 	_build_overlay()
 	_build_confirmations()
@@ -73,17 +78,14 @@ func _build_overlay() -> void:
 	canvas.name = "MenuCanvas"
 	canvas.layer = 10
 	add_child(canvas)
+	_globe.name = "MenuBackground"
+	canvas.add_child(_globe)
 	_overlay = Control.new()
 	_overlay.name = "MenuOverlay"
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	canvas.add_child(_overlay)
-	var background := ColorRect.new()
-	background.name = "MenuBackground"
-	background.color = Color("#091321")
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter = Control.MOUSE_FILTER_STOP
-	_overlay.add_child(background)
+	_overlay.visibility_changed.connect(func(): _globe.visible = _overlay.visible)
 	var accent := ColorRect.new()
 	accent.name = "GoldAccent"
 	accent.color = Color("#c7a15a")
@@ -168,6 +170,7 @@ func _update_settings_action_buttons() -> void:
 func _show_page(title: String, subtitle: String, width: float = 680.0) -> VBoxContainer:
 	for child in _page_center.get_children():
 		child.queue_free()
+	_page_center.anchor_right = 0.62 if _current_page == "main" else 1.0
 	var card := PanelContainer.new()
 	card.name = "MenuCard"
 	card.custom_minimum_size = Vector2(width, 0.0)
@@ -203,7 +206,7 @@ func _show_main_page(notice: String = "") -> void:
 	_current_page = "main"
 	_overlay.show()
 	var column := _show_page(MAIN_MENU_TITLE,
-		"Decyzje regionalne. Skutki w skali państwa.", 700.0)
+		"Decyzje regionalne. Skutki w skali państwa.", 540.0)
 	_continue_button = _add_menu_button(column, "Kontynuuj", Callable(self, "continue_latest_save"),
 		not _has_save_candidate(), "ContinueButton")
 	_add_menu_button(column, "Nowa gra", Callable(self, "start_new_game"), false, "NewGameButton")
@@ -255,6 +258,10 @@ func _add_menu_button(column: VBoxContainer, text: String, action: Callable,
 	button.add_theme_stylebox_override("hover", _button_style(Color("#223751"), Color("#c7a15a")))
 	button.add_theme_stylebox_override("pressed", _button_style(Color("#0f1b2b"), Color("#c7a15a")))
 	button.add_theme_stylebox_override("disabled", _button_style(Color("#121c29"), Color("#293441")))
+	var cue := &"cancel" if node_name in ["BackButton", "MainMenuButton"] else &"select"
+	if node_name in ["NewGameButton", "ContinueButton", "ResumeButton"]:
+		cue = &"confirm"
+	button.pressed.connect(_audio.play_effect.bind(cue))
 	button.pressed.connect(action)
 	column.add_child(button)
 	return button
@@ -302,6 +309,7 @@ func start_new_game() -> void:
 		_show_main_page("Nie udało się uruchomić kampanii. Sprawdź dostępność danych mapy.")
 		return
 	_campaign_active = true
+	_audio.set_campaign(true)
 	_main.set_shell_menu_open(false, false)
 	_current_page = "game"
 	_overlay.hide()
@@ -540,6 +548,7 @@ func _back_from_load_page() -> void:
 
 func _activate_loaded_campaign() -> void:
 	_campaign_active = true
+	_audio.set_campaign(true)
 	_main.set_shell_menu_open(false)
 	_current_page = "game"
 	_overlay.hide()
@@ -565,6 +574,7 @@ func _ensure_main_ready() -> bool:
 	_main.name = "CampaignMain"
 	_main.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_main.game_menu_requested.connect(_open_pause_menu)
+	_main.sound_requested.connect(_on_campaign_sound)
 	_main.save_menu_visibility_changed.connect(_on_save_menu_visibility_changed)
 	_main.user_preference_changed.connect(_on_main_user_preference_changed)
 	_main.campaign_initialization_finished.connect(_on_main_initialization_finished)
@@ -575,6 +585,11 @@ func _ensure_main_ready() -> bool:
 		return false
 	_apply_preferences_to_main()
 	return true
+
+
+func _on_campaign_sound(cue: StringName) -> void:
+	if _campaign_active and _current_page == "game":
+		_audio.play_effect(cue)
 
 
 func _on_main_initialization_finished(success: bool) -> void:
@@ -596,6 +611,7 @@ func _discard_main() -> void:
 		_main.queue_free()
 	_main = null
 	_campaign_active = false
+	_audio.set_campaign(false)
 
 
 func _open_pause_menu() -> void:
@@ -681,6 +697,10 @@ func _render_settings_page(notice: String = "") -> void:
 	var map_content := _add_settings_tab("Mapa")
 	var shortcut_content := _add_settings_tab("Sterowanie")
 	var pause_content := _add_settings_tab("Pauzy")
+	var audio_section := _add_settings_section(_add_settings_tab("Dźwięk"), "GŁOŚNOŚĆ",
+		"Ustaw 0%, aby wyciszyć wybrany kanał. Zmiany usłyszysz po zastosowaniu.")
+	_add_volume_slider(audio_section, "Muzyka", "music")
+	_add_volume_slider(audio_section, "Efekty dźwiękowe", "effects")
 	_add_note(screen_content, "Po zastosowaniu tryb ekranu będzie można zachować przez 15 s. Bez potwierdzenia wróci poprzedni widok.")
 	_add_note(screen_content, "W oknie rozdzielczość określa rozmiar okna. Bez ramek i pełny ekran dopasowują się do monitora, a wybrana rozdzielczość określa bazowy rozmiar treści.")
 	var display_section := _add_settings_section(screen_content, "EKRAN I GRAFIKA",
@@ -733,6 +753,9 @@ func _render_settings_page(notice: String = "") -> void:
 	filter_option.item_selected.connect(func(index: int):
 		_set_graphics_preference("texture_filter", str(filter_option.get_item_metadata(index))))
 	_add_settings_row(display_section, "Filtrowanie tekstur", filter_option)
+
+	_add_boolean_settings_row(display_section, "Animowane tło menu", graphics.animate_menu,
+		func(enabled: bool): _set_graphics_preference("animate_menu", enabled), "AnimateMenu")
 
 	var map_settings: Dictionary = settings.map
 	var map_section := _add_settings_section(map_content, "MAPA", "Ustawienia zmieniają wyłącznie warstwy prezentacji mapy.")
@@ -873,6 +896,29 @@ func _add_settings_row(parent: VBoxContainer, title: String, control: Control) -
 	control.size_flags_horizontal = Control.SIZE_SHRINK_END
 	row.add_child(control)
 	parent.add_child(row)
+
+
+func _add_volume_slider(parent: VBoxContainer, title: String, key: String) -> void:
+	var row := HBoxContainer.new()
+	var slider := HSlider.new()
+	slider.name = "Volume_" + key
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.max_value = 100
+	slider.step = 1
+	slider.value = _edited_settings.audio[key]
+	slider.editable = not _display_preview_active
+	var label := Label.new()
+	label.custom_minimum_size.x = 56
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label.text = "%d%%" % slider.value
+	slider.value_changed.connect(func(value: float):
+		_edited_settings.audio[key] = int(value)
+		label.text = "%d%%" % value
+		_update_settings_action_buttons()
+		_set_settings_status("Masz niezastosowane zmiany."))
+	row.add_child(slider)
+	row.add_child(label)
+	_add_settings_row(parent, title, row)
 
 
 func _add_boolean_settings_row(parent: VBoxContainer, title: String, value: bool,
@@ -1211,6 +1257,7 @@ func _on_display_preview_tick() -> void:
 
 
 func _apply_graphics_preferences(graphics: Dictionary, apply_display: bool) -> void:
+	_globe.animated = graphics.get("animate_menu", true)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(graphics.get("vsync", true)) \
 		else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = int(graphics.get("fps_limit", 0))
@@ -1271,6 +1318,7 @@ func _apply_preferences_to_main(settings: Dictionary = {}) -> void:
 	var active_settings := settings
 	if active_settings.is_empty():
 		active_settings = _applied_settings if not _applied_settings.is_empty() else _preferences.get_settings()
+	_audio.configure(active_settings.audio)
 	if _main != null and is_instance_valid(_main) and _main.has_method("apply_user_preferences"):
 		_main.apply_user_preferences(active_settings)
 
@@ -1283,6 +1331,7 @@ func open_credits_page() -> void:
 	_add_note(column, "Granice Polski — GUGiK, Państwowy Rejestr Granic (PRG), stan na 01.01.2025. Dane zostały przekształcone i przygotowane do mapy gry.")
 	_add_note(column, "Ludność województw — Główny Urząd Statystyczny, stan na 31.12.2024.")
 	_add_note(column, "Nazwy i pozycje miast — GUGiK, Państwowy Rejestr Nazw Geograficznych (PRNG). Mapa państw korzysta również z danych Natural Earth.")
+	_add_note(column, "Muzyka — Południk, Gabinet i Porozumienie. Wygenerowano w OpenAI Sound. Efekty zsyntetyzowano na potrzeby gry.")
 	_add_note(column, "Silnik gry — Godot Engine, MIT. Warunki źródeł i oprogramowania są opisane w dokumentacji projektu.")
 	_add_menu_button(column, "Otwórz informacje o danych", Callable(self, "_open_attributions"), false, "AttributionsButton")
 	_add_menu_button(column, "Otwórz informacje o licencjach", Callable(self, "_open_software_notices"), false, "LicensesButton")
@@ -1315,6 +1364,14 @@ func _request_quit() -> void:
 			_open_pause_menu()
 		_show_unsaved_confirmation("quit")
 		return
+	_quit_after_audio_stops()
+
+
+func _quit_after_audio_stops() -> void:
+	if _audio.playback_enabled:
+		_audio.stop_all()
+		# Let the mixer release its playback buffers before closing the engine.
+		await get_tree().create_timer(0.15, true, false, true).timeout
 	get_tree().quit()
 
 
@@ -1365,7 +1422,7 @@ func _finish_unsaved_action(action: String) -> void:
 	if action == "main_menu":
 		_finish_return_to_main_menu()
 	elif action == "quit":
-		get_tree().quit()
+		_quit_after_audio_stops()
 
 
 func _on_unsaved_canceled() -> void:

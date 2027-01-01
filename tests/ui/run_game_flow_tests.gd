@@ -122,6 +122,7 @@ func _rendered_label_has_text_pixels(image: Image, label_rect: Rect2,
 
 func _run() -> void:
 	var flow = GameFlowScene.instantiate()
+	flow._audio.playback_enabled = true
 	_empty_save_directory = "res://.godot/game-flow-empty-%d" % Time.get_ticks_usec()
 	flow._save_repository.directory = _empty_save_directory
 	root.add_child(flow)
@@ -134,6 +135,11 @@ func _run() -> void:
 		"clean installation explains that Continue is unavailable")
 	_check(flow._page_center.get_child_count() == 1,
 		"title screen has one active card")
+	_check(flow._audio.title.playing and not flow._audio.campaign.playing,
+		"only the title track starts on launch")
+	_check(flow._globe.visible and flow._globe.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and flow._globe.is_processing() and flow._globe._angle > 0.0,
+		"menu globe animates without intercepting input")
 	await _capture_screen("start-menu-1600.png")
 
 	for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
@@ -157,8 +163,8 @@ func _run() -> void:
 	for index in flow._settings_tabs.get_tab_count():
 		settings_tab_titles.append(flow._settings_tabs.get_tab_title(index))
 	_check(flow._current_page == "settings"
-		and settings_tab_titles == ["Ekran", "Mapa", "Sterowanie", "Pauzy"],
-		"settings are split into the four requested tabs")
+		and settings_tab_titles == ["Ekran", "Mapa", "Sterowanie", "Pauzy", "Dźwięk"],
+		"settings include dedicated audio controls")
 	_check(flow.find_child("Shortcut_time_pause", true, false) != null
 		and flow.find_child("AutoPause_month_changed", true, false) != null,
 		"shortcut and automatic pause controls are present in their tabs")
@@ -168,6 +174,22 @@ func _run() -> void:
 			and flow.find_child("CancelSettingsButton", true, false) != null
 			and flow.find_child("RestoreSettingsButton", true, false) != null,
 			"settings actions stay available from tab %d" % tab_index)
+	flow._settings_tabs.current_tab = 4
+	flow.find_child("Volume_music", true, false).value = 0
+	flow.find_child("Volume_effects", true, false).value = 25
+	flow.find_child("AnimateMenu", true, false).button_pressed = false
+	_check(flow._settings_are_dirty() and flow._audio.title.volume_linear > 0.0,
+		"audio levels are drafts until applied")
+	flow._apply_edited_settings()
+	await _settle()
+	_check(is_zero_approx(flow._audio.title.volume_linear)
+		and is_equal_approx(flow._audio.interface_sound.volume_linear, 0.25)
+		and not flow._globe.is_processing(), "music can be muted independently and the globe paused")
+	flow._restore_default_settings_draft()
+	flow._apply_edited_settings()
+	await _settle()
+	_check(flow._globe.is_processing() and flow._audio.title.volume_linear > 0.0,
+		"restoring defaults resumes animation and music")
 	await _test_settings_scale_layout()
 	_check(flow._preferences.set_graphics_value("ui_scale", 1.0) == OK,
 		"restore default UI scale after settings matrix")
@@ -228,6 +250,16 @@ func _run() -> void:
 		quit(1)
 		return
 	var main = flow._main
+	_check(flow._audio.campaign.playing and not flow._globe.is_processing(),
+		"campaign player starts and background stops while hidden")
+	main._open_event_journal()
+	_check(flow._audio.interface_sound.stream == flow._audio.EFFECTS[&"report"],
+		"opening the journal routes a report sound to the interface channel")
+	main._event_journal_panel.close_panel()
+	flow._audio.campaign.finished.emit()
+	_check(flow._audio.campaign.stream == flow._audio.CAMPAIGN[1], "campaign playlist advances")
+	flow._audio.campaign.finished.emit()
+	_check(flow._audio.campaign.stream == flow._audio.CAMPAIGN[0], "campaign playlist wraps")
 	_check(main.simulation_engine.get_current_date() == "2025-01-01"
 		and main._pending_investment_reports.is_empty()
 		and main._event_journal_panel.get_reports().is_empty(),
@@ -261,6 +293,8 @@ func _run() -> void:
 	await _capture_screen("game-hud-1920.png", Vector2i(1920, 1080))
 
 	flow._open_pause_menu()
+	_check(flow._audio.campaign.playing and flow._globe.is_processing(),
+		"pause reopens the globe without changing tracks")
 	_check(flow._current_page == "pause" and main.simulation_runner.clock.is_paused()
 		and main._blocks_simulation_input(), "pause menu pauses the clock and blocks campaign input")
 	_check(flow.get_node("MenuCanvas").layer > 0,
@@ -771,9 +805,13 @@ func _run() -> void:
 	await _test_hud_scale_layout(main)
 	await _test_unsaved_exit(flow, main)
 
+	_check(flow._audio.title.playing and flow._globe.is_processing(),
+		"returning to the title menu restores title music and animation")
 	_cleanup_user_data()
 	flow.queue_free()
 	await _settle()
+	# The audio mixer releases stopped streams on a separate thread.
+	await create_timer(0.15).timeout
 	fixture.cleanup()
 	print("Game-flow tests: %d passed, %d failed" % [_checks - _errors, _errors])
 	quit(1 if _errors else 0)
@@ -808,6 +846,8 @@ func _test_unsaved_exit(flow, main) -> void:
 	var expected_date: String = engine.get_current_date()
 	var expected_budget: int = engine.get_investment_budget("T")
 	var expected_orders: Array = engine.get_active_investments("T")
+	_check(flow._audio.notification.stream == flow._audio.EFFECTS[&"start"],
+		"a successful investment triggers the construction cue")
 	_check(started.success and not expected_orders.is_empty()
 		and expected_orders[0].completed_days > 0 and main.has_unsaved_changes(),
 		"exit fixture has unsaved construction progress")
