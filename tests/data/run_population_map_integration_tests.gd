@@ -5,6 +5,9 @@ const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const MapModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
+const RegionInfoController = preload("res://scripts/ui/region_info_controller.gd")
+const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
+const RegionInfoPanelScene = preload("res://scenes/ui/region_info_panel.tscn")
 
 
 class PreviewRegion extends RefCounted:
@@ -60,9 +63,6 @@ class NullPopulationReader extends RefCounted:
 
 	func get_active_region_ids() -> Array[String]:
 		return []
-
-	func get_last_region_migration(_region_id: String) -> Dictionary:
-		return {}
 
 
 class PolandAggregateReader extends NullPopulationReader:
@@ -135,6 +135,43 @@ func _run() -> void:
 		"Bayern keeps the Eurostat population 13,248,928")
 	_check(catalog.get_population_snapshot("ADM0-AD").total_population == 81938,
 		"Andorra uses the World Bank annual estimate 81,938")
+	var polish_area := data.get_population_area_m2("ADM0-PL")
+	_check(catalog.get_region("ADM0-PL") == null
+		and catalog.get_population_snapshot("ADM0-PL") == null
+		and polish_area > 0.0 and data.is_population_area_territory_complete("ADM0-PL"),
+		"Poland gets country area from complete ADM1 geometry without an ADM0 record or snapshot")
+	var expected_polish_area := 0.0
+	for polish_region_id in catalog.get_region_ids_at_level("PL", 1):
+		expected_polish_area += data.get_base_projected_area_m2(polish_region_id)
+	_check(is_equal_approx(polish_area, expected_polish_area),
+		"Poland's country area equals the sum of all 16 valid voivodeship areas")
+	var polish_info := RegionInfoController.new()
+	var polish_info_panel = RegionInfoPanelScene.instantiate()
+	root.add_child(polish_info_panel)
+	await process_frame
+	polish_info._catalog = catalog
+	polish_info._map_data = data
+	polish_info._panel = polish_info_panel
+	polish_info._configured = true
+	polish_info._on_selection_changed("", "ADM0-PL")
+	var polish_density := RegionInfoViewModel.format_decimal(
+		37489087.0 / (polish_area / 1_000_000.0), 1) + " os./km" + String.chr(178)
+	_check(polish_info_panel.visible and polish_info_panel._displayed_region_id == "ADM0-PL"
+		and polish_info_panel._area.text.ends_with(RegionInfoViewModel.format_decimal(
+			polish_area / 1_000_000.0, 1) + " km" + String.chr(178))
+		and polish_info_panel._density.text.ends_with(polish_density),
+		"RegionInfoController selects ADM0-PL and displays summed area with population density")
+	var removed_polish_area: Dictionary = data._base_geometry["PL-ADM1-14"].duplicate(true)
+	data._base_geometry.erase("PL-ADM1-14")
+	_check(data.get_population_area_m2("ADM0-PL") == 0.0
+		and not data.is_population_area_territory_complete("ADM0-PL"),
+		"a missing voivodeship area makes the full Polish country area unavailable")
+	polish_info._on_selection_changed("ADM0-PL", "ADM0-PL")
+	_check(polish_info_panel._density.text.ends_with(RegionInfoViewModel.NO_DATA),
+		"RegionInfoController suppresses density when any Polish ADM1 area is missing")
+	data._base_geometry["PL-ADM1-14"] = removed_polish_area
+	polish_info.free()
+	polish_info_panel.queue_free()
 	_check(data.get_population_area_m2("ADM0-AD") > 0.0
 		and data.is_population_area_territory_complete("ADM0-AD"),
 		"Andorra retains available full ADM0 geometry area for its country population")
@@ -151,7 +188,9 @@ func _run() -> void:
 		"Poland's simulated voivodeship has available geometry at matching ADM1 scope")
 	_check(data.load_adm1_country("DE") == OK
 		and data.get_population_area_m2("ADM0-DE") > 0.0
-		and data.is_population_area_territory_complete("ADM0-DE"),
+		and data.is_population_area_territory_complete("ADM0-DE")
+		and is_equal_approx(data.get_population_area_m2("ADM0-PL"), polish_area)
+		and data.is_population_area_territory_complete("ADM0-PL"),
 		"Germany keeps its base country area and complete scope after ADM1 loads")
 	_check(data.get_population_area_m2("ADM0-AD") > 0.0
 		and data.is_population_area_territory_complete("ADM0-AD")
@@ -176,7 +215,9 @@ func _run() -> void:
 		"Russia stays scope-incompatible after releasing the ADM1 cache")
 	_check(data.get_population_area_m2("ADM0-AD") > 0.0
 		and data.is_population_area_territory_complete("ADM0-AD")
-		and data.is_population_area_territory_complete("PL-ADM1-14"),
+		and data.is_population_area_territory_complete("PL-ADM1-14")
+		and is_equal_approx(data.get_population_area_m2("ADM0-PL"), polish_area)
+		and data.is_population_area_territory_complete("ADM0-PL"),
 		"Andorra and Poland keep their area and population scopes after cache release")
 	var bavaria = catalog.get_region("DE-ADM1-DE2")
 	_check(bavaria != null and bavaria.name == "Bayern" and bavaria.name_pl == "Bawaria",

@@ -7,7 +7,7 @@ from pathlib import Path
 import shapely as sh
 from pyproj import Transformer
 from shapely.geometry import Polygon, MultiPolygon, Point
-from tools.gis.build_europe_game_map import _geometry_row, load_country_names
+from tools.gis.build_europe_game_map import _geometry_row, load_country_names, viewport_clip_audit
 from tools.gis.mesh_builder import component as build_mesh_component
 
 
@@ -41,6 +41,35 @@ def context_mesh_geometry(product):
 
 
 class CompositeEuropeMapTests(unittest.TestCase):
+    def test_viewport_clip_audit_detects_diagonal_cut_with_unchanged_bbox(self):
+        source = sh.box(0, 0, 10, 10)
+        viewport = Polygon([(0, 0), (0, 10), (8, 10), (10, 8), (10, 0), (0, 0)])
+        visible = source.intersection(viewport)
+
+        self.assertEqual(source.bounds, visible.bounds)
+        audit = viewport_clip_audit(source, viewport)
+        self.assertTrue(audit["viewport_clipped"])
+        self.assertEqual(audit["viewport_omitted_component_count"], 1)
+        self.assertAlmostEqual(audit["viewport_omitted_area_m2"], 2.0)
+
+    def test_viewport_clip_audit_accepts_complete_geometry_on_viewport_edge(self):
+        source = sh.box(0, 0, 5, 5)
+        viewport = sh.box(-5, -5, 5, 5)
+
+        audit = viewport_clip_audit(source, viewport)
+        self.assertFalse(audit["viewport_clipped"])
+        self.assertEqual(audit["viewport_omitted_component_count"], 0)
+        self.assertEqual(audit["viewport_omitted_area_m2"], 0.0)
+
+    def test_viewport_clip_audit_counts_wholly_omitted_components(self):
+        source = MultiPolygon([sh.box(0, 0, 5, 5), sh.box(20, 20, 22, 22)])
+        viewport = sh.box(-1, -1, 10, 10)
+
+        audit = viewport_clip_audit(source, viewport)
+        self.assertTrue(audit["viewport_clipped"])
+        self.assertEqual(audit["viewport_omitted_component_count"], 1)
+        self.assertAlmostEqual(audit["viewport_omitted_area_m2"], 4.0)
+
     def test_float32_mesh_rebases_a_submeter_projected_component(self):
         mesh, stats = build_mesh_component({
             "exterior": [(5000.0, 3000.0), (5000.0002, 3000.0),
@@ -98,6 +127,18 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(self.geometry["meters_per_map_unit"], 1000)
         self.assertLess(self.geometry["map_bounds"][2], 7000)
         self.assertLess(self.geometry["map_bounds"][3], 6000)
+        adm0_by_id = {row["region_id"]: row for row in self.geometry["regions"]
+                      if row["region_id"].startswith("ADM0-")}
+        self.assertTrue(adm0_by_id["ADM0-DE"]["viewport_clipped"] is False)
+        self.assertTrue(adm0_by_id["ADM0-RU"]["viewport_clipped"] is True)
+
+    def test_active_regions_publish_viewport_clip_audits(self):
+        for region_id, row in self.active_by_id.items():
+            self.assertIsInstance(row.get("viewport_clipped"), bool, region_id)
+            self.assertGreater(row.get("projected_area_m2", 0), 0, region_id)
+            self.assertGreaterEqual(row.get("viewport_omitted_component_count", -1), 0, region_id)
+            self.assertGreaterEqual(row.get("viewport_omitted_area_m2", -1), 0, region_id)
+            self.assertEqual(row["viewport_clipped"], row["viewport_omitted_component_count"] > 0, region_id)
 
     def test_context_mesh_is_separate_verified_and_covers_neighboring_land(self):
         context_path = self.directory / "map_context_meshes.json"
@@ -191,6 +232,10 @@ class CompositeEuropeMapTests(unittest.TestCase):
                              "2024-01-01" if country_id in {"CZ", "DE", "LT", "SK"} else None)
             self.assertEqual(len(geometry_product["regions"]), expected_count)
             self.assertTrue(all("polygons" in row for row in geometry_product["regions"]))
+            self.assertTrue(all(isinstance(row.get("viewport_clipped"), bool)
+                                and row.get("viewport_omitted_component_count", -1) >= 0
+                                and row.get("viewport_omitted_area_m2", -1) >= 0
+                                for row in geometry_product["regions"]))
             expected_identity_dataset = "nuts-2024-adm1-register" \
                 if country_id in {"CZ", "DE", "LT", "SK"} else "natural-earth-admin1-5.1.1"
             self.assertTrue(all(row.get("identity_dataset_id") == expected_identity_dataset
@@ -200,6 +245,16 @@ class CompositeEuropeMapTests(unittest.TestCase):
             self.assertEqual(audit["source_feature_count"], source_count)
             self.assertEqual(audit["visible_feature_count"], expected_count)
             self.assertEqual(len(audit["out_of_view_region_ids"]), source_count - expected_count)
+            complete_source_ids = set(resource["region_ids"]) | set(audit["out_of_view_region_ids"])
+            clipped_ids = audit["viewport_clipped_region_ids"]
+            self.assertEqual(len(clipped_ids), len(set(clipped_ids)))
+            self.assertTrue(set(clipped_ids).issubset(complete_source_ids))
+            self.assertEqual(audit["viewport_omitted_component_count"] == 0, not clipped_ids)
+            self.assertGreaterEqual(audit["viewport_omitted_area_m2"], 0)
+            self.assertEqual(
+                set(row["region_id"] for row in geometry_product["regions"]
+                    if row["viewport_clipped"]),
+                set(clipped_ids) & set(resource["region_ids"]))
             before = audit["before_reconciliation"]
             source_comparison = audit["source_adm0_comparison"]
             after = audit["after_reconciliation"]

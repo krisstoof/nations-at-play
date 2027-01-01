@@ -396,7 +396,8 @@ def load_country_names(path: Path = COUNTRY_NAMES_PL) -> dict[str, str]:
 
 
 def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object],
-                      reference_country_geometries: dict[str, object]) -> tuple[dict, dict]:
+                      reference_country_geometries: dict[str, object],
+                      viewport_geometry) -> tuple[dict, dict]:
     manifest = read(ROOT / "data/manifests/natural-earth-admin1-5.1.1.json")
     nuts_manifest = read(ROOT / "data/manifests/nuts-2024-adm1-register.json")
     package_metadata = read(adm1_dir / "metadata.json")
@@ -434,6 +435,7 @@ def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object],
                 and len(imported["regions"]) == expected_count,
                 f"Invalid neighboring ADM1 product for {country_id}")
         source_geometries = {}
+        viewport_clip_audits = {}
         region_geometries = {}
         rows_by_id = {}
         out_of_view_region_ids = []
@@ -466,6 +468,7 @@ def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object],
                     and geometry.geom_type in {"Polygon", "MultiPolygon"},
                     f"Invalid neighboring ADM1 geometry {region_id}")
             source_geometries[region_id] = geometry
+            viewport_clip_audits[region_id] = viewport_clip_audit(geometry, viewport_geometry)
             visible_geometry = geometry.intersection(target)
             if visible_geometry.is_empty:
                 out_of_view_region_ids.append(region_id)
@@ -544,6 +547,7 @@ def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object],
                 "geometry": (reconciled[region_id] if region_id in reconciled
                              else source_geometries[region_id]),
                 "display_geometry": reconciled.get(region_id),
+                "viewport_clip": viewport_clip_audits[region_id],
             }
             for region_id in sorted(source_geometries)
         }
@@ -551,6 +555,12 @@ def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object],
             "source_feature_count": expected_count,
             "visible_feature_count": len(region_geometries),
             "out_of_view_region_ids": out_of_view_region_ids,
+            "viewport_clipped_region_ids": [region_id for region_id, audit in sorted(viewport_clip_audits.items())
+                                             if audit["viewport_clipped"]],
+            "viewport_omitted_component_count": sum(audit["viewport_omitted_component_count"]
+                                                    for audit in viewport_clip_audits.values()),
+            "viewport_omitted_area_m2": math.fsum(audit["viewport_omitted_area_m2"]
+                                                   for audit in viewport_clip_audits.values()),
             "source_adm0_comparison": {
                 "dataset_id": EUROPE_DATASET,
                 "symmetric_difference_m2": reference_symdiff,
@@ -746,7 +756,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         country_geometries[code] = validate(code, clean[0] if len(clean)==1 else sh.MultiPolygon(clean))
 
     neighbor_adm1, neighbor_adm1_audits = load_neighbor_adm1(
-        adm1_dir, country_geometries, reference_country_geometries)
+        adm1_dir, country_geometries, reference_country_geometries, viewport_3035)
 
     coastline_discrepancy_area = math.fsum(patch.area for patch in coastline_discrepancies)
     expected_land = sh.union_all([
@@ -845,8 +855,10 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     for row in prg_map["regions"]:
         key = row["region_id"]
         geometry = local(display_prg_geometries[key])
+        viewport_clip = viewport_clip_audit(prg_geometries[key], viewport_3035)
         output_regions.append(_geometry_row(
-            key, geometry, prg_geometries[key].area, component_cleanup=component_cleanup))
+            key, geometry, prg_geometries[key].area, component_cleanup=component_cleanup,
+            viewport_clip=viewport_clip))
     countries = [dict(row, name=country_names_pl.get(row["id"], row["name"]))
                  for row in prg_catalog["countries"]]
     country_defs = {row["id"] for row in countries}
@@ -858,8 +870,10 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                               "source_code": source_row["iso_alpha3"]})
             country_defs.add(country_id)
         region_id = f"ADM0-{country_id}"
+        viewport_clip = viewport_clip_audit(source_foreign[country_id], viewport_3035)
         output_regions.append(_geometry_row(
-            region_id, local(geometry), component_cleanup=component_cleanup))
+            region_id, local(geometry), component_cleanup=component_cleanup,
+            viewport_clip=viewport_clip))
     catalog_regions = [row for row in prg_catalog["regions"]]
     for country_id in sorted(country_geometries):
         source_row = by_id[country_id]
@@ -977,7 +991,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 if item["display_geometry"] is None:
                     continue
                 geometry_rows.append({
-                    **_geometry_row(region_id, local(item["geometry"])),
+                    **_geometry_row(region_id, local(item["geometry"]),
+                                    viewport_clip=item["viewport_clip"]),
                     "identity_dataset_id": item["record"]["identity_dataset_id"],
                     "identity_reference_date": item["record"].get("identity_reference_date"),
                 })
@@ -1176,8 +1191,21 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
             "countries": len(countries), "projected_crs": TARGET_CRS, "bounds": metadata["map_bounds"]}
 
 
+def viewport_clip_audit(source_geometry, viewport_geometry) -> dict:
+    omitted = source_geometry.difference(viewport_geometry)
+    omitted_components = [part for part in sh.get_parts(omitted)
+                          if part.geom_type in {"Polygon", "MultiPolygon"}
+                          and not part.is_empty and part.area > AREA_TOLERANCE_M2]
+    omitted_area_m2 = math.fsum(part.area for part in omitted_components)
+    return {
+        "viewport_clipped": bool(omitted_area_m2 > AREA_TOLERANCE_M2),
+        "viewport_omitted_component_count": len(omitted_components),
+        "viewport_omitted_area_m2": omitted_area_m2,
+    }
+
+
 def _geometry_row(region_id: str, geometry, administrative_area_m2: float | None = None,
-                  component_cleanup: dict | None = None) -> dict:
+                  component_cleanup: dict | None = None, viewport_clip: dict | None = None) -> dict:
     if not geometry.is_valid:
         original_area = geometry.area
         repaired = sh.make_valid(geometry)
@@ -1209,10 +1237,14 @@ def _geometry_row(region_id: str, geometry, administrative_area_m2: float | None
     geometry = sh.orient_polygons(geometry, exterior_cw=True)
     polygons = [dict(exterior=list(p.exterior.coords), holes=[list(r.coords) for r in p.interiors])
                 for p in sh.get_parts(geometry)]
+    clip = viewport_clip or {"viewport_clipped": False,
+                             "viewport_omitted_component_count": 0,
+                             "viewport_omitted_area_m2": 0.0}
     return {"region_id": region_id, "source_geometry_type": geometry.geom_type,
             "bbox": list(geometry.bounds),
             "projected_area_m2": geometry.area * SCALE * SCALE if administrative_area_m2 is None
             else administrative_area_m2,
+            **clip,
             "polygons": polygons}
 
 

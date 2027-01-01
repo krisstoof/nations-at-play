@@ -6,7 +6,8 @@ const MAX_RECONCILED_BOUNDARY_DEVIATION_M := 125.0
 static func validate_reconciliation(reconciliation: Variant, expected_region_ids: Array,
 		country_id: String) -> Dictionary:
 	if not reconciliation is Dictionary \
-			or not reconciliation.get("out_of_view_region_ids") is Array:
+			or not reconciliation.get("out_of_view_region_ids") is Array \
+			or not reconciliation.get("viewport_clipped_region_ids") is Array:
 		return {"success": false, "error": "reconciliation metadata is invalid"}
 	var out_of_view_ids: Array = reconciliation.out_of_view_region_ids
 	var unique_out_of_view := {}
@@ -16,11 +17,29 @@ static func validate_reconciliation(reconciliation: Variant, expected_region_ids
 				or expected_region_ids.has(raw_region_id) or unique_out_of_view.has(raw_region_id):
 			return {"success": false, "error": "reconciliation region IDs are invalid"}
 		unique_out_of_view[raw_region_id] = true
+	var source_region_ids := {}
+	for region_id in expected_region_ids:
+		source_region_ids[region_id] = true
+	for region_id in unique_out_of_view:
+		source_region_ids[region_id] = true
+	var unique_clipped := {}
+	for raw_region_id: Variant in reconciliation.viewport_clipped_region_ids:
+		if not raw_region_id is String or not source_region_ids.has(raw_region_id) \
+				or unique_clipped.has(raw_region_id):
+			return {"success": false, "error": "viewport clipping region IDs are invalid"}
+		unique_clipped[raw_region_id] = true
 	var source_feature_count: Variant = reconciliation.get("source_feature_count", -1)
 	var visible_feature_count: Variant = reconciliation.get("visible_feature_count", -1)
+	var omitted_component_count: Variant = reconciliation.get("viewport_omitted_component_count", -1)
+	var omitted_area_m2: Variant = reconciliation.get("viewport_omitted_area_m2", -1)
 	if not _number(source_feature_count) or source_feature_count != expected_region_ids.size() \
 			+ unique_out_of_view.size() or not _number(visible_feature_count) \
-			or visible_feature_count != expected_region_ids.size():
+			or visible_feature_count != expected_region_ids.size() \
+			or not _number(omitted_component_count) or omitted_component_count < 0 \
+			or omitted_component_count != int(omitted_component_count) \
+			or not _number(omitted_area_m2) or omitted_area_m2 < 0 \
+			or (omitted_component_count == 0) != (omitted_area_m2 <= 0.1) \
+			or (omitted_component_count == 0) != unique_clipped.is_empty():
 		return {"success": false, "error": "reconciliation feature counts are invalid"}
 	var after_audit: Variant = reconciliation.get("after_reconciliation", {})
 	if not after_audit is Dictionary or after_audit.get("coverage_valid") != true \
@@ -65,7 +84,7 @@ static func validate_geometry_package(country_id: String, resource: Dictionary,
 		if region_id.strip_edges().is_empty() or not expected_ids.has(region_id) or regions.has(region_id) \
 				or not expected_datasets.has(source_row.get("identity_dataset_id")) \
 				or source_row.get("identity_reference_date") != identity_reference_date \
-				or not is_valid_geometry(source_row):
+				or not is_valid_geometry(source_row, true):
 			return {"success": false, "error": "region geometry or identity is invalid"}
 		regions[region_id] = source_row
 	for region_id in expected_ids:
@@ -74,15 +93,27 @@ static func validate_geometry_package(country_id: String, resource: Dictionary,
 	return {"success": true, "regions": regions}
 
 
-static func is_valid_geometry(row: Dictionary) -> bool:
+static func is_valid_geometry(row: Dictionary, require_viewport_audit := false) -> bool:
 	var bounds: Variant = row.get("bbox")
+	var has_viewport_audit := row.has("viewport_clipped") \
+		or row.has("viewport_omitted_component_count") or row.has("viewport_omitted_area_m2")
 	if not _numbers(bounds, 4) or bounds[0] >= bounds[2] or bounds[1] >= bounds[3] \
 			or not _number(row.get("projected_area_m2")) or row.projected_area_m2 <= 0 \
+			or (require_viewport_audit and not has_viewport_audit) \
 			or not row.get("polygons") is Array or row.polygons.is_empty() \
 			or not row.get("source_geometry_type") is String \
 			or row.source_geometry_type not in ["Polygon", "MultiPolygon"] \
 			or (row.source_geometry_type == "Polygon" and row.polygons.size() != 1):
 		return false
+	if has_viewport_audit:
+		if not row.get("viewport_clipped") is bool \
+				or not _number(row.get("viewport_omitted_component_count")) \
+				or row.viewport_omitted_component_count < 0 \
+				or row.viewport_omitted_component_count != int(row.viewport_omitted_component_count) \
+				or not _number(row.get("viewport_omitted_area_m2")) or row.viewport_omitted_area_m2 < 0 \
+				or (row.viewport_omitted_component_count == 0) != (row.viewport_omitted_area_m2 <= 0.1) \
+				or row.viewport_clipped != (row.viewport_omitted_component_count > 0):
+			return false
 	var actual_bounds := [INF, INF, -INF, -INF]
 	for polygon in row.polygons:
 		if not polygon is Dictionary or not polygon.get("holes") is Array \
