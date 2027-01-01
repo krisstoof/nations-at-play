@@ -76,7 +76,7 @@ func _hydrography_mesh_is_valid(mesh: Variant) -> bool:
 	for batch in mesh.batches:
 		if not batch is Dictionary or not _numbers(batch.get("origin"), 2) \
 				or not _hydrography_integer(batch.get("index_count")) or batch.index_count <= 0 \
-				or batch.index_count % 3 != 0:
+				or int(batch.index_count) % 3 != 0:
 			return false
 	return true
 
