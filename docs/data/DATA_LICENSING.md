@@ -72,3 +72,7 @@ Istotne niewyjaśnione ograniczenie wymaga jawnego przeglądu i decyzji właści
 ## Państwowy Rejestr Nazw Geograficznych (PRNG)
 
 GUGiK udostępnia PRNG bezpłatnie i do dowolnego wykorzystania. Źródło i format pobrania opisuje [Geoportal](https://www.geoportal.gov.pl/pl/dane/panstwowy-rejestr-nazw-geograficznych-prng/). Projekt wykorzystuje 18 urzędowych rekordów miast z warstwy M1, odnotowuje datę wyciągu, URL, identyfikatory źródłowe oraz SHA-256 odpowiedzi. Mały wyciąg został zatwierdzony w `docs/data/PRNG_CAPITALS.json`; nie dołączamy pełnej bazy PRNG. Zasady atrybucji i transformację opisuje `ATTRIBUTIONS.md`.
+
+## Eurostat DEMO_R_PJANAGGR3
+
+W zestawie ludno?ci z 2025-01-01 wykorzystano filtrowan? odpowied? API `DEMO_R_PJANAGGR3`, pobran? 2027-01-01. Odpowied? i jej SHA-256 s? przechowywane w `docs/data/EUROSTAT_POPULATION_2025.json` oraz metadanych produkt?w runtime. Zakres obejmuje ADM0 Niemiec, Czech i S?owacji oraz zgodne regiony ADM1. Dane statystyczne Eurostatu mo?na ponownie wykorzystywa? w celach komercyjnych i niekomercyjnych przy wskazaniu ?r?d?a. Projekt zachowuje atrybucj? Eurostatu i link do [warunk?w wykorzystania](https://ec.europa.eu/eurostat/web/main/help/copyright-notice). Odtworzenie opisuje [rejestr pierwszej partii](EUROPE_POPULATION_2025.md).

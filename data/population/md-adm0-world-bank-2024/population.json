@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-md-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 2402060,
+  "records": [
+    {
+      "region_id": "ADM0-MD",
+      "source_code": "MDA",
+      "population_people": 2402060
+    }
+  ]
+}

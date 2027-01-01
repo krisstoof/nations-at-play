@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "eurostat-cz-adm0-population-2025-01-01",
+  "region_count": 1,
+  "national_population_people": 10909500,
+  "records": [
+    {
+      "region_id": "ADM0-CZ",
+      "source_code": "CZE",
+      "population_people": 10909500
+    }
+  ]
+}

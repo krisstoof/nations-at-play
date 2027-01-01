@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-ro-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 19055364,
+  "records": [
+    {
+      "region_id": "ADM0-RO",
+      "source_code": "ROU",
+      "population_people": 19055364
+    }
+  ]
+}

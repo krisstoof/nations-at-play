@@ -143,6 +143,39 @@ func view_model_tests() -> void:
 	check(synthetic.has_population and synthetic.population_text == "0", "known zero remains a measured value")
 	check(synthetic.population_is_synthetic and synthetic.population_status == "Dane testowe"
 		and synthetic.population_reference_date_text.is_empty(), "synthetic snapshot is explicitly labeled and permits absent date")
+	var foreign_catalog := WorldCatalog.new()
+	foreign_catalog.add_country(Country.new("DE", "Niemcy", "DEU"))
+	var adm0_reference := GeometryReference.new("fixture", "DEU", "EPSG:3035", "2025-01-01")
+	foreign_catalog.add_region(Region.new("ADM0-DE", "Niemcy", "DE", "DE", 0, "DEU", adm0_reference, "country"))
+	var foreign_adm1_reference := GeometryReference.new("fixture", "DE1", "EPSG:3035", "2025-01-01")
+	foreign_catalog.add_region(Region.new("DE-ADM1-DE1", "Baden-Württemberg", "DE", "DE", 1,
+		"DE1", foreign_adm1_reference))
+	foreign_catalog.add_population_snapshot(PopulationSnapshot.new("ADM0-DE", 83577140,
+		"EUROSTAT-DEMO_R_PJANAGGR3-2025", "2025-01-01", false, "Eurostat"))
+	foreign_catalog.add_population_snapshot(PopulationSnapshot.new("DE-ADM1-DE1", 11245898,
+		"EUROSTAT-DEMO_R_PJANAGGR3-2025", "2025-01-01", false, "Eurostat"))
+	var foreign_reader := InvestmentReader.new()
+	var foreign_country_view := RegionInfoViewModel.new(foreign_catalog, "ADM0-DE", foreign_reader)
+	check(foreign_country_view.has_population and foreign_country_view.population_text == "83" + NO_BREAK_SPACE + "577" + NO_BREAK_SPACE + "140"
+		and foreign_country_view.population_reference_date == "2025-01-01"
+		and foreign_country_view.population_source == "Eurostat"
+		and foreign_country_view.population_status == "Dane statystyczne",
+		"foreign ADM0 preview uses dated source population while campaign aggregate is unavailable")
+	var foreign_region_view := RegionInfoViewModel.new(foreign_catalog, "DE-ADM1-DE1", foreign_reader)
+	check(foreign_region_view.has_population and foreign_region_view.population_text == "11" + NO_BREAK_SPACE + "245" + NO_BREAK_SPACE + "898"
+		and foreign_region_view.population_reference_date == "2025-01-01"
+		and foreign_region_view.population_status == "Dane statystyczne",
+		"foreign ADM1 preview falls back to the dated source snapshot")
+	foreign_catalog.add_country(Country.new("AD", "Andora", "AND"))
+	var annual_reference := GeometryReference.new("fixture", "AND", "EPSG:3035", "2025-01-01")
+	foreign_catalog.add_region(Region.new("ADM0-AD", "Andora", "AD", "AD", 0, "AND", annual_reference, "country"))
+	foreign_catalog.add_population_snapshot(PopulationSnapshot.new("ADM0-AD", 87097,
+		"WORLD_BANK-WDI-SP.POP.TOTL-2024", "2024-12-31", false, "World Bank WDI"))
+	var annual_country_view := RegionInfoViewModel.new(foreign_catalog, "ADM0-AD", foreign_reader)
+	check(annual_country_view.has_population and annual_country_view.population_status == "Szacunek roczny"
+		and annual_country_view.population_reference_date == "2024-12-31"
+		and annual_country_view.population_source == "World Bank WDI",
+		"annual World Bank population is marked as an estimate in the country preview")
 	var employment_reader := InvestmentReader.new()
 	var capped_economy := {"success": true, "complete": true,
 		"population_people": 1_234_567, "employed_people": 300_000,

@@ -83,7 +83,7 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 	var snapshot: PopulationSnapshot = catalog.get_population_snapshot(region.id)
 	if reader != null:
 		current_population = reader.get_region_population(region.id)
-	else:
+	if current_population == null:
 		current_population = snapshot.total_population if snapshot != null else null
 	if current_population != null:
 		has_population = true
@@ -171,6 +171,10 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 	population_is_synthetic = snapshot.is_synthetic
 	if population_is_synthetic:
 		population_status = "Dane testowe"
+	elif snapshot.source_id.begins_with("WORLD_BANK-") and current_population == snapshot.total_population:
+		population_status = "Szacunek roczny"
+	elif snapshot.source_id.begins_with("EUROSTAT-") and current_population == snapshot.total_population:
+		population_status = "Dane statystyczne"
 	if reader != null and current_population != snapshot.total_population:
 		population_status = "Stan symulacji"
 		population_reference_date_text = ""
@@ -212,6 +216,40 @@ func _initialize_country(catalog: WorldCatalog, country: CountryDefinition,
 			population_text = format_population(total)
 			has_population = true
 			population_status = "Suma dostępnych danych regionalnych"
+	if population_status != "Stan symulacji":
+		var national_snapshot: PopulationSnapshot = catalog.get_population_snapshot("ADM0-" + country.id)
+		if national_snapshot != null:
+			current_population = national_snapshot.total_population
+			population_text = format_population(current_population)
+			has_population = true
+			population_reference_date = national_snapshot.reference_date
+			population_reference_date_text = format_date(national_snapshot.reference_date)
+			population_source = national_snapshot.source_name if not national_snapshot.source_name.is_empty() \
+				else national_snapshot.source_id
+			population_is_synthetic = national_snapshot.is_synthetic
+			population_status = "Dane testowe" if national_snapshot.is_synthetic \
+				else ("Szacunek roczny" if national_snapshot.source_id.begins_with("WORLD_BANK-") \
+				else "Dane statystyczne")
+		elif has_population:
+			var region_ids := catalog.get_region_ids_at_level(country.id, 1)
+			var first_snapshot: PopulationSnapshot = catalog.get_population_snapshot(region_ids[0]) \
+				if not region_ids.is_empty() else null
+			var all_match := first_snapshot != null
+			for child_id in region_ids:
+				var child_snapshot: PopulationSnapshot = catalog.get_population_snapshot(child_id)
+				all_match = all_match and child_snapshot != null \
+					and child_snapshot.reference_date == first_snapshot.reference_date \
+					and child_snapshot.source_id == first_snapshot.source_id
+			if all_match:
+				population_reference_date = first_snapshot.reference_date
+				population_reference_date_text = format_date(first_snapshot.reference_date)
+				population_source = first_snapshot.source_name if not first_snapshot.source_name.is_empty() \
+					else first_snapshot.source_id
+				population_status = "Dane statystyczne"
+			else:
+				has_population = false
+				current_population = null
+				population_text = NO_DATA
 	economy_text = "GOSPODARKA\nBrak zagregowanych danych dla poziomu państwa"
 	demography_text = "DEMOGRAFIA\nBrak zagregowanych danych dla poziomu państwa"
 	migration_text = "MIGRACJE\nBrak zagregowanych danych dla poziomu państwa"

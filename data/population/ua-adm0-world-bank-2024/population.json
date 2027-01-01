@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-ua-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 37860221,
+  "records": [
+    {
+      "region_id": "ADM0-UA",
+      "source_code": "UKR",
+      "population_people": 37860221
+    }
+  ]
+}

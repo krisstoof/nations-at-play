@@ -1,0 +1,52 @@
+country_id,adm0_population,adm0_reference_date,adm1_population,adm1_unit_count,adm1_reference_date,model_data_ready,campaign_ready
+AD,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+AL,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+AT,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+AX,no_data,,no_data,0,,not_configured,not_enabled
+BA,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+BE,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+BG,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+BY,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+CH,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+CZ,available,2025-01-01,available,14,2025-01-01,not_configured,not_enabled
+DE,available,2025-01-01,available,16,2025-01-01,not_configured,not_enabled
+DK,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+EE,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+ES,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+FI,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+FO,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+FR,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+GB,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+GG,no_data,,no_data,0,,not_configured,not_enabled
+GI,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+GR,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+HR,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+HU,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+IE,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+IM,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+IS,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+IT,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+JE,no_data,,no_data,0,,not_configured,not_enabled
+LI,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+LT,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+LU,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+LV,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+MC,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+MD,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+ME,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+MK,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+MT,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+NL,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+NO,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+PL,available_estimate,2024 annual estimate,available,16,2024-12-31,not_configured,available
+PT,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+RO,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+RS,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+RU,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+SE,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+SI,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+SK,available,2025-01-01,available,8,2025-01-01,not_configured,not_enabled
+SM,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+UA,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
+VA,no_data,,no_data,0,,not_configured,not_enabled
+XK,no_data,,no_data,0,,not_configured,not_enabled

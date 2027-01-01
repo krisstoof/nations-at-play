@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-lv-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 1869570,
+  "records": [
+    {
+      "region_id": "ADM0-LV",
+      "source_code": "LVA",
+      "population_people": 1869570
+    }
+  ]
+}

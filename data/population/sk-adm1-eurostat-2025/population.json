@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "dataset_id": "eurostat-sk-adm1-population-2025-01-01",
+  "region_count": 8,
+  "national_population_people": 5419451,
+  "records": [
+    {
+      "region_id": "SK-ADM1-SK010",
+      "source_code": "SK010",
+      "population_people": 736385
+    },
+    {
+      "region_id": "SK-ADM1-SK021",
+      "source_code": "SK021",
+      "population_people": 565900
+    },
+    {
+      "region_id": "SK-ADM1-SK022",
+      "source_code": "SK022",
+      "population_people": 565572
+    },
+    {
+      "region_id": "SK-ADM1-SK023",
+      "source_code": "SK023",
+      "population_people": 665600
+    },
+    {
+      "region_id": "SK-ADM1-SK031",
+      "source_code": "SK031",
+      "population_people": 686063
+    },
+    {
+      "region_id": "SK-ADM1-SK032",
+      "source_code": "SK032",
+      "population_people": 611124
+    },
+    {
+      "region_id": "SK-ADM1-SK041",
+      "source_code": "SK041",
+      "population_people": 810008
+    },
+    {
+      "region_id": "SK-ADM1-SK042",
+      "source_code": "SK042",
+      "population_people": 778799
+    }
+  ]
+}

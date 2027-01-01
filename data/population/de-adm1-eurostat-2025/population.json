@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "dataset_id": "eurostat-de-adm1-population-2025-01-01",
+  "region_count": 16,
+  "national_population_people": 83577140,
+  "records": [
+    {
+      "region_id": "DE-ADM1-DE1",
+      "source_code": "DE1",
+      "population_people": 11245898
+    },
+    {
+      "region_id": "DE-ADM1-DE2",
+      "source_code": "DE2",
+      "population_people": 13248928
+    },
+    {
+      "region_id": "DE-ADM1-DE3",
+      "source_code": "DE3",
+      "population_people": 3685265
+    },
+    {
+      "region_id": "DE-ADM1-DE4",
+      "source_code": "DE4",
+      "population_people": 2556747
+    },
+    {
+      "region_id": "DE-ADM1-DE5",
+      "source_code": "DE5",
+      "population_people": 704881
+    },
+    {
+      "region_id": "DE-ADM1-DE6",
+      "source_code": "DE6",
+      "population_people": 1862565
+    },
+    {
+      "region_id": "DE-ADM1-DE7",
+      "source_code": "DE7",
+      "population_people": 6280793
+    },
+    {
+      "region_id": "DE-ADM1-DE8",
+      "source_code": "DE8",
+      "population_people": 1573597
+    },
+    {
+      "region_id": "DE-ADM1-DE9",
+      "source_code": "DE9",
+      "population_people": 8004489
+    },
+    {
+      "region_id": "DE-ADM1-DEA",
+      "source_code": "DEA",
+      "population_people": 18034454
+    },
+    {
+      "region_id": "DE-ADM1-DEB",
+      "source_code": "DEB",
+      "population_people": 4129569
+    },
+    {
+      "region_id": "DE-ADM1-DEC",
+      "source_code": "DEC",
+      "population_people": 1012141
+    },
+    {
+      "region_id": "DE-ADM1-DED",
+      "source_code": "DED",
+      "population_people": 4042422
+    },
+    {
+      "region_id": "DE-ADM1-DEE",
+      "source_code": "DEE",
+      "population_people": 2135597
+    },
+    {
+      "region_id": "DE-ADM1-DEF",
+      "source_code": "DEF",
+      "population_people": 2959517
+    },
+    {
+      "region_id": "DE-ADM1-DEG",
+      "source_code": "DEG",
+      "population_people": 2100277
+    }
+  ]
+}

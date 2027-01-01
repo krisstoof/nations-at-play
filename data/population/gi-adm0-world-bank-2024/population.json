@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-gi-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 39329,
+  "records": [
+    {
+      "region_id": "ADM0-GI",
+      "source_code": "GIB",
+      "population_people": 39329
+    }
+  ]
+}

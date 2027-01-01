@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-rs-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 6586476,
+  "records": [
+    {
+      "region_id": "ADM0-RS",
+      "source_code": "SRB",
+      "population_people": 6586476
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-li-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 40451,
+  "records": [
+    {
+      "region_id": "ADM0-LI",
+      "source_code": "LIE",
+      "population_people": 40451
+    }
+  ]
+}

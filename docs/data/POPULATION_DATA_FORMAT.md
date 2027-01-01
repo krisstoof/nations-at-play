@@ -44,3 +44,9 @@ Loader wiąże każdy rekord z `RegionDefinition` z `WorldCatalog`: sprawdza jeg
 Importer odczytuje [PL_ADM1_REGISTRY.csv](PL_ADM1_REGISTRY.csv) jako rejestr oczekiwanych ID i kodów. Sprawdza nagłówek oraz liczbę pól w każdym wierszu, wymagane wartości, ASCII digits dla kodów i populacji, unikalność i zachowanie dwucyfrowych kodów z zerem wiodącym. Niepoprawny wiersz zgłasza numer linii i przerywa przed zapisem któregokolwiek produktu.
 
 Reguły [.gitattributes](../../.gitattributes) wymuszają LF wyłącznie dla kanonicznego CSV populacji, rejestru używanego przez importer oraz runtime JSON tego zestawu. CSV jest odczytywany bez konwersji końców linii, a JSON jest emitowany jako UTF-8 bez BOM z końcowym LF. Skróty SHA-256 są liczone na tych bajtach i nadal weryfikowane podczas generowania oraz w Godocie.
+
+## Wielokrajowy indeks danych M3
+
+`data/population/index.json` wskazuje zestawy przez ich pliki metadanych. Loader sprawdza ka?d? paczk? na stagingowym `WorldCatalog` i publikuje snapshoty atomowo dopiero po weryfikacji ca?ego indeksu. Starsze metadane Polski pozostaj? obs?ugiwane. Schemat 2 dopuszcza ?r?d?owy plik danych inny ni? CSV i elastyczne kody administracyjne, z zachowaniem identyfikatora oraz kodu z istniej?cego katalogu.
+
+Dane zagraniczne w tej partii pochodz? z Eurostatu za 2025-01-01. S? widoczne w trybie ludno?ci i podgl?dzie ADM0/ADM1. Warto?? ?r?d?owa jest wy?wietlana, gdy reader kampanii nie ma stanu dla danego pa?stwa. Nie jest dopisywana do `PopulationState`, finans?w, gospodarki modelowej ani migracji. Tryb zmiany ludno?ci nadal wymaga rzeczywistych por?wna? kampanii.

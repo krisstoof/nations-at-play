@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-ie-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 5395980,
+  "records": [
+    {
+      "region_id": "ADM0-IE",
+      "source_code": "IRL",
+      "population_people": 5395980
+    }
+  ]
+}

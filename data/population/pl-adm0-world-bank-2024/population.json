@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-pl-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 36559233,
+  "records": [
+    {
+      "region_id": "ADM0-PL",
+      "source_code": "POL",
+      "population_people": 36559233
+    }
+  ]
+}

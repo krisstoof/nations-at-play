@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-no-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 5572272,
+  "records": [
+    {
+      "region_id": "ADM0-NO",
+      "source_code": "NOR",
+      "population_people": 5572272
+    }
+  ]
+}

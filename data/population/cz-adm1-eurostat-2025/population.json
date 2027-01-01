@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "dataset_id": "eurostat-cz-adm1-population-2025-01-01",
+  "region_count": 14,
+  "national_population_people": 10909500,
+  "records": [
+    {
+      "region_id": "CZ-ADM1-CZ010",
+      "source_code": "CZ010",
+      "population_people": 1397880
+    },
+    {
+      "region_id": "CZ-ADM1-CZ020",
+      "source_code": "CZ020",
+      "population_people": 1466215
+    },
+    {
+      "region_id": "CZ-ADM1-CZ031",
+      "source_code": "CZ031",
+      "population_people": 653227
+    },
+    {
+      "region_id": "CZ-ADM1-CZ032",
+      "source_code": "CZ032",
+      "population_people": 614640
+    },
+    {
+      "region_id": "CZ-ADM1-CZ041",
+      "source_code": "CZ041",
+      "population_people": 293195
+    },
+    {
+      "region_id": "CZ-ADM1-CZ042",
+      "source_code": "CZ042",
+      "population_people": 808356
+    },
+    {
+      "region_id": "CZ-ADM1-CZ051",
+      "source_code": "CZ051",
+      "population_people": 449494
+    },
+    {
+      "region_id": "CZ-ADM1-CZ052",
+      "source_code": "CZ052",
+      "population_people": 555923
+    },
+    {
+      "region_id": "CZ-ADM1-CZ053",
+      "source_code": "CZ053",
+      "population_people": 530469
+    },
+    {
+      "region_id": "CZ-ADM1-CZ063",
+      "source_code": "CZ063",
+      "population_people": 517647
+    },
+    {
+      "region_id": "CZ-ADM1-CZ064",
+      "source_code": "CZ064",
+      "population_people": 1229343
+    },
+    {
+      "region_id": "CZ-ADM1-CZ071",
+      "source_code": "CZ071",
+      "population_people": 631500
+    },
+    {
+      "region_id": "CZ-ADM1-CZ072",
+      "source_code": "CZ072",
+      "population_people": 578998
+    },
+    {
+      "region_id": "CZ-ADM1-CZ080",
+      "source_code": "CZ080",
+      "population_people": 1182613
+    }
+  ]
+}
