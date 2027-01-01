@@ -549,6 +549,10 @@ def main() -> int:
                     for line in output.splitlines():
                         if line.startswith("EUROPE_ADM1_RUNTIME "):
                             print(line)
+                elif relative == "tests/data/run_population_map_integration_tests.gd":
+                    for line in output.splitlines():
+                        if line.startswith("POPULATION_MAP_INTEGRATION:"):
+                            print(line)
                 passed += int(ok)
                 failed += int(not ok)
 

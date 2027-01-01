@@ -4,13 +4,48 @@ const MapData = preload("res://scripts/data/map_data_loader.gd")
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 const PopulationChange = preload("res://scripts/map/modes/population_change_map_mode.gd")
 const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
+const MapModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
+
+
+class PreviewRegion extends RefCounted:
+	var fill_color := Color.WHITE
+	var administrative_color := Color.WHITE
+
+	func set_selection_tint_strength(_value: float) -> void:
+		pass
+
+	func set_fill_color(value: Color) -> void:
+		fill_color = value
+
+	func get_base_fill_color() -> Color:
+		return fill_color
+
+	func get_administrative_fill_color() -> Color:
+		return administrative_color
+
+	func set_administrative_fill_color(value: Color) -> void:
+		administrative_color = value
 
 
 class PreviewRenderer extends Node:
 	var ids: Array[String] = []
+	var regions := {}
+	var country_view := false
+
+	func set_region_ids(next_ids: Array[String]) -> void:
+		ids = next_ids.duplicate()
+		regions.clear()
+		for region_id in ids:
+			regions[region_id] = PreviewRegion.new()
 
 	func get_region_ids() -> Array[String]:
 		return ids.duplicate()
+
+	func get_region(region_id: String):
+		return regions.get(region_id)
+
+	func is_country_view() -> bool:
+		return country_view
 
 
 class NullPopulationReader extends RefCounted:
@@ -28,6 +63,21 @@ class NullPopulationReader extends RefCounted:
 
 	func get_last_region_migration(_region_id: String) -> Dictionary:
 		return {}
+
+
+class PolandAggregateReader extends NullPopulationReader:
+	var populations := {}
+
+	func get_region_population(region_id: String) -> Variant:
+		return populations.get(region_id)
+
+	func aggregate_population(country_id: String) -> Dictionary:
+		if country_id != "PL" or populations.size() != 16:
+			return {"complete": false, "total_population": 0}
+		var total := 0
+		for value in populations.values():
+			total += int(value)
+		return {"complete": true, "total_population": total}
 
 
 var checks := 0
@@ -49,6 +99,10 @@ func _run() -> void:
 	var directory := OS.get_environment("NATIONS_GAME_MAP_DIR")
 	if directory.is_empty():
 		directory = "res://data/generated/europe-game-5.1.1-prg-2025"
+	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(directory)):
+		print("SKIP: generated PRG + Europe game map is unavailable")
+		quit(0)
+		return
 	var data := MapData.new()
 	var status: Error = data.load_from_directory(directory, "res://data/population/index.json",
 		"res://data/europe/country_catalog.json", true)
@@ -81,6 +135,49 @@ func _run() -> void:
 		"Bayern keeps the Eurostat population 13,248,928")
 	_check(catalog.get_population_snapshot("ADM0-AD").total_population == 81938,
 		"Andorra uses the World Bank annual estimate 81,938")
+	_check(data.get_population_area_m2("ADM0-AD") > 0.0
+		and data.is_population_area_territory_complete("ADM0-AD"),
+		"Andorra retains available full ADM0 geometry area for its country population")
+	_check(data.get_population_area_m2("ADM0-RU") > 0.0
+		and not data.is_population_area_territory_complete("ADM0-RU"),
+		"Russia shows its available ADM0 area but marks the clipped European scope incompatible")
+	_check(data.get_population_area_m2("ADM0-DE") > 0.0
+		and data.is_population_area_territory_complete("ADM0-DE"),
+		"Germany's ADM0 surface matches its country population before ADM1 loading: %s %s" % [
+			str(data.get_adm1_geometry_resources().get("DE", {}).get("reconciliation", {})),
+			str(data.get_map_bounds())])
+	_check(data.get_population_area_m2("PL-ADM1-14") > 0.0
+		and data.is_population_area_territory_complete("PL-ADM1-14"),
+		"Poland's simulated voivodeship has available geometry at matching ADM1 scope")
+	_check(data.load_adm1_country("DE") == OK
+		and data.get_population_area_m2("ADM0-DE") > 0.0
+		and data.is_population_area_territory_complete("ADM0-DE"),
+		"Germany keeps its base country area and complete scope after ADM1 loads")
+	_check(data.get_population_area_m2("ADM0-AD") > 0.0
+		and data.is_population_area_territory_complete("ADM0-AD")
+		and data.is_population_area_territory_complete("PL-ADM1-14"),
+		"Andorra and Poland retain their matching scopes while neighboring ADM1 loads")
+	_check(data.load_adm1_country("RU") == OK
+		and data.get_population_area_m2("ADM0-RU") > 0.0
+		and not data.is_population_area_territory_complete("ADM0-RU"),
+		"Russia remains scope-incompatible after its visible ADM1 regions load")
+	var partially_clipped_russian_region := false
+	for region_id in catalog.get_region_ids_at_level("RU", 1):
+		if data.get_population_area_m2(region_id) > 0.0 \
+				and not data.is_population_area_territory_complete(region_id):
+			partially_clipped_russian_region = true
+	_check(partially_clipped_russian_region,
+		"partially clipped Russian ADM1 geometry displays area without enabling density")
+	_check(data.unload_adm1_country("DE") and data.get_population_area_m2("ADM0-DE") > 0.0
+		and data.is_population_area_territory_complete("ADM0-DE"),
+		"Germany's country area scope is restored after releasing the ADM1 cache")
+	_check(data.unload_adm1_country("RU") and data.get_population_area_m2("ADM0-RU") > 0.0
+		and not data.is_population_area_territory_complete("ADM0-RU"),
+		"Russia stays scope-incompatible after releasing the ADM1 cache")
+	_check(data.get_population_area_m2("ADM0-AD") > 0.0
+		and data.is_population_area_territory_complete("ADM0-AD")
+		and data.is_population_area_territory_complete("PL-ADM1-14"),
+		"Andorra and Poland keep their area and population scopes after cache release")
 	var bavaria = catalog.get_region("DE-ADM1-DE2")
 	_check(bavaria != null and bavaria.name == "Bayern" and bavaria.name_pl == "Bawaria",
 		"Polish preview name is available while source name remains Bayern")
@@ -98,5 +195,66 @@ func _run() -> void:
 	_check(change.colors["DE-ADM1-DE2"] == PopulationChange.NO_DATA
 		and not change.labels.has("DE-ADM1-DE2"),
 		"population-change mode remains unavailable for unsimulated foreign regions")
+	_test_controller_population_country_round_trip(catalog)
 	print("Population real-map integration: %d checks, %d failures" % [checks, failures])
+	if failures == 0:
+		print("POPULATION_MAP_INTEGRATION: PASS")
 	quit(0 if failures == 0 else 1)
+
+
+func _test_controller_population_country_round_trip(catalog) -> void:
+	var renderer := PreviewRenderer.new()
+	renderer.country_view = true
+	renderer.set_region_ids(["ADM0-DE", "ADM0-AD", "ADM0-RU"])
+	var controller := MapModeController.new()
+	_check(controller.configure(catalog, renderer) == OK
+		and controller.set_mode(MapModeController.Mode.POPULATION) == OK,
+		"real MapModeController activates population colors in the ADM0 overview")
+	var national_color: Color = renderer.get_region("ADM0-DE").get_base_fill_color()
+	_check(national_color == PopulationScale.color_for(83577140),
+		"Germany ADM0 starts with its national population color")
+	renderer.country_view = false
+	renderer.set_region_ids(catalog.get_region_ids_at_level("DE", 1))
+	_check(controller.refresh() == OK,
+		"real MapModeController refreshes population at Germany ADM1 zoom")
+	renderer.country_view = true
+	_check(controller.refresh() == OK,
+		"real MapModeController refreshes after zooming back out with ADM1 cached")
+	var all_german_regions_are_national := true
+	for region_id in renderer.get_region_ids():
+		all_german_regions_are_national = all_german_regions_are_national \
+			and renderer.get_region(region_id).get_base_fill_color() == national_color
+	_check(all_german_regions_are_national,
+		"Germany's loaded ADM1 fills return to one uniform color matching ADM0 population")
+	renderer.set_region_ids(["ADM0-AD"])
+	_check(controller.refresh() == OK
+		and catalog.get_region_ids_at_level("AD", 1).is_empty()
+		and renderer.get_region("ADM0-AD").get_base_fill_color() == PopulationScale.color_for(81938),
+		"Andorra keeps its ADM0 population color when no ADM1 statistics or geometry exist")
+	renderer.set_region_ids(catalog.get_region_ids_at_level("RU", 1))
+	var russian_national_color := PopulationScale.color_for(
+		catalog.get_population_snapshot("ADM0-RU").total_population)
+	_check(controller.refresh() == OK
+		and catalog.get_population_snapshot("RU-ADM1-RU-ORE") == null,
+		"Russia's ADM1 map activates with national data only")
+	var all_russian_regions_are_national := true
+	for region_id in renderer.get_region_ids():
+		all_russian_regions_are_national = all_russian_regions_are_national \
+			and renderer.get_region(region_id).get_base_fill_color() == russian_national_color
+	_check(all_russian_regions_are_national,
+		"countries without ADM1 statistics color every loaded unit by national population")
+	var poland_reader := PolandAggregateReader.new()
+	for region_id in catalog.get_region_ids_at_level("PL", 1):
+		poland_reader.populations[region_id] = catalog.get_population_snapshot(region_id).total_population
+	renderer.set_region_ids(catalog.get_region_ids_at_level("PL", 1))
+	var poland_controller := MapModeController.new()
+	_check(poland_controller.configure(catalog, renderer, poland_reader) == OK
+		and poland_controller.set_mode(MapModeController.Mode.POPULATION) == OK,
+		"Poland's country map configures with a complete simulated ADM1 aggregate")
+	var polish_color := PopulationScale.color_for(37489087)
+	var poland_is_uniform := true
+	for region_id in renderer.get_region_ids():
+		poland_is_uniform = poland_is_uniform \
+			and renderer.get_region(region_id).get_base_fill_color() == polish_color
+	_check(poland_is_uniform, "Poland's country overview uses the complete simulated national total")
+	renderer.free()

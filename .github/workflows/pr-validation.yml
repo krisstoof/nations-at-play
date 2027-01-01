@@ -140,6 +140,7 @@ jobs:
           set -euo pipefail
           python -u tools/run_tests.py --include-generated | tee "$RUNNER_TEMP/nap-tests.log"
           grep -Ex 'Summary: PASS [1-9][0-9]* \| FAIL 0 \| SKIP 0' "$RUNNER_TEMP/nap-tests.log"
+          grep -Fx 'POPULATION_MAP_INTEGRATION: PASS' "$RUNNER_TEMP/nap-tests.log"
       - name: Export and verify Europe PCK outside the project
         if: steps.scope.outputs.docs != 'true'
         shell: bash

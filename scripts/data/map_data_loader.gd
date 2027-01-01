@@ -95,6 +95,59 @@ func get_projected_area_m2(id: String) -> float:
 	return float(_geometry.get(id, {}).get("projected_area_m2", 0.0))
 
 
+func get_base_projected_area_m2(id: String) -> float:
+	return float(_base_geometry.get(id, {}).get("projected_area_m2", 0.0))
+
+
+func get_population_area_m2(region_id: String) -> float:
+	var region = _catalog.get_region(region_id) if _catalog != null else null
+	if region == null:
+		return 0.0
+	return get_base_projected_area_m2(region_id) if region.admin_level == 0 \
+		else get_projected_area_m2(region_id)
+
+
+func is_population_area_territory_complete(region_id: String) -> bool:
+	var region = _catalog.get_region(region_id) if _catalog != null else null
+	if region == null or not _geometry.has(region_id) and not _base_geometry.has(region_id):
+		return false
+	if region.admin_level > 0:
+		return not _region_touches_map_extent(region_id)
+	if region.admin_level != 0 or _region_touches_map_extent(region_id):
+		return false
+	var resource: Dictionary = _adm1_geometry_resources.get(region.country_id, {})
+	if resource.is_empty():
+		return true
+	var reconciliation: Dictionary = resource.get("reconciliation", {})
+	var source_count: Variant = reconciliation.get("source_feature_count")
+	var visible_count: Variant = reconciliation.get("visible_feature_count")
+	var out_of_view: Variant = reconciliation.get("out_of_view_region_ids")
+	if not source_count is int and not source_count is float \
+			or not visible_count is int and not visible_count is float or not out_of_view is Array \
+			or float(source_count) != float(int(source_count)) \
+			or float(visible_count) != float(int(visible_count)) \
+			or int(source_count) <= 0 or int(source_count) != int(visible_count) + out_of_view.size() \
+			or not out_of_view.is_empty() or int(source_count) != int(visible_count):
+		return false
+	if is_adm1_country_loaded(region.country_id):
+		for adm1_id in resource.get("region_ids", []):
+			if _region_touches_map_extent(str(adm1_id)):
+				return false
+	return true
+
+
+func _region_touches_map_extent(region_id: String) -> bool:
+	var geometry: Dictionary = _geometry.get(region_id, _base_geometry.get(region_id, {}))
+	var box: Array = geometry.get("bbox", [])
+	if box.size() != 4 or not _bounds.has_area():
+		return false
+	const EDGE_TOLERANCE_MAP_UNITS := 0.01
+	return absf(float(box[0]) - _bounds.position.x) <= EDGE_TOLERANCE_MAP_UNITS \
+		or absf(float(box[1]) - _bounds.position.y) <= EDGE_TOLERANCE_MAP_UNITS \
+		or absf(float(box[2]) - _bounds.end.x) <= EDGE_TOLERANCE_MAP_UNITS \
+		or absf(float(box[3]) - _bounds.end.y) <= EDGE_TOLERANCE_MAP_UNITS
+
+
 func get_region_ids() -> Array[String]:
 	var ids: Array[String] = []
 	ids.assign(_geometry.keys())

@@ -169,8 +169,9 @@ func view_model_tests() -> void:
 		"foreign ADM1 preview falls back to the dated snapshot and Polish name while keeping Bayern in the catalog")
 	var country_without_complete_area := RegionInfoViewModel.new(foreign_catalog, "ADM0-DE", foreign_reader)
 	country_without_complete_area.set_derived_statistics(foreign_catalog, 1_000_000.0, {}, false)
-	check(country_without_complete_area.density_text == "Brak danych",
-		"country population does not use a partial or clipped map area for density")
+	check(country_without_complete_area.area_text != "Brak danych"
+		and country_without_complete_area.density_text == "Brak danych",
+		"clipped geometry area remains visible but is excluded from country population density")
 	foreign_catalog.add_country(Country.new("AD", "Andora", "AND"))
 	var annual_reference := GeometryReference.new("fixture", "AND", "EPSG:3035", "2025-01-01")
 	foreign_catalog.add_region(Region.new("ADM0-AD", "Andora", "AD", "AD", 0, "AND", annual_reference, "country"))

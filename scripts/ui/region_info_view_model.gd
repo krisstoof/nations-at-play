@@ -406,9 +406,9 @@ func _signed_delta(value: int) -> String:
 func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summary: Dictionary,
 		area_matches_population := true) -> void:
 	var area_km2 := area_m2 / 1_000_000.0
-	if area_matches_population and area_km2 > 0.0 and is_finite(area_km2):
+	if area_km2 > 0.0 and is_finite(area_km2):
 		area_text = "%s km²" % format_decimal(area_km2, 1)
-		if current_population != null:
+		if area_matches_population and current_population != null:
 			density_text = "%s os./km²" % format_decimal(current_population / area_km2, 1)
 	var region = catalog.get_region(region_id)
 	if current_population != null and region != null and region.admin_level == 1 \
