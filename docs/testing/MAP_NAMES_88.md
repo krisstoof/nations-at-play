@@ -68,7 +68,7 @@ Scenariusz granicy PL–DE i trójstyku PL–DE–CZ przechodzi 82/82 kontroli p
 
 - `tests/gis.test_map_labels`: 13 testów, 2 pominięte bez opcjonalnych wygenerowanych danych.
 - `tests/ui/check_country_map_lod_real.gd -- --stream-refresh-only`: 13/13.
-- `tests/ui/check_country_map_lod_real.gd -- --88-capture-only`: 42/42; odświeżono osiem zrzutów 1600×900 i 1920×1080.
+- `tests/ui/check_country_map_lod_real.gd -- --88-capture-only`: 44/44; odświeżono osiem zrzutów 1600×900 i 1920×1080. Każdy kadr czeka na zakończenie animacji kamery i debounce układu etykiet; kadr ADM0 bez panelu używa wyliczonego `overview_zoom`.
 - `tools/run_tests.py --include-generated --suite tests/data/run_composite_map_runtime_tests.gd`: PASS; obejmuje blokadę pamięci, zachowanie aktywnego workera i ponowienie po zwolnieniu budżetu.
 - `label-motion`: 24 przebiegi, po trzy próby dla pan/zoom, etykiet on/off i obu rozdzielczości; podsumowanie zapisano w `artifacts/pr-238-map-names/label-motion-summary.json`.
 - `tests/ui/check_country_map_lod_real.gd -- --221-capture-only`: 82/82.
