@@ -55,6 +55,7 @@ Scenariusz granicy PL–DE i trójstyku PL–DE–CZ przechodzi 82/82 kontroli p
 - `tests/ui/check_country_map_lod_real.gd` headless: 297/297.
 - `tools/run_tests.py --include-generated`: 63 PASS, 0 FAIL, 0 SKIP.
 - Pełna budowa kompozytowej mapy po importerze PRG zakończona pomyślnie. Dane PRG zgłaszają ostrzeżenie `source_review_required` dla pokrycia A00/A01. Nie jest ono przedstawiane jako pełne potwierdzenie pokrycia kraju.
-- Eksport i probe produkcyjnego PCK zgodne z `pr-validation.yml` pozostają do potwierdzenia.
+- Workflow PR validation zakończył się sukcesem dla commitu `039e669`. Eksport Windows PCK miał 64 524 092 B. Oba probe’y potwierdziły mapę EPSG:3035, 208 regionów, zasoby ośmiu krajów ADM1, metryki populacji oraz nazwę Bawaria.
+- Wymagania lokalnego runnera i eksport PCK przeszły w CI. Eksport uruchomiony bezpośrednio w lokalnym checkoutcie zawiesił się przy pakowaniu, więc lokalny preset eksportu został zachowany bez zmian.
 
 Godot zgłasza ostrzeżenia środowiska Windows dotyczące magazynu certyfikatów i brakującego obrazu w jednej ścieżce importu. Import zakończył się kodem 0.
