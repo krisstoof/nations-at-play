@@ -55,6 +55,10 @@ func _hydrography_ring_is_valid(ring: Variant) -> bool:
 	return ring[0] == ring[ring.size() - 1]
 
 
+func _hydrography_integer(value: Variant) -> bool:
+	return _number(value) and int(value) == value
+
+
 func _hydrography_mesh_is_valid(mesh: Variant) -> bool:
 	if not mesh is Dictionary or not mesh.get("vertices") is Array \
 			or not mesh.get("indices") is Array or not mesh.get("batches") is Array:
@@ -67,11 +71,11 @@ func _hydrography_mesh_is_valid(mesh: Variant) -> bool:
 		if not _number(value):
 			return false
 	for index in indices:
-		if not index is int or index < 0 or index >= vertices.size() / 2:
+		if not _hydrography_integer(index) or index < 0 or index >= vertices.size() / 2:
 			return false
 	for batch in mesh.batches:
 		if not batch is Dictionary or not _numbers(batch.get("origin"), 2) \
-				or not batch.get("index_count") is int or batch.index_count <= 0 \
+				or not _hydrography_integer(batch.get("index_count")) or batch.index_count <= 0 \
 				or batch.index_count % 3 != 0:
 			return false
 	return true
