@@ -31,7 +31,7 @@ from tools.gis.strategic_geometry import (
 EUROPE_DATASET = "natural-earth-europe-5.1.1"
 NEIGHBOR_ADM1_DATASET = "natural-earth-admin1-5.1.1"
 NUTS_2024_DATASET = "nuts-2024-adm1-register"
-NEIGHBOR_ADM1_COUNTRIES = ("BY", "CZ", "DE", "LT", "RU", "SK", "UA")
+NEIGHBOR_ADM1_COUNTRIES = ("AT", "BY", "CZ", "DE", "LT", "RU", "SK", "UA")
 NUTS_ADM1_COUNTRIES = {"CZ", "DE", "LT", "SK"}
 ACTIVE_ADM0_PREMATCH_LIMIT_M = 10_000.0
 ACTIVE_ADM0_PREMATCH_AREA_RATIO_LIMIT = 0.02

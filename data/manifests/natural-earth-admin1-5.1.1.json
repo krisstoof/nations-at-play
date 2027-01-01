@@ -5,7 +5,7 @@
   "source_release": "5.1.1",
   "boundary_reference_date": null,
   "geometry_snapshot_date": null,
-  "boundary_date_note": "Natural Earth does not publish an exact boundary reference date or geometry snapshot date for this release. NUTS 2024 codes identify DE, CZ, SK and LT units; Natural Earth ISO 3166-2 codes identify BY, RU and UA units. Natural Earth administrative assignments are de facto, including the two disputed features assigned to RU.",
+  "boundary_date_note": "Natural Earth does not publish an exact boundary reference date or geometry snapshot date for this release. NUTS 2024 codes identify DE, CZ, SK and LT units; Natural Earth ISO 3166-2 codes identify AT, BY, RU and UA units. Natural Earth administrative assignments are de facto, including the two disputed features assigned to RU.",
   "download_url": "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_1_states_provinces.zip",
   "sha256": "efc59726337323058f9446210adc96673179cd344e053666ee3d28cb58ba2b05",
   "source_crs": "EPSG:4326",
@@ -15,12 +15,47 @@
   "redistribution_scope": "May be used, modified, and distributed in any manner, including commercial and electronic distribution. Attribution is not required; this project retains it. Source archives are acquisition inputs and are not included in the game package.",
   "attribution": "Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.",
   "expected_release_marker": "5.1.1",
-  "expected_feature_counts": {"BY": 7, "CZ": 14, "DE": 16, "LT": 10, "RU": 85, "SK": 8, "UA": 25},
-  "stable_identity_fields": ["country_id", "identity_code"],
-  "source_identity_fields": ["adm1_code", "iso_3166_2"],
+  "expected_feature_counts": {
+    "AT": 9,
+    "BY": 7,
+    "CZ": 14,
+    "DE": 16,
+    "LT": 10,
+    "RU": 85,
+    "SK": 8,
+    "UA": 25
+  },
+  "stable_identity_fields": [
+    "country_id",
+    "identity_code"
+  ],
+  "source_identity_fields": [
+    "adm1_code",
+    "iso_3166_2"
+  ],
   "canonical_identity_registry_path": "docs/data/NEIGHBOR_ADM1_REGISTRY.csv",
   "identity_exception_registry_path": "docs/data/ADM1_IDENTITY_EXCEPTIONS.csv",
   "identity_policy": "identity_code is the canonical administrative identifier; Natural Earth source identifiers are preserved unchanged in source metadata and exceptions are explicit.",
-  "excluded_features": [{"country_id": "RU", "adm1_code": "RUS+99?", "status": "not_applicable", "reason": "Natural Earth labels this small island feature as a minor island and supplies no ADM1 identity or administrative name."}],
-  "disputed_features": [{"country_id": "RU", "iso_3166_2": "UA-43", "status": "de_facto_disputed", "reason": "Natural Earth 5.1.1 assigns Crimea to RU; its map convention is de facto and does not resolve sovereignty."}, {"country_id": "RU", "iso_3166_2": "UA-40", "status": "de_facto_disputed", "reason": "Natural Earth 5.1.1 assigns Sevastopol to RU; its map convention is de facto and does not resolve sovereignty."}]
+  "excluded_features": [
+    {
+      "country_id": "RU",
+      "adm1_code": "RUS+99?",
+      "status": "not_applicable",
+      "reason": "Natural Earth labels this small island feature as a minor island and supplies no ADM1 identity or administrative name."
+    }
+  ],
+  "disputed_features": [
+    {
+      "country_id": "RU",
+      "iso_3166_2": "UA-43",
+      "status": "de_facto_disputed",
+      "reason": "Natural Earth 5.1.1 assigns Crimea to RU; its map convention is de facto and does not resolve sovereignty."
+    },
+    {
+      "country_id": "RU",
+      "iso_3166_2": "UA-40",
+      "status": "de_facto_disputed",
+      "reason": "Natural Earth 5.1.1 assigns Sevastopol to RU; its map convention is de facto and does not resolve sovereignty."
+    }
+  ]
 }
