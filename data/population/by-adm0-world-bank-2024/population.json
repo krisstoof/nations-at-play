@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-by-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 9132629,
+  "records": [
+    {
+      "region_id": "ADM0-BY",
+      "source_code": "BLR",
+      "population_people": 9132629
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "eurostat-sk-adm0-population-2025-01-01",
+  "region_count": 1,
+  "national_population_people": 5419451,
+  "records": [
+    {
+      "region_id": "ADM0-SK",
+      "source_code": "SVK",
+      "population_people": 5419451
+    }
+  ]
+}

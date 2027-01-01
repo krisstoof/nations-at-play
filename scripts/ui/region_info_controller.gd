@@ -192,13 +192,12 @@ func _refresh_region_state(current_region_id: String, refresh_infrastructure := 
 	var country_id: String = view_model.country_id
 	var country_summary := PopulationMode.country_summary(_catalog, country_id, _reader)
 	var area := 0.0
+	var area_matches_population := false
 	if _map_data != null:
-		if region != null:
-			area = _map_data.get_projected_area_m2(current_region_id)
-		else:
-			for child_id in _catalog.get_region_ids_at_level(country_id, 1):
-				area += _map_data.get_projected_area_m2(child_id)
-	view_model.set_derived_statistics(_catalog, area, country_summary)
+		area = _map_data.get_population_area_m2(current_region_id)
+		area_matches_population = area > 0.0 \
+			and _map_data.is_population_area_territory_complete(current_region_id)
+	view_model.set_derived_statistics(_catalog, area, country_summary, area_matches_population)
 	_panel.set_view_model(view_model)
 	return true
 

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-mt-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 568847,
+  "records": [
+    {
+      "region_id": "ADM0-MT",
+      "source_code": "MLT",
+      "population_people": 568847
+    }
+  ]
+}

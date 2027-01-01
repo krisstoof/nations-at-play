@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-ba-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 3164253,
+  "records": [
+    {
+      "region_id": "ADM0-BA",
+      "source_code": "BIH",
+      "population_people": 3164253
+    }
+  ]
+}

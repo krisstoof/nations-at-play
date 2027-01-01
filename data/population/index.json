@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "index_id": "europe-population-v1",
+  "datasets": [
+    {
+      "metadata_file": "pl-adm1-2024/metadata.json"
+    },
+    {
+      "metadata_file": "de-adm0-eurostat-2025/metadata.json"
+    },
+    {
+      "metadata_file": "de-adm1-eurostat-2025/metadata.json"
+    },
+    {
+      "metadata_file": "cz-adm0-eurostat-2025/metadata.json"
+    },
+    {
+      "metadata_file": "cz-adm1-eurostat-2025/metadata.json"
+    },
+    {
+      "metadata_file": "sk-adm0-eurostat-2025/metadata.json"
+    },
+    {
+      "metadata_file": "sk-adm1-eurostat-2025/metadata.json"
+    },
+    {
+      "metadata_file": "ad-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "al-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "at-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "ba-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "be-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "bg-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "by-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "ch-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "dk-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "ee-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "es-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "fi-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "fo-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "fr-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "gb-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "gi-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "gr-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "hr-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "hu-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "ie-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "im-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "is-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "it-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "li-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "lt-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "lu-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "lv-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "mc-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "md-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "me-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "mk-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "mt-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "nl-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "no-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "pt-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "ro-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "rs-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "ru-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "se-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "si-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "sm-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "ua-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "xk-adm0-world-bank-2024/metadata.json"
+    }
+  ]
+}

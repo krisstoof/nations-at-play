@@ -2,6 +2,8 @@ extends SceneTree
 
 const Loader = preload("res://scripts/data/map_data_loader.gd")
 const Country = preload("res://scripts/domain/geography/country_definition.gd")
+const RegionInfoViewModel = preload("res://scripts/ui/region_info_view_model.gd")
+const PRG_SOURCE_ARCHIVE_SHA256 := "dfc0fa754a154940feeaa7a9801075e9b1e8d463450c9c42308bb372c749b0fb"
 const ID = "PL-ADM1-02"
 const REAL_PATH = "res://data/generated/prg-pl-2025"
 
@@ -74,6 +76,38 @@ func fixture_with_country_scoped_duplicate_code() -> Array:
 	second_geometry.region_id = second_region.id
 	geometry.regions.append(second_geometry)
 	return pair
+
+
+func verified_legacy_prg_fixture() -> Array:
+	var admin := {
+		"schema_version": 1, "dataset_id": "prg-pl-2025", "source_crs": "EPSG:4258",
+		"source_archive_sha256": PRG_SOURCE_ARCHIVE_SHA256,
+		"administrative_reference_date": "2025-01-01", "geometry_snapshot_date": null,
+		"countries": [{"id": "PL", "name": "Polska", "source_code": "PL"}],
+		"regions": []
+	}
+	var geometry := {
+		"schema_version": 1, "dataset_id": "prg-pl-2025", "source_crs": "EPSG:4258",
+		"source_archive_sha256": PRG_SOURCE_ARCHIVE_SHA256,
+		"administrative_reference_date": "2025-01-01", "geometry_snapshot_date": null,
+		"projected_crs": "EPSG:2180", "origin_easting_m": 0, "origin_northing_m": 0,
+		"meters_per_map_unit": 1000, "map_bounds": [0, 0, 16, 1], "regions": []
+	}
+	for index in 16:
+		var source_code := "%02d" % (index + 1)
+		var region_id := "PL-ADM1-" + source_code
+		var reference := {"dataset_id": "prg-pl-2025", "feature_id": source_code,
+			"source_crs": "EPSG:4258", "administrative_reference_date": "2025-01-01",
+			"geometry_snapshot_date": null}
+		admin.regions.append({"id": region_id, "name": "Województwo " + source_code,
+			"country_id": "PL", "parent_id": "PL", "source_code": source_code,
+			"admin_level": 1, "geometry_reference": reference})
+		var west := float(index)
+		geometry.regions.append({"region_id": region_id, "source_geometry_type": "Polygon",
+			"bbox": [west, 0, west + 1.0, 1], "projected_area_m2": 1000000.0,
+			"polygons": [{"exterior": [[west, 0], [west, 1], [west + 1.0, 1],
+				[west + 1.0, 0], [west, 0]], "holes": []}]})
+	return [admin, geometry]
 
 
 func load_pair(pair: Array) -> Error:
@@ -166,6 +200,36 @@ func synthetic() -> bool:
 		and loader.get_catalog().get_region("PL-ADM1-02") != null
 		and loader.get_catalog().get_region("AD-ADM1-02") != null,
 		"identical local ADM1 source codes are valid in different countries")
+	var legacy_prg_pair := verified_legacy_prg_fixture()
+	check(load_pair(legacy_prg_pair) == OK, "verified legacy PRG map without viewport audit loads")
+	var legacy_catalog := loader.get_catalog()
+	var country_area := loader.get_population_area_m2("ADM0-PL")
+	check(is_equal_approx(country_area, 16000000.0)
+		and loader.is_population_area_territory_complete("ADM0-PL"),
+		"legacy PRG ADM0-PL area and density scope use all 16 ADM1 regions")
+	check(is_equal_approx(loader.get_population_area_m2("PL-ADM1-02"), 1000000.0)
+		and loader.is_population_area_territory_complete("PL-ADM1-02"),
+		"legacy PRG single voivodeship area and density scope are available")
+	var country_info := RegionInfoViewModel.new(legacy_catalog, "ADM0-PL")
+	country_info.current_population = 160000
+	country_info.set_derived_statistics(legacy_catalog, country_area, {"is_complete": true,
+		"total_population": 160000},
+		loader.is_population_area_territory_complete("ADM0-PL"))
+	var region_info := RegionInfoViewModel.new(legacy_catalog, "PL-ADM1-02")
+	region_info.current_population = 100000
+	region_info.set_derived_statistics(legacy_catalog, loader.get_population_area_m2("PL-ADM1-02"),
+		{"is_complete": true, "total_population": 160000},
+		loader.is_population_area_territory_complete("PL-ADM1-02"))
+	check(country_info.density_text != RegionInfoViewModel.NO_DATA
+		and region_info.density_text != RegionInfoViewModel.NO_DATA,
+		"legacy PRG ADM0-PL and ADM1 density values are calculated")
+	var unverified_prg_pair: Array = verified_legacy_prg_fixture()
+	unverified_prg_pair[0].source_archive_sha256 = "a".repeat(64)
+	unverified_prg_pair[1].source_archive_sha256 = "a".repeat(64)
+	check(load_pair(unverified_prg_pair) == OK
+		and loader.get_population_area_m2("ADM0-PL") == 0.0
+		and not loader.is_population_area_territory_complete("PL-ADM1-02"),
+		"viewport-free fallback is denied when the PRG archive digest is unverified")
 	for name in ["region_catalog.json", "map_geometry.json"]:
 		DirAccess.remove_absolute(directory.path_join(name))
 	DirAccess.remove_absolute(directory)

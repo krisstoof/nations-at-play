@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-ee-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 1372341,
+  "records": [
+    {
+      "region_id": "ADM0-EE",
+      "source_code": "EST",
+      "population_people": 1372341
+    }
+  ]
+}

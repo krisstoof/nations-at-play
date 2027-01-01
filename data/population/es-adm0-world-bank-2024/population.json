@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-es-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 48873996,
+  "records": [
+    {
+      "region_id": "ADM0-ES",
+      "source_code": "ESP",
+      "population_people": 48873996
+    }
+  ]
+}

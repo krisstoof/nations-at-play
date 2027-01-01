@@ -107,15 +107,28 @@ func _apply_mode(mode: int) -> Error:
 					if _renderer.has_method("get_country_fill_color"):
 						colors[region_id] = _renderer.get_country_fill_color(region.country_id)
 				Mode.POPULATION:
-					colors[region_id] = PopulationScale.NO_DATA_COLOR
+					var country_population: Variant = null
+					if _reader != null:
+						country_population = _reader.get_region_population("ADM0-" + region.country_id)
+					var country_snapshot = _catalog.get_population_snapshot("ADM0-" + region.country_id)
+					if country_population == null and country_snapshot != null:
+						country_population = country_snapshot.total_population
+					if country_population == null:
+						var summary: Dictionary = PopulationMode.country_summary(
+							_catalog, region.country_id, _reader)
+						if summary.get("is_complete", false):
+							country_population = summary.get("total_population")
+					colors[region_id] = PopulationScale.color_for(country_population)
 				Mode.POPULATION_CHANGE:
 					colors[region_id] = PopulationChangeMode.NO_DATA
 				Mode.TERRITORIAL_CONTROL:
 					continue
 		if mode == Mode.TERRITORIAL_CONTROL:
 			legend["country_level_note"] = "Widok państw pokazuje zagregowany stan kontroli; kolor wskazuje kontrolera, a jasny złoty — mieszaną kontrolę województw."
-		elif mode != Mode.ADMINISTRATIVE:
-			legend["country_level_note"] = "Widok państw nie pokazuje wartości zagregowanych z niższych szczebli."
+		elif mode == Mode.POPULATION:
+			legend["country_level_note"] = "Widok państw używa populacji krajowej; państwa bez kompletnej wartości pozostają bez danych."
+		elif mode == Mode.POPULATION_CHANGE:
+			legend["country_level_note"] = "Widok państw nie pokazuje zmian zagregowanych z niższych szczebli."
 	for region_id in region_ids:
 		var view = _renderer.get_region(region_id)
 		view.set_selection_tint_strength(0.22 if mode == Mode.ADMINISTRATIVE else 0.06)

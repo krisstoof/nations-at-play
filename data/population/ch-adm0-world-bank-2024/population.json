@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-ch-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 9006644,
+  "records": [
+    {
+      "region_id": "ADM0-CH",
+      "source_code": "CHE",
+      "population_people": 9006644
+    }
+  ]
+}

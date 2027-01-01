@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-fo-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 54623,
+  "records": [
+    {
+      "region_id": "ADM0-FO",
+      "source_code": "FRO",
+      "population_people": 54623
+    }
+  ]
+}

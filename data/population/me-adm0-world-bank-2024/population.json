@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-me-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 623525,
+  "records": [
+    {
+      "region_id": "ADM0-ME",
+      "source_code": "MNE",
+      "population_people": 623525
+    }
+  ]
+}

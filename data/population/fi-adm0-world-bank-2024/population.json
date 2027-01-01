@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-fi-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 5619911,
+  "records": [
+    {
+      "region_id": "ADM0-FI",
+      "source_code": "FIN",
+      "population_people": 5619911
+    }
+  ]
+}

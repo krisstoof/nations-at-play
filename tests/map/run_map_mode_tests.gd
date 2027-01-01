@@ -584,13 +584,13 @@ func country_level_mode_tests(catalog: WorldCatalog) -> void:
 	check(country_color_is_uniform, "political country view gives all Polish ADM1 fills one country color")
 	check(controller.set_mode(ModeController.Mode.POPULATION) == OK,
 		"population mode remains available at country level")
-	var population_is_explicitly_missing := true
+	var population_is_aggregated := true
 	for region_id in renderer.get_region_ids():
-		population_is_explicitly_missing = population_is_explicitly_missing \
-			and renderer.get_region(region_id).get_base_fill_color() == PopulationScale.NO_DATA_COLOR
-	check(population_is_explicitly_missing
-		and controller.get_legend().get("country_level_note", "") != "",
-		"population country view hides ADM1 values and explains the unaggregated map")
+		population_is_aggregated = population_is_aggregated \
+			and renderer.get_region(region_id).get_base_fill_color() == PopulationScale.color_for(37489087)
+	check(population_is_aggregated
+		and controller.get_legend().get("country_level_note", "").contains("populacji krajowej"),
+		"population country view uniformly colors Poland by its complete simulated national total")
 	var selector := preload("res://scripts/ui/map_mode_selector.gd").new()
 	root.add_child(selector)
 	await process_frame
@@ -598,7 +598,7 @@ func country_level_mode_tests(catalog: WorldCatalog) -> void:
 	selector.set_legend(controller.get_legend())
 	check(selector.get_legend_panel()._map_level_note.visible
 		and selector.get_legend_panel()._map_level_note.text == controller.get_legend().country_level_note,
-		"population legend shows why country-level fills are missing")
+		"population legend explains the national aggregate shown in country view")
 	check(controller.set_mode(ModeController.Mode.POPULATION_CHANGE) == OK
 		and controller.get_legend().get("country_level_note", "") != "",
 		"population-change country view also explains missing aggregation")

@@ -4,15 +4,13 @@ const PopulationSnapshot = preload("res://scripts/domain/population/population_s
 const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 
-const EXPECTED_DATASET_ID := "gus-pl-adm1-population-2024-12-31"
-const EXPECTED_SOURCE_ID := "GUS-RD-2025-II"
 const MAX_EXACT_INTEGER := 9007199254740991
 const REQUIRED_METADATA := [
 	"schema_version", "dataset_id", "source_id", "source_name", "publisher",
 	"publication_title", "publication_year", "source_url", "source_table", "source_page",
 	"country_id", "admin_level", "reference_date", "administrative_reference_date", "unit",
 	"expected_region_count", "expected_national_population", "is_synthetic",
-	"source_csv", "source_csv_sha256", "runtime_data_file", "runtime_data_sha256", "data_collected_at", "updated_at"
+	"runtime_data_file", "runtime_data_sha256", "data_collected_at", "updated_at"
 ]
 
 var _error := ""
@@ -62,16 +60,6 @@ func _date(value: Variant) -> bool:
 	return value is String and DomainDate.is_valid(value)
 
 
-func _ascii_digits(value: String) -> bool:
-	if value.is_empty():
-		return false
-	for index in value.length():
-		var codepoint := value.unicode_at(index)
-		if codepoint < 48 or codepoint > 57:
-			return false
-	return true
-
-
 func _valid_metadata(metadata: Variant) -> bool:
 	if not metadata is Dictionary or not metadata.has_all(REQUIRED_METADATA):
 		_error = "Population metadata is missing required fields"
@@ -81,35 +69,43 @@ func _valid_metadata(metadata: Variant) -> bool:
 			_error = "Invalid integer metadata field: " + key
 			return false
 	for key in ["dataset_id", "source_id", "source_name", "publisher", "publication_title", "source_url",
-			"source_table", "country_id", "unit", "source_csv", "runtime_data_file", "data_collected_at", "updated_at"]:
+			"source_table", "country_id", "unit", "runtime_data_file", "data_collected_at", "updated_at"]:
 		if not metadata[key] is String or metadata[key].strip_edges().is_empty():
 			_error = "Invalid text metadata field: " + key
 			return false
-	for key in ["source_csv_sha256", "runtime_data_sha256"]:
+	for key in ["runtime_data_sha256"]:
 		if not metadata[key] is String or metadata[key].length() != 64 \
 				or metadata[key].begins_with("+") or metadata[key].begins_with("-") \
 				or not metadata[key].is_valid_hex_number(false):
 			_error = "Invalid SHA-256 metadata field: " + key
 			return false
+	var source_file_key := "source_data_file" if metadata.has("source_data_file") else "source_csv"
+	var source_hash_key := "source_data_sha256" if metadata.has("source_data_sha256") else "source_csv_sha256"
+	if not metadata.has(source_file_key) or not metadata.has(source_hash_key) \
+			or not metadata[source_file_key] is String or metadata[source_file_key].strip_edges().is_empty() \
+			or not metadata[source_hash_key] is String or metadata[source_hash_key].length() != 64 \
+			or not metadata[source_hash_key].is_valid_hex_number(false):
+		_error = "Population source file and SHA-256 are required"
+		return false
 	if not _date(metadata.reference_date) or not _date(metadata.administrative_reference_date) \
 			or not _date(metadata.data_collected_at) or not _date(metadata.updated_at):
 		_error = "Invalid population metadata date"
 		return false
-	if metadata.source_table != "II" or metadata.source_page != 34 \
-			or metadata.publisher != "GUS" \
-			or metadata.publication_title != "Rocznik Demograficzny 2025" \
-			or not metadata.source_url.begins_with("https://"):
+	if not metadata.source_url.begins_with("https://"):
 		_error = "Unsupported publication provenance"
 		return false
-	var supported: bool = metadata.schema_version == 1 and metadata.dataset_id == EXPECTED_DATASET_ID \
-		and metadata.source_id == EXPECTED_SOURCE_ID and metadata.country_id == "PL" \
-		and metadata.admin_level == 1 and metadata.unit == "persons" and metadata.is_synthetic is bool \
-		and metadata.is_synthetic == false and metadata.publication_year == 2025 \
-		and metadata.reference_date == "2024-12-31" \
-		and metadata.administrative_reference_date == "2025-01-01" \
-		and metadata.expected_region_count == 16 and metadata.expected_national_population == 37489087
+	if metadata.has("value_status") and metadata.value_status not in ["observed", "estimate"]:
+		_error = "Unsupported population value status"
+		return false
+	if metadata.source_id.begins_with("WORLD_BANK-") and metadata.get("value_status") != "estimate":
+		_error = "World Bank annual population must be marked as an estimate"
+		return false
+	var supported: bool = metadata.schema_version >= 1 and metadata.schema_version <= 2 \
+		and metadata.admin_level <= 2 and metadata.unit == "persons" \
+		and metadata.is_synthetic is bool and metadata.is_synthetic == false \
+		and metadata.expected_region_count > 0 and metadata.expected_national_population > 0
 	if not supported:
-		_error = "Population metadata values do not match the supported GUS dataset"
+		_error = "Unsupported population dataset metadata values"
 	return supported
 
 
@@ -120,6 +116,8 @@ func load_into_catalog(metadata_path: String, catalog: WorldCatalog) -> Error:
 		_error = "Population target catalog is unavailable"
 		return ERR_INVALID_PARAMETER
 	var metadata: Variant = _read_json(metadata_path)
+	if metadata is Dictionary and metadata.get("datasets") is Array:
+		return _load_index_into_catalog(metadata_path, metadata, catalog)
 	if not _valid_metadata(metadata):
 		if _error.is_empty():
 			_error = "Invalid population metadata"
@@ -131,14 +129,16 @@ func load_into_catalog(metadata_path: String, catalog: WorldCatalog) -> Error:
 	if data_hash.is_empty() or data_hash != metadata.runtime_data_sha256:
 		_error = "Population data is missing or its SHA-256 does not match metadata"
 		return ERR_FILE_CANT_READ
-	# The source table is bundled in the project for auditability but excluded from
-	# Godot's importer. Exported builds may contain only the generated runtime JSON.
-	if FileAccess.file_exists(metadata.source_csv):
+	# Verify checked-in source artifacts when available. Exported builds may contain
+	# only the generated runtime JSON.
+	var source_file_key := "source_data_file" if metadata.has("source_data_file") else "source_csv"
+	var source_hash_key := "source_data_sha256" if metadata.has("source_data_sha256") else "source_csv_sha256"
+	if FileAccess.file_exists(metadata[source_file_key]):
 		hash_started_usec = Time.get_ticks_usec()
-		var csv_hash := FileAccess.get_sha256(metadata.source_csv)
+		var csv_hash := FileAccess.get_sha256(metadata[source_file_key])
 		_add_load_timing("file_io_ms", hash_started_usec)
-		if csv_hash.is_empty() or csv_hash != metadata.source_csv_sha256:
-			_error = "Population source CSV SHA-256 does not match metadata"
+		if csv_hash.is_empty() or csv_hash != metadata[source_hash_key]:
+			_error = "Population source SHA-256 does not match metadata"
 			return ERR_INVALID_DATA
 	var parsed: Variant = _read_json(data_path)
 	if not parsed is Dictionary or not parsed.get("records") is Array:
@@ -163,16 +163,16 @@ func load_into_catalog(metadata_path: String, catalog: WorldCatalog) -> Error:
 	var ids := {}
 	var total := 0
 	for row in parsed.records:
-		if not row is Dictionary or not row.get("region_id") is String or not row.get("teryt_code") is String \
+		if not row is Dictionary or not row.get("region_id") is String \
 				or not _integer(row.get("population_people")):
 			_error = "Invalid population record"
 			return ERR_INVALID_DATA
 		var region_id: String = row.region_id
-		var teryt_code: String = row.teryt_code
+		var source_code: Variant = row.get("source_code", row.get("teryt_code"))
 		var region := catalog.get_region(region_id)
-		if ids.has(region_id) or not catalog_ids.has(region_id) or teryt_code.length() != 2 \
-				or not _ascii_digits(teryt_code) \
-				or region == null or region.id != region_id or region.source_code != teryt_code \
+		if ids.has(region_id) or not catalog_ids.has(region_id) or not source_code is String \
+				or source_code.is_empty() or region == null or region.id != region_id \
+				or region.source_code != source_code \
 				or region.country_id != metadata.country_id or region.admin_level != metadata.admin_level:
 			_error = "Duplicate or unmatched population region: " + region_id
 			return ERR_INVALID_DATA
@@ -202,4 +202,54 @@ func load_into_catalog(metadata_path: String, catalog: WorldCatalog) -> Error:
 	var status: Error = catalog.add_population_snapshots(snapshots)
 	if status != OK:
 		_error = "Cannot register population snapshots: " + error_string(status)
+	return status
+
+
+func _load_index_into_catalog(index_path: String, index: Dictionary, catalog: WorldCatalog) -> Error:
+	if index.get("schema_version") != 1 or index.datasets.is_empty():
+		_error = "Invalid population dataset index"
+		return ERR_INVALID_DATA
+	var staging := WorldCatalog.new()
+	for country_id in catalog.get_country_ids():
+		var country = catalog.get_country(country_id)
+		if staging.add_country(country) != OK:
+			_error = "Cannot stage population catalog country " + country_id
+			return ERR_INVALID_DATA
+		for region_id in catalog.get_region_ids(country_id):
+			if staging.add_region(catalog.get_region(region_id)) != OK:
+				_error = "Cannot stage population catalog region " + region_id
+				return ERR_INVALID_DATA
+			var existing = catalog.get_population_snapshot(region_id)
+			if existing != null and staging.add_population_snapshot(existing) != OK:
+				_error = "Cannot stage existing population snapshot " + region_id
+				return ERR_INVALID_DATA
+	var base_directory := index_path.get_base_dir()
+	var metadata_paths := {}
+	for row in index.datasets:
+		if not row is Dictionary or not row.get("metadata_file") is String:
+			_error = "Invalid population dataset index entry"
+			return ERR_INVALID_DATA
+		var relative_path: String = row.metadata_file
+		if relative_path.is_empty() or metadata_paths.has(relative_path):
+			_error = "Duplicate or empty population metadata path"
+			return ERR_INVALID_DATA
+		metadata_paths[relative_path] = true
+		var metadata_path := relative_path if relative_path.begins_with("res://") \
+			or relative_path.begins_with("user://") or relative_path.is_absolute_path() \
+			else base_directory.path_join(relative_path)
+		var dataset_loader = get_script().new()
+		var dataset_status: Error = dataset_loader.load_into_catalog(metadata_path, staging)
+		if dataset_status != OK:
+			_error = dataset_loader.get_last_error()
+			return dataset_status
+	var pending: Array = []
+	for country_id in catalog.get_country_ids():
+		for region_id in catalog.get_region_ids(country_id):
+			if catalog.get_population_snapshot(region_id) == null:
+				var snapshot = staging.get_population_snapshot(region_id)
+				if snapshot != null:
+					pending.append(snapshot)
+	var status: Error = catalog.add_population_snapshots(pending)
+	if status != OK:
+		_error = "Cannot atomically register indexed population snapshots: " + error_string(status)
 	return status

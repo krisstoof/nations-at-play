@@ -341,3 +341,7 @@ godot --headless --path . --script res://tests/simulation/run_economy_tests.gd
 ~~~
 
 **Zasada dalszych zmian.** Każde zadanie powinno wskazywać decyzję właściciela, obserwowalny rezultat w grze, test i wpływ na starsze zapisy. Przed dodaniem zależności albo zmianą technologii stosować aktualne reguły projektu. Przed nadaniem numeru nowemu zadaniu sprawdzić [bieżące zgłoszenia](https://github.com/krisstoof/nations-at-play/issues).
+
+## M3, odczyt danych referencyjnych państw
+
+Podgląd państwa i regionu pokazuje wartość obserwowaną wraz z datą i źródłem. Dla państw bez stanu kampanii sam podgląd nie inicjalizuje symulacji, budżetu, inwestycji ani migracji. Brak danych, zero, estymacja i wartość obserwowana muszą być rozróżnialne, a populacja ADM0 nie jest sumowana ponownie z ADM1. Pierwszy zakres danych jest opisany w [rejestrze statystyk Europy](data/EUROPE_POPULATION_2025.md).

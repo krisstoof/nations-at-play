@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-xk-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 1594353,
+  "records": [
+    {
+      "region_id": "ADM0-XK",
+      "source_code": "KOS",
+      "population_people": 1594353
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-mk-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 1824359,
+  "records": [
+    {
+      "region_id": "ADM0-MK",
+      "source_code": "MKD",
+      "population_people": 1824359
+    }
+  ]
+}

@@ -9,6 +9,8 @@ const GeometryReference = preload("res://scripts/domain/geography/geometry_refer
 const DomainDate = preload("res://scripts/domain/domain_date.gd")
 const PopulationDataLoader = preload("res://scripts/data/population_data_loader.gd")
 const Adm1PackageValidator = preload("res://scripts/data/adm1_package_validator.gd")
+const LEGACY_PRG_DATASET_ID := "prg-pl-2025"
+const LEGACY_PRG_SOURCE_ARCHIVE_SHA256 := "dfc0fa754a154940feeaa7a9801075e9b1e8d463450c9c42308bb372c749b0fb"
 const PROVENANCE := [
 	"schema_version", "dataset_id", "source_crs", "source_archive_sha256",
 	"administrative_reference_date", "geometry_snapshot_date"
@@ -93,6 +95,123 @@ func get_region_spatial_bounds(id: String) -> Rect2:
 
 func get_projected_area_m2(id: String) -> float:
 	return float(_geometry.get(id, {}).get("projected_area_m2", 0.0))
+
+
+func get_base_projected_area_m2(id: String) -> float:
+	return float(_base_geometry.get(id, {}).get("projected_area_m2", 0.0))
+
+
+func get_population_area_m2(region_id: String) -> float:
+	var region = _catalog.get_region(region_id) if _catalog != null else null
+	if region_id.begins_with("ADM0-"):
+		var country_id := region_id.trim_prefix("ADM0-")
+		if _base_geometry.has(region_id):
+			return get_base_projected_area_m2(region_id)
+		if region == null and _catalog != null and _catalog.get_country(country_id) != null:
+			return _sum_complete_base_adm1_area(country_id)
+		return 0.0
+	if region == null:
+		return 0.0
+	var geometry: Dictionary = _geometry.get(region_id, _base_geometry.get(region_id, {}))
+	return float(geometry.get("projected_area_m2", 0.0))
+
+
+func is_population_area_territory_complete(region_id: String) -> bool:
+	var region = _catalog.get_region(region_id) if _catalog != null else null
+	if _catalog == null:
+		return false
+	if region_id.begins_with("ADM0-"):
+		var country_id := region_id.trim_prefix("ADM0-")
+		if not _base_geometry.has(region_id):
+			return _catalog.get_country(country_id) != null \
+				and _sum_complete_base_adm1_area(country_id) > 0.0
+		var base_row: Dictionary = _base_geometry[region_id]
+		if not _population_area_row_is_valid(base_row, region_id) \
+				or base_row.get("viewport_clipped", false):
+			return false
+		return _country_adm0_population_area_is_complete(country_id)
+	if region == null or not _geometry.has(region_id) and not _base_geometry.has(region_id):
+		return false
+	var geometry_row: Dictionary = _geometry.get(region_id, _base_geometry.get(region_id, {}))
+	return _population_area_row_is_valid(geometry_row, region_id) \
+		and not geometry_row.get("viewport_clipped", false)
+
+
+func _population_area_row_is_valid(row: Dictionary, region_id := "") -> bool:
+	var area: Variant = row.get("projected_area_m2")
+	if not (area is float or area is int) or not is_finite(float(area)) or float(area) <= 0.0:
+		return false
+	var audit_fields := ["viewport_clipped", "viewport_omitted_component_count", "viewport_omitted_area_m2"]
+	var audit_field_count := 0
+	for field in audit_fields:
+		audit_field_count += int(row.has(field))
+	if audit_field_count == 0:
+		return _is_verified_legacy_prg_region(region_id)
+	if audit_field_count != audit_fields.size():
+		return false
+	var omitted_count: Variant = row.get("viewport_omitted_component_count")
+	var omitted_area: Variant = row.get("viewport_omitted_area_m2")
+	return row.get("viewport_clipped") is bool \
+		and (omitted_count is float or omitted_count is int) and int(omitted_count) == 0 \
+		and (omitted_area is float or omitted_area is int) and is_finite(float(omitted_area)) \
+		and float(omitted_area) <= 0.1
+
+
+func _is_verified_legacy_prg_region(region_id: String) -> bool:
+	if _metadata.get("dataset_id") != LEGACY_PRG_DATASET_ID \
+			or _metadata.get("source_archive_sha256") != LEGACY_PRG_SOURCE_ARCHIVE_SHA256 \
+			or _metadata.get("source_crs") != "EPSG:4258" \
+			or _metadata.get("administrative_reference_date") != "2025-01-01" \
+			or _metadata.get("projected_crs") != "EPSG:2180":
+		return false
+	var region = _catalog.get_region(region_id) if _catalog != null else null
+	return region != null and region.country_id == "PL" and region.admin_level == 1
+
+
+func _sum_complete_base_adm1_area(country_id: String) -> float:
+	var region_ids := _catalog.get_region_ids_at_level(country_id, 1)
+	if region_ids.size() != 16:
+		return 0.0
+	var total := 0.0
+	for child_id in region_ids:
+		var row: Dictionary = _base_geometry.get(child_id, {})
+		if row.is_empty() or not _population_area_row_is_valid(row, child_id) \
+				or row.get("viewport_clipped", false):
+			return 0.0
+		total += float(row.projected_area_m2)
+	return total
+
+
+func _country_adm0_population_area_is_complete(country_id: String) -> bool:
+	var resource: Dictionary = _adm1_geometry_resources.get(country_id, {})
+	if resource.is_empty():
+		return not _admin_metadata.get("adm1_resource_countries", []).has(country_id)
+	var reconciliation: Dictionary = resource.get("reconciliation", {})
+	var source_count: Variant = reconciliation.get("source_feature_count")
+	var visible_count: Variant = reconciliation.get("visible_feature_count")
+	var out_of_view: Variant = reconciliation.get("out_of_view_region_ids")
+	var clipped_region_ids: Variant = reconciliation.get("viewport_clipped_region_ids")
+	var omitted_count: Variant = reconciliation.get("viewport_omitted_component_count")
+	var omitted_area: Variant = reconciliation.get("viewport_omitted_area_m2")
+	if not source_count is int and not source_count is float \
+			or not visible_count is int and not visible_count is float \
+			or not out_of_view is Array or not clipped_region_ids is Array \
+			or not (omitted_count is int or omitted_count is float) \
+			or not (omitted_area is int or omitted_area is float) \
+			or float(source_count) != float(int(source_count)) \
+			or float(visible_count) != float(int(visible_count)) \
+			or int(source_count) <= 0 or int(source_count) != int(visible_count) + out_of_view.size() \
+			or not out_of_view.is_empty() or int(source_count) != int(visible_count) \
+			or not clipped_region_ids.is_empty() or int(omitted_count) != 0 \
+			or not is_finite(float(omitted_area)) or float(omitted_area) > 0.1:
+		return false
+	if is_adm1_country_loaded(country_id):
+		for adm1_id in resource.get("region_ids", []):
+			var child_row: Dictionary = _geometry.get(str(adm1_id), {})
+			if child_row.is_empty() or not _population_area_row_is_valid(child_row, str(adm1_id)) \
+					or child_row.get("viewport_clipped", false):
+				return false
+	return true
 
 
 func get_region_ids() -> Array[String]:
@@ -477,7 +596,7 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 			"" if snapshot == null else snapshot
 		)
 		var region := Region.new(row.id, row.name, row.country_id, row.parent_id,
-			admin_level_int, row.source_code, reference, unit_type)
+			admin_level_int, row.source_code, reference, unit_type, str(row.get("name_pl", "")))
 		var add_status: Error = catalog.add_region(region)
 		if add_status != OK:
 			_error = "Invalid catalog region %s (catalog status %d)" % [row.id, add_status]
@@ -651,6 +770,14 @@ func _load_adm1_resources(path: String, data: Dictionary, admin: Dictionary,
 					or int(registry_coverage_count) != complete_registry_ids.size():
 				_record_diagnostic("ADM1 %s index differs from identity registry; retaining ADM0" % country_id)
 				continue
+		var reconciliation_check := Adm1PackageValidator.validate_reconciliation(
+			entry.get("reconciliation"), expected_ids, country_id)
+		if not reconciliation_check.get("success", false):
+			var diagnostic := "reconciliation audit failed" \
+				if reconciliation_check.get("error") == "reconciliation audit failed" \
+				else "reconciliation metadata is invalid"
+			_record_diagnostic("ADM1 %s %s; retaining ADM0" % [country_id, diagnostic])
+			continue
 		loaded_resources[country_id] = entry.duplicate(true)
 		if not countries_to_load.has(country_id):
 			continue

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-bg-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 6441421,
+  "records": [
+    {
+      "region_id": "ADM0-BG",
+      "source_code": "BGR",
+      "population_people": 6441421
+    }
+  ]
+}

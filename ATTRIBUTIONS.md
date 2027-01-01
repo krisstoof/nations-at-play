@@ -49,3 +49,9 @@ GUS wymaga podania źródła, czasu wytworzenia i pozyskania oraz informacji o p
 ## Nazwy i pozycje miast
 
 Źródło: **Główny Urząd Geodezji i Kartografii**, [Państwowy Rejestr Nazw Geograficznych (PRNG)](https://www.geoportal.gov.pl/pl/dane/panstwowy-rejestr-nazw-geograficznych-prng/), warstwa urzędowych nazw miejscowości `M1_UrzedoweNazwyMiejscowosci`, udostępniana przez [WFS PRNG](https://mapy.geoportal.gov.pl/wss/service/PZGiK/PRNG/WFS/GeographicalNames). Wyciąg 18 stolic pobrano 15.12.2026. GUGiK opisuje dane jako bezpłatne i do dowolnego wykorzystania. Zachowujemy ID PRNG i SIMC, identyfikator obiektu, adres usługi, czas pozyskania i SHA-256 odpowiedzi w [`PRNG_CAPITALS.json`](docs/data/PRNG_CAPITALS.json). Dane są w EPSG:2180; Nations at Play przelicza je do lokalnego układu mapy, nie zmieniając współrzędnych wejściowych.
+
+## Statystyki ludności Europy
+
+**Eurostat, DEMO_R_PJANAGGR3.** Wykorzystano wartości ludności na 2025-01-01 dla Niemiec, Czech i Słowacji, pobrane 2027-01-01. Dane ADM1 są zgodne z NUTS 2024 i istniejącym rejestrem tożsamości. Wymagana atrybucja: **Eurostat, DEMO_R_PJANAGGR3**. Warunki: https://ec.europa.eu/eurostat/web/main/help/copyright-notice.
+
+**World Bank, World Development Indicators, SP.POP.TOTL.** Użyto rocznej estymacji za 2024 dla 43 pozycji katalogu ADM0. To wartość roczna, a nie dokładna obserwacja z końca roku. Wymagana atrybucja: **World Bank, World Development Indicators, SP.POP.TOTL, accessed 2027-01-01**. Licencja CC BY 4.0: https://datacatalog.worldbank.org/public-licenses#cc-by. Pięć państw katalogu nie ma wartości w pobranej serii i pozostaje oznaczonych `no_data`.

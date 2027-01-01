@@ -50,3 +50,9 @@ Szczegóły importu geometrii Niemiec, Czech i Słowacji, uzgodnienia z ADM0 ora
 ```
 
 Profile syntetyczne dla kraju bez ADM1, mikropaństwa, archipelagu, systemu bezpartyjnego z wyborami i jednej partii bez wyborów powszechnych znajdują się wyłącznie w `tests/fixtures/country_profiles_m3.json`. Nie są częścią katalogu eksportowanego do gry.
+
+## Statystyki i gotowość kampanii
+
+`docs/data/EUROPE_STATISTICS_COVERAGE.csv` rozlicza wszystkie 51 pozycji katalogu. Populacja ADM0, populacja ADM1, gotowość modelu gospodarczego i gotowość kampanii są osobnymi polami. Statystyki ADM0 są dostępne dla 46 krajów: trzy obserwacje Eurostatu i 43 estymacje roczne Banku Światowego. Pięć krajów nie ma wartości ADM0. ADM1 jest dostępne dla DE, CZ, SK i PL; Polska zachowuje dotychczasowe 16 obserwacji. Brak zestawu pozostaje `no_data`; nie oznacza zera ani braku szczebla administracyjnego.
+
+Metadane i produkty Eurostatu są opisane w [EUROPE_POPULATION_2025.md](EUROPE_POPULATION_2025.md). Zestaw używa niemieckiego NUTS 1 i czeskiego oraz słowackiego NUTS 3, zgodnych z istniejącymi ADM1. Nie konfiguruje gospodarki modelowej i nie udostępnia kampanii w państwach zagranicznych.

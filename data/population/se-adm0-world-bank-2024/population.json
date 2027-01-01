@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-se-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 10569709,
+  "records": [
+    {
+      "region_id": "ADM0-SE",
+      "source_code": "SWE",
+      "population_people": 10569709
+    }
+  ]
+}

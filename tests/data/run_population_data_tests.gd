@@ -24,6 +24,7 @@ func _initialize() -> void:
 		return
 	test_success()
 	test_failures_are_atomic()
+	test_index_is_atomic()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(root_path.path_join("metadata.json")))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(root_path.path_join("population.json")))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(root_path))
@@ -72,6 +73,38 @@ func make_catalog(with_sentinel := false, variant := "") -> Catalog:
 	if with_sentinel:
 		catalog.add_population_snapshot(preload("res://scripts/domain/population/population_snapshot.gd").new(
 			"PL-ADM1-32", 7, "existing", "2024-12-31", false))
+	return catalog
+
+
+func make_population_index_catalog() -> Catalog:
+	var catalog := make_catalog()
+	var identity_data: Variant = JSON.parse_string(FileAccess.get_file_as_string(
+		"res://data/europe/country_catalog.json"))
+	for definition in identity_data.get("countries", []):
+		var country_id: String = definition.id
+		var source_code := ""
+		for source_id in definition.get("source_ids", []):
+			if source_id.get("field") == "import.iso_alpha3":
+				source_code = source_id.value
+		if source_code.is_empty():
+			continue
+		if country_id != "PL":
+			catalog.add_country(Country.new(country_id, definition.name, source_code))
+		if country_id != "PL":
+			var adm0_reference := GeometryReference.new("fixture", source_code, "EPSG:3035", "2025-01-01")
+			catalog.add_region(Region.new("ADM0-" + country_id, definition.name, country_id,
+				country_id, 0, source_code, adm0_reference, "country"))
+	var registry := FileAccess.open("res://docs/data/NEIGHBOR_ADM1_REGISTRY.csv", FileAccess.READ)
+	registry.get_csv_line()
+	while not registry.eof_reached():
+		var row := registry.get_csv_line()
+		if row.size() > 2 and row[0] in ["DE", "CZ", "SK"] \
+				and row[2] == "nuts-2024-adm1-register":
+			var country_id: String = row[0]
+			var code: String = row[1]
+			var reference := GeometryReference.new("fixture", code, "EPSG:3035", "2025-01-01")
+			catalog.add_region(Region.new(country_id + "-ADM1-" + code, row[5], country_id,
+				country_id, 1, code, reference))
 	return catalog
 
 
@@ -137,12 +170,15 @@ func test_success() -> void:
 	check(total == TOTAL, "national total")
 	catalog.seal()
 	check(catalog.add_population_snapshots([]) == ERR_LOCKED, "sealed catalog remains immutable")
-	var production_catalog := make_catalog()
+	var production_catalog := make_population_index_catalog()
 	var production_loader := PopulationLoader.new()
 	var production_status: Error = production_loader.load_into_catalog(
-		"res://data/population/pl-adm1-2024/metadata.json", production_catalog)
-	check(production_status == OK, "checked-in GUS metadata, CSV and runtime JSON load: "
+		"res://data/population/index.json", production_catalog)
+	check(production_status == OK, "checked-in population index loads GUS metadata, CSV and runtime JSON: "
 		+ production_loader.get_last_error())
+	check(production_catalog.get_region("ADM0-PL") == null
+		and production_catalog.get_population_snapshot("ADM0-PL") == null,
+		"Poland remains ADM1-only in WorldCatalog and is not assigned a synthetic ADM0")
 	var mazowieckie = production_catalog.get_population_snapshot("PL-ADM1-14")
 	check(mazowieckie != null and mazowieckie.total_population == 5508322
 		and mazowieckie.source_id == "GUS-RD-2025-II" and not mazowieckie.is_synthetic,
@@ -215,3 +251,26 @@ func test_failures_are_atomic() -> void:
 			and catalog.get_population_snapshot("PL-ADM1-02") == null
 			and catalog.get_population_snapshot("PL-ADM1-32").total_population == 7,
 			"reject incompatible WorldCatalog without partial registration: " + variant)
+
+
+func test_index_is_atomic() -> void:
+	write_fixture(base_metadata(root_path.path_join("population.json")), runtime_data())
+	var index_path := root_path.path_join("index.json")
+	var index_file := FileAccess.open(index_path, FileAccess.WRITE)
+	index_file.store_string(JSON.stringify({"schema_version": 1, "datasets": [
+		{"metadata_file": "metadata.json"}, {"metadata_file": "missing.json"}
+	]}, "\t"))
+	index_file.close()
+	var catalog := make_catalog()
+	var loader := PopulationLoader.new()
+	check(loader.load_into_catalog(index_path, catalog) != OK
+		and catalog.get_population_snapshot("PL-ADM1-02") == null,
+		"invalid later dataset leaves the population index uncommitted")
+	index_file = FileAccess.open(index_path, FileAccess.WRITE)
+	index_file.store_string(JSON.stringify({"schema_version": 1, "datasets": [
+		{"metadata_file": "metadata.json"}
+	]}, "\t"))
+	index_file.close()
+	check(loader.load_into_catalog(index_path, catalog) == OK
+		and catalog.get_population_snapshot("PL-ADM1-02").total_population == COUNTS[0],
+		"valid population index registers its complete dataset")

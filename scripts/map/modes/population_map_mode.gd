@@ -22,7 +22,9 @@ func prepare(catalog: WorldCatalog, renderer: Node, reader = null) -> Dictionary
 		if is_country_feature:
 			country_feature_count += 1
 		var snapshot: PopulationSnapshot = catalog.get_population_snapshot(region_id)
-		var value: Variant = reader.get_region_population(region_id) if reader != null else (snapshot.total_population if snapshot != null else null)
+		var simulated_value: Variant = reader.get_region_population(region_id) if reader != null else null
+		var value: Variant = simulated_value if simulated_value != null \
+			else (snapshot.total_population if snapshot != null else null)
 		colors[region_id] = PopulationScale.color_for(value)
 		if value != null and PopulationScale.classify(value) >= 0:
 			rendered_available += 1
@@ -62,30 +64,37 @@ static func country_summary(catalog: WorldCatalog, country_id: String, reader = 
 	var reference_dates := {}
 	var synthetic_flags := {}
 	var changed := false
+	var simulated_available := 0
 	for region_id in expected_ids:
 		var snapshot: PopulationSnapshot = catalog.get_population_snapshot(region_id)
-		var value: Variant = reader.get_region_population(region_id) if reader != null else (snapshot.total_population if snapshot != null else null)
+		var simulated_value: Variant = reader.get_region_population(region_id) if reader != null else null
+		if simulated_value != null:
+			simulated_available += 1
+		var value: Variant = simulated_value if simulated_value != null \
+			else (snapshot.total_population if snapshot != null else null)
 		if value == null:
 			continue
 		if PopulationScale.classify(value) < 0:
 			continue
 		available += 1
 		total += value
-		if snapshot == null:
+		if simulated_value != null and snapshot == null:
 			changed = true
 			continue
-		changed = changed or value != snapshot.total_population
+		changed = changed or (simulated_value != null and value != snapshot.total_population)
 		source_ids[snapshot.source_id] = true
 		source_names[snapshot.source_name if not snapshot.source_name.is_empty() else snapshot.source_id] = true
 		reference_dates[snapshot.reference_date] = true
 		synthetic_flags[snapshot.is_synthetic] = true
 
 	var complete := not expected_ids.is_empty() and available == expected_ids.size()
-	if reader != null:
+	if reader != null and simulated_available == expected_ids.size():
 		var aggregate: Dictionary = reader.aggregate_population(country_id)
 		complete = aggregate.complete
 		if complete:
 			total = aggregate.total_population
+	elif simulated_available > 0:
+		complete = false
 	var homogeneous := source_ids.size() <= 1 and source_names.size() <= 1 \
 		and reference_dates.size() <= 1 and synthetic_flags.size() <= 1
 	var aggregate_is_valid := complete and (homogeneous or changed) and not country_id.is_empty() and not country_name.is_empty()

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-lt-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 2888278,
+  "records": [
+    {
+      "region_id": "ADM0-LT",
+      "source_code": "LTU",
+      "population_people": 2888278
+    }
+  ]
+}

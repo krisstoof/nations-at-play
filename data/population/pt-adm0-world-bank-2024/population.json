@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-pt-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 11295785,
+  "records": [
+    {
+      "region_id": "ADM0-PT",
+      "source_code": "PRT",
+      "population_people": 11295785
+    }
+  ]
+}

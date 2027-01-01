@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-nl-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 17993485,
+  "records": [
+    {
+      "region_id": "ADM0-NL",
+      "source_code": "NLD",
+      "population_people": 17993485
+    }
+  ]
+}

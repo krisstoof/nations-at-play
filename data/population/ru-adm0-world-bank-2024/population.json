@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_id": "world-bank-ru-adm0-population-2024",
+  "region_count": 1,
+  "national_population_people": 143669648,
+  "records": [
+    {
+      "region_id": "ADM0-RU",
+      "source_code": "RUS",
+      "population_people": 143669648
+    }
+  ]
+}

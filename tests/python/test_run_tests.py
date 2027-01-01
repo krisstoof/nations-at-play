@@ -149,6 +149,11 @@ class TestRunnerDiagnostics(unittest.TestCase):
         self.assertFalse(success)
         self.assertIn("FAIL synthetic process (exit 0)", output)
 
+    def test_population_load_warning_with_zero_exit_is_failure(self) -> None:
+        output, success = self._run_text("POPULATION_LOAD_WARNING: invalid snapshot index")
+        self.assertFalse(success)
+        self.assertIn("FAIL synthetic process (exit 0)", output)
+
     def test_other_godot_error_diagnostic_with_zero_exit_is_failure(self) -> None:
         _, success = self._run_text("ERROR: Cannot open file 'res://missing.cfg'.")
         self.assertFalse(success)
