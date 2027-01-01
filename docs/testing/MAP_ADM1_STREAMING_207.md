@@ -44,7 +44,7 @@ Godot 4.8.stable.steam, wygenerowany pakiet `europe-game-5.1.1-prg-2025`.
 | Najdłuższa klatka w śladzie doczytania | 23,594 ms | 22,040–25,343 ms |
 | Ciepły powrót do DE | 0,827 ms | 0,811–0,975 ms |
 
-Każdy z trzech przebiegów wykonał dziesięć cykli eksmisji. Rezydentny pakiet Niemiec rozliczał 4 530 120 B, w tym 31 104 B siatki zaznaczenia. Rezerwacja szczytowa wyniosła 10 918 912 B przy zmierzonym szczycie 7 919 452 B. Build z aktywnym workerem odrzucił stary wynik, a ponowne załadowanie DE naliczyło dokładnie 4 530 120 B.
+Każdy z trzech przebiegów wykonał dziesięć cykli eksmisji. Sam pakiet ADM1 Niemiec zajmuje 4 530 120 B. Siatka zaznaczenia DE3 zajmuje dodatkowo 31 104 B, więc pakiet z tą siatką rozlicza 4 561 224 B. Rezerwacja szczytowa wyniosła 10 918 912 B przy zmierzonym szczycie 7 919 452 B. Build z aktywnym workerem odrzucił stary wynik, a ponowne załadowanie DE naliczyło dokładnie 4 530 120 B.
 
 Wyniki źródłowe: [adm1-runtime-3runs.jsonl](../../artifacts/pr-207-adm1-streaming/adm1-runtime-3runs.jsonl).
 

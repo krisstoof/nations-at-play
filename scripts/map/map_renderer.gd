@@ -64,9 +64,14 @@ var _adm1_stream_worker := Adm1StreamWorker.new()
 var _adm1_cache_budget_bytes := ADM1_CACHE_BUDGET_BYTES:
 	set(value):
 		var increased := value > _adm1_cache_budget_bytes
-		_adm1_cache_budget_bytes = value
+		var decreased := value < _adm1_cache_budget_bytes
+		_adm1_cache_budget_bytes = maxi(value, 0)
 		if increased:
 			_retry_budget_blocked_adm1_requests()
+		elif decreased:
+			if not _make_adm1_cache_room(0):
+				_adm1_cache_budget_bytes = _adm1_current_accounted_bytes()
+			_adm1_cache_high_water_bytes = _adm1_current_accounted_bytes()
 var _adm1_stream_thread: Thread
 var _adm1_worker_active := false
 var _adm1_worker_country_id := ""
@@ -81,6 +86,8 @@ var _adm1_stream_queue: Array[String] = []
 var _adm1_queued_country_ids := {}
 var _adm1_budget_blocked_country_ids := {}
 var _adm1_stage := {}
+var _adm1_stage_reserved_peak_bytes := 0
+var _adm1_outline_reserved_by_region := {}
 var _adm1_cache_entries := {}
 var _adm1_cache_resident_bytes := 0
 var _adm1_cache_high_water_bytes := 0
@@ -228,6 +235,11 @@ func get_adm1_stream_diagnostics() -> Dictionary:
 		"cache_budget_bytes": _adm1_cache_budget_bytes,
 		"resident_charge_bytes": _adm1_cache_resident_bytes,
 		"cache_high_water_bytes": _adm1_cache_high_water_bytes,
+		"worker_reserved_peak_bytes": _adm1_worker_planned_peak_bytes \
+			if _adm1_worker_active else 0,
+		"staging_reserved_peak_bytes": _adm1_stage_reserved_peak_bytes,
+		"outline_reserved_peak_bytes": _adm1_outline_reserved_peak_bytes(),
+		"reserved_peak_bytes": _adm1_current_reserved_peak_bytes(),
 		"request_generation": _adm1_stream_generation,
 		"cache_entries": _adm1_cache_entries.duplicate(true),
 		"queue_depth": _adm1_stream_queue.size() + (1 if _adm1_worker_active \
@@ -309,9 +321,11 @@ func _start_next_adm1_job() -> void:
 			Callable(_adm1_stream_worker, "read_package").bind(job))
 		if start_status != OK:
 			_adm1_worker_country_id = ""
+			_adm1_worker_planned_peak_bytes = 0
 			_fail_adm1_package(country_id, "background worker could not start")
 			continue
 		_adm1_worker_active = true
+		_update_adm1_cache_high_water()
 		return
 
 
@@ -338,20 +352,49 @@ func _estimate_adm1_peak_bytes(job: Dictionary) -> int:
 func _make_adm1_cache_room(required_peak_bytes: int) -> bool:
 	if required_peak_bytes < 0 or required_peak_bytes > _adm1_cache_budget_bytes:
 		return false
-	if _adm1_cache_resident_bytes + required_peak_bytes <= _adm1_cache_budget_bytes:
-		return true
-	var candidate_id := ""
-	var oldest_use := 2147483647
-	for country_id in _adm1_cache_entries:
-		if _adm1_desired_country_ids.has(country_id) or _country_is_selected(country_id):
+	while _adm1_current_accounted_bytes() + required_peak_bytes > _adm1_cache_budget_bytes:
+		var outline_evicted := false
+		for region_value in _selection_overlay.get_cached_region_ids():
+			var region_id := str(region_value)
+			if region_id == _selected_id:
+				continue
+			var country_id := str(_region_country_ids.get(region_id, ""))
+			if not _adm1_cache_entries.has(country_id) \
+					or not region_id.begins_with(country_id + "-ADM1-"):
+				continue
+			if _evict_adm1_outline(region_id, country_id):
+				outline_evicted = true
+				break
+		if outline_evicted:
 			continue
-		var last_used := int(_adm1_cache_entries[country_id].get("last_used", 0))
-		if last_used < oldest_use:
-			candidate_id = str(country_id)
-			oldest_use = last_used
-	if candidate_id.is_empty() or not _unload_adm1_country(candidate_id):
+		var candidate_id := ""
+		var oldest_use := 2147483647
+		for country_id in _adm1_cache_entries:
+			if _adm1_desired_country_ids.has(country_id) or _country_is_selected(country_id):
+				continue
+			var last_used := int(_adm1_cache_entries[country_id].get("last_used", 0))
+			if last_used < oldest_use:
+				candidate_id = str(country_id)
+				oldest_use = last_used
+		if candidate_id.is_empty() or not _unload_adm1_country(candidate_id):
+			return false
+	_update_adm1_cache_high_water()
+	return true
+
+
+func _evict_adm1_outline(region_id: String, country_id: String) -> bool:
+	if not _adm1_cache_entries.has(country_id) \
+			or not _selection_overlay.has_cached_region(region_id):
 		return false
-	return _adm1_cache_resident_bytes + required_peak_bytes <= _adm1_cache_budget_bytes
+	var entry: Dictionary = _adm1_cache_entries[country_id]
+	var charge_bytes := _selection_overlay.get_cached_byte_count(region_id)
+	_selection_overlay.discard_region(region_id)
+	entry.outline_resident_charge_bytes = maxi(
+		int(entry.get("outline_resident_charge_bytes", 0)) - charge_bytes, 0)
+	entry.resident_charge_bytes = maxi(
+		int(entry.get("resident_charge_bytes", 0)) - charge_bytes, 0)
+	_adm1_cache_resident_bytes = maxi(_adm1_cache_resident_bytes - charge_bytes, 0)
+	return true
 
 
 func _country_is_selected(country_id: String) -> bool:
@@ -377,7 +420,24 @@ func _retry_budget_blocked_adm1_requests() -> void:
 		_adm1_queued_country_ids[country_id] = true
 
 
+func _admit_adm1_outline(region_id: String, charge_bytes: int) -> bool:
+	var country_id := str(_region_country_ids.get(region_id, ""))
+	if country_id.is_empty() or not region_id.begins_with(country_id + "-ADM1-") \
+			or not _adm1_cache_entries.has(country_id):
+		return true
+	if not _make_adm1_cache_room(charge_bytes):
+		return false
+	_adm1_outline_reserved_by_region[region_id] = charge_bytes
+	_update_adm1_cache_high_water()
+	return true
+
+
+func _release_adm1_outline_admission(region_id: String) -> void:
+	_adm1_outline_reserved_by_region.erase(region_id)
+
+
 func _charge_adm1_outline(region_id: String, charge_bytes: int) -> void:
+	_adm1_outline_reserved_by_region.erase(region_id)
 	var country_id := str(_region_country_ids.get(region_id, ""))
 	if not _adm1_cache_entries.has(country_id) or not region_id.begins_with(country_id + "-ADM1-"):
 		return
@@ -385,7 +445,28 @@ func _charge_adm1_outline(region_id: String, charge_bytes: int) -> void:
 	entry.outline_resident_charge_bytes += charge_bytes
 	entry.resident_charge_bytes += charge_bytes
 	_adm1_cache_resident_bytes += charge_bytes
-	_adm1_cache_high_water_bytes = maxi(_adm1_cache_high_water_bytes, _adm1_cache_resident_bytes)
+	_update_adm1_cache_high_water()
+
+
+func _adm1_current_reserved_peak_bytes() -> int:
+	var worker_reservation := _adm1_worker_planned_peak_bytes if _adm1_worker_active else 0
+	return worker_reservation + _adm1_stage_reserved_peak_bytes + _adm1_outline_reserved_peak_bytes()
+
+
+func _adm1_outline_reserved_peak_bytes() -> int:
+	var reserved_bytes := 0
+	for charge_value in _adm1_outline_reserved_by_region.values():
+		reserved_bytes += int(charge_value)
+	return reserved_bytes
+
+
+func _adm1_current_accounted_bytes() -> int:
+	return _adm1_cache_resident_bytes + _adm1_current_reserved_peak_bytes()
+
+
+func _update_adm1_cache_high_water() -> void:
+	_adm1_cache_high_water_bytes = maxi(_adm1_cache_high_water_bytes,
+		_adm1_current_accounted_bytes())
 
 
 func _poll_adm1_worker() -> void:
@@ -445,6 +526,8 @@ func _begin_adm1_stage(country_id: String, payload: Dictionary, request_generati
 		"next_region_index": 0, "views": {}, "container": stage_container,
 		"border_builder": border_builder, "started_usec": Time.get_ticks_usec(),
 		"view_build_ms": 0.0, "planned_peak_charge_bytes": planned_peak_bytes}
+	_adm1_stage_reserved_peak_bytes = int(payload.get("peak_charge_bytes", planned_peak_bytes))
+	_update_adm1_cache_high_water()
 
 
 func _process_adm1_stage() -> void:
@@ -514,6 +597,7 @@ func _activate_adm1_stage() -> void:
 		_map_data.unload_adm1_country(country_id)
 		_fail_adm1_package(country_id, "mesh payload could not be installed")
 		return
+	_adm1_stage_reserved_peak_bytes = 0
 	var base_id := "ADM0-" + country_id
 	var base_view: RegionView = _views.get(base_id)
 	if base_view != null:
@@ -591,6 +675,7 @@ func _discard_adm1_stage() -> void:
 	if container != null and is_instance_valid(container):
 		container.free()
 	_adm1_stage.clear()
+	_adm1_stage_reserved_peak_bytes = 0
 
 
 func _unload_adm1_country(country_id: String) -> bool:
@@ -1044,6 +1129,7 @@ func _reset_adm1_state_for_build() -> void:
 	_adm1_main_total_ms = 0.0
 	_adm1_worker_total_ms = 0.0
 	_adm1_cache_entries.clear()
+	_adm1_outline_reserved_by_region.clear()
 	_adm1_cache_resident_bytes = 0
 	_adm1_cache_high_water_bytes = 0
 	_adm1_cache_hits = 0
@@ -1052,6 +1138,7 @@ func _reset_adm1_state_for_build() -> void:
 	_adm1_stream_failures = 0
 	_adm1_work_frame_max_ms = 0.0
 	_last_adm1_load_diagnostics.clear()
+	_update_adm1_cache_high_water()
 
 
 func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> Error:
@@ -1172,6 +1259,8 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	set_lod_zoom(1.0)
 	_refresh_administrative_styles()
 	_selection_overlay = SelectionOverlay.new()
+	_selection_overlay.set_outline_admission(Callable(self, "_admit_adm1_outline"),
+		Callable(self, "_release_adm1_outline_admission"))
 	_selection_overlay.outline_cached.connect(_charge_adm1_outline)
 	_selection_overlay.name = "RegionSelectionOverlay"
 	_selection_overlay.z_index = 2

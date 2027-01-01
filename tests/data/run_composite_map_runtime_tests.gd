@@ -237,6 +237,12 @@ func _run() -> void:
 	renderer.set_selected_region("", 5.0)
 	_check(germany_outline.has_cached_region("DE-ADM1-DE3"),
 		"deselecting Germany keeps its outline available until country eviction")
+	renderer.request_visible_adm1_packages(Rect2())
+	var czech_reservation_drain_frames := 0
+	while (renderer._adm1_worker_active or not renderer._adm1_stage.is_empty()) \
+			and czech_reservation_drain_frames < 900:
+		await process_frame
+		czech_reservation_drain_frames += 1
 	var blocked_budget_before: int = renderer.get_adm1_stream_diagnostics().get(
 		"cache_budget_bytes", 0)
 	# A full 20x viewport still intersects Germany's bounding box. Replay a
@@ -298,6 +304,63 @@ func _run() -> void:
 		"the pre-read cache reservation covers decoded and temporary package memory")
 	_check(max_main_thread_slice_ms < 16.7,
 		"ADM1 mesh, border and hit-test staging stay within a 60 FPS frame")
+	renderer.request_visible_adm1_packages(Rect2())
+	var reservation_drain_frames := 0
+	while (renderer._adm1_worker_active or not renderer._adm1_stage.is_empty()) \
+			and reservation_drain_frames < 900:
+		await process_frame
+		reservation_drain_frames += 1
+	_check(not renderer._adm1_worker_active and renderer._adm1_stage.is_empty(),
+		"the outline budget regression starts with worker and stage reservations released")
+	var uncached_germany_region_id := ""
+	var uncached_germany_rings: Array[PackedVector2Array] = []
+	var uncached_outline_bytes: int = 0
+	for region_value in data.get_adm1_region_ids("DE"):
+		var candidate_id := str(region_value)
+		if candidate_id == "DE-ADM1-DE3" or renderer.get_region(candidate_id) == null \
+				or germany_outline.has_cached_region(candidate_id):
+			continue
+		var candidate_rings: Array[PackedVector2Array] = renderer._get_region_rings(candidate_id)
+		var candidate_outline_bytes: int = germany_outline.estimate_outline_byte_count(candidate_rings)
+		if candidate_outline_bytes > uncached_outline_bytes:
+			uncached_germany_region_id = candidate_id
+			uncached_germany_rings = candidate_rings
+			uncached_outline_bytes = candidate_outline_bytes
+	var germany_package_bytes := int(renderer.get_adm1_stream_diagnostics().get(
+		"cache_entries", {}).get("DE", {}).get("package_resident_charge_bytes", 0))
+	var resident_before_outline_attempt := int(renderer.get_adm1_stream_diagnostics().get(
+		"resident_charge_bytes", 0))
+	var outline_limit_bytes: int = germany_package_bytes + uncached_outline_bytes - 1
+	var normal_outline_budget_bytes := int(renderer.get_adm1_stream_diagnostics().get(
+		"cache_budget_bytes", 0))
+	renderer._adm1_cache_budget_bytes = outline_limit_bytes
+	renderer.set_selected_region(uncached_germany_region_id, 5.0, uncached_germany_rings)
+	var budget_blocked_selection: Variant = renderer.get_region(uncached_germany_region_id)
+	var blocked_outline_stream: Dictionary = renderer.get_adm1_stream_diagnostics()
+	_check(not uncached_germany_region_id.is_empty() and uncached_outline_bytes > 0
+		and outline_limit_bytes < germany_package_bytes + uncached_outline_bytes
+		and outline_limit_bytes < resident_before_outline_attempt + uncached_outline_bytes
+		and str(renderer.get("_selected_id")) == uncached_germany_region_id
+		and budget_blocked_selection != null and budget_blocked_selection.is_selected()
+		and not germany_outline.has_cached_region(uncached_germany_region_id)
+		and int(blocked_outline_stream.get("resident_charge_bytes", 0)) == germany_package_bytes
+		and not germany_outline.has_cached_region("DE-ADM1-DE3")
+		and int(blocked_outline_stream.get("resident_charge_bytes", 0)) <= outline_limit_bytes
+		and int(blocked_outline_stream.get("cache_high_water_bytes", 0)) <= outline_limit_bytes,
+		"selection stays correct without caching an outline that would exceed the ADM1 budget")
+	renderer._adm1_cache_budget_bytes = normal_outline_budget_bytes
+	renderer.set_selected_region(uncached_germany_region_id, 5.0, uncached_germany_rings)
+	var admitted_outline_bytes: int = germany_outline.get_cached_byte_count(
+		uncached_germany_region_id)
+	var admitted_outline_stream: Dictionary = renderer.get_adm1_stream_diagnostics()
+	_check(admitted_outline_bytes == uncached_outline_bytes
+		and int(admitted_outline_stream.get("resident_charge_bytes", 0))
+		== germany_package_bytes + admitted_outline_bytes
+		and int(admitted_outline_stream.get("resident_charge_bytes", 0)) <= normal_outline_budget_bytes
+		and int(admitted_outline_stream.get("cache_high_water_bytes", 0)) <= normal_outline_budget_bytes,
+		"the same outline is admitted once the budget has room for package and RAM/VRAM charge")
+	renderer.set_selected_region("", 5.0)
+	resident_after_first_load = int(admitted_outline_stream.get("resident_charge_bytes", 0))
 	var warm_return_samples_ms: Array[float] = []
 	if portugal_bounds.has_area():
 		state = camera.camera_state
@@ -325,11 +388,19 @@ func _run() -> void:
 			and int(stream_after_returns.get("cache_high_water_bytes", 0)) <= cache_budget_bytes,
 			"repeated camera returns do not grow the resident ADM1 byte charge")
 		var return_to_visited_country_ms: float = warm_return_samples_ms.back()
-		var eviction_count_before: int = stream_after_returns.get("evictions", 0)
 		_check(camera.restore_view(portugal_position, 5.0),
 			"moving away makes an unselected package eligible for eviction")
 		await process_frame
-		renderer._adm1_cache_budget_bytes = resident_after_first_load - 1
+		renderer.request_visible_adm1_packages(Rect2())
+		var pre_eviction_drain_frames := 0
+		while (renderer._adm1_worker_active or not renderer._adm1_stage.is_empty()) \
+				and pre_eviction_drain_frames < 900:
+			await process_frame
+			pre_eviction_drain_frames += 1
+		var eviction_count_before: int = renderer.get_adm1_stream_diagnostics().get("evictions", 0)
+		var germany_package_before_eviction := int(renderer.get_adm1_stream_diagnostics().get(
+			"cache_entries", {}).get("DE", {}).get("package_resident_charge_bytes", 0))
+		renderer._adm1_cache_budget_bytes = germany_package_before_eviction - 1
 		var cache_room_available: bool = renderer._make_adm1_cache_room(1)
 		var stream_after_eviction: Dictionary = renderer.get_adm1_stream_diagnostics()
 		_check(cache_room_available and not data.is_adm1_country_loaded("DE")
@@ -358,11 +429,19 @@ func _run() -> void:
 				- portugal_bounds.get_center() * state.base_scale * 5.0
 			var left_germany: bool = camera.restore_view(cycle_portugal_position, 5.0)
 			await process_frame
+			renderer.request_visible_adm1_packages(Rect2())
+			var cycle_reservation_drain_frames := 0
+			while (renderer._adm1_worker_active or not renderer._adm1_stage.is_empty()) \
+					and cycle_reservation_drain_frames < 900:
+				await process_frame
+				cycle_reservation_drain_frames += 1
 			var eviction_count_before_cycle: int = renderer.get_adm1_stream_diagnostics().get(
 				"evictions", 0)
 			var resident_before_cycle: int = renderer.get_adm1_stream_diagnostics().get(
 				"resident_charge_bytes", 0)
-			renderer._adm1_cache_budget_bytes = resident_before_cycle - 1
+			var package_before_cycle := int(renderer.get_adm1_stream_diagnostics().get(
+				"cache_entries", {}).get("DE", {}).get("package_resident_charge_bytes", 0))
+			renderer._adm1_cache_budget_bytes = package_before_cycle - 1
 			var evicted_for_cycle: bool = renderer._make_adm1_cache_room(1)
 			var released_outline: bool = not germany_outline.has_cached_region("DE-ADM1-DE3") \
 				and germany_outline.get_cached_ring_count("DE-ADM1-DE3") == 0 \

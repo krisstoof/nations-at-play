@@ -647,6 +647,9 @@ func _finish_detail_trace(metrics: Dictionary) -> void:
 	metrics["adm1_detail_complete"] = trace.ready
 	metrics["adm1_detail_frame_ms"] = trace.frame_ms
 	metrics["adm1_detail_frame_max_ms"] = _maximum(trace.frame_ms)
+	metrics["adm1_detail_profiler_setup_ms"] = trace.get("profiler_setup_ms", 0.0)
+	metrics["adm1_detail_profiler_setup_gap_ms"] = trace.get("profiler_setup_gap_ms", 0.0)
+	metrics["adm1_detail_ui_counter_snapshot_ms"] = trace.get("ui_counter_snapshot_ms", 0.0)
 	metrics["adm1_detail_wait_ms"] = trace.get("wait_ms", -1.0)
 	metrics["adm1_detail_main_ms"] = trace.get("main_ms", -1.0) + metrics.view_transition_sync_ms
 	metrics["adm1_detail_worker_ms"] = trace.get("worker_ms", -1.0)
@@ -822,6 +825,7 @@ func _remove_country_labels() -> void:
 
 
 func _measure_scenario(scenario: String, duration_ms: int) -> Dictionary:
+	var profiler_setup_started_usec := Time.get_ticks_usec()
 	var wall_frame_ms: Array[float] = []
 	var main_loop_gap_ms: Array[float] = []
 	var render_phase_ms: Array[float] = []
@@ -839,7 +843,9 @@ func _measure_scenario(scenario: String, duration_ms: int) -> Dictionary:
 	var label_solves_before := _counter_value(_label_layer, "_layout_refresh_count")
 	var label_updates_before := _counter_value(_label_layer, "_ui_update_count")
 	var simulation_steps_before := _simulation_step_total()
+	var ui_counter_snapshot_started_usec := Time.get_ticks_usec()
 	var ui_counters_before := _ui_refresh_counters()
+	var ui_counter_snapshot_ms := float(Time.get_ticks_usec() - ui_counter_snapshot_started_usec) / 1000.0
 	var pipeline_compiles_before := _pipeline_compilation_counters()
 	var panel_action_samples := {}
 	var overlay_builds_before := _selection_overlay_build_count
@@ -853,6 +859,15 @@ func _measure_scenario(scenario: String, duration_ms: int) -> Dictionary:
 	var previous_frame_usec := started_usec
 	var last_action_msec := Time.get_ticks_msec()
 	var viewport_rid: RID = root.get_viewport_rid()
+	var profiler_setup_ms := float(Time.get_ticks_usec() - profiler_setup_started_usec) / 1000.0
+	if not _detail_trace.is_empty() and not _detail_trace.ready:
+		var last_measured_frame_usec := int(_detail_trace.previous_usec)
+		_detail_trace.profiler_setup_ms = profiler_setup_ms
+		_detail_trace.profiler_setup_gap_ms = \
+			float(Time.get_ticks_usec() - last_measured_frame_usec) / 1000.0
+		_detail_trace.ui_counter_snapshot_ms = ui_counter_snapshot_ms
+		# Synchronous profiler setup is reported separately from rendered frame intervals.
+		_detail_trace.previous_usec = Time.get_ticks_usec()
 	while Time.get_ticks_usec() - started_usec < duration_ms * 1000:
 		# The graphical test window can lose focus when automation starts another
 		# process. Keep the requested clock state deterministic during measurement.
@@ -929,6 +944,8 @@ func _measure_scenario(scenario: String, duration_ms: int) -> Dictionary:
 			process_monitor_ms, engine_fps,
 			ui_counters_before, _scenario_action_samples, pipeline_compiles_before,
 			main_loop_gap_ms, render_phase_ms, comparison_refreshes_before)
+	summary["profiler_setup_ms"] = profiler_setup_ms
+	summary["profiler_ui_counter_snapshot_ms"] = ui_counter_snapshot_ms
 	var panel_action_timings := {}
 	for action_kind in panel_action_samples:
 		var samples: Array[float] = []
@@ -1191,6 +1208,10 @@ func _build_summary(scenario: String, duration_ms: int,
 		if engine != null and engine.has_method("get_performance_diagnostics") else {}
 	var label_solve_delta := _counter_value(_label_layer, "_layout_refresh_count") - label_solves_before
 	var label_update_delta := _counter_value(_label_layer, "_ui_update_count") - label_updates_before
+	var ui_counter_snapshot_started_usec := Time.get_ticks_usec()
+	var ui_counters_after := _ui_refresh_counters()
+	var ui_counter_snapshot_after_ms := \
+		float(Time.get_ticks_usec() - ui_counter_snapshot_started_usec) / 1000.0
 	return {
 		"revision": _settings.revision,
 		"repeat": int(_settings.get("repeat", 1)),
@@ -1288,7 +1309,8 @@ func _build_summary(scenario: String, duration_ms: int,
 		"label_solves": label_solve_delta,
 		"label_ui_updates": label_update_delta,
 		"label_ui_updates_per_second": float(label_update_delta) * 1000.0 / float(duration_ms),
-		"ui_refresh_counters": _counter_delta(ui_counters_before, _ui_refresh_counters()),
+		"ui_refresh_counters": _counter_delta(ui_counters_before, ui_counters_after),
+		"profiler_ui_counter_snapshot_after_ms": ui_counter_snapshot_after_ms,
 		"pipeline_compilation_deltas": _counter_delta(pipeline_compiles_before,
 			_pipeline_compilation_counters()),
 		"label_callback_count": _label_callback_samples.size(),
