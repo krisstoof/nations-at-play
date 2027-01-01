@@ -23,6 +23,7 @@ class EuropeCapitalsTests(unittest.TestCase):
         self.assertEqual(set(capitals), expected)
         self.assertEqual(product["projected_crs"], "EPSG:3035")
         self.assertEqual(product["source_crs"], "EPSG:4326")
+        self.assertEqual(product["name_source_field"], "NAME_PL")
         self.assertEqual(product["sha256"], "cd149186f03d2603e0410da399b980a4357d0ac32d3a2305a49ed3dffcc41d7b")
         self.assertEqual(len({row["name"] for row in capitals.values()}), len(capitals))
         self.assertTrue(all(isinstance(row["ne_id"], str) and row["ne_id"]

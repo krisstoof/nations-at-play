@@ -6,6 +6,7 @@ signal cancellation_requested(order_id: String, region_id: String)
 signal active_count_changed(count: int)
 
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 const SCALE_NAMES := {
 	"SMALL": "Mała",
@@ -207,8 +208,10 @@ static func sort_orders(orders: Array, catalog) -> Array[Dictionary]:
 static func _region_name(catalog, region_id: String) -> String:
 	if catalog != null and not region_id.is_empty():
 		var region = catalog.get_region(region_id)
-		if region != null and not str(region.name).is_empty():
-			return str(region.name)
+		if region != null:
+			var display_name := GeographicNameResolver.region_name(region)
+			if not display_name.is_empty():
+				return display_name
 	return region_id
 
 

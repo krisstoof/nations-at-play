@@ -6,6 +6,7 @@ const RegionDefinition = preload("res://scripts/domain/geography/region_definiti
 const CountryDefinition = preload("res://scripts/domain/geography/country_definition.gd")
 const PopulationSnapshot = preload("res://scripts/domain/population/population_snapshot.gd")
 const EffectPresentation = preload("res://scripts/ui/investment_effect_presentation.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 const NO_DATA := "Brak danych"
 const GROUP_SEPARATOR := " " # Narrow no-break space keeps grouped counts together.
@@ -75,7 +76,7 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 	_set_territorial_control_details(catalog,
 		region.country_id if region.admin_level == 0 else region.id, reader)
 	region_name = country.name if region.administrative_unit_type == "country" \
-		else (region.name_pl if not region.name_pl.strip_edges().is_empty() else region.name)
+		else GeographicNameResolver.region_name(region)
 	if not region.source_code.strip_edges().is_empty():
 		source_code = region.source_code
 	if region.country_id == "PL":
@@ -320,7 +321,8 @@ func _set_control_history_details(catalog: WorldCatalog, area_id: String, reader
 			var previous_dispute := " · spór" if previous.get("is_disputed", false) else ""
 			var change_region_id := str(latest.get("region_id", ""))
 			var change_region: RegionDefinition = catalog.get_region(change_region_id)
-			var change_region_name := change_region.name if change_region != null else change_region_id
+			var change_region_name := GeographicNameResolver.region_name(change_region) \
+				if change_region != null else change_region_id
 			var change_region_suffix := " · " + change_region_name if area_id != change_region_id else ""
 			territorial_control_history_text = "Ostatnia zmiana%s: %s · %s\nPoprzednio: właściciel %s, kontroler %s%s" % [
 				change_region_suffix, format_date(str(latest.get("date", ""))), str(latest.get("reason_id", "")),

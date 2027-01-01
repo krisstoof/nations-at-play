@@ -1,6 +1,8 @@
 extends PanelContainer
 class_name EventJournalPanel
 
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
+
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
 const ViewModel = preload("res://scripts/ui/event_journal_view_model.gd")
 const Filter = preload("res://scripts/ui/event_journal_filter.gd")
@@ -557,7 +559,7 @@ func _build_region_options() -> void:
 		if definition == null or definition.country_id != _country_id or seen.has(region_id):
 			continue
 		seen[region_id] = true
-		var name := str(definition.name).strip_edges()
+		var name := GeographicNameResolver.region_name(definition)
 		options.append({"id": region_id, "name": name if not name.is_empty() else "Nieznany region"})
 	options.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var a_name := Filter.normalize_search(str(a.name))

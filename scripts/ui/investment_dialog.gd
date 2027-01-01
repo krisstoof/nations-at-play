@@ -3,6 +3,7 @@ class_name InvestmentDialog
 
 const InfrastructurePanel = preload("res://scripts/ui/infrastructure_panel.gd")
 const Formatter = preload("res://scripts/ui/region_info_view_model.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 var _engine
 var _catalog
@@ -163,7 +164,7 @@ func open_for_region(region_id: String, region_name: String = "",
 	if region == null:
 		return false
 	_region_id = region_id
-	_region_name = region.name if region_name.is_empty() else region_name
+	_region_name = GeographicNameResolver.region_name(region) if region_name.is_empty() else region_name
 	_title.text = "Inwestycje · %s" % _region_name
 	_region_caption.text = "Wybierz rodzaj projektu, potem skalę. Zatwierdzenie ponownie sprawdza warunki."
 	_investment_panel.set_region(_region_id, _region_name)

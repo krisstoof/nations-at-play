@@ -1,0 +1,2166 @@
+{
+  "adm1": [
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-1",
+      "name_pl": "Burgenland",
+      "source_name": "Burgenland",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-2",
+      "name_pl": "Karyntia",
+      "source_name": "Kärnten",
+      "status": "translated"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-3",
+      "name_pl": "Dolna Austria",
+      "source_name": "Niederösterreich",
+      "status": "translated"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-4",
+      "name_pl": "Górna Austria",
+      "source_name": "Oberösterreich",
+      "status": "translated"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-5",
+      "name_pl": "Salzburg",
+      "source_name": "Salzburg",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-6",
+      "name_pl": "Styria",
+      "source_name": "Steiermark",
+      "status": "translated"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-7",
+      "name_pl": "Tyrol",
+      "source_name": "Tirol",
+      "status": "translated"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-8",
+      "name_pl": "Vorarlberg",
+      "source_name": "Vorarlberg",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT-ADM1-AT-9",
+      "name_pl": "Wiedeń",
+      "source_name": "Wien",
+      "status": "translated"
+    },
+    {
+      "country_id": "BY",
+      "id": "BY-ADM1-BY-BR",
+      "name_pl": "Obwód brzeski",
+      "source_name": "Брестская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "BY",
+      "id": "BY-ADM1-BY-HM",
+      "name_pl": "Mińsk",
+      "source_name": "Минск",
+      "status": "translated"
+    },
+    {
+      "country_id": "BY",
+      "id": "BY-ADM1-BY-HO",
+      "name_pl": "Obwód homelski",
+      "source_name": "Гомельская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "BY",
+      "id": "BY-ADM1-BY-HR",
+      "name_pl": "Obwód grodzieński",
+      "source_name": "Гродненская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "BY",
+      "id": "BY-ADM1-BY-MA",
+      "name_pl": "Obwód mohylewski",
+      "source_name": "Могилёвская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "BY",
+      "id": "BY-ADM1-BY-MI",
+      "name_pl": "Obwód miński",
+      "source_name": "Минская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "BY",
+      "id": "BY-ADM1-BY-VI",
+      "name_pl": "Obwód witebski",
+      "source_name": "Витебская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ010",
+      "name_pl": "Praga",
+      "source_name": "Hlavní město Praha",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ020",
+      "name_pl": "Kraj środkowoczeski",
+      "source_name": "Středočeský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ031",
+      "name_pl": "Kraj południowoczeski",
+      "source_name": "Jihočeský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ032",
+      "name_pl": "Kraj pilzneński",
+      "source_name": "Plzeňský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ041",
+      "name_pl": "Kraj karlowarski",
+      "source_name": "Karlovarský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ042",
+      "name_pl": "Kraj ustecki",
+      "source_name": "Ústecký kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ051",
+      "name_pl": "Kraj liberecki",
+      "source_name": "Liberecký kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ052",
+      "name_pl": "Kraj hradecki",
+      "source_name": "Královéhradecký kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ053",
+      "name_pl": "Kraj pardubicki",
+      "source_name": "Pardubický kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ063",
+      "name_pl": "Kraj Wysoczyna",
+      "source_name": "Kraj Vysočina",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ064",
+      "name_pl": "Kraj południowomorawski",
+      "source_name": "Jihomoravský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ071",
+      "name_pl": "Kraj ołomuniecki",
+      "source_name": "Olomoucký kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ072",
+      "name_pl": "Kraj zliński",
+      "source_name": "Zlínský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ-ADM1-CZ080",
+      "name_pl": "Kraj morawsko-śląski",
+      "source_name": "Moravskoslezský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE1",
+      "name_pl": "Badenia-Wirtembergia",
+      "source_name": "Baden-Württemberg",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE2",
+      "name_pl": "Bawaria",
+      "source_name": "Bayern",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE3",
+      "name_pl": "Berlin",
+      "source_name": "Berlin",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE4",
+      "name_pl": "Brandenburgia",
+      "source_name": "Brandenburg",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE5",
+      "name_pl": "Brema",
+      "source_name": "Bremen",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE6",
+      "name_pl": "Hamburg",
+      "source_name": "Hamburg",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE7",
+      "name_pl": "Hesja",
+      "source_name": "Hessen",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE8",
+      "name_pl": "Meklemburgia-Pomorze Przednie",
+      "source_name": "Mecklenburg-Vorpommern",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DE9",
+      "name_pl": "Dolna Saksonia",
+      "source_name": "Niedersachsen",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DEA",
+      "name_pl": "Nadrenia Północna-Westfalia",
+      "source_name": "Nordrhein-Westfalen",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DEB",
+      "name_pl": "Nadrenia-Palatynat",
+      "source_name": "Rheinland-Pfalz",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DEC",
+      "name_pl": "Saara",
+      "source_name": "Saarland",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DED",
+      "name_pl": "Saksonia",
+      "source_name": "Sachsen",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DEE",
+      "name_pl": "Saksonia-Anhalt",
+      "source_name": "Sachsen-Anhalt",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DEF",
+      "name_pl": "Szlezwik-Holsztyn",
+      "source_name": "Schleswig-Holstein",
+      "status": "translated"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE-ADM1-DEG",
+      "name_pl": "Turyngia",
+      "source_name": "Thüringen",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT011",
+      "name_pl": "Okręg wileński",
+      "source_name": "Vilniaus apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT021",
+      "name_pl": "Okręg olicki",
+      "source_name": "Alytaus apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT022",
+      "name_pl": "Okręg kowieński",
+      "source_name": "Kauno apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT023",
+      "name_pl": "Okręg kłajpedzki",
+      "source_name": "Klaipėdos apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT024",
+      "name_pl": "Okręg mariampolski",
+      "source_name": "Marijampolės apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT025",
+      "name_pl": "Okręg poniewieski",
+      "source_name": "Panevėžio apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT026",
+      "name_pl": "Okręg szawelski",
+      "source_name": "Šiaulių apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT027",
+      "name_pl": "Okręg tauroski",
+      "source_name": "Tauragės apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT028",
+      "name_pl": "Okręg telszański",
+      "source_name": "Telšių apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT-ADM1-LT029",
+      "name_pl": "Okręg uciański",
+      "source_name": "Utenos apskritis",
+      "status": "translated"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-02",
+      "name_pl": "dolnośląskie",
+      "source_name": "dolnośląskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-04",
+      "name_pl": "kujawsko-pomorskie",
+      "source_name": "kujawsko-pomorskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-06",
+      "name_pl": "lubelskie",
+      "source_name": "lubelskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-08",
+      "name_pl": "lubuskie",
+      "source_name": "lubuskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-10",
+      "name_pl": "łódzkie",
+      "source_name": "łódzkie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-12",
+      "name_pl": "małopolskie",
+      "source_name": "małopolskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-14",
+      "name_pl": "mazowieckie",
+      "source_name": "mazowieckie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-16",
+      "name_pl": "opolskie",
+      "source_name": "opolskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-18",
+      "name_pl": "podkarpackie",
+      "source_name": "podkarpackie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-20",
+      "name_pl": "podlaskie",
+      "source_name": "podlaskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-22",
+      "name_pl": "pomorskie",
+      "source_name": "pomorskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-24",
+      "name_pl": "śląskie",
+      "source_name": "śląskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-26",
+      "name_pl": "świętokrzyskie",
+      "source_name": "świętokrzyskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-28",
+      "name_pl": "warmińsko-mazurskie",
+      "source_name": "warmińsko-mazurskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-30",
+      "name_pl": "wielkopolskie",
+      "source_name": "wielkopolskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-ADM1-32",
+      "name_pl": "zachodniopomorskie",
+      "source_name": "zachodniopomorskie",
+      "status": "same_as_source"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-AD",
+      "name_pl": "Adygeja",
+      "source_name": "Адыгея",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-AL",
+      "name_pl": "Republika Ałtaju",
+      "source_name": "Республика Алтай",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-ALT",
+      "name_pl": "Kraj ałtajski",
+      "source_name": "Алтайский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-AMU",
+      "name_pl": "Obwód amurski",
+      "source_name": "Амурская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-ARK",
+      "name_pl": "Obwód archangielski",
+      "source_name": "Архангельская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-AST",
+      "name_pl": "Obwód astrachański",
+      "source_name": "Астраханская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-BA",
+      "name_pl": "Baszkortostan",
+      "source_name": "Республика Башкортостан",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-BEL",
+      "name_pl": "Obwód biełgorodzki",
+      "source_name": "Белгородская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-BRY",
+      "name_pl": "Obwód briański",
+      "source_name": "Брянская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-BU",
+      "name_pl": "Buriacja",
+      "source_name": "Бурятия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-CE",
+      "name_pl": "Czeczenia",
+      "source_name": "Чечня",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-CHE",
+      "name_pl": "Obwód czelabiński",
+      "source_name": "Челябинская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-CHU",
+      "name_pl": "Okręg autonomiczny Czukocki",
+      "source_name": "Чукотский автономный округ",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-CU",
+      "name_pl": "Czuwaszja",
+      "source_name": "Чувашия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-DA",
+      "name_pl": "Dagestan",
+      "source_name": "Дагестан",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-IN",
+      "name_pl": "Inguszetia",
+      "source_name": "Ингушетия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-IRK",
+      "name_pl": "Obwód irkucki",
+      "source_name": "Иркутская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-IVA",
+      "name_pl": "Obwód iwanowski",
+      "source_name": "Ивановская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KAM",
+      "name_pl": "Kraj Kamczacki",
+      "source_name": "Камчатский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KB",
+      "name_pl": "Kabardo-Bałkaria",
+      "source_name": "Кабардино-Балкария",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KC",
+      "name_pl": "Karaczajo-Czerkiesja",
+      "source_name": "Карачаево-Черкесия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KDA",
+      "name_pl": "Kraj Krasnodarski",
+      "source_name": "Краснодарский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KEM",
+      "name_pl": "Obwód kemerowski",
+      "source_name": "Кемеровская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KGD",
+      "name_pl": "Obwód kaliningradzki",
+      "source_name": "Калининградская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KGN",
+      "name_pl": "Obwód kurgański",
+      "source_name": "Курганская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KHA",
+      "name_pl": "Kraj Chabarowski",
+      "source_name": "Хабаровский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KHM",
+      "name_pl": "Okręg autonomiczny Chanty-Mansyjski – Jugra",
+      "source_name": "Ханты-Мансийский автономный округ — Югра",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KIR",
+      "name_pl": "Obwód kirowski",
+      "source_name": "Кировская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KK",
+      "name_pl": "Chakasja",
+      "source_name": "Хакасия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KL",
+      "name_pl": "Kałmucja",
+      "source_name": "Калмыкия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KLU",
+      "name_pl": "Obwód kałuski",
+      "source_name": "Калужская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KO",
+      "name_pl": "Republika Komi",
+      "source_name": "Республика Коми",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KOS",
+      "name_pl": "Obwód kostromski",
+      "source_name": "Костромская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KR",
+      "name_pl": "Karelia",
+      "source_name": "Карелия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KRS",
+      "name_pl": "Obwód kurski",
+      "source_name": "Курская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-KYA",
+      "name_pl": "Kraj Krasnojarski",
+      "source_name": "Красноярский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-LEN",
+      "name_pl": "Obwód leningradzki",
+      "source_name": "Ленинградская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-LIP",
+      "name_pl": "Obwód lipiecki",
+      "source_name": "Липецкая область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-MAG",
+      "name_pl": "Obwód magadański",
+      "source_name": "Магаданская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-ME",
+      "name_pl": "Mari El",
+      "source_name": "Марий Эл",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-MO",
+      "name_pl": "Mordowia",
+      "source_name": "Мордовия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-MOS",
+      "name_pl": "Obwód moskiewski",
+      "source_name": "Московская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-MOW",
+      "name_pl": "Miasto federalne Moskwa",
+      "source_name": "Москва",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-MUR",
+      "name_pl": "Obwód murmański",
+      "source_name": "Мурманская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-NEN",
+      "name_pl": "Okręg autonomiczny Nieniecki",
+      "source_name": "Ненецкий автономный округ",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-NGR",
+      "name_pl": "Obwód nowogrodzki",
+      "source_name": "Новгородская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-NIZ",
+      "name_pl": "Obwód niżnonowogrodzki",
+      "source_name": "Нижегородская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-NVS",
+      "name_pl": "Obwód nowosybirski",
+      "source_name": "Новосибирская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-OMS",
+      "name_pl": "Obwód omski",
+      "source_name": "Омская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-ORE",
+      "name_pl": "Obwód orenburski",
+      "source_name": "Оренбургская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-ORL",
+      "name_pl": "Obwód orłowski",
+      "source_name": "Орловская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-PER",
+      "name_pl": "Kraj Permski",
+      "source_name": "Пермский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-PNZ",
+      "name_pl": "Obwód penzeński",
+      "source_name": "Пензенская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-PRI",
+      "name_pl": "Kraj Nadmorski",
+      "source_name": "Приморский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-PSK",
+      "name_pl": "Obwód pskowski",
+      "source_name": "Псковская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-ROS",
+      "name_pl": "Obwód rostowski",
+      "source_name": "Ростовская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-RYA",
+      "name_pl": "Obwód riazański",
+      "source_name": "Рязанская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-SA",
+      "name_pl": "Republika Sacha (Jakucja)",
+      "source_name": "Якутия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-SAK",
+      "name_pl": "Obwód sachaliński",
+      "source_name": "Сахалинская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-SAM",
+      "name_pl": "Obwód samarski",
+      "source_name": "Самарская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-SAR",
+      "name_pl": "Obwód saratowski",
+      "source_name": "Саратовская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-SE",
+      "name_pl": "Osetia Północna",
+      "source_name": "Республика Северная Осетия-Алания",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-SMO",
+      "name_pl": "Obwód smoleński",
+      "source_name": "Смоленская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-SPE",
+      "name_pl": "Miasto federalne Petersburg",
+      "source_name": "Санкт-Петербург",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-STA",
+      "name_pl": "Kraj Stawropolski",
+      "source_name": "Ставропольский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-SVE",
+      "name_pl": "Obwód swierdłowski",
+      "source_name": "Свердловская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-TA",
+      "name_pl": "Tatarstan",
+      "source_name": "Татарстан",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-TAM",
+      "name_pl": "Obwód tambowski",
+      "source_name": "Тамбовская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-TOM",
+      "name_pl": "Obwód tomski",
+      "source_name": "Томская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-TUL",
+      "name_pl": "Obwód tulski",
+      "source_name": "Тульская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-TVE",
+      "name_pl": "Obwód twerski",
+      "source_name": "Тверская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-TY",
+      "name_pl": "Tuwa",
+      "source_name": "Тыва",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-TYU",
+      "name_pl": "Obwód tiumeński",
+      "source_name": "Тюменская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-UD",
+      "name_pl": "Udmurcja",
+      "source_name": "Удмуртия",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-ULY",
+      "name_pl": "Obwód uljanowski",
+      "source_name": "Ульяновская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-VGG",
+      "name_pl": "Obwód wołgogradzki",
+      "source_name": "Волгоградская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-VLA",
+      "name_pl": "Obwód włodzimierski",
+      "source_name": "Владимирская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-VLG",
+      "name_pl": "Obwód wołogodzki",
+      "source_name": "Вологодская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-VOR",
+      "name_pl": "Obwód woroneski",
+      "source_name": "Воронежская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-YAN",
+      "name_pl": "Okręg autonomiczny Jamalsko-Nieniecki",
+      "source_name": "Ямало-Ненецкий автономный округ",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-YAR",
+      "name_pl": "Obwód jarosławski",
+      "source_name": "Ярославская область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-YEV",
+      "name_pl": "Żydowski obwód autonomiczny",
+      "source_name": "Еврейская автономная область",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-RU-ZAB",
+      "name_pl": "Kraj Zabajkalski",
+      "source_name": "Забайкальский край",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-UA-40",
+      "name_pl": "Miasto federalne Sewastopol",
+      "source_name": "Севастополь",
+      "status": "translated"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU-ADM1-UA-43",
+      "name_pl": "Republika Autonomiczna Krymu",
+      "source_name": "Автономная Республика Крым",
+      "status": "translated"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK-ADM1-SK010",
+      "name_pl": "Kraj bratysławski",
+      "source_name": "Bratislavský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK-ADM1-SK021",
+      "name_pl": "Kraj trnawski",
+      "source_name": "Trnavský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK-ADM1-SK022",
+      "name_pl": "Kraj trenczyński",
+      "source_name": "Trenčiansky kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK-ADM1-SK023",
+      "name_pl": "Kraj nitrzański",
+      "source_name": "Nitriansky kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK-ADM1-SK031",
+      "name_pl": "Kraj żyliński",
+      "source_name": "Žilinský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK-ADM1-SK032",
+      "name_pl": "Kraj bańskobystrzycki",
+      "source_name": "Banskobystrický kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK-ADM1-SK041",
+      "name_pl": "Kraj preszowski",
+      "source_name": "Prešovský kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK-ADM1-SK042",
+      "name_pl": "Kraj koszycki",
+      "source_name": "Košický kraj",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-05",
+      "name_pl": "Obwód winnicki",
+      "source_name": "Вінницька область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-07",
+      "name_pl": "Obwód wołyński",
+      "source_name": "Волинська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-09",
+      "name_pl": "Obwód ługański",
+      "source_name": "Луганська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-12",
+      "name_pl": "Obwód dniepropetrowski",
+      "source_name": "Дніпропетровська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-14",
+      "name_pl": "Obwód doniecki",
+      "source_name": "Донецька область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-18",
+      "name_pl": "Obwód żytomierski",
+      "source_name": "Житомирська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-21",
+      "name_pl": "Obwód zakarpacki",
+      "source_name": "Закарпатська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-23",
+      "name_pl": "Obwód zaporoski",
+      "source_name": "Запорізька область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-26",
+      "name_pl": "Obwód iwanofrankiwski",
+      "source_name": "Івано-Франківська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-30",
+      "name_pl": "Kijów",
+      "source_name": "Київ",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-32",
+      "name_pl": "Obwód kijowski",
+      "source_name": "Київ",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-35",
+      "name_pl": "Obwód kirowohradzki",
+      "source_name": "Кіровоградська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-46",
+      "name_pl": "Obwód lwowski",
+      "source_name": "Львівська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-48",
+      "name_pl": "Obwód mikołajowski",
+      "source_name": "Миколаївська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-51",
+      "name_pl": "Obwód odeski",
+      "source_name": "Одеська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-53",
+      "name_pl": "Obwód połtawski",
+      "source_name": "Полтавська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-56",
+      "name_pl": "Obwód rówieński",
+      "source_name": "Рівненська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-59",
+      "name_pl": "Obwód sumski",
+      "source_name": "Сумська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-61",
+      "name_pl": "Obwód tarnopolski",
+      "source_name": "Тернопільська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-63",
+      "name_pl": "Obwód charkowski",
+      "source_name": "Харківська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-65",
+      "name_pl": "Obwód chersoński",
+      "source_name": "Херсонська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-68",
+      "name_pl": "Obwód chmielnicki",
+      "source_name": "Хмельницька область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-71",
+      "name_pl": "Obwód czerkaski",
+      "source_name": "Черкаська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-74",
+      "name_pl": "Obwód czernihowski",
+      "source_name": "Чернігівська область",
+      "status": "translated"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA-ADM1-UA-77",
+      "name_pl": "Obwód czerniowiecki",
+      "source_name": "Чернівецька область",
+      "status": "translated"
+    }
+  ],
+  "cities": [
+    {
+      "country_id": "AD",
+      "id": "AD:capital",
+      "name_pl": "Andora",
+      "source_field": "NAME_PL",
+      "source_id": "1159149089",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "AL",
+      "id": "AL:capital",
+      "name_pl": "Tirana",
+      "source_field": "NAME_PL",
+      "source_id": "1159151117",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "AT",
+      "id": "AT:capital",
+      "name_pl": "Wiedeń",
+      "source_field": "NAME_PL",
+      "source_id": "1159151563",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "BA",
+      "id": "BA:capital",
+      "name_pl": "Sarajewo",
+      "source_field": "NAME_PL",
+      "source_id": "1159151177",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "BE",
+      "id": "BE:capital",
+      "name_pl": "Bruksela",
+      "source_field": "NAME_PL",
+      "source_id": "1159151465",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "BG",
+      "id": "BG:capital",
+      "name_pl": "Sofia",
+      "source_field": "NAME_PL",
+      "source_id": "1159151147",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "BY",
+      "id": "BY:capital",
+      "name_pl": "Mińsk",
+      "source_field": "NAME_PL",
+      "source_id": "1159151149",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "CH",
+      "id": "CH:capital",
+      "name_pl": "Berno",
+      "source_field": "NAME_PL",
+      "source_id": "1159149737",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "CZ",
+      "id": "CZ:capital",
+      "name_pl": "Praga",
+      "source_field": "NAME_PL",
+      "source_id": "1159151359",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "DE",
+      "id": "DE:capital",
+      "name_pl": "Berlin",
+      "source_field": "NAME_PL",
+      "source_id": "1159151529",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "DK",
+      "id": "DK:capital",
+      "name_pl": "Kopenhaga",
+      "source_field": "NAME_PL",
+      "source_id": "1159151437",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "EE",
+      "id": "EE:capital",
+      "name_pl": "Tallinn",
+      "source_field": "NAME_PL",
+      "source_id": "1159150877",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "ES",
+      "id": "ES:capital",
+      "name_pl": "Madryt",
+      "source_field": "NAME_PL",
+      "source_id": "1159151503",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "FI",
+      "id": "FI:capital",
+      "name_pl": "Helsinki",
+      "source_field": "NAME_PL",
+      "source_id": "1159151419",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "FR",
+      "id": "FR:capital",
+      "name_pl": "Paryż",
+      "source_field": "NAME_PL",
+      "source_id": "1159151613",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "GB",
+      "id": "GB:capital",
+      "name_pl": "Londyn",
+      "source_field": "NAME_PL",
+      "source_id": "1159151577",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "GR",
+      "id": "GR:capital",
+      "name_pl": "Ateny",
+      "source_field": "NAME_PL",
+      "source_id": "1159151545",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "HR",
+      "id": "HR:capital",
+      "name_pl": "Zagrzeb",
+      "source_field": "NAME_PL",
+      "source_id": "1159150875",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "HU",
+      "id": "HU:capital",
+      "name_pl": "Budapeszt",
+      "source_field": "NAME_PL",
+      "source_id": "1159151257",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "IE",
+      "id": "IE:capital",
+      "name_pl": "Dublin",
+      "source_field": "NAME_PL",
+      "source_id": "1159151309",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "IS",
+      "id": "IS:capital",
+      "name_pl": "Reykjavík",
+      "source_field": "NAME_PL",
+      "source_id": "1159150587",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "IT",
+      "id": "IT:capital",
+      "name_pl": "Rzym",
+      "source_field": "NAME_PL",
+      "source_id": "1159151593",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "LI",
+      "id": "LI:capital",
+      "name_pl": "Vaduz",
+      "source_field": "NAME_PL",
+      "source_id": "1159146061",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "LT",
+      "id": "LT:capital",
+      "name_pl": "Wilno",
+      "source_field": "NAME_PL",
+      "source_id": "1159150809",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "LU",
+      "id": "LU:capital",
+      "name_pl": "Luksemburg",
+      "source_field": "NAME_PL",
+      "source_id": "1159146437",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "LV",
+      "id": "LV:capital",
+      "name_pl": "Ryga",
+      "source_field": "NAME_PL",
+      "source_id": "1159150811",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "MC",
+      "id": "MC:capital",
+      "name_pl": "Monako",
+      "source_field": "NAME_PL",
+      "source_id": "1159149077",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "MD",
+      "id": "MD:capital",
+      "name_pl": "Kiszyniów",
+      "source_field": "NAME_PL",
+      "source_id": "1159150677",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "ME",
+      "id": "ME:capital",
+      "name_pl": "Podgorica",
+      "source_field": "NAME_PL",
+      "source_id": "1159149511",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "MK",
+      "id": "MK:capital",
+      "name_pl": "Skopje",
+      "source_field": "NAME_PL",
+      "source_id": "1159150073",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "MT",
+      "id": "MT:capital",
+      "name_pl": "Valletta",
+      "source_field": "NAME_PL",
+      "source_id": "1159151199",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "NL",
+      "id": "NL:capital",
+      "name_pl": "Amsterdam",
+      "source_field": "NAME_PL",
+      "source_id": "1159151519",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "NO",
+      "id": "NO:capital",
+      "name_pl": "Oslo",
+      "source_field": "NAME_PL",
+      "source_id": "1159151281",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-109574",
+      "name_pl": "Poznań",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "109574",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-119861",
+      "name_pl": "Rzeszów",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "119861",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-134621",
+      "name_pl": "Szczecin",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "134621",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-13957",
+      "name_pl": "Bydgoszcz",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "13957",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-140213",
+      "name_pl": "Toruń",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "140213",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-144333",
+      "name_pl": "Warszawa",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "144333",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-151543",
+      "name_pl": "Wrocław",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "151543",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-161263",
+      "name_pl": "Zielona Góra",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "161263",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-32211",
+      "name_pl": "Gdańsk",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "32211",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-35181",
+      "name_pl": "Gorzów Wielkopolski",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "35181",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-5059",
+      "name_pl": "Białystok",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "5059",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-51380",
+      "name_pl": "Katowice",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "51380",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-52837",
+      "name_pl": "Kielce",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "52837",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-61204",
+      "name_pl": "Kraków",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "61204",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-70301",
+      "name_pl": "Lublin",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "70301",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-73598",
+      "name_pl": "Łódź",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "73598",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-92776",
+      "name_pl": "Olsztyn",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "92776",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PL",
+      "id": "PL-PRNG-93352",
+      "name_pl": "Opole",
+      "source_field": "PRNG.NAZWAGLOWNA",
+      "source_id": "93352",
+      "status": "polish_source_name"
+    },
+    {
+      "country_id": "PT",
+      "id": "PT:capital",
+      "name_pl": "Lizbona",
+      "source_field": "NAME_PL",
+      "source_id": "1159151273",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "RO",
+      "id": "RO:capital",
+      "name_pl": "Bukareszt",
+      "source_field": "NAME_PL",
+      "source_id": "1159151263",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "RS",
+      "id": "RS:capital",
+      "name_pl": "Belgrad",
+      "source_field": "NAME_PL",
+      "source_id": "1159151079",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "RU",
+      "id": "RU:capital",
+      "name_pl": "Moskwa",
+      "source_field": "NAME_PL",
+      "source_id": "1159151585",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "SE",
+      "id": "SE:capital",
+      "name_pl": "Sztokholm",
+      "source_field": "NAME_PL",
+      "source_id": "1159151507",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "SI",
+      "id": "SI:capital",
+      "name_pl": "Lublana",
+      "source_field": "NAME_PL",
+      "source_id": "1159149461",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "SK",
+      "id": "SK:capital",
+      "name_pl": "Bratysława",
+      "source_field": "NAME_PL",
+      "source_id": "1159149463",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "SM",
+      "id": "SM:capital",
+      "name_pl": "San Marino",
+      "source_field": "NAME_PL",
+      "source_id": "1159146051",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "UA",
+      "id": "UA:capital",
+      "name_pl": "Kijów",
+      "source_field": "NAME_PL",
+      "source_id": "1159151495",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "VA",
+      "id": "VA:capital",
+      "name_pl": "Watykan",
+      "source_field": "NAME_PL",
+      "source_id": "1159127243",
+      "status": "polish_source_field"
+    },
+    {
+      "country_id": "XK",
+      "id": "XK:capital",
+      "name_pl": "Prisztina",
+      "source_field": "NAME_PL",
+      "source_id": "1159149757",
+      "status": "polish_source_field"
+    }
+  ],
+  "countries": [
+    {
+      "id": "AD",
+      "name_pl": "Andora",
+      "source_name": "Andora",
+      "status": "mapped"
+    },
+    {
+      "id": "AL",
+      "name_pl": "Albania",
+      "source_name": "Albania",
+      "status": "mapped"
+    },
+    {
+      "id": "AT",
+      "name_pl": "Austria",
+      "source_name": "Austria",
+      "status": "mapped"
+    },
+    {
+      "id": "AX",
+      "name_pl": "Wyspy Alandzkie",
+      "source_name": "Wyspy Alandzkie",
+      "status": "same_as_source"
+    },
+    {
+      "id": "BA",
+      "name_pl": "Bośnia i Hercegowina",
+      "source_name": "Bośnia i Hercegowina",
+      "status": "mapped"
+    },
+    {
+      "id": "BE",
+      "name_pl": "Belgia",
+      "source_name": "Belgia",
+      "status": "mapped"
+    },
+    {
+      "id": "BG",
+      "name_pl": "Bułgaria",
+      "source_name": "Bułgaria",
+      "status": "mapped"
+    },
+    {
+      "id": "BY",
+      "name_pl": "Białoruś",
+      "source_name": "Białoruś",
+      "status": "mapped"
+    },
+    {
+      "id": "CH",
+      "name_pl": "Szwajcaria",
+      "source_name": "Szwajcaria",
+      "status": "mapped"
+    },
+    {
+      "id": "CZ",
+      "name_pl": "Czechy",
+      "source_name": "Czechy",
+      "status": "mapped"
+    },
+    {
+      "id": "DE",
+      "name_pl": "Niemcy",
+      "source_name": "Niemcy",
+      "status": "mapped"
+    },
+    {
+      "id": "DK",
+      "name_pl": "Dania",
+      "source_name": "Dania",
+      "status": "mapped"
+    },
+    {
+      "id": "EE",
+      "name_pl": "Estonia",
+      "source_name": "Estonia",
+      "status": "mapped"
+    },
+    {
+      "id": "ES",
+      "name_pl": "Hiszpania",
+      "source_name": "Hiszpania",
+      "status": "mapped"
+    },
+    {
+      "id": "FI",
+      "name_pl": "Finlandia",
+      "source_name": "Finlandia",
+      "status": "mapped"
+    },
+    {
+      "id": "FO",
+      "name_pl": "Wyspy Owcze",
+      "source_name": "Wyspy Owcze",
+      "status": "mapped"
+    },
+    {
+      "id": "FR",
+      "name_pl": "Francja",
+      "source_name": "Francja",
+      "status": "mapped"
+    },
+    {
+      "id": "GB",
+      "name_pl": "Zjednoczone Królestwo",
+      "source_name": "Zjednoczone Królestwo",
+      "status": "mapped"
+    },
+    {
+      "id": "GG",
+      "name_pl": "Guernsey",
+      "source_name": "Guernsey",
+      "status": "same_as_source"
+    },
+    {
+      "id": "GI",
+      "name_pl": "Gibraltar",
+      "source_name": "Gibraltar",
+      "status": "same_as_source"
+    },
+    {
+      "id": "GR",
+      "name_pl": "Grecja",
+      "source_name": "Grecja",
+      "status": "mapped"
+    },
+    {
+      "id": "HR",
+      "name_pl": "Chorwacja",
+      "source_name": "Chorwacja",
+      "status": "mapped"
+    },
+    {
+      "id": "HU",
+      "name_pl": "Węgry",
+      "source_name": "Węgry",
+      "status": "mapped"
+    },
+    {
+      "id": "IE",
+      "name_pl": "Irlandia",
+      "source_name": "Irlandia",
+      "status": "mapped"
+    },
+    {
+      "id": "IM",
+      "name_pl": "Wyspa Man",
+      "source_name": "Wyspa Man",
+      "status": "mapped"
+    },
+    {
+      "id": "IS",
+      "name_pl": "Islandia",
+      "source_name": "Islandia",
+      "status": "mapped"
+    },
+    {
+      "id": "IT",
+      "name_pl": "Włochy",
+      "source_name": "Włochy",
+      "status": "mapped"
+    },
+    {
+      "id": "JE",
+      "name_pl": "Jersey",
+      "source_name": "Jersey",
+      "status": "same_as_source"
+    },
+    {
+      "id": "LI",
+      "name_pl": "Liechtenstein",
+      "source_name": "Liechtenstein",
+      "status": "same_as_source"
+    },
+    {
+      "id": "LT",
+      "name_pl": "Litwa",
+      "source_name": "Litwa",
+      "status": "mapped"
+    },
+    {
+      "id": "LU",
+      "name_pl": "Luksemburg",
+      "source_name": "Luksemburg",
+      "status": "mapped"
+    },
+    {
+      "id": "LV",
+      "name_pl": "Łotwa",
+      "source_name": "Łotwa",
+      "status": "mapped"
+    },
+    {
+      "id": "MC",
+      "name_pl": "Monako",
+      "source_name": "Monako",
+      "status": "mapped"
+    },
+    {
+      "id": "MD",
+      "name_pl": "Mołdawia",
+      "source_name": "Mołdawia",
+      "status": "mapped"
+    },
+    {
+      "id": "ME",
+      "name_pl": "Czarnogóra",
+      "source_name": "Czarnogóra",
+      "status": "mapped"
+    },
+    {
+      "id": "MK",
+      "name_pl": "Macedonia Północna",
+      "source_name": "Macedonia Północna",
+      "status": "mapped"
+    },
+    {
+      "id": "MT",
+      "name_pl": "Malta",
+      "source_name": "Malta",
+      "status": "mapped"
+    },
+    {
+      "id": "NL",
+      "name_pl": "Niderlandy",
+      "source_name": "Niderlandy",
+      "status": "mapped"
+    },
+    {
+      "id": "NO",
+      "name_pl": "Norwegia",
+      "source_name": "Norwegia",
+      "status": "mapped"
+    },
+    {
+      "id": "PL",
+      "name_pl": "Polska",
+      "source_name": "Polska",
+      "status": "mapped"
+    },
+    {
+      "id": "PT",
+      "name_pl": "Portugalia",
+      "source_name": "Portugalia",
+      "status": "mapped"
+    },
+    {
+      "id": "RO",
+      "name_pl": "Rumunia",
+      "source_name": "Rumunia",
+      "status": "mapped"
+    },
+    {
+      "id": "RS",
+      "name_pl": "Serbia",
+      "source_name": "Serbia",
+      "status": "mapped"
+    },
+    {
+      "id": "RU",
+      "name_pl": "Rosja",
+      "source_name": "Rosja",
+      "status": "mapped"
+    },
+    {
+      "id": "SE",
+      "name_pl": "Szwecja",
+      "source_name": "Szwecja",
+      "status": "mapped"
+    },
+    {
+      "id": "SI",
+      "name_pl": "Słowenia",
+      "source_name": "Słowenia",
+      "status": "mapped"
+    },
+    {
+      "id": "SK",
+      "name_pl": "Słowacja",
+      "source_name": "Słowacja",
+      "status": "mapped"
+    },
+    {
+      "id": "SM",
+      "name_pl": "San Marino",
+      "source_name": "San Marino",
+      "status": "same_as_source"
+    },
+    {
+      "id": "UA",
+      "name_pl": "Ukraina",
+      "source_name": "Ukraina",
+      "status": "mapped"
+    },
+    {
+      "id": "VA",
+      "name_pl": "Watykan",
+      "source_name": "Watykan",
+      "status": "mapped"
+    },
+    {
+      "id": "XK",
+      "name_pl": "Kosowo",
+      "source_name": "Kosowo",
+      "status": "mapped"
+    }
+  ],
+  "duplicate_city_names": [],
+  "schema_version": 1,
+  "sources": {
+    "adm1": "data/europe/country_catalog.json:regions[].name_pl",
+    "country_names": "data/europe/country_names_pl.json",
+    "national_capitals": "data/europe/national_capitals.json:capitals[].name",
+    "poland_adm1_capitals": "docs/data/PRNG_CAPITALS.json:cities[].name"
+  },
+  "summary": {
+    "adm1": {
+      "missing_translation": 0,
+      "same_as_source": 21,
+      "total": 190,
+      "translated": 169
+    },
+    "cities": {
+      "repeated_names_with_distinct_ids": 0,
+      "total": 62
+    },
+    "countries": {
+      "mapped": 45,
+      "same_as_source": 6,
+      "source_fallback": 0,
+      "total": 51
+    }
+  }
+}

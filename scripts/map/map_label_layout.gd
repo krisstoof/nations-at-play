@@ -14,16 +14,6 @@ static func solve(items: Array[Dictionary], area_size: Vector2,
 	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a.priority) != int(b.priority):
 			return int(a.priority) > int(b.priority)
-		var prefer_center: bool = a.kind in ["country", "region"] \
-			or (a.kind == "city" and bool(a.get("close_detail_city", false)))
-		if a.kind == b.kind and prefer_center:
-			var center := area_size * 0.5
-			var a_anchor: Vector2 = a.anchor
-			var b_anchor: Vector2 = b.anchor
-			var a_distance: float = a_anchor.distance_squared_to(center)
-			var b_distance: float = b_anchor.distance_squared_to(center)
-			if not is_equal_approx(a_distance, b_distance):
-				return a_distance < b_distance
 		return str(a.id) < str(b.id))
 	var occupied: Array[Rect2] = []
 	var marker_visibility := {}

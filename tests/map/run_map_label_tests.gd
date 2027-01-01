@@ -7,6 +7,11 @@ const MainScene = preload("res://scenes/main.tscn")
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
 const MapLabelDataLoader = preload("res://scripts/data/map_label_data_loader.gd")
 const MapLabelLayer = preload("res://scripts/map/map_label_layer.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
+const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
+const CountryDefinition = preload("res://scripts/domain/geography/country_definition.gd")
+const RegionDefinition = preload("res://scripts/domain/geography/region_definition.gd")
+const GeometryReference = preload("res://scripts/domain/geography/geometry_reference.gd")
 const MapModeController = preload("res://scripts/map/modes/map_mode_controller.gd")
 
 var passed := 0
@@ -27,6 +32,9 @@ func check(condition: bool, label: String) -> void:
 
 func _run() -> void:
 	_test_city_source()
+	_test_geographic_name_resolution()
+	_test_duplicate_city_names_are_allowed()
+	_test_foreign_adm1_labels_are_accepted()
 	_test_zoom_hysteresis()
 	_test_country_label_text_and_placement()
 	_test_layout_determinism_and_exclusions()
@@ -35,6 +43,7 @@ func _run() -> void:
 	await _test_main_scene_label_fallback("invalid_schema")
 	await _test_main_scene_label_fallback("country_missing_region_id")
 	await _test_main_scene_label_fallback("region_numeric_region_id")
+	await _test_main_scene_label_fallback("missing_primary_region")
 	await _test_main_scene_label_fallback("priority_dictionary")
 	var arguments := OS.get_cmdline_user_args()
 	var real_path_supplied := false
@@ -99,6 +108,73 @@ func _test_city_source() -> void:
 		and regions.get("Gorzów Wielkopolski") == "PL-ADM1-08"
 		and regions.get("Zielona Góra") == "PL-ADM1-08",
 		"both capitals in Kujawsko-Pomorskie and Lubuskie map to their ADM1 IDs")
+
+
+func _test_geographic_name_resolution() -> void:
+	check(GeographicNameResolver.region_name({"name": "Bayern", "name_pl": "Bawaria"}) == "Bawaria",
+		"Polish region name is selected by region identity")
+	check(GeographicNameResolver.region_name({"name": "Berlin", "name_pl": ""}) == "Berlin",
+		"missing Polish region translation falls back to the local name")
+	check(GeographicNameResolver.city_name({"name": "Wien", "name_pl": "Wiedeń"}) == "Wiedeń"
+		and GeographicNameResolver.city_name({"name": "Praha", "name_pl": "Praga"}) == "Praga"
+		and GeographicNameResolver.city_name({"name": "Vilnius", "name_pl": "Wilno"}) == "Wilno"
+		and GeographicNameResolver.city_name({"name": "Київ", "name_pl": "Kijów"}) == "Kijów",
+		"Polish capital forms resolve by city ID and preserve non-Latin source values")
+	check(GeographicNameResolver.city_name({"name": "Berlin", "names": {"pl": ""}}) == "Berlin",
+		"city translation lookup keeps a valid source name when no translation exists")
+
+
+func _test_duplicate_city_names_are_allowed() -> void:
+	var fixture := Fixture.new()
+	check(fixture.setup() == OK and fixture.load_mesh(fixture.source) == OK,
+		"synthetic label fixture loads for same-name city validation")
+	if fixture.data.get_catalog() == null:
+		fixture.cleanup()
+		return
+	var labels_file := FileAccess.open(fixture.directory.path_join("map_labels.json"), FileAccess.READ)
+	var dataset: Dictionary = JSON.parse_string(labels_file.get_as_text())
+	labels_file.close()
+	dataset.labels.append({"id": "TEST-CITY-OTHER", "kind": "city", "name": "Fixture City",
+		"country_id": "T", "region_id": Fixture.ID, "role": "synthetic",
+		"source": {"prng_id": "fixture-other"}, "map_position": [3.7, 2.5], "priority": 60})
+	fixture._write("map_labels.json", JSON.stringify(dataset))
+	var loader := MapLabelDataLoader.new()
+	var status: Error = loader.load_from_directory(fixture.directory,
+		fixture.data.get_metadata(), fixture.data.get_catalog())
+	check(status == OK and loader.get_labels().filter(func(row: Dictionary) -> bool:
+		return row.kind == "city" and row.name == "Fixture City").size() == 2,
+		"different city IDs with identical localized names remain distinct labels")
+	fixture.cleanup()
+
+
+func _test_foreign_adm1_labels_are_accepted() -> void:
+	var fixture := Fixture.new()
+	check(fixture.setup() == OK and fixture.load_mesh(fixture.source) == OK,
+		"synthetic label fixture loads for foreign ADM1 validation")
+	if fixture.data.get_catalog() == null:
+		fixture.cleanup()
+		return
+	var catalog := WorldCatalog.new()
+	catalog.add_country(CountryDefinition.new("T", "Test", "T"))
+	catalog.add_country(CountryDefinition.new("U", "United", "U"))
+	var first_ref := GeometryReference.new("synthetic", "01", "EPSG:4258", "2025-01-01", "")
+	var foreign_ref := GeometryReference.new("synthetic", "02", "EPSG:4258", "2025-01-01", "")
+	catalog.add_region(RegionDefinition.new(Fixture.ID, "Fixture", "T", "T", 1, "01", first_ref))
+	catalog.add_region(RegionDefinition.new("U-ADM1-02", "Bawaria", "U", "U", 1, "02", foreign_ref,
+		"administrative_unit", "Bawaria"))
+	var labels_file := FileAccess.open(fixture.directory.path_join("map_labels.json"), FileAccess.READ)
+	var dataset: Dictionary = JSON.parse_string(labels_file.get_as_text())
+	labels_file.close()
+	dataset.labels.append({"id": "U-ADM1-02", "kind": "region", "country_id": "U",
+		"region_id": "U-ADM1-02", "map_position": [6.8, 1.2], "priority": 55})
+	fixture._write("map_labels.json", JSON.stringify(dataset))
+	var loader := MapLabelDataLoader.new()
+	var status: Error = loader.load_from_directory(fixture.directory,
+		fixture.data.get_metadata(), catalog)
+	check(status == OK and loader.get_labels().any(func(row: Dictionary) -> bool:
+		return row.id == "U-ADM1-02"),
+		"label loader accepts foreign ADM1 in addition to every primary ADM1")
+	fixture.cleanup()
 
 
 func _test_zoom_hysteresis() -> void:
@@ -206,21 +282,21 @@ func _test_country_label_text_and_placement() -> void:
 		and not solved[0].rect.intersects(solved[1].rect),
 		"smaller country labels move to a free nearby position without collision")
 	var focused_country := Layout.solve([
-		{"id": "far-country", "kind": "country", "anchor": Vector2(260, 100),
+		{"id": "a-country", "kind": "country", "anchor": Vector2(260, 100),
 			"size": Vector2(70, 18), "priority": 50},
-		{"id": "focused-country", "kind": "country", "anchor": Vector2(200, 100),
+		{"id": "z-country", "kind": "country", "anchor": Vector2(200, 100),
 			"size": Vector2(70, 18), "priority": 50},
 	], Vector2(400, 200), [])
-	check(focused_country[0].id == "focused-country" and focused_country[0].visible,
-		"small country labels nearest the view center win same-priority collisions")
+	check(focused_country[0].id == "a-country" and focused_country[0].visible,
+		"same-priority country labels use stable ID order independent of the view center")
 	var focused_city := Layout.solve([
-		{"id": "far-city", "kind": "city", "anchor": Vector2(260, 100),
+		{"id": "a-city", "kind": "city", "anchor": Vector2(260, 100),
 			"size": Vector2(80, 18), "priority": 80, "close_detail_city": true},
-		{"id": "focused-city", "kind": "city", "anchor": Vector2(200, 100),
+		{"id": "z-city", "kind": "city", "anchor": Vector2(200, 100),
 			"size": Vector2(80, 18), "priority": 80, "close_detail_city": true},
 	], Vector2(400, 200), [])
-	check(focused_city[0].id == "focused-city" and focused_city[0].visible,
-		"city names nearest the close-up stay visible when labels compete")
+	check(focused_city[0].id == "a-city" and focused_city[0].visible,
+		"same-priority city labels use stable ID order independent of camera movement")
 	check(Layout._candidate_positions({"kind": "city", "anchor": Vector2(200, 100),
 		"size": Vector2(80, 18), "close_detail_city": true}).size() == 16,
 		"city names can move to a second ring of free space around their point")
@@ -282,13 +358,13 @@ func _test_layout_determinism_and_exclusions() -> void:
 	check(region_result.visible and not capital_result.marker_visible,
 		"higher priority ADM1 label takes precedence over a voivodeship capital marker")
 	var focused_region := Layout.solve([
-		{"id": "far-region", "kind": "region", "anchor": Vector2(220, 100),
+		{"id": "a-region", "kind": "region", "anchor": Vector2(220, 100),
 			"size": Vector2(90, 22), "priority": 70},
-		{"id": "focused-region", "kind": "region", "anchor": Vector2(150, 100),
+		{"id": "z-region", "kind": "region", "anchor": Vector2(150, 100),
 			"size": Vector2(90, 22), "priority": 70},
 	], Vector2(300, 200), [])
-	check(focused_region[0].id == "focused-region" and focused_region[0].visible,
-		"ADM1 labels nearest the view center win same-priority collisions")
+	check(focused_region[0].id == "a-region" and focused_region[0].visible,
+		"same-priority ADM1 labels use stable ID order independent of the view center")
 	var outside_marker := Layout.solve([{"id": "city", "kind": "city", "anchor": Vector2(-4, 100),
 		"size": Vector2(64, 18), "priority": 10}], Vector2(300, 200), [])
 	check(not outside_marker[0].marker_visible and not outside_marker[0].visible,
@@ -552,6 +628,11 @@ func _test_main_scene_label_fallback(scenario: String) -> void:
 					if row.kind == "region":
 						row.region_id = 123
 						break
+			"missing_primary_region":
+				for index in range(label_dataset.labels.size() - 1, -1, -1):
+					if label_dataset.labels[index].kind == "region":
+						label_dataset.labels.remove_at(index)
+						break
 			"priority_dictionary":
 				label_dataset.labels[0].priority = {"rank": 100}
 		fixture._write("map_labels.json", JSON.stringify(label_dataset))
@@ -578,6 +659,8 @@ func _test_main_scene_label_fallback(scenario: String) -> void:
 			expected_reason = "Missing region_id in country label"
 		"region_numeric_region_id":
 			expected_reason = "Invalid region_id type in region label"
+		"missing_primary_region":
+			expected_reason = "Label kind counts are inconsistent"
 		"priority_dictionary":
 			expected_reason = "Invalid label priority"
 	check(main._data_initialized, case_name + " still initializes the map")

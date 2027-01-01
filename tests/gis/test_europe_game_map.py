@@ -7,7 +7,8 @@ from pathlib import Path
 import shapely as sh
 from pyproj import Transformer
 from shapely.geometry import Polygon, MultiPolygon, Point
-from tools.gis.build_europe_game_map import _geometry_row, load_country_names, viewport_clip_audit
+from tools.gis.build_europe_game_map import (_geometry_row, append_neighbor_adm1_labels,
+                                             load_country_names, viewport_clip_audit)
 from tools.gis.mesh_builder import component as build_mesh_component
 
 
@@ -41,6 +42,20 @@ def context_mesh_geometry(product):
 
 
 class CompositeEuropeMapTests(unittest.TestCase):
+    def test_foreign_adm1_labels_use_stable_ids_and_lower_collision_priority(self):
+        labels = [{"id": "PL-ADM1-01", "kind": "region", "country_id": "PL"}]
+        geometry = sh.box(10, 10, 30, 30)
+        neighbor_adm1 = {"DE": {"DE-ADM1-BY": {"display_geometry": geometry}},
+                         "AT": {"AT-ADM1-AT-9": {"display_geometry": None}}}
+
+        append_neighbor_adm1_labels(labels, neighbor_adm1, lambda shape: shape)
+
+        self.assertEqual(len(labels), 2)
+        self.assertEqual(labels[1]["id"], "DE-ADM1-BY")
+        self.assertEqual(labels[1]["country_id"], "DE")
+        self.assertEqual(labels[1]["priority"], 55)
+        self.assertTrue(geometry.contains(sh.Point(labels[1]["map_position"])))
+
     def test_viewport_clip_audit_detects_diagonal_cut_with_unchanged_bbox(self):
         source = sh.box(0, 0, 10, 10)
         viewport = Polygon([(0, 0), (0, 10), (8, 10), (10, 8), (10, 0), (0, 0)])

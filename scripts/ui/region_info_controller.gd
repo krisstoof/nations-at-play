@@ -7,6 +7,7 @@ const WorldCatalog = preload("res://scripts/domain/world/world_catalog.gd")
 const SelectionController = preload("res://scripts/map/region_selection_controller.gd")
 const RegionInfoPanelScript = preload("res://scripts/ui/region_info_panel.gd")
 const RegionInfoViewModelScript = preload("res://scripts/ui/region_info_view_model.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
 
@@ -182,13 +183,16 @@ func _refresh_region_state(current_region_id: String, refresh_infrastructure := 
 		if _management_panel != null:
 			if not _preserve_management_panel_target:
 				if refresh_infrastructure:
-					_management_panel.set_region(current_region_id, region.name, view_model.can_manage_investment)
+					_management_panel.set_region(current_region_id,
+						GeographicNameResolver.region_name(region), view_model.can_manage_investment)
 				elif _management_panel.get_region_id() == current_region_id:
 					_management_panel.refresh_target()
 				if open_management_panel and view_model.can_manage_investment:
-					_management_panel.open_for_region(current_region_id, region.name)
+					_management_panel.open_for_region(current_region_id,
+						GeographicNameResolver.region_name(region))
 		else:
-			_development_panel.set_region(current_region_id, region.name, refresh_infrastructure)
+			_development_panel.set_region(current_region_id,
+				GeographicNameResolver.region_name(region), refresh_infrastructure)
 	var country_id: String = view_model.country_id
 	var country_summary := PopulationMode.country_summary(_catalog, country_id, _reader)
 	var area := 0.0
@@ -301,8 +305,9 @@ func _on_manage_investment_requested(region_id: String) -> void:
 	var region = _catalog.get_region(region_id)
 	if region == null:
 		return
-	_management_panel.set_region(region_id, region.name, view_model.can_manage_investment)
-	_management_panel.open_for_region(region_id, region.name)
+	var display_region_name := GeographicNameResolver.region_name(region)
+	_management_panel.set_region(region_id, display_region_name, view_model.can_manage_investment)
+	_management_panel.open_for_region(region_id, display_region_name)
 
 
 func _set_open(value: bool) -> void:

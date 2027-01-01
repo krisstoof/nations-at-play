@@ -5,6 +5,7 @@ const Layout = preload("res://scripts/map/map_label_layout.gd")
 const Style = preload("res://scripts/map/map_label_style.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const HitTester = preload("res://scripts/map/region_hit_tester.gd")
+const GeographicNameResolver = preload("res://scripts/data/geographic_name_resolver.gd")
 
 var _definitions: Array[Dictionary] = []
 var _definitions_by_id := {}
@@ -567,7 +568,11 @@ func _text_for(definition: Dictionary) -> String:
 		return Style.label_text(definition, country.name if country != null else "")
 	if definition.kind == "region":
 		var region: Variant = _catalog.get_region(str(definition.region_id))
-		return Style.label_text(definition, region.name if region != null else "")
+		return Style.label_text(definition, GeographicNameResolver.region_name(region))
+	if definition.kind == "city":
+		var localized_definition := definition.duplicate(true)
+		localized_definition["name"] = GeographicNameResolver.city_name(definition)
+		return Style.label_text(localized_definition)
 	return Style.label_text(definition)
 
 
