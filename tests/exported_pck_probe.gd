@@ -2,6 +2,8 @@ extends SceneTree
 
 const MapData = preload("res://scripts/data/map_data_loader.gd")
 const MapContextData = preload("res://scripts/data/map_context_data_loader.gd")
+const PopulationMode = preload("res://scripts/map/modes/population_map_mode.gd")
+const PopulationScale = preload("res://scripts/map/modes/population_color_scale.gd")
 const CameraController = preload("res://scripts/map/map_camera_controller.gd")
 const CERTIFICATE_BUNDLE := "res://third_party/certifi/cacert.pem"
 
@@ -151,6 +153,32 @@ func _verify() -> void:
 	var renderer = main.get("renderer")
 	var engine = main.get("simulation_engine")
 	var main_data: MapData = main.get("_map_data")
+	if not main_data.get_population_error().is_empty():
+		_fail("population snapshots failed to load from the exported PCK: " + main_data.get_population_error())
+		return
+	var population_catalog = main_data.get_catalog()
+	var poland_total := 0
+	var simulation_reader = engine.get_reader()
+	for region_id in engine.get_active_region_ids():
+		var value: Variant = simulation_reader.get_region_population(region_id)
+		if not value is int:
+			_fail("active Polish region has no simulation population: " + region_id)
+			return
+		poland_total += value
+	var germany := population_catalog.get_population_snapshot("ADM0-DE")
+	var bavaria := population_catalog.get_population_snapshot("DE-ADM1-DE2")
+	var andorra := population_catalog.get_population_snapshot("ADM0-AD")
+	var bavaria_region = population_catalog.get_region("DE-ADM1-DE2")
+	if engine.get_active_region_ids().size() != 16 or poland_total != 37489087 \
+			or population_catalog.get_region("ADM0-PL") != null \
+			or population_catalog.get_population_snapshot("PL-ADM1-14").total_population != 5508322 \
+			or germany == null or germany.total_population != 83577140 \
+			or bavaria == null or bavaria.total_population != 13248928 \
+			or andorra == null or andorra.total_population != 81938 \
+			or bavaria_region == null or bavaria_region.name != "Bayern" \
+			or bavaria_region.name_pl != "Bawaria":
+		_fail("PCK population totals, German identity, or 16-region Polish simulation are incorrect")
+		return
 	if engine.get_active_region_ids().size() != 16 \
 			or main_data.is_adm1_country_loaded("DE") \
 			or renderer.get_region("ADM0-DE") == null \
@@ -196,6 +224,15 @@ func _verify() -> void:
 	if selection.get_selected_region_id() != "DE-ADM1-DE3":
 		_fail("Berlin click at 5x did not select the Berlin ADM1 region")
 		return
+	var population_preview: Dictionary = PopulationMode.new().prepare(
+		main_data.get_catalog(), renderer, engine.get_reader())
+	var germany_summary: Dictionary = PopulationMode.country_summary(
+		main_data.get_catalog(), "DE", engine.get_reader())
+	if population_preview.get("colors", {}).get("DE-ADM1-DE2") \
+			!= PopulationScale.color_for(13248928) or not germany_summary.get("is_complete", false) \
+			or germany_summary.get("total_population") != 83577140:
+		_fail("zoomed Germany ADM1 uses source snapshots after lazy region loading")
+		return
 	state = camera.camera_state
 	position = state.fit_rect.get_center() - berlin * state.base_scale
 	if not camera.restore_view(position, 1.0):
@@ -206,6 +243,7 @@ func _verify() -> void:
 		_fail("Berlin click after zooming back to 1x did not select Germany")
 		return
 	print("PCK VERIFY: PASS EPSG:3035 | context visible | no ADM2 products | 208 rendered | BDOT10k source and license verified | ADM0 overview | 16 simulated | eight neighbor ADM1 resources | Berlin capital visible")
+	print("PCK POPULATION VERIFY: PASS GUS 37489087 | Mazowieckie 5508322 | Germany 83577140 | Bayern 13248928 | Andorra 81938 | 16 Polish simulation regions | localized Bawaria")
 	main.queue_free()
 	quit(0)
 

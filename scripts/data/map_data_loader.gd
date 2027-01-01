@@ -477,7 +477,7 @@ func _definitions(data: Dictionary, catalog: WorldCatalog) -> bool:
 			"" if snapshot == null else snapshot
 		)
 		var region := Region.new(row.id, row.name, row.country_id, row.parent_id,
-			admin_level_int, row.source_code, reference, unit_type)
+			admin_level_int, row.source_code, reference, unit_type, str(row.get("name_pl", "")))
 		var add_status: Error = catalog.add_region(region)
 		if add_status != OK:
 			_error = "Invalid catalog region %s (catalog status %d)" % [row.id, add_status]

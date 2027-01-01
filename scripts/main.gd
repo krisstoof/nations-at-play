@@ -44,6 +44,7 @@ const DecisionGuidePanelScript = preload("res://scripts/ui/decision_guide_panel.
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/index.json"
+const LEGACY_POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
 const REGION_SAFE_MARGIN := 40.0
 const CAMERA_LAYOUT_MARGIN := 24.0
 const COUNTRY_LABEL_MAX_AREA_M2 := 4.0e12
@@ -148,7 +149,8 @@ func _ready() -> void:
 			and data_directory == DEFAULT_DATA_DIRECTORY:
 		data_directory = LEGACY_POLAND_DATA_DIRECTORY
 	var population_path := POPULATION_METADATA_PATH \
-		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
+		if data_directory == DEFAULT_DATA_DIRECTORY else (LEGACY_POPULATION_METADATA_PATH \
+		if data_directory == LEGACY_POLAND_DATA_DIRECTORY else "")
 	var country_registry_path := "res://data/europe/country_catalog.json" \
 		if data_directory in [DEFAULT_DATA_DIRECTORY, LEGACY_POLAND_DATA_DIRECTORY] else ""
 	var map_data_started_usec := Time.get_ticks_usec()
@@ -161,6 +163,7 @@ func _ready() -> void:
 	var optional_layer_warnings: Array[String] = []
 	var unavailable_layers: PackedStringArray = []
 	if not data.get_population_error().is_empty():
+		printerr("POPULATION_LOAD_WARNING: " + data.get_population_error())
 		unavailable_layers.append("ludność")
 		optional_layer_warnings.append("Dane ludnościowe są niedostępne: " + data.get_population_error())
 	var mesh_data_started_usec := Time.get_ticks_usec()

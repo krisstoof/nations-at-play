@@ -75,7 +75,7 @@ func _init(catalog: WorldCatalog, selected_region_id: String, reader = null) -> 
 	_set_territorial_control_details(catalog,
 		region.country_id if region.admin_level == 0 else region.id, reader)
 	region_name = country.name if region.administrative_unit_type == "country" \
-		else region.name
+		else (region.name_pl if not region.name_pl.strip_edges().is_empty() else region.name)
 	if not region.source_code.strip_edges().is_empty():
 		source_code = region.source_code
 	if region.country_id == "PL":
@@ -403,9 +403,10 @@ func _signed_delta(value: int) -> String:
 	return "+" + formatted if value > 0 else formatted
 
 
-func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summary: Dictionary) -> void:
+func set_derived_statistics(catalog: WorldCatalog, area_m2: float, country_summary: Dictionary,
+		area_matches_population := true) -> void:
 	var area_km2 := area_m2 / 1_000_000.0
-	if area_km2 > 0.0 and is_finite(area_km2):
+	if area_matches_population and area_km2 > 0.0 and is_finite(area_km2):
 		area_text = "%s km²" % format_decimal(area_km2, 1)
 		if current_population != null:
 			density_text = "%s os./km²" % format_decimal(current_population / area_km2, 1)

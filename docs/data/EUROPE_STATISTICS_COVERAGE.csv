@@ -38,7 +38,7 @@ MK,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
 MT,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
 NL,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
 NO,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
-PL,available_estimate,2024 annual estimate,available,16,2024-12-31,not_configured,available
+PL,no_data,,available,16,2024-12-31,not_configured,available
 PT,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
 RO,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
 RS,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
@@ -49,4 +49,4 @@ SK,available,2025-01-01,available,8,2025-01-01,not_configured,not_enabled
 SM,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
 UA,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled
 VA,no_data,,no_data,0,,not_configured,not_enabled
-XK,no_data,,no_data,0,,not_configured,not_enabled
+XK,available_estimate,2024 annual estimate,no_data,0,,not_configured,not_enabled

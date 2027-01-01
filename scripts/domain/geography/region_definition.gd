@@ -35,6 +35,10 @@ var _administrative_unit_type: String
 var administrative_unit_type: String:
 	get: return _administrative_unit_type
 	set(_value): push_error("RegionDefinition.administrative_unit_type is read-only")
+var _name_pl := ""
+var name_pl: String:
+	get: return _name_pl
+	set(_value): push_error("RegionDefinition.name_pl is read-only")
 
 
 func _init(
@@ -45,7 +49,8 @@ func _init(
 		p_admin_level: int,
 		p_source_code: String,
 		p_geometry_reference: GeometryReference,
-		p_administrative_unit_type: String = ""
+		p_administrative_unit_type: String = "",
+		p_name_pl: String = ""
 ) -> void:
 	_id = p_id
 	_name = p_name
@@ -56,6 +61,7 @@ func _init(
 	_geometry_reference = p_geometry_reference
 	_administrative_unit_type = p_administrative_unit_type if not p_administrative_unit_type.is_empty() \
 		else ("administrative_unit" if p_admin_level == 2 else "")
+	_name_pl = p_name_pl
 
 
 func is_valid() -> bool:

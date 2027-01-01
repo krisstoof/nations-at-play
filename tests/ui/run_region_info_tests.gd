@@ -148,8 +148,8 @@ func view_model_tests() -> void:
 	var adm0_reference := GeometryReference.new("fixture", "DEU", "EPSG:3035", "2025-01-01")
 	foreign_catalog.add_region(Region.new("ADM0-DE", "Niemcy", "DE", "DE", 0, "DEU", adm0_reference, "country"))
 	var foreign_adm1_reference := GeometryReference.new("fixture", "DE1", "EPSG:3035", "2025-01-01")
-	foreign_catalog.add_region(Region.new("DE-ADM1-DE1", "Baden-Württemberg", "DE", "DE", 1,
-		"DE1", foreign_adm1_reference))
+	foreign_catalog.add_region(Region.new("DE-ADM1-DE1", "Bayern", "DE", "DE", 1,
+		"DE1", foreign_adm1_reference, "administrative_unit", "Bawaria"))
 	foreign_catalog.add_population_snapshot(PopulationSnapshot.new("ADM0-DE", 83577140,
 		"EUROSTAT-DEMO_R_PJANAGGR3-2025", "2025-01-01", false, "Eurostat"))
 	foreign_catalog.add_population_snapshot(PopulationSnapshot.new("DE-ADM1-DE1", 11245898,
@@ -164,8 +164,13 @@ func view_model_tests() -> void:
 	var foreign_region_view := RegionInfoViewModel.new(foreign_catalog, "DE-ADM1-DE1", foreign_reader)
 	check(foreign_region_view.has_population and foreign_region_view.population_text == "11" + NO_BREAK_SPACE + "245" + NO_BREAK_SPACE + "898"
 		and foreign_region_view.population_reference_date == "2025-01-01"
+		and foreign_region_view.region_name == "Bawaria"
 		and foreign_region_view.population_status == "Dane statystyczne",
-		"foreign ADM1 preview falls back to the dated source snapshot")
+		"foreign ADM1 preview falls back to the dated snapshot and Polish name while keeping Bayern in the catalog")
+	var country_without_complete_area := RegionInfoViewModel.new(foreign_catalog, "ADM0-DE", foreign_reader)
+	country_without_complete_area.set_derived_statistics(foreign_catalog, 1_000_000.0, {}, false)
+	check(country_without_complete_area.density_text == "Brak danych",
+		"country population does not use a partial or clipped map area for density")
 	foreign_catalog.add_country(Country.new("AD", "Andora", "AND"))
 	var annual_reference := GeometryReference.new("fixture", "AND", "EPSG:3035", "2025-01-01")
 	foreign_catalog.add_region(Region.new("ADM0-AD", "Andora", "AD", "AD", 0, "AND", annual_reference, "country"))

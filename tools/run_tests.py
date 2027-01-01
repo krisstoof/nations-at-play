@@ -40,11 +40,13 @@ SAVE_STALL_BENCHMARK = "tests/simulation/benchmark_save_stall.gd"
 MAP_DATA_INTEGRATION_SUITES = {
     "tests/data/run_composite_map_tests.gd",
     "tests/data/run_composite_map_runtime_tests.gd",
+    "tests/data/run_population_map_integration_tests.gd",
     "tests/map/run_map_render_tests.gd",
 }
 GODOT_CANDIDATES = ("godot", "godot4", "godot_console.exe", "godot.exe")
 ERROR_PATTERNS = (
     re.compile(r"SCRIPT ERROR|Parse Error|Division by zero", re.IGNORECASE),
+    re.compile(r"^POPULATION_LOAD_WARNING:", re.MULTILINE),
     re.compile(r"RID allocations leaked|ObjectDB instances leaked", re.IGNORECASE),
     re.compile(r"^\s*ERROR:", re.MULTILINE),
     re.compile(r"^\s*FAIL:", re.MULTILINE),

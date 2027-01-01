@@ -90,9 +90,10 @@ func make_population_index_catalog() -> Catalog:
 			continue
 		if country_id != "PL":
 			catalog.add_country(Country.new(country_id, definition.name, source_code))
-		var adm0_reference := GeometryReference.new("fixture", source_code, "EPSG:3035", "2025-01-01")
-		catalog.add_region(Region.new("ADM0-" + country_id, definition.name, country_id,
-			country_id, 0, source_code, adm0_reference, "country"))
+		if country_id != "PL":
+			var adm0_reference := GeometryReference.new("fixture", source_code, "EPSG:3035", "2025-01-01")
+			catalog.add_region(Region.new("ADM0-" + country_id, definition.name, country_id,
+				country_id, 0, source_code, adm0_reference, "country"))
 	var registry := FileAccess.open("res://docs/data/NEIGHBOR_ADM1_REGISTRY.csv", FileAccess.READ)
 	registry.get_csv_line()
 	while not registry.eof_reached():
@@ -175,6 +176,9 @@ func test_success() -> void:
 		"res://data/population/index.json", production_catalog)
 	check(production_status == OK, "checked-in population index loads GUS metadata, CSV and runtime JSON: "
 		+ production_loader.get_last_error())
+	check(production_catalog.get_region("ADM0-PL") == null
+		and production_catalog.get_population_snapshot("ADM0-PL") == null,
+		"Poland remains ADM1-only in WorldCatalog and is not assigned a synthetic ADM0")
 	var mazowieckie = production_catalog.get_population_snapshot("PL-ADM1-14")
 	check(mazowieckie != null and mazowieckie.total_population == 5508322
 		and mazowieckie.source_id == "GUS-RD-2025-II" and not mazowieckie.is_synthetic,

@@ -126,9 +126,6 @@
       "metadata_file": "no-adm0-world-bank-2024/metadata.json"
     },
     {
-      "metadata_file": "pl-adm0-world-bank-2024/metadata.json"
-    },
-    {
       "metadata_file": "pt-adm0-world-bank-2024/metadata.json"
     },
     {
@@ -151,6 +148,9 @@
     },
     {
       "metadata_file": "ua-adm0-world-bank-2024/metadata.json"
+    },
+    {
+      "metadata_file": "xk-adm0-world-bank-2024/metadata.json"
     }
   ]
 }
