@@ -293,12 +293,16 @@ class TestRunnerPathsAndSkips(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             required = ("region_catalog.json", "map_geometry.json", "map_meshes.json",
-                        "map_context_meshes.json")
+                        "map_context_meshes.json", "map_hydrography.json")
             for name in required:
                 (directory / name).write_text("{}", encoding="utf-8")
             self.assertEqual(run_tests.choose_map_data_directory(temporary), str(directory.resolve()))
             (directory / "map_context_meshes.json").unlink()
             with self.assertRaisesRegex(ValueError, "map_context_meshes.json"):
+                run_tests.choose_map_data_directory(temporary)
+            (directory / "map_context_meshes.json").write_text("{}", encoding="utf-8")
+            (directory / "map_hydrography.json").unlink()
+            with self.assertRaisesRegex(ValueError, "map_hydrography.json"):
                 run_tests.choose_map_data_directory(temporary)
 
     def test_map_data_environment_is_scoped_to_a_copy(self) -> None:
@@ -341,7 +345,8 @@ class TestRunnerPathsAndSkips(unittest.TestCase):
             root = Path(temporary)
             composite = root / "data/generated/europe-game-5.1.1-prg-2025"
             composite.mkdir(parents=True)
-            for name in ("region_catalog.json", "map_geometry.json", "map_meshes.json"):
+            for name in ("region_catalog.json", "map_geometry.json", "map_meshes.json",
+                         "map_hydrography.json"):
                 (composite / name).write_text("{}", encoding="utf-8")
             with mock.patch.object(run_tests, "ROOT", root):
                 self.assertTrue(run_tests.generated_data_available())

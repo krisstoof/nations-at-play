@@ -22,7 +22,7 @@ from pyproj import CRS, Transformer
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tools.gis import geojson_converter, mesh_builder, map_label_data
+from tools.gis import geojson_converter, mesh_builder, map_label_data, import_europe_hydrography
 from tools.gis.geometry_validation import AREA_TOLERANCE_M2, require, validate
 from tools import country_catalog as country_catalog_tool
 from tools.gis.strategic_geometry import (
@@ -610,7 +610,8 @@ def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object],
 def run(prg_dir: Path, europe_dir: Path, output: Path,
         context_archive: Path | None = None,
         coastal_water_archive: Path | None = None,
-        adm1_dir: Path | None = None) -> dict:
+        adm1_dir: Path | None = None,
+        hydrography_archives_dir: Path | None = None) -> dict:
     adm1_dir = adm1_dir or ROOT / "data/generated/natural-earth-admin1-5.1.1"
     context_archive = context_archive or ROOT / "data/raw/ne_10m_admin_0_countries.zip"
     context_manifest = read(CONTEXT_MANIFEST)
@@ -862,6 +863,37 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     def local(geometry):
         return sh.transform(geometry, lambda xy: (xy - [west, north]) / [SCALE, -SCALE])
 
+    hydro_manifest = read(import_europe_hydrography.MANIFEST_PATH)
+    hydro_archives = import_europe_hydrography.verify_archives(
+        hydrography_archives_dir or ROOT / "data/raw/natural-earth-10m-hydrography",
+        hydro_manifest)
+    bdot_full_source = ROOT / "data/raw/bdot10k/OT_PTWP_A.parquet"
+    if bdot_full_source.is_file():
+        hydro_bdot_sources = [bdot_full_source]
+    else:
+        hydro_bdot_sources = [
+            ROOT / water_manifest["coastal_subset"]["path"],
+            ROOT / water_manifest["mazury_lake_subset"]["path"],
+        ]
+        require(all(path.is_file() for path in hydro_bdot_sources),
+                "Missing bundled BDOT10k coastal or Mazury lakes source")
+        require(digest(hydro_bdot_sources[0]) == water_manifest["coastal_subset"]["sha256"]
+                and digest(hydro_bdot_sources[1]) == water_manifest["mazury_lake_subset"]["sha256"],
+                "BDOT10k bundled lake subset SHA-256 mismatch")
+    hydrography = import_europe_hydrography.build_product(
+        hydro_archives, hydro_bdot_sources, EUROPE_VIEWPORT_LON_LAT, west, north)
+    hydrography["administrative_river_meters_per_pixel"] = 2_500
+    hydrography["administrative_large_lake_meters_per_pixel"] = 4_500
+    hydrography["terrain_regional_lake_meters_per_pixel"] = 3_000
+    hydrography["analytical_meters_per_pixel"] = 1_200
+    metadata.update({
+        "hydrography_dataset_id": hydrography["dataset_id"],
+        "hydrography_source_release": hydrography["source_release"],
+        "hydrography_river_count": len(hydrography["rivers"]),
+        "hydrography_lake_count": len(hydrography["lakes"]),
+        "hydrography_source_archive_sha256": hydrography["source_archive_sha256"],
+    })
+
     # Keep the projected edge used to clip the active Europe geometry so the
     # renderer can omit the synthetic country outlines that it created.
     metadata["country_geometry_clip_boundary_map_units"] = [
@@ -1073,6 +1105,11 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         )
         outlines["source_geometry_sha256"] = composite_geometry_hash
         write(stage / "map_polish_outlines.json", outlines)
+        write(stage / "map_hydrography.json", hydrography)
+        hydro_source_dir = stage / "source" / "hydrography"
+        hydro_source_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(import_europe_hydrography.MANIFEST_PATH,
+                     hydro_source_dir / "natural-earth-manifest.json")
         context_product["active_geometry_sha256"] = composite_geometry_hash
         write(stage / "map_context_meshes.json", context_product)
         labels_path = stage / "map_labels.json"

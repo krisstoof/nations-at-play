@@ -11,6 +11,7 @@ const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const MapLodState = preload("res://scripts/map/map_lod_state.gd")
 const RegionStyle = preload("res://scripts/map/map_region_style.gd")
 const TerrainRelief = preload("res://scripts/map/terrain_relief.gd")
+const HydrographyLayer = preload("res://scripts/map/hydrography_layer.gd")
 const Adm1StreamWorker = preload("res://scripts/data/adm1_package_stream_worker.gd")
 
 signal adm1_country_ready(country_id: String, prepared_hit_regions: Dictionary)
@@ -41,6 +42,9 @@ var _alliance_country_ids: Array[String] = []
 var _administrative_borders: Node2D
 var _hydrography_layers: Array[Node2D] = []
 var _hydrography_segment_counts: Array[int] = []
+var _water_hydrography_layer: HydrographyLayer
+var _hydrography_style_mode := "administrative"
+var _current_meters_per_pixel := INF
 var _context_land_layer: ContextLandLayer
 var _country_fill_colors := {}
 var _region_country_ids := {}
@@ -893,8 +897,25 @@ func get_hydrography_segment_count(lod: int) -> int:
 	return _hydrography_segment_counts[lod] if lod >= 0 and lod < _hydrography_segment_counts.size() else 0
 
 
+func get_visible_main_river_ids() -> Array[String]:
+	return _water_hydrography_layer.get_visible_river_ids() if _water_hydrography_layer != null else []
+
+
+func get_visible_lake_ids() -> Array[String]:
+	return _water_hydrography_layer.get_visible_lake_ids() if _water_hydrography_layer != null else []
+
+
+func set_hydrography_style_mode(mode: String) -> void:
+	_hydrography_style_mode = mode if mode in ["administrative", "terrain", "analytical"] else "administrative"
+	if _water_hydrography_layer != null:
+		_water_hydrography_layer.set_view(_current_meters_per_pixel, _hydrography_style_mode)
+
+
 func set_lod_scale(zoom: float, meters_per_pixel: float,
 		detail_enter_meters_per_pixel: float, reset_visibility: bool = false) -> bool:
+	_current_meters_per_pixel = meters_per_pixel
+	if _water_hydrography_layer != null:
+		_water_hydrography_layer.set_view(meters_per_pixel, _hydrography_style_mode)
 	var was_country_view := _lod_state.country_view
 	var previous_level := _lod_state.level
 	_lod_state.update_country_view_meters_per_pixel(meters_per_pixel,
@@ -1241,6 +1262,14 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		views[id] = view
 		region_country_ids[id] = definition.country_id
 		region_admin_levels[id] = definition.admin_level
+	var pending_water_hydrography: HydrographyLayer
+	var hydrography_product := data.get_hydrography()
+	if not hydrography_product.is_empty():
+		pending_water_hydrography = HydrographyLayer.new()
+		if pending_water_hydrography.build(hydrography_product) != OK:
+			pending.free()
+			return ERR_INVALID_DATA
+		pending.add_child(pending_water_hydrography)
 	if _layer != null:
 		_layer.free()
 	if _selection_overlay != null:
@@ -1268,6 +1297,7 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	_administrative_borders = pending_administrative_borders
 	_hydrography_layers = hydrography_layers
 	_hydrography_segment_counts = hydrography_segment_counts
+	_water_hydrography_layer = pending_water_hydrography
 	_lod_state.reset()
 	set_lod_zoom(1.0)
 	_refresh_administrative_styles()

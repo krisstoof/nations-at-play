@@ -32,6 +32,7 @@ var _error := ""
 var _metadata := {}
 var _population_error := ""
 var _polish_outlines := {}
+var _hydrography := {}
 var _diagnostics: Array[String] = []
 var _load_timing_ms := {"file_io_ms": 0.0, "json_parse_ms": 0.0}
 var _last_adm1_load_diagnostics := {}
@@ -39,6 +40,83 @@ var _last_adm1_load_diagnostics := {}
 
 func get_polish_outlines() -> Dictionary:
 	return _polish_outlines.duplicate()
+
+
+func get_hydrography() -> Dictionary:
+	return _hydrography.duplicate(true)
+
+
+func _hydrography_ring_is_valid(ring: Variant) -> bool:
+	if not ring is Array or ring.size() < 4:
+		return false
+	for point in ring:
+		if not _numbers(point, 2):
+			return false
+	return ring[0] == ring[ring.size() - 1]
+
+
+func _hydrography_mesh_is_valid(mesh: Variant) -> bool:
+	if not mesh is Dictionary or not mesh.get("vertices") is Array \
+			or not mesh.get("indices") is Array or not mesh.get("batches") is Array:
+		return false
+	var vertices: Array = mesh.vertices
+	var indices: Array = mesh.indices
+	if vertices.size() < 6 or vertices.size() % 2 != 0 or indices.is_empty() or indices.size() % 3 != 0:
+		return false
+	for value in vertices:
+		if not _number(value):
+			return false
+	for index in indices:
+		if not index is int or index < 0 or index >= vertices.size() / 2:
+			return false
+	for batch in mesh.batches:
+		if not batch is Dictionary or not _numbers(batch.get("origin"), 2) \
+				or not batch.get("index_count") is int or batch.index_count <= 0 \
+				or batch.index_count % 3 != 0:
+			return false
+	return true
+
+
+func _load_hydrography(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var product := _read(path)
+	if product.get("schema_version") != 1 or product.get("projected_crs") != "EPSG:3035" \
+			or not _strings(product, ["dataset_id"]) \
+			or not product.get("rivers") is Array or not product.get("lakes") is Array:
+		return {}
+	var river_ids := {}
+	for river in product.rivers:
+		if not river is Dictionary or not _strings(river, ["id", "name"]) \
+				or river_ids.has(river.id) or not _number(river.get("length_m")) \
+				or river.length_m <= 0.0 or not _number(river.get("show_at_or_below_m_per_pixel")) \
+				or river.show_at_or_below_m_per_pixel <= 0.0 or not river.get("geometry") is Array \
+				or river.geometry.is_empty():
+			return {}
+		river_ids[river.id] = true
+		for line in river.geometry:
+			if not line is Array or line.size() < 2:
+				return {}
+			for point in line:
+				if not _numbers(point, 2):
+					return {}
+	var lake_ids := {}
+	for lake in product.lakes:
+		if not lake is Dictionary or not _strings(lake, ["id", "name"]) \
+				or lake_ids.has(lake.id) or not _number(lake.get("area_m2")) or lake.area_m2 <= 0.0 \
+				or not _number(lake.get("show_at_or_below_m_per_pixel")) \
+				or lake.show_at_or_below_m_per_pixel <= 0.0 or not lake.get("geometry") is Array \
+				or lake.geometry.is_empty():
+			return {}
+		lake_ids[lake.id] = true
+		for polygon in lake.geometry:
+			if not polygon is Dictionary or not _hydrography_ring_is_valid(polygon.get("exterior")) \
+					or not polygon.get("holes") is Array or not _hydrography_mesh_is_valid(polygon.get("mesh")):
+				return {}
+			for hole in polygon.holes:
+				if not _hydrography_ring_is_valid(hole):
+					return {}
+	return product
 
 
 func _load_polish_outlines(path: String, geometry_hash: String) -> Dictionary:
@@ -942,6 +1020,11 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 		if outlines.is_empty():
 			_error = "Invalid Polish outline product: " + outlines_path
 			return ERR_INVALID_DATA
+	var hydrography_path := path.path_join("map_hydrography.json")
+	var hydrography := _load_hydrography(hydrography_path)
+	if FileAccess.file_exists(hydrography_path) and hydrography.is_empty():
+		_error = "Invalid hydrography product: " + hydrography_path
+		return ERR_INVALID_DATA
 	_population_error = ""
 	if not population_metadata_path.is_empty():
 		var population_loader := PopulationDataLoader.new()
@@ -952,6 +1035,7 @@ func load_from_directory(path: String, population_metadata_path: String = "",
 		if population_status != OK:
 			_population_error = population_loader.get_last_error()
 	_metadata = metadata
+	_hydrography = hydrography
 	catalog.seal()
 	_catalog = catalog
 	_geometry = pending

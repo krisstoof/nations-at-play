@@ -20,6 +20,16 @@
     "geometry_policy": "Original source WKB geometries and EPSG:2180 coordinates retained; features outside the buffered coastal extent or the two administrative regions are omitted.",
     "compression": "zstd"
   },
+  "mazury_lake_subset": {
+    "path": "data/sources/bdot10k/OT_PTWP_A-mazury-lakes-2026-12-23.parquet",
+    "sha256": "adbf0fdb1fa6956a662c9b819e164c193d051a16e62bd312f2436ab7f8f6ebc5",
+    "feature_count": 15,
+    "filter_teryt_prefix": "28",
+    "water_code": "0010_601",
+    "selected_names": ["Śniardwy", "Mamry", "Mamry Małe", "Dargin", "Kisajno", "Dobskie Jezioro", "Święcajty", "Kirsajty"],
+    "geometry_policy": "Retain original named BDOT10k lake surface WKB, attributes and EPSG:2180 coordinates for Śniardwy and the contiguous Mamry lake system; no country or simulation geometry is changed.",
+    "compression": "zstd"
+  },
   "coastal_extent_lon_lat": [18.0, 54.0, 20.2, 55.0],
   "administrative_regions": ["PL-ADM1-22", "PL-ADM1-28"],
   "license": "Free use for any purpose",

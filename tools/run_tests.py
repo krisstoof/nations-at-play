@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REAL_GODOT_TESTS = (
     "tests/data/run_map_data_tests.gd",
+    "tests/map/run_hydrography_style_tests.gd",
     "tests/map/run_map_label_tests.gd",
     "tests/map/run_map_render_tests.gd",
     "tests/map/run_region_selection_tests.gd",
@@ -193,7 +194,7 @@ def generated_data_available() -> bool:
     if real_data_available():
         return True
     composite = ROOT / "data/generated/europe-game-5.1.1-prg-2025"
-    return all((composite / name).is_file() for name in ("region_catalog.json", "map_geometry.json", "map_meshes.json"))
+    return all((composite / name).is_file() for name in ("region_catalog.json", "map_geometry.json", "map_meshes.json", "map_hydrography.json"))
 
 
 def choose_map_data_directory(configured: str | None) -> str | None:
@@ -203,7 +204,7 @@ def choose_map_data_directory(configured: str | None) -> str | None:
     directory = Path(configured).expanduser().resolve()
     if not directory.is_dir():
         raise FileNotFoundError(f"Map data directory not found: {configured}")
-    required = ("region_catalog.json", "map_geometry.json", "map_meshes.json", "map_context_meshes.json")
+    required = ("region_catalog.json", "map_geometry.json", "map_meshes.json", "map_context_meshes.json", "map_hydrography.json")
     missing = [name for name in required if not (directory / name).is_file()]
     if missing:
         raise ValueError(f"Map data directory is missing required products: {', '.join(missing)}")

@@ -147,6 +147,38 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertTrue(adm0_by_id["ADM0-DE"]["viewport_clipped"] is False)
         self.assertTrue(adm0_by_id["ADM0-RU"]["viewport_clipped"] is True)
 
+    def test_hydrography_product_is_curated_topological_and_provenanced(self):
+        path = self.directory / "map_hydrography.json"
+        manifest_path = self.directory / "source/hydrography/natural-earth-manifest.json"
+        self.assertTrue(path.is_file(), "composite package includes shared hydrography product")
+        self.assertTrue(manifest_path.is_file(), "hydrography source manifest is packaged")
+        product = json.loads(path.read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(product["projected_crs"], "EPSG:3035")
+        self.assertIn(manifest["source_release"], product["source_release"])
+        self.assertEqual(product["source_archive_sha256"],
+                         {name: archive["sha256"] for name, archive in manifest["archives"].items()})
+        rivers = {row["id"]: row for row in product["rivers"]}
+        lakes = {row["id"]: row for row in product["lakes"]}
+        self.assertTrue({"river-danube", "river-dnieper", "river-don", "river-elbe", "river-loire", "river-oder",
+                         "river-po", "river-rhine", "river-seine", "river-vistula", "river-volga"}.issubset(rivers))
+        self.assertTrue({"lake-balaton", "lake-geneva", "lake-ladoga", "lake-mamry", "lake-onega", "lake-peipus",
+                         "lake-sniardwy", "lake-vanern"}.issubset(lakes))
+        self.assertEqual(len(product["lakes"]), len(lakes))
+        self.assertTrue(rivers["river-vistula"]["geometry"])
+        self.assertGreater(sum(len(line) for line in rivers["river-vistula"]["geometry"]), 100)
+        for lake in lakes.values():
+            self.assertTrue(lake["geometry"], lake["id"])
+            for polygon in lake["geometry"]:
+                mesh = polygon["mesh"]
+                vertices = mesh["vertices"]
+                indices = mesh["indices"]
+                self.assertEqual(len(indices) % 3, 0, lake["id"])
+                self.assertTrue(all(0 <= index < len(vertices) // 2 for index in indices), lake["id"])
+                self.assertEqual(sum(batch["index_count"] for batch in mesh["batches"]),
+                                 len(indices), lake["id"])
+        self.assertGreater(sum(len(polygon["holes"]) for polygon in lakes["lake-ladoga"]["geometry"]), 0)
+
     def test_active_regions_publish_viewport_clip_audits(self):
         for region_id, row in self.active_by_id.items():
             self.assertIsInstance(row.get("viewport_clipped"), bool, region_id)

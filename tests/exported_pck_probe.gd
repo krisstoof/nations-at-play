@@ -45,8 +45,9 @@ func _verify() -> void:
 	if not FileAccess.file_exists(directory.path_join("region_catalog.json")):
 		_fail("composite dataset is missing from PCK")
 		return
-	for product in ["map_context_meshes.json", "adm1_geometry_index.json",
+	for product in ["map_context_meshes.json", "map_hydrography.json", "adm1_geometry_index.json",
 			"source/natural-earth-context/manifest.json", "source/natural-earth-admin1/manifest.json",
+			"source/hydrography/natural-earth-manifest.json",
 			"source/nuts-2024/manifest.json", "composite_map_metadata.json", "source/bdot10k/manifest.json"]:
 		if not FileAccess.file_exists(directory.path_join(product)):
 			_fail("required map product is missing from PCK: " + product)
@@ -107,6 +108,10 @@ func _verify() -> void:
 	var data := MapData.new()
 	if data.load_from_directory(directory, "") != OK:
 		_fail("dataset failed to load: " + data.get_last_error())
+		return
+	var hydrography: Dictionary = data.get_hydrography()
+	if hydrography.get("rivers", []).size() != 11 or hydrography.get("lakes", []).size() != 8:
+		_fail("curated European hydrography product is missing or incomplete in PCK")
 		return
 	if data.get_metadata().get("projected_crs") != "EPSG:3035":
 		_fail("expected EPSG:3035")

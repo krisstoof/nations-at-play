@@ -53,6 +53,25 @@ func _run() -> void:
 		main.queue_free()
 		_finish()
 		return
+	var hydrography: Dictionary = data.get_hydrography()
+	var water_hydrography = renderer.get("_water_hydrography_layer")
+	_check(hydrography.get("rivers", []).size() == 11
+		and hydrography.get("lakes", []).size() == 8 and water_hydrography != null,
+		"one curated European rivers and lakes product loads with the map")
+	water_hydrography.set_view(2_000.0, "administrative")
+	var hydro_river_ids: Array = water_hydrography.get_visible_river_ids()
+	var admin_lake_ids: Array = water_hydrography.get_visible_lake_ids()
+	_check(hydro_river_ids.has("river-vistula") and hydro_river_ids.has("river-danube")
+		and not admin_lake_ids.has("lake-mamry") and admin_lake_ids.has("lake-ladoga"),
+		"administrative mode shares European rivers and large lakes with scale-aware regional detail")
+	water_hydrography.set_view(2_000.0, "terrain")
+	var terrain_lake_ids: Array = water_hydrography.get_visible_lake_ids()
+	_check(terrain_lake_ids.has("lake-mamry"),
+		"terrain mode reveals named regional lakes earlier")
+	water_hydrography.set_view(1_000.0, "analytical")
+	var analytical_lake_ids: Array = water_hydrography.get_visible_lake_ids()
+	_check(not analytical_lake_ids.has("lake-ladoga") and analytical_lake_ids.has("lake-mamry"),
+		"analytical mode suppresses large lakes while retaining nearby regional lakes")
 
 	_check(not data.is_adm1_country_loaded("DE"), "Germany starts with its ADM1 package unloaded")
 	_test_invalid_stream_packages(data, data_directory, renderer)
