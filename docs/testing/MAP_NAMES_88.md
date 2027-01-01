@@ -20,25 +20,42 @@ Odtworzenie raportu po imporcie Natural Earth:
 
 ## Pomiar kosztu etykiet według #28
 
-Profil wykorzystuje bieżący pakiet mapy Europy PRG 2025 i sześciopunktową trasę. W każdej konfiguracji zapisano trzy próby dla 1600×900 i 1920×1080, osobno z etykietami włączonymi oraz wyłączonymi. Pliki zawierają po 18 rekordów. Próby mierzą stabilne postoje po rozgrzaniu, dlatego w tych rekordach koszt callbacków etykiet i liczba przebudów układu wynoszą zero. Nie są to pomiary kosztu animacji kamery ani aktywnego przejścia między punktami.
+Właściwy pomiar ruchu używa istniejącego scenariusza `label-motion` na Godot 4.8, RTX 5060 Laptop GPU, VSync 144 Hz i pakiecie Europy PRG 2025. Obejmuje pan i zoom z etykietami włączonymi i wyłączonymi, trzy próby każdej kombinacji przy 1600×900 i 1920×1080. Każda próba trwa 4,5 s po rozgrzewce. Zoom korzysta z naturalnych zdarzeń kamery i nie resetuje stanu LOD.
 
-| Rozdzielczość i etykiety | Mediana średniego czasu klatki | Mediana P95 | Mediana P99 | Mediana kosztu callbacku etykiet | Mediana pełnych układów |
-|---|---:|---:|---:|---:|---:|
-| 1600×900, włączone | 6,944 ms | 7,026 ms | 7,131 ms | 0 ms | 0 |
-| 1600×900, wyłączone | 6,944 ms | 7,045 ms | 7,191 ms | 0 ms | 0 |
-| 1920×1080, włączone | 6,944 ms | 7,045 ms | 7,182 ms | 0 ms | 0 |
-| 1920×1080, wyłączone | 6,944 ms | 7,039 ms | 7,188 ms | 0 ms | 0 |
+W komórkach P95 i P99 podano medianę z trzech prób. Maksymalna klatka i maksymalny koszt callbacku to najgorszy wynik z trzech prób. Liczba przebudów układu jest medianą z prób, z zakresem w nawiasie.
 
-Różnice P95/P99 poniżej 0,1 ms mieszczą się w szumie pomiaru przy VSync 144 Hz. Wyniki opisują stabilny widok na tej maszynie. Pełny pomiar rozgrzanej trasy z ruchem kamery pozostaje odrębnym pomiarem.
+| Rozdzielczość | Ruch | Etykiety | Klatka P95 | Klatka P99 | Maks. klatka | Callback średnio | Callback P95 | Callback P99 | Maks. callback | Callbacki | Przebudowy układu |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1600×900 | pan | off | 6,987 ms | 7,145 ms | 8,117 ms | 0 ms | 0 ms | 0 ms | 0 ms | 0 | 0 |
+| 1600×900 | pan | on | 6,977 ms | 7,200 ms | 18,418 ms | 0,737 ms | 0,940 ms | 1,120 ms | 4,431 ms | 649 | 0 (0–0) |
+| 1600×900 | zoom | off | 6,987 ms | 7,195 ms | 34,139 ms | 0 ms | 0 ms | 0 ms | 0 ms | 0 | 3 (3–3) |
+| 1600×900 | zoom | on | 6,978 ms | 7,104 ms | 15,505 ms | 0,283 ms | 0,675 ms | 0,786 ms | 4,212 ms | 1297 | 0 (0–0) |
+| 1920×1080 | pan | off | 6,979 ms | 7,146 ms | 7,701 ms | 0 ms | 0 ms | 0 ms | 0 ms | 0 | 0 |
+| 1920×1080 | pan | on | 6,986 ms | 7,211 ms | 13,889 ms | 0,745 ms | 0,961 ms | 1,236 ms | 5,525 ms | 649 | 0 (0–0) |
+| 1920×1080 | zoom | off | 6,982 ms | 7,125 ms | 35,198 ms | 0 ms | 0 ms | 0 ms | 0 ms | 0 | 3 (3–3) |
+| 1920×1080 | zoom | on | 6,986 ms | 7,161 ms | 10,228 ms | 0,285 ms | 0,696 ms | 0,865 ms | 2,932 ms | 1297 | 0 (0–0) |
 
-- [1600×900 z etykietami](../../artifacts/pr-238-map-names/profile-1600-labels-on.jsonl)
-- [1600×900 bez etykiet](../../artifacts/pr-238-map-names/profile-1600-labels-off.jsonl)
-- [1920×1080 z etykietami](../../artifacts/pr-238-map-names/profile-1920-labels-on.jsonl)
-- [1920×1080 bez etykiet](../../artifacts/pr-238-map-names/profile-1920-labels-off.jsonl)
+Próby `zoom/off` miały po trzy wywołania układu i pojedynczą klatkę około 34–35 ms podczas naturalnej zmiany LOD. Przy etykietach włączonych liczba pełnych układów wyniosła zero w każdym przebiegu. Callbacki etykiet działały 649 razy dla pan i 1297 razy dla zoom na 4,5 s. Ich czas nie jest równy całemu czasowi klatki, dlatego raport pokazuje obie metryki oddzielnie.
+
+Poprzednie pliki `profile-1600-labels-*.jsonl` i `profile-1920-labels-*.jsonl` zawierają po 18 punktów `route-static`, czyli sześć nieruchomych widoków pomnożonych przez trzy powtórzenia. Nie mierzą pan ani zoom i nie uzasadniają wniosków o koszcie ruchu. Zachowano je jako wcześniejszy pomiar postoju.
+
+- [24 surowe przebiegi label-motion](../../artifacts/pr-238-map-names/label-motion.jsonl)
+- [Podsumowanie label-motion](../../artifacts/pr-238-map-names/label-motion-summary.json)
+- [Poprzedni pomiar postoju 1600×900 z etykietami](../../artifacts/pr-238-map-names/profile-1600-labels-on.jsonl)
+- [Poprzedni pomiar postoju 1600×900 bez etykiet](../../artifacts/pr-238-map-names/profile-1600-labels-off.jsonl)
+- [Poprzedni pomiar postoju 1920×1080 z etykietami](../../artifacts/pr-238-map-names/profile-1920-labels-on.jsonl)
+- [Poprzedni pomiar postoju 1920×1080 bez etykiet](../../artifacts/pr-238-map-names/profile-1920-labels-off.jsonl)
 
 ## Zrzuty progów i granicy PL–DE–CZ
 
-Dwa progi histerezy mapy kraju to 2,85× i 3,15×. Zrzuty używają 2,83× po stronie ADM0 i 3,17× po stronie ADM1. Każdy wariant ma wersję bez panelu i z otwartym panelem Bawarii. Wszystkie pliki mają sprawdzone wymiary PNG.
+Dowody przejścia są wykonywane bez resetowania histerezy przez `restore_view`. Po ustawieniu widoku startowego kamera przechodzi przez ADM0 → ADM1 → ADM0 przez `zoom_at`. Warunki są wyznaczone z `MapLodState.COUNTRY_EXIT_ZOOM`, `COUNTRY_MPP_EXIT_RATIO` i pomiaru `get_meters_per_pixel`.
+
+| Rozdzielczość | Granica ADM1 | Granica powrotu ADM0 | Zrzut ADM1 | Zrzut ADM0 |
+|---|---:|---:|---:|---:|
+| 1600×900 | poniżej 1906,613 m/px | co najmniej 2249,803 m/px | 1894,584 m/px | 2266,786 m/px |
+| 1920×1080 | poniżej 1552,077 m/px | co najmniej 1831,451 m/px | 1542,285 m/px | 1845,276 m/px |
+
+Każda rozdzielczość zaczyna od wyczyszczonego zaznaczenia i zamkniętego panelu regionu. Test potwierdza zamknięty panel przed każdym zrzutem oznaczonym bez panelu. Obie strony progu mają wariant bez panelu i z otwartym panelem Bawarii. Wszystkie pliki mają sprawdzone wymiary PNG.
 
 | Widok | 1600×900 | 1920×1080 |
 |---|---|---|
@@ -51,6 +68,9 @@ Scenariusz granicy PL–DE i trójstyku PL–DE–CZ przechodzi 82/82 kontroli p
 
 - `tests/gis.test_map_labels`: 13 testów, 2 pominięte bez opcjonalnych wygenerowanych danych.
 - `tests/ui/check_country_map_lod_real.gd -- --stream-refresh-only`: 13/13.
+- `tests/ui/check_country_map_lod_real.gd -- --88-capture-only`: 42/42; odświeżono osiem zrzutów 1600×900 i 1920×1080.
+- `tools/run_tests.py --include-generated --suite tests/data/run_composite_map_runtime_tests.gd`: PASS; obejmuje blokadę pamięci, zachowanie aktywnego workera i ponowienie po zwolnieniu budżetu.
+- `label-motion`: 24 przebiegi, po trzy próby dla pan/zoom, etykiet on/off i obu rozdzielczości; podsumowanie zapisano w `artifacts/pr-238-map-names/label-motion-summary.json`.
 - `tests/ui/check_country_map_lod_real.gd -- --221-capture-only`: 82/82.
 - `tests/ui/check_country_map_lod_real.gd` headless: 297/297.
 - `tools/run_tests.py --include-generated`: 63 PASS, 0 FAIL, 0 SKIP.

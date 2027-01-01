@@ -91,6 +91,7 @@ func _run() -> void:
 	_check(renderer.get_adm1_stream_diagnostics().get("queued_country_ids", [])
 		== queued_before_duplicate,
 		"repeated viewport requests do not duplicate queued ADM1 work")
+	await _test_duplicate_request_with_budget_block(main, data, renderer, camera)
 	if not data.is_adm1_country_loaded("DE"):
 		save_during_load = engine.export_save_state()
 		clock_save_during_load = clock.export_save_state()
@@ -661,6 +662,44 @@ func _check(condition: bool, message: String) -> void:
 		print("PASS: " + message)
 	else:
 		_fail(message)
+
+
+func _test_duplicate_request_with_budget_block(main, data, renderer, camera) -> void:
+	var visible_rect: Rect2 = camera.get_visible_map_rect()
+	var initial_state: Dictionary = renderer.get_adm1_stream_diagnostics()
+	var active_id := str(initial_state.get("active_country_id", ""))
+	var blocked_id := ""
+	for queued_id_value in initial_state.get("queued_country_ids", []):
+		var queued_id := str(queued_id_value)
+		if queued_id != active_id:
+			blocked_id = queued_id
+			break
+	_check(renderer._adm1_worker_active and not active_id.is_empty() and not blocked_id.is_empty()
+		and initial_state.get("desired_country_ids", []).has(blocked_id),
+		"combined viewport keeps one ADM1 worker active while another country can be budget blocked")
+	if blocked_id.is_empty():
+		return
+	renderer._adm1_stream_queue.erase(blocked_id)
+	renderer._adm1_queued_country_ids.erase(blocked_id)
+	renderer._adm1_budget_blocked_country_ids[blocked_id] = true
+	var generation_before := int(renderer.get_adm1_stream_diagnostics().get("request_generation", 0))
+	renderer.request_visible_adm1_packages(visible_rect)
+	var duplicate_state: Dictionary = renderer.get_adm1_stream_diagnostics()
+	_check(int(duplicate_state.get("request_generation", -1)) == generation_before
+		and renderer._adm1_worker_active
+		and str(duplicate_state.get("active_country_id", "")) == active_id
+		and duplicate_state.get("budget_blocked_country_ids", []).has(blocked_id),
+		"identical requests preserve the active worker, generation and another country's memory block")
+	var original_budget := int(duplicate_state.get("cache_budget_bytes", 0))
+	renderer._adm1_cache_budget_bytes = original_budget + 1
+	var retry_state: Dictionary = renderer.get_adm1_stream_diagnostics()
+	_check(not retry_state.get("budget_blocked_country_ids", []).has(blocked_id)
+		and retry_state.get("queued_country_ids", []).has(blocked_id),
+		"released memory budget retries the blocked country without changing the viewport")
+	renderer._adm1_cache_budget_bytes = original_budget
+	renderer._adm1_stream_queue.erase(blocked_id)
+	renderer._adm1_queued_country_ids.erase(blocked_id)
+	renderer._adm1_budget_blocked_country_ids.erase(blocked_id)
 
 
 func _test_invalid_stream_packages(data, data_directory: String, renderer) -> void:

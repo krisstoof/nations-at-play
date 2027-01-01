@@ -131,6 +131,9 @@ func _run() -> void:
 	for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
 		print("Country LOD UI validation at %dx%d" % [size.x, size.y])
 		main.selection_controller.get_selection_state().clear()
+		main.region_info_controller.close_panel()
+		check(not main.region_info_controller.is_open(),
+			"region panel closes before the %dx%d resolution run" % [size.x, size.y])
 		var placement_builds: int = main.map_label_layer._country_map_placement_build_count
 		test_viewport.size = size
 		for _frame in 3:
@@ -386,19 +389,39 @@ func _capture_name_threshold_evidence(main: Control, viewport: SubViewport) -> v
 		check(false, "Bavaria geometry is available for threshold evidence")
 		return
 	for size in [Vector2i(1600, 900), Vector2i(1920, 1080)]:
+		main.selection_controller.get_selection_state().clear()
+		main.region_info_controller.close_panel()
+		check(not main.region_info_controller.is_open(),
+			"%dx%d threshold evidence begins with a closed region panel" % [size.x, size.y])
 		viewport.size = size
-		await process_frame
+		await create_timer(0.18).timeout
 		var anchor: Vector2 = bavaria.get_interior_anchor()
-		await _set_view(main, anchor, LodState.COUNTRY_ENTER_ZOOM - 0.02)
+		await _set_view(main, anchor, 1.0)
+		var detail_enter_mpp: float = main.camera.get_meters_per_pixel(LodState.COUNTRY_EXIT_ZOOM)
+		var overview_return_mpp: float = detail_enter_mpp * LodState.COUNTRY_MPP_EXIT_RATIO
+		var detail_zoom := LodState.COUNTRY_EXIT_ZOOM + 0.02
+		var overview_zoom := LodState.COUNTRY_EXIT_ZOOM \
+			/ LodState.COUNTRY_MPP_EXIT_RATIO - 0.02
+		var detail_mpp: float = main.camera.get_meters_per_pixel(detail_zoom)
+		var overview_mpp: float = main.camera.get_meters_per_pixel(overview_zoom)
+		print(("#88 thresholds %dx%d: ADM1 < %.3f m/px; ADM0 >= %.3f m/px; "
+			+ "captures %.3f and %.3f m/px") % [size.x, size.y, detail_enter_mpp,
+			overview_return_mpp, detail_mpp, overview_mpp])
+		check(detail_mpp < detail_enter_mpp and overview_mpp >= overview_return_mpp,
+			"%dx%d captures are beyond the actual MapLodState m/px hysteresis thresholds" % [
+			size.x, size.y])
 		check(main.renderer.is_country_view(),
-			"%dx%d threshold capture starts in ADM0 just below %.2fx" % [
-			size.x, size.y, LodState.COUNTRY_ENTER_ZOOM])
+			"%dx%d threshold capture starts in ADM0 below the m/px return threshold" % [
+			size.x, size.y])
+		check(not main.region_info_controller.is_open(),
+			"%dx%d ADM0 screenshot without panel has the region panel closed" % [size.x, size.y])
 		await _capture_to(viewport, "adm0-below-threshold-%dx%d.png" % [size.x, size.y],
 			NAME_CAPTURE_DIRECTORY)
-		await _set_view(main, anchor, LodState.COUNTRY_EXIT_ZOOM + 0.02)
+		await _zoom_camera_to(main, detail_zoom)
 		check(not main.renderer.is_country_view(),
-			"%dx%d threshold capture enters ADM1 just above %.2fx" % [
-			size.x, size.y, LodState.COUNTRY_EXIT_ZOOM])
+			"%dx%d natural zoom transition enters ADM1 past its m/px threshold" % [size.x, size.y])
+		check(not main.region_info_controller.is_open(),
+			"%dx%d ADM1 screenshot without panel has the region panel closed" % [size.x, size.y])
 		await _capture_to(viewport, "adm1-above-threshold-%dx%d.png" % [size.x, size.y],
 			NAME_CAPTURE_DIRECTORY)
 		main.camera.click_requested.emit(main.camera.map_to_screen(anchor))
@@ -408,11 +431,30 @@ func _capture_name_threshold_evidence(main: Control, viewport: SubViewport) -> v
 			"%dx%d opens Bavaria preview before the panel threshold captures" % [size.x, size.y])
 		await _capture_to(viewport, "adm1-above-threshold-panel-%dx%d.png" % [size.x, size.y],
 			NAME_CAPTURE_DIRECTORY)
-		await _set_view(main, anchor, LodState.COUNTRY_ENTER_ZOOM - 0.02)
+		var panel_return_mpp: float = main.camera.get_meters_per_pixel(LodState.COUNTRY_EXIT_ZOOM) \
+			* LodState.COUNTRY_MPP_EXIT_RATIO
+		var panel_return_zoom := LodState.COUNTRY_EXIT_ZOOM \
+			/ LodState.COUNTRY_MPP_EXIT_RATIO - 0.02
+		check(main.camera.get_meters_per_pixel(panel_return_zoom) >= panel_return_mpp,
+			"%dx%d panel capture target is past the actual ADM0 return threshold" % [size.x, size.y])
+		await _zoom_camera_to(main, panel_return_zoom)
 		check(main.renderer.is_country_view() and main.region_info_controller.is_open(),
-			"%dx%d keeps Bavaria preview open below the ADM0 threshold" % [size.x, size.y])
+			"%dx%d natural zoom transition returns ADM1 to ADM0 and keeps Bavaria preview open" % [
+			size.x, size.y])
 		await _capture_to(viewport, "adm0-below-threshold-panel-%dx%d.png" % [size.x, size.y],
 			NAME_CAPTURE_DIRECTORY)
+
+
+func _zoom_camera_to(main: Control, target_zoom: float) -> void:
+	var state = main.camera.camera_state
+	var center: Vector2 = main.camera.size * 0.5
+	var factor: float = target_zoom / state.target_zoom
+	main.camera.zoom_at(center, factor)
+	var waited_frames := 0
+	while not is_equal_approx(main.camera.camera_state.zoom, target_zoom) and waited_frames < 240:
+		await process_frame
+		waited_frames += 1
+	await process_frame
 
 
 func _wait_for_label_visibility(main: Control, label_id: String, expected: bool,

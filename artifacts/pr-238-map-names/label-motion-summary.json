@@ -1,0 +1,511 @@
+{
+  "configurations": [
+    {
+      "duration_ms": [
+        4500,
+        4500,
+        4500
+      ],
+      "height": 900,
+      "labels": "off",
+      "measurements": {
+        "label_callback_count": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_max": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_mean": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_p95": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_p99": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_solves": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "wall_frame_ms_max": {
+          "max": 8.117,
+          "median": 7.969,
+          "min": 7.161
+        },
+        "wall_frame_ms_p95": {
+          "max": 7.013,
+          "median": 6.987,
+          "min": 6.979
+        },
+        "wall_frame_ms_p99": {
+          "max": 7.149,
+          "median": 7.145,
+          "min": 7.084
+        }
+      },
+      "repeats": [
+        1,
+        2,
+        3
+      ],
+      "scenario": "pan",
+      "width": 1600
+    },
+    {
+      "duration_ms": [
+        4500,
+        4500,
+        4500
+      ],
+      "height": 900,
+      "labels": "on",
+      "measurements": {
+        "label_callback_count": {
+          "max": 649.0,
+          "median": 649.0,
+          "min": 646.0
+        },
+        "label_callback_ms_max": {
+          "max": 4.431,
+          "median": 2.008,
+          "min": 1.592
+        },
+        "label_callback_ms_mean": {
+          "max": 1.08103715170279,
+          "median": 0.736594761171033,
+          "min": 0.724596302003082
+        },
+        "label_callback_ms_p95": {
+          "max": 1.492,
+          "median": 0.94,
+          "min": 0.923
+        },
+        "label_callback_ms_p99": {
+          "max": 2.171,
+          "median": 1.12,
+          "min": 1.087
+        },
+        "label_solves": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "wall_frame_ms_max": {
+          "max": 18.418,
+          "median": 11.697,
+          "min": 8.277
+        },
+        "wall_frame_ms_p95": {
+          "max": 7.053,
+          "median": 6.977,
+          "min": 6.974
+        },
+        "wall_frame_ms_p99": {
+          "max": 11.595,
+          "median": 7.2,
+          "min": 7.074
+        }
+      },
+      "repeats": [
+        1,
+        2,
+        3
+      ],
+      "scenario": "pan",
+      "width": 1600
+    },
+    {
+      "duration_ms": [
+        4500,
+        4500,
+        4500
+      ],
+      "height": 900,
+      "labels": "off",
+      "measurements": {
+        "label_callback_count": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_max": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_mean": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_p95": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_p99": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_solves": {
+          "max": 3.0,
+          "median": 3.0,
+          "min": 3.0
+        },
+        "wall_frame_ms_max": {
+          "max": 34.139,
+          "median": 33.93,
+          "min": 33.343
+        },
+        "wall_frame_ms_p95": {
+          "max": 6.995,
+          "median": 6.987,
+          "min": 6.981
+        },
+        "wall_frame_ms_p99": {
+          "max": 7.203,
+          "median": 7.195,
+          "min": 7.184
+        }
+      },
+      "repeats": [
+        1,
+        2,
+        3
+      ],
+      "scenario": "zoom",
+      "width": 1600
+    },
+    {
+      "duration_ms": [
+        4500,
+        4500,
+        4500
+      ],
+      "height": 900,
+      "labels": "on",
+      "measurements": {
+        "label_callback_count": {
+          "max": 1297.0,
+          "median": 1297.0,
+          "min": 1295.0
+        },
+        "label_callback_ms_max": {
+          "max": 4.212,
+          "median": 1.739,
+          "min": 0.995
+        },
+        "label_callback_ms_mean": {
+          "max": 0.303579150579149,
+          "median": 0.282790285273707,
+          "min": 0.278075558982265
+        },
+        "label_callback_ms_p95": {
+          "max": 0.754,
+          "median": 0.675,
+          "min": 0.668
+        },
+        "label_callback_ms_p99": {
+          "max": 0.961,
+          "median": 0.786,
+          "min": 0.784
+        },
+        "label_solves": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "wall_frame_ms_max": {
+          "max": 15.505,
+          "median": 7.966,
+          "min": 7.345
+        },
+        "wall_frame_ms_p95": {
+          "max": 6.991,
+          "median": 6.978,
+          "min": 6.976
+        },
+        "wall_frame_ms_p99": {
+          "max": 7.151,
+          "median": 7.104,
+          "min": 7.101
+        }
+      },
+      "repeats": [
+        1,
+        2,
+        3
+      ],
+      "scenario": "zoom",
+      "width": 1600
+    },
+    {
+      "duration_ms": [
+        4500,
+        4500,
+        4500
+      ],
+      "height": 1080,
+      "labels": "off",
+      "measurements": {
+        "label_callback_count": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_max": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_mean": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_p95": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_p99": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_solves": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "wall_frame_ms_max": {
+          "max": 7.701,
+          "median": 7.452,
+          "min": 7.211
+        },
+        "wall_frame_ms_p95": {
+          "max": 7.0,
+          "median": 6.979,
+          "min": 6.973
+        },
+        "wall_frame_ms_p99": {
+          "max": 7.189,
+          "median": 7.146,
+          "min": 7.026
+        }
+      },
+      "repeats": [
+        1,
+        2,
+        3
+      ],
+      "scenario": "pan",
+      "width": 1920
+    },
+    {
+      "duration_ms": [
+        4500,
+        4500,
+        4500
+      ],
+      "height": 1080,
+      "labels": "on",
+      "measurements": {
+        "label_callback_count": {
+          "max": 649.0,
+          "median": 649.0,
+          "min": 648.0
+        },
+        "label_callback_ms_max": {
+          "max": 5.525,
+          "median": 3.54,
+          "min": 3.264
+        },
+        "label_callback_ms_mean": {
+          "max": 0.885768518518517,
+          "median": 0.744995377503852,
+          "min": 0.74188906009245
+        },
+        "label_callback_ms_p95": {
+          "max": 1.169,
+          "median": 0.961,
+          "min": 0.945
+        },
+        "label_callback_ms_p99": {
+          "max": 1.556,
+          "median": 1.236,
+          "min": 1.132
+        },
+        "label_solves": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "wall_frame_ms_max": {
+          "max": 13.889,
+          "median": 9.478,
+          "min": 8.96
+        },
+        "wall_frame_ms_p95": {
+          "max": 7.003,
+          "median": 6.986,
+          "min": 6.978
+        },
+        "wall_frame_ms_p99": {
+          "max": 7.484,
+          "median": 7.211,
+          "min": 7.163
+        }
+      },
+      "repeats": [
+        1,
+        2,
+        3
+      ],
+      "scenario": "pan",
+      "width": 1920
+    },
+    {
+      "duration_ms": [
+        4500,
+        4500,
+        4500
+      ],
+      "height": 1080,
+      "labels": "off",
+      "measurements": {
+        "label_callback_count": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_max": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_mean": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_p95": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_callback_ms_p99": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "label_solves": {
+          "max": 3.0,
+          "median": 3.0,
+          "min": 3.0
+        },
+        "wall_frame_ms_max": {
+          "max": 35.198,
+          "median": 34.292,
+          "min": 33.787
+        },
+        "wall_frame_ms_p95": {
+          "max": 6.991,
+          "median": 6.982,
+          "min": 6.98
+        },
+        "wall_frame_ms_p99": {
+          "max": 7.251,
+          "median": 7.125,
+          "min": 7.12
+        }
+      },
+      "repeats": [
+        1,
+        2,
+        3
+      ],
+      "scenario": "zoom",
+      "width": 1920
+    },
+    {
+      "duration_ms": [
+        4500,
+        4500,
+        4500
+      ],
+      "height": 1080,
+      "labels": "on",
+      "measurements": {
+        "label_callback_count": {
+          "max": 1297.0,
+          "median": 1297.0,
+          "min": 1297.0
+        },
+        "label_callback_ms_max": {
+          "max": 2.932,
+          "median": 2.141,
+          "min": 1.261
+        },
+        "label_callback_ms_mean": {
+          "max": 0.307173477255203,
+          "median": 0.285131071703931,
+          "min": 0.28456437933693
+        },
+        "label_callback_ms_p95": {
+          "max": 0.736,
+          "median": 0.696,
+          "min": 0.668
+        },
+        "label_callback_ms_p99": {
+          "max": 0.928,
+          "median": 0.865,
+          "min": 0.826
+        },
+        "label_solves": {
+          "max": 0.0,
+          "median": 0.0,
+          "min": 0.0
+        },
+        "wall_frame_ms_max": {
+          "max": 10.228,
+          "median": 8.105,
+          "min": 7.181
+        },
+        "wall_frame_ms_p95": {
+          "max": 6.999,
+          "median": 6.986,
+          "min": 6.983
+        },
+        "wall_frame_ms_p99": {
+          "max": 7.196,
+          "median": 7.161,
+          "min": 7.047
+        }
+      },
+      "repeats": [
+        1,
+        2,
+        3
+      ],
+      "scenario": "zoom",
+      "width": 1920
+    }
+  ],
+  "run_count": 24,
+  "schema_version": 1,
+  "source": "artifacts/pr-238-map-names/label-motion.jsonl"
+}
