@@ -47,6 +47,6 @@ Reguły [.gitattributes](../../.gitattributes) wymuszają LF wyłącznie dla kan
 
 ## Wielokrajowy indeks danych M3
 
-`data/population/index.json` wskazuje zestawy przez ich pliki metadanych. Loader sprawdza ka?d? paczk? na stagingowym `WorldCatalog` i publikuje snapshoty atomowo dopiero po weryfikacji ca?ego indeksu. Starsze metadane Polski pozostaj? obs?ugiwane. Schemat 2 dopuszcza ?r?d?owy plik danych inny ni? CSV i elastyczne kody administracyjne, z zachowaniem identyfikatora oraz kodu z istniej?cego katalogu.
+`data/population/index.json` wskazuje zestawy przez ich pliki metadanych. Loader sprawdza każdą paczkę na stagingowym `WorldCatalog` i publikuje snapshoty atomowo dopiero po weryfikacji całego indeksu. Starsze metadane Polski pozostają obsługiwane. Schemat 2 dopuszcza źródłowy plik danych inny niż CSV i elastyczne kody administracyjne, z zachowaniem identyfikatora oraz kodu z istniejącego katalogu.
 
-Dane zagraniczne w tej partii pochodz? z Eurostatu za 2025-01-01. S? widoczne w trybie ludno?ci i podgl?dzie ADM0/ADM1. Warto?? ?r?d?owa jest wy?wietlana, gdy reader kampanii nie ma stanu dla danego pa?stwa. Nie jest dopisywana do `PopulationState`, finans?w, gospodarki modelowej ani migracji. Tryb zmiany ludno?ci nadal wymaga rzeczywistych por?wna? kampanii.
+Dane zagraniczne w tej partii pochodzą z Eurostatu za 2025-01-01. Są widoczne w trybie ludności i podglądzie ADM0/ADM1. Wartość źródłowa jest wyświetlana, gdy reader kampanii nie ma stanu dla danego państwa. Nie jest dopisywana do `PopulationState`, finansów, gospodarki modelowej ani migracji. Tryb zmiany ludności nadal wymaga rzeczywistych porównań kampanii.
