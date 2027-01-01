@@ -16,11 +16,11 @@ from tools.gis import import_neighbor_adm1 as importer
 
 
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_COUNTS = {"BY": 7, "CZ": 14, "DE": 16, "LT": 10, "RU": 85, "SK": 8, "UA": 25}
+EXPECTED_COUNTS = {"AT": 9, "BY": 7, "CZ": 14, "DE": 16, "LT": 10, "RU": 85, "SK": 8, "UA": 25}
 NUTS_COUNTRIES = {"CZ", "DE", "LT", "SK"}
 COUNTRY_ORIGINS = {"BY": (25.0, 53.0), "CZ": (13.0, 49.0), "DE": (8.0, 50.0),
                    "LT": (24.0, 55.0), "RU": (28.0, 58.0), "SK": (17.0, 48.0),
-                   "UA": (30.0, 48.0)}
+                   "UA": (30.0, 48.0), "AT": (14.0, 47.5)}
 CELL_WIDTH = 0.0001
 CELL_HEIGHT = 0.0002
 
@@ -84,6 +84,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
         writer.field("name_ru", "C", size=96)
         writer.field("name_uk", "C", size=96)
         writer.field("name_local", "C", size=96)
+        writer.field("name", "C", size=96)
         per_country_index = {country: 0 for country in EXPECTED_COUNTS}
         de_index = 0
         for row in rows:
@@ -104,7 +105,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
                 feature_country = "CZ" if country_id == "DE" else "DE"
             source_code = orphan_code if orphan_code and row["ne_adm1_code"] == "__ORPHAN__" else row["ne_adm1_code"]
             name_values = [row["source_name"] if row["local_name_field"] == field else ""
-                           for field in ("NAME_LATN", "name_ru", "name_uk", "name_local")]
+                           for field in ("NAME_LATN", "name_ru", "name_uk", "name_local", "name")]
             writer.record(feature_country, source_code, row["iso_3166_2"], *name_values)
         writer.close()
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -154,7 +155,8 @@ class NeighborAdm1ImportTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(admin1), encoding="utf-8")
         self.nuts_manifest_path.write_text(json.dumps(nuts), encoding="utf-8")
 
-    def _run(self, output: Path, archive: Path | None = None) -> dict:
+    def _run(self, output: Path, archive: Path | None = None,
+             replace_existing: bool = False) -> dict:
         return importer.run(
             archive=archive or self.archive_path,
             nuts_register=self.nuts_path,
@@ -163,6 +165,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
             manifest_path=self.manifest_path,
             nuts_manifest_path=self.nuts_manifest_path,
             registry_path=self.registry_path,
+            replace_existing=replace_existing,
         )
 
     def _rehash_admin1(self, archive: Path) -> None:
@@ -183,6 +186,16 @@ class NeighborAdm1ImportTests(unittest.TestCase):
             self.assertEqual(ids, sorted(ids))
             self.assertEqual(len(ids), EXPECTED_COUNTS[country_id])
 
+    def test_existing_generated_package_requires_explicit_safe_replacement(self) -> None:
+        output = self.directory / "replace"
+        first = self._run(output)
+        self.assertEqual(first["countries"]["AT"]["region_count"], 9)
+        with self.assertRaisesRegex(FileExistsError, "Inspect or remove"):
+            self._run(output)
+        replaced = self._run(output, replace_existing=True)
+        self.assertEqual(replaced["countries"], first["countries"])
+        self.assertEqual(json.loads((output / "metadata.json").read_text(encoding="utf-8"))["country_counts"]["AT"], 9)
+
     def test_source_registry_rejects_duplicate_and_unregistered_codes(self) -> None:
         duplicate = [*self.registry_rows]
         duplicate[1] = {**duplicate[1], "identity_code": duplicate[0]["identity_code"]}
@@ -199,7 +212,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
 
         rows = [*self.registry_rows]
         row = next(item for item in rows if item["ne_adm1_code"] == "RUS-2365")
-        row["identity_code"] = row["iso_3166_2"]
+        row["identity_code"] = "RU-TEST"
         self._write_registry(rows)
         with self.assertRaisesRegex(ValueError, "Natural Earth identity exception does not match"):
             importer.load_registry(self.registry_path)
@@ -254,6 +267,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
             self.skipTest("generated neighboring ADM1 source geometry is unavailable")
         to_map = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True).transform
         landmarks = {
+            "AT": ("AT-9", 16.3738, 48.2082),
             "DE": ("DE3", 13.4050, 52.5200),
             "CZ": ("CZ010", 14.4378, 50.0755),
             "SK": ("SK010", 17.1077, 48.1486),
@@ -294,7 +308,7 @@ class NeighborAdm1ImportTests(unittest.TestCase):
         holes = sum(sum(len(part.interiors) for part in
                         (list(geometry.geoms) if geometry.geom_type == "MultiPolygon" else [geometry]))
                     for geometry in geometries)
-        self.assertGreater(parts, 165, "disconnected administrative pieces remain present")
+        self.assertGreater(parts, 174, "disconnected administrative pieces remain present")
         self.assertGreater(holes, 0, "source enclave/hole rings remain present")
 
 

@@ -104,7 +104,8 @@ def _read_neighbor_adm1_registry() -> list[dict]:
         raise ValueError(f"European ADM1 registry counts differ from the pinned manifest: {actual_counts}")
     required = {"country_id", "identity_code", "identity_dataset_id", "ne_adm1_code",
                 "iso_3166_2", "local_name", "source_name", "local_name_field", "name_pl",
-                "administrative_unit_type", "territorial_status", "territorial_note"}
+                "name_pl_source_url", "administrative_unit_type", "territorial_status",
+                "territorial_note"}
     if not rows or set(rows[0]) != required:
         raise ValueError("Invalid neighboring ADM1 registry columns")
     with NEIGHBOR_ADM1_IDENTITY_EXCEPTIONS_PATH.open(encoding="utf-8-sig", newline="") as stream:
@@ -152,6 +153,8 @@ def _read_neighbor_adm1_registry() -> list[dict]:
             raise ValueError(f"Identity exception cannot target NUTS ADM1 feature {ne_code}")
         if not row["name_pl"].strip() or not row["local_name_field"].strip():
             raise ValueError(f"Incomplete ADM1 name metadata: {region_id}")
+        if country_id == "AT" and not row["name_pl_source_url"].startswith("https://"):
+            raise ValueError(f"Austria ADM1 display name source is missing: {region_id}")
         if row["territorial_status"] not in {"standard", "de_facto_disputed"}:
             raise ValueError(f"Invalid ADM1 territorial status: {region_id}")
         if row["territorial_status"] == "de_facto_disputed" and not row["territorial_note"].strip():
@@ -173,6 +176,15 @@ def _read_neighbor_adm1_registry() -> list[dict]:
             else manifest["dataset_id"]
         source_name_field = "NAME_LATN" if identity_dataset_id == nuts_manifest["dataset_id"] \
             else row["local_name_field"]
+        name_pl_source_url = row["name_pl_source_url"]
+        name_pl_source_dataset_id = (
+            "prng-world-2019" if name_pl_source_url.startswith("https://ogcapi.geoportal.gov.pl/")
+            else "ksng-world-gazetteer-europe-ii-2010" if country_id == "AT" else None
+        )
+        if country_id == "AT" and not name_pl_source_dataset_id:
+            raise ValueError(f"Unknown Polish name source for {region_id}: {name_pl_source_url}")
+        if name_pl_source_dataset_id:
+            source_references.append(source_ref(name_pl_source_dataset_id, "name_pl", row["name_pl"]))
         regions.append({
             "id": region_id, "country_id": country_id, "parent_id": country_id,
             "admin_level": 1, "identity_code": identity_code, "source_code": identity_code,
@@ -184,6 +196,7 @@ def _read_neighbor_adm1_registry() -> list[dict]:
             "source_name": row["source_name"],
             "source_name_field": source_name_field,
             "name_pl": row["name_pl"],
+            "name_pl_source_url": name_pl_source_url or None,
             "administrative_unit_type": row["administrative_unit_type"],
             "territorial_status": row["territorial_status"],
             "territorial_note": row["territorial_note"],
@@ -236,6 +249,27 @@ def build_catalog() -> dict:
             "import_id_fields": {"adm1_code": "Natural Earth feature key",
                                   "iso_3166_2": "original Natural Earth source identifier; canonical identity_code is registered separately",
                                   "identity_code": "canonical administrative identity from docs/data/NEIGHBOR_ADM1_REGISTRY.csv"},
+        },
+        {
+            "dataset_id": "ksng-world-gazetteer-europe-ii-2010",
+            "publisher": "Główny Urząd Geodezji i Kartografii / Komisja Standaryzacji Nazw Geograficznych",
+            "version": "2010", "reference_date": "2010", "source_crs": None,
+            "source_url": "https://www.gov.pl/attachment/695f4432-bd0d-4d9b-8180-0921d4c1ea6f#page=21",
+            "attribution": "Nazewnictwo geograficzne świata, Zeszyt 12: Europa, Część II, Austria, Jednostki administracyjne, p. 21.",
+            "license": None,
+            "reuse_terms_url": "https://www.gov.pl/web/gugik/ponowne-wykorzystanie-informacji-sektora-publicznego",
+            "redistribution_scope": "Used as the source for standardized Polish names of Austrian administrative units. The publication states it reflects 2010 and is not updated. No separate license is recorded.",
+        },
+        {
+            "dataset_id": "prng-world-2019",
+            "publisher": "Główny Urząd Geodezji i Kartografii / Komisja Standaryzacji Nazw Geograficznych",
+            "version": "Urzędowy wykaz polskich nazw geograficznych świata, wydanie II (2019)",
+            "reference_date": "2021-11-19", "source_crs": None,
+            "source_url": "https://ogcapi.geoportal.gov.pl/res/ims/maps/PRNG/apiFeatures/collections/PolskaNazwaGeograficznaSwiata/",
+            "attribution": "PRNG, collection PolskaNazwaGeograficznaSwiata; individual feature URLs are stored in the Austrian ADM1 identity registry.",
+            "license": None,
+            "reuse_terms_url": "https://www.gov.pl/web/gugik/ponowne-wykorzystanie-informacji-sektora-publicznego",
+            "redistribution_scope": "Used for standardized Polish names of Austrian administrative units. Individual PRNG records in this batch carry a 2021-11-19 update date. No separate license is recorded.",
         },
         {
             "dataset_id": nuts["dataset_id"], "publisher": nuts["source"],

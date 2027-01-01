@@ -161,19 +161,19 @@ class CompositeEuropeMapTests(unittest.TestCase):
         adm1 = metadata["neighbor_adm1"]
         index_path = self.directory / "adm1_geometry_index.json"
         index = json.loads(index_path.read_text(encoding="utf-8"))
-        self.assertEqual(adm1["region_count"], 141)
-        self.assertEqual(adm1["source_region_count"], 165)
+        self.assertEqual(adm1["region_count"], 150)
+        self.assertEqual(adm1["source_region_count"], 174)
         self.assertEqual(adm1["simulation_region_ids_added"], 0)
         self.assertEqual(index["projected_crs"], "EPSG:3035")
         self.assertEqual(index["source_geometry_sha256"],
                          hashlib.sha256((self.directory / "map_geometry.json").read_bytes()).hexdigest())
         self.assertNotIn("regions", index, "the metadata index never embeds or decodes geometry")
         self.assertEqual({row["country_id"] for row in index["countries"]},
-                         {"BY", "CZ", "DE", "LT", "RU", "SK", "UA"})
+                         {"AT", "BY", "CZ", "DE", "LT", "RU", "SK", "UA"})
         base = json.loads((self.directory / "map_geometry.json").read_text(encoding="utf-8"))
         base_ids = {row["region_id"] for row in base["regions"]}
         self.assertEqual(len(base_ids), 66)
-        for country_id, source_count, expected_count in (("BY", 7, 7), ("CZ", 14, 14),
+        for country_id, source_count, expected_count in (("AT", 9, 9), ("BY", 7, 7), ("CZ", 14, 14),
                                                          ("DE", 16, 16), ("LT", 10, 10),
                                                          ("RU", 85, 61), ("SK", 8, 8),
                                                          ("UA", 25, 25)):
@@ -258,8 +258,9 @@ class CompositeEuropeMapTests(unittest.TestCase):
         by_id = self.active_by_id
         poland = sh.union_all([polygonal(row) for key, row in by_id.items() if key.startswith("PL-ADM1-")])
         foreign_ids = [key for key in by_id if not key.startswith("PL-ADM1-")]
-        self.assertEqual(len(foreign_ids), 184)
-        self.assertEqual(sum(key.startswith("ADM0-") for key in foreign_ids), 43)
+        self.assertEqual(len(foreign_ids), 192)
+        self.assertEqual(sum(key.startswith("ADM0-") for key in foreign_ids), 42)
+        self.assertEqual(sum(key.startswith("AT-ADM1-") for key in foreign_ids), 9)
         self.assertEqual(sum(key.startswith("BY-ADM1-") for key in foreign_ids), 7)
         self.assertEqual(sum(key.startswith("DE-ADM1-") for key in foreign_ids), 16)
         self.assertEqual(sum(key.startswith("CZ-ADM1-") for key in foreign_ids), 14)

@@ -232,8 +232,8 @@ func integration(f: Fixture, renderer: Renderer) -> bool:
 			surfaces += fill.mesh.get_surface_count()
 			indices += fill.mesh.surface_get_array_index_len(0)
 	if is_europe_composite:
-		check(f.data.get_region_ids().size() == 200 and parts >= 200, "complete Europe composite map")
-		check(renderer.get_region_ids().size() == 200 and not renderer.get_region_ids().has("CONTEXT"),
+		check(f.data.get_region_ids().size() == 208 and parts >= 208, "complete Europe composite map")
+		check(renderer.get_region_ids().size() == 208 and not renderer.get_region_ids().has("CONTEXT"),
 			"context land adds no selectable region ID")
 		check(indices > 0 and surfaces < 1000, "Europe mesh indices, bounded nodes")
 	else:

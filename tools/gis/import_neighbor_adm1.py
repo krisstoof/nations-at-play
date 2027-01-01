@@ -27,9 +27,9 @@ DEFAULT_ARCHIVE = ROOT / "data/raw/ne_10m_admin_1_states_provinces.zip"
 DEFAULT_NUTS_REGISTER = ROOT / "data/raw/NUTS_AT_2024.csv"
 DEFAULT_ADM0_ARCHIVE = ROOT / "data/raw/ne_10m_admin_0_countries.zip"
 DEFAULT_OUTPUT = ROOT / "data/generated/natural-earth-admin1-5.1.1"
-COUNTRIES = ("BY", "CZ", "DE", "LT", "RU", "SK", "UA")
+COUNTRIES = ("AT", "BY", "CZ", "DE", "LT", "RU", "SK", "UA")
 NUTS_COUNTRIES = ("CZ", "DE", "LT", "SK")
-EXPECTED_COUNTS = {"BY": 7, "CZ": 14, "DE": 16, "LT": 10, "RU": 85, "SK": 8, "UA": 25}
+EXPECTED_COUNTS = {"AT": 9, "BY": 7, "CZ": 14, "DE": 16, "LT": 10, "RU": 85, "SK": 8, "UA": 25}
 SOURCE_MAX_BOUNDARY_DEVIATION_M = 125.0
 SOURCE_MAX_SYMMETRIC_DIFFERENCE_RATIO = 1e-5
 EUROPE_VIEWPORT_LON_LAT = (-25.0, 30.0, 60.0, 72.0)
@@ -103,7 +103,8 @@ def load_registry(path: Path, exceptions_path: Path = IDENTITY_EXCEPTIONS_PATH) 
         rows = list(csv.DictReader(stream))
     expected_fields = {"country_id", "identity_code", "identity_dataset_id", "ne_adm1_code",
                        "iso_3166_2", "local_name", "source_name", "local_name_field", "name_pl",
-                       "administrative_unit_type", "territorial_status", "territorial_note"}
+                       "name_pl_source_url", "administrative_unit_type", "territorial_status",
+                       "territorial_note"}
     if not rows or set(rows[0]) != expected_fields:
         raise ValueError("Invalid neighboring ADM1 registry columns")
     registry = {}
@@ -112,9 +113,11 @@ def load_registry(path: Path, exceptions_path: Path = IDENTITY_EXCEPTIONS_PATH) 
     exceptions = load_identity_exceptions(exceptions_path)
     used_exceptions = set()
     for row in rows:
-        required_values = expected_fields.difference({"territorial_note"})
+        required_values = expected_fields.difference({"territorial_note", "name_pl_source_url"})
         if row["country_id"] not in COUNTRIES or any(not row[key].strip() for key in required_values):
             raise ValueError("Incomplete or unexpected neighboring ADM1 registry row")
+        if row["country_id"] == "AT" and not row["name_pl_source_url"].startswith("https://"):
+            raise ValueError("Austria ADM1 display names need an authoritative naming source")
         identity = (row["country_id"], row["identity_code"])
         if (row["ne_adm1_code"] in source_codes or identity in identity_codes
                 or row["identity_dataset_id"] not in {"nuts-2024-adm1-register", MANIFEST_PATH.stem}):
@@ -239,7 +242,8 @@ def run(archive: Path = DEFAULT_ARCHIVE,
         manifest_path: Path = MANIFEST_PATH,
         nuts_manifest_path: Path = NUTS_MANIFEST_PATH,
         registry_path: Path = REGISTRY_PATH,
-        identity_exceptions_path: Path = IDENTITY_EXCEPTIONS_PATH) -> dict:
+        identity_exceptions_path: Path = IDENTITY_EXCEPTIONS_PATH,
+        replace_existing: bool = False) -> dict:
     archive = archive.resolve()
     nuts_register = nuts_register.resolve()
     adm0_archive = adm0_archive.resolve()
@@ -409,7 +413,21 @@ def run(archive: Path = DEFAULT_ARCHIVE,
         }
 
     if output.exists():
-        raise FileExistsError(f"Inspect or remove the existing generated ADM1 output: {output}")
+        if not replace_existing:
+            raise FileExistsError(f"Inspect or remove the existing generated ADM1 output: {output}")
+        if not output.is_dir():
+            raise ValueError(f"Existing ADM1 output is not a directory: {output}")
+        existing_metadata_path = output / "metadata.json"
+        existing_metadata = read_json(existing_metadata_path) if existing_metadata_path.is_file() else {}
+        existing_countries = existing_metadata.get("country_counts", {})
+        expected_existing_files = {"metadata.json", *[f"{country}.json" for country in existing_countries]}
+        actual_existing_files = {path.name for path in output.iterdir() if path.is_file()}
+        if (existing_metadata.get("dataset_id") != manifest["dataset_id"]
+                or not isinstance(existing_countries, dict)
+                or not set(existing_countries).issubset(COUNTRIES)
+                or actual_existing_files != expected_existing_files
+                or any(path.is_dir() for path in output.iterdir())):
+            raise ValueError(f"Existing ADM1 output does not match the replaceable generated package: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="neighbor-adm1-") as temp_name:
         stage = Path(temp_name) / "dataset"
@@ -444,7 +462,11 @@ def run(archive: Path = DEFAULT_ARCHIVE,
             },
         }
         write_json(stage / "metadata.json", metadata)
-        shutil.copytree(stage, output)
+        if output.exists():
+            for product in stage.iterdir():
+                shutil.copy2(product, output / product.name)
+        else:
+            shutil.copytree(stage, output)
     return {"output": str(output), "countries": report, "nuts_register": nuts_report,
             "excluded_source_features": manifest.get("excluded_features", [])}
 
@@ -456,10 +478,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--adm0-archive", type=Path, default=DEFAULT_ADM0_ARCHIVE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--identity-exceptions", type=Path, default=IDENTITY_EXCEPTIONS_PATH)
+    parser.add_argument("--replace-existing", action="store_true",
+                        help="replace an existing generated ADM1 package after validating its contents")
     args = parser.parse_args(argv)
     try:
         report = run(args.archive, args.nuts_register, args.adm0_archive, args.output,
-                     identity_exceptions_path=args.identity_exceptions)
+                     identity_exceptions_path=args.identity_exceptions,
+                     replace_existing=args.replace_existing)
     except Exception as error:
         parser.exit(1, f"FAIL {error}\n")
     print(json.dumps(report, ensure_ascii=False, indent=2))
