@@ -131,6 +131,12 @@ func _verify() -> void:
 			or not data.get_catalog().get_region_ids_at_level("PL", 2).is_empty():
 		_fail("expected complete in-view PL and eight-country neighbor ADM1 coverage with no ADM2 map entries")
 		return
+	var catalog_file := FileAccess.open(directory.path_join("region_catalog.json"), FileAccess.READ)
+	var packaged_catalog: Variant = JSON.parse_string(catalog_file.get_as_text()) \
+		if catalog_file != null else null
+	if not _austrian_names_match(packaged_catalog):
+		_fail("Austrian name, Polish name and Natural Earth source name do not match in PCK")
+		return
 	var context_data := MapContextData.new()
 	if context_data.load_from_directory(directory, data) != OK or context_data.get_components().is_empty():
 		_fail("context map mesh is unavailable in PCK: " + context_data.get_last_error())
@@ -207,6 +213,33 @@ func _verify() -> void:
 func _fail(reason: String) -> void:
 	printerr("FAIL: PCK verify: " + reason)
 	quit(1)
+
+
+func _austrian_names_match(catalog: Variant) -> bool:
+	var expected := {
+		"AT-ADM1-AT-1": {"name": "Burgenland", "name_pl": "Burgenland", "source_name": "Burgenland"},
+		"AT-ADM1-AT-2": {"name": "Kärnten", "name_pl": "Karyntia", "source_name": "Kärnten"},
+		"AT-ADM1-AT-3": {"name": "Niederösterreich", "name_pl": "Dolna Austria", "source_name": "Niederösterreich"},
+		"AT-ADM1-AT-4": {"name": "Oberösterreich", "name_pl": "Górna Austria", "source_name": "Oberösterreich"},
+		"AT-ADM1-AT-5": {"name": "Salzburg", "name_pl": "Salzburg", "source_name": "Salzburg"},
+		"AT-ADM1-AT-6": {"name": "Steiermark", "name_pl": "Styria", "source_name": "Steiermark"},
+		"AT-ADM1-AT-7": {"name": "Tirol", "name_pl": "Tyrol", "source_name": "Tirol"},
+		"AT-ADM1-AT-8": {"name": "Vorarlberg", "name_pl": "Vorarlberg", "source_name": "Vorarlberg"},
+		"AT-ADM1-AT-9": {"name": "Wien", "name_pl": "Wiedeń", "source_name": "Wien"},
+	}
+	var regions: Dictionary = {}
+	if catalog is Dictionary:
+		for row in catalog.get("regions", []):
+			if row is Dictionary:
+				regions[str(row.get("id", ""))] = row
+	for region_id in expected:
+		var region: Dictionary = regions.get(region_id, {})
+		if region.is_empty():
+			return false
+		for field in expected[region_id]:
+			if str(region.get(field, "")) != expected[region_id][field]:
+				return false
+	return true
 
 
 func _wait_for_adm1_country(data: MapData, country_id: String,

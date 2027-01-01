@@ -28,16 +28,16 @@ The neutral context mesh subtracts the active in-view neighboring ADM1 geometry,
 
 ### Startup and ADM1 loading measurements
 
-The measurement harness `tests/data/run_composite_map_runtime_tests.gd` starts a fresh headless Godot process against the regenerated composite map. Four runs used Godot 4.8.stable (Windows, Steam build) and the same PRG plus Europe package. Startup ends when the main scene reports initialized map data; “first frame” is the first `process_frame` after that. The country route zooms into Germany, visits Portugal, then returns to Germany. First load and return times cover the synchronous camera update and renderer work through `restore_view()`.
+The measurement harness `tests/data/run_composite_map_runtime_tests.gd` starts a fresh headless Godot process against the regenerated composite map. Four runs used Godot 4.8.stable (Windows, Steam build) and the same PRG plus eight-country Europe package. Startup ends when the main scene reports initialized map data; “first frame” is the first `process_frame` after that. The country route requests Germany’s detail package, visits Portugal while the background request is cancelled, then returns to Germany. First-load wait measures the accepted camera request through asynchronous package activation; the warm return measures navigation back to the resident package.
 
 | Measure | Median | Range |
 | --- | ---: | ---: |
-| Main scene ready | 4,428.350 ms | 4,379.168–4,758.989 ms |
-| First frame after ready | 4,433.109 ms | 4,383.555–4,766.449 ms |
-| First Germany ADM1 package load | 2,912.605 ms | 2,848.540–3,088.198 ms |
-| Return to visited Germany from Portugal | 3.461 ms | 0.620–6.104 ms |
+| Main scene ready | 4,228.319 ms | 4,219.610–4,433.408 ms |
+| First frame after ready | 4,233.049 ms | 4,224.135–4,438.309 ms |
+| First Germany ADM1 package activation | 214.938 ms | 213.466–215.564 ms |
+| Return to visited Germany from Portugal | 0.993 ms | 0.980–1.009 ms |
 
-Godot static memory was stable across all four runs: 251,295,594 bytes at readiness (239.7 MiB), 740,242,670 bytes peak at startup (705.7 MiB), 260,875,162 bytes after first ADM1 load (248.7 MiB), and 260,880,150 bytes after returning to Germany (248.7 MiB). The full offline runner prints each `EUROPE_ADM1_RUNTIME` JSON measurement record.
+Godot static memory at readiness was 254,362,251 bytes (242.5 MiB) in all four runs, with a 742,318,331-byte startup peak (707.8 MiB). After first ADM1 activation the median was 263,051,840 bytes (250.8 MiB; range 263,051,840–265,171,000); after returning to Germany it was 252,430,917 bytes (240.7 MiB) in all runs. The full offline runner prints each `EUROPE_ADM1_RUNTIME` JSON measurement record.
 
 ## UI adjustment
 
@@ -45,4 +45,4 @@ The top-bar row now expands across the available width so the “Menu gry” con
 
 ## Validation
 
-The final local `tools/run_tests.py` run passed: 62 suites, including 132 Python GIS tests and 85 Python runner regressions, with no failures or skips. The exported-PCK probe is also wired into PR validation and the Windows release workflow; local PCK export could not be completed in this workstation environment, so that probe remains pending CI.
+The final local `tools/run_tests.py --include-generated` run passed: 62 suites, including 148 Python GIS tests and 85 Python runner regressions, with no failures or skips. PR validation regenerates the composite map, reruns the offline suite with generated data, exports a PCK outside the project, and checks its contents with `tests/exported_pck_probe.gd`.

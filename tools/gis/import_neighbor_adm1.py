@@ -17,6 +17,10 @@ import shapefile
 import shapely as sh
 from pyproj import Transformer
 from shapely.geometry import box, mapping, shape
+try:
+    from tools.gis.polish_name_sources import name_source_dataset_id
+except ModuleNotFoundError:
+    from polish_name_sources import name_source_dataset_id
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT / "data/manifests/natural-earth-admin1-5.1.1.json"
@@ -116,8 +120,9 @@ def load_registry(path: Path, exceptions_path: Path = IDENTITY_EXCEPTIONS_PATH) 
         required_values = expected_fields.difference({"territorial_note", "name_pl_source_url"})
         if row["country_id"] not in COUNTRIES or any(not row[key].strip() for key in required_values):
             raise ValueError("Incomplete or unexpected neighboring ADM1 registry row")
-        if row["country_id"] == "AT" and not row["name_pl_source_url"].startswith("https://"):
+        if row["country_id"] == "AT" and not row["name_pl_source_url"]:
             raise ValueError("Austria ADM1 display names need an authoritative naming source")
+        name_source_dataset_id(row["name_pl_source_url"])
         identity = (row["country_id"], row["identity_code"])
         if (row["ne_adm1_code"] in source_codes or identity in identity_codes
                 or row["identity_dataset_id"] not in {"nuts-2024-adm1-register", MANIFEST_PATH.stem}):
@@ -449,7 +454,7 @@ def run(archive: Path = DEFAULT_ARCHIVE,
                                                "reference_date": nuts_manifest["reference_date"]},
             },
             "registry_artifact_sha256": sha256(registry_path),
-            "identity_exception_register_path": str(identity_exceptions_path.relative_to(ROOT)),
+            "identity_exception_register_path": identity_exceptions_path.relative_to(ROOT).as_posix(),
             "identity_exception_register_sha256": sha256(identity_exceptions_path),
             "canonical_identity_policy": "identity_code and source_code are canonical; source_ids preserve Natural Earth/NUTS values",
             "country_counts": {country: report[country]["region_count"] for country in COUNTRIES},

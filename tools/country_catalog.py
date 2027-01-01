@@ -8,6 +8,10 @@ from datetime import date
 import json
 import sys
 from pathlib import Path
+try:
+    from tools.gis.polish_name_sources import name_source_dataset_id
+except ModuleNotFoundError:
+    from gis.polish_name_sources import name_source_dataset_id
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = ROOT / "data/europe/country_catalog.json"
@@ -153,7 +157,7 @@ def _read_neighbor_adm1_registry() -> list[dict]:
             raise ValueError(f"Identity exception cannot target NUTS ADM1 feature {ne_code}")
         if not row["name_pl"].strip() or not row["local_name_field"].strip():
             raise ValueError(f"Incomplete ADM1 name metadata: {region_id}")
-        if country_id == "AT" and not row["name_pl_source_url"].startswith("https://"):
+        if country_id == "AT" and not row["name_pl_source_url"]:
             raise ValueError(f"Austria ADM1 display name source is missing: {region_id}")
         if row["territorial_status"] not in {"standard", "de_facto_disputed"}:
             raise ValueError(f"Invalid ADM1 territorial status: {region_id}")
@@ -177,10 +181,7 @@ def _read_neighbor_adm1_registry() -> list[dict]:
         source_name_field = "NAME_LATN" if identity_dataset_id == nuts_manifest["dataset_id"] \
             else row["local_name_field"]
         name_pl_source_url = row["name_pl_source_url"]
-        name_pl_source_dataset_id = (
-            "prng-world-2019" if name_pl_source_url.startswith("https://ogcapi.geoportal.gov.pl/")
-            else "ksng-world-gazetteer-europe-ii-2010" if country_id == "AT" else None
-        )
+        name_pl_source_dataset_id = name_source_dataset_id(name_pl_source_url)
         if country_id == "AT" and not name_pl_source_dataset_id:
             raise ValueError(f"Unknown Polish name source for {region_id}: {name_pl_source_url}")
         if name_pl_source_dataset_id:
@@ -242,9 +243,9 @@ def build_catalog() -> dict:
             "license": neighbor_ne["license"], "license_url": neighbor_ne["license_url"],
             "redistribution_scope": neighbor_ne["redistribution_scope"],
             "boundary_date_note": neighbor_ne["boundary_date_note"],
-            "identity_exception_register_path": str(NEIGHBOR_ADM1_IDENTITY_EXCEPTIONS_PATH.relative_to(ROOT)),
+            "identity_exception_register_path": NEIGHBOR_ADM1_IDENTITY_EXCEPTIONS_PATH.relative_to(ROOT).as_posix(),
             "identity_exception_register_sha256": sha256_file(NEIGHBOR_ADM1_IDENTITY_EXCEPTIONS_PATH),
-            "canonical_identity_registry_path": str(NEIGHBOR_ADM1_REGISTRY_PATH.relative_to(ROOT)),
+            "canonical_identity_registry_path": NEIGHBOR_ADM1_REGISTRY_PATH.relative_to(ROOT).as_posix(),
             "canonical_identity_registry_sha256": sha256_file(NEIGHBOR_ADM1_REGISTRY_PATH),
             "import_id_fields": {"adm1_code": "Natural Earth feature key",
                                   "iso_3166_2": "original Natural Earth source identifier; canonical identity_code is registered separately",

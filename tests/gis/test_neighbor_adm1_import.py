@@ -196,6 +196,13 @@ class NeighborAdm1ImportTests(unittest.TestCase):
         self.assertEqual(replaced["countries"], first["countries"])
         self.assertEqual(json.loads((output / "metadata.json").read_text(encoding="utf-8"))["country_counts"]["AT"], 9)
 
+    def test_unknown_https_name_source_is_rejected(self) -> None:
+        rows = [dict(row) for row in self.registry_rows]
+        rows[0]["name_pl_source_url"] = "https://example.com/unknown-polish-name"
+        self._write_registry(rows)
+        with self.assertRaisesRegex(ValueError, "Unrecognized Polish display name source URL"):
+            importer.load_registry(self.registry_path)
+
     def test_source_registry_rejects_duplicate_and_unregistered_codes(self) -> None:
         duplicate = [*self.registry_rows]
         duplicate[1] = {**duplicate[1], "identity_code": duplicate[0]["identity_code"]}

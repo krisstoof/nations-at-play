@@ -42,9 +42,9 @@
       "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
       "redistribution_scope": "May be used, modified, and distributed in any manner, including commercial and electronic distribution. Attribution is not required; this project retains it. Source archives are acquisition inputs and are not included in the game package.",
       "boundary_date_note": "Natural Earth does not publish an exact boundary reference date or geometry snapshot date for this release. NUTS 2024 codes identify DE, CZ, SK and LT units; Natural Earth ISO 3166-2 codes identify AT, BY, RU and UA units. Natural Earth administrative assignments are de facto, including the two disputed features assigned to RU.",
-      "identity_exception_register_path": "docs\\data\\ADM1_IDENTITY_EXCEPTIONS.csv",
+      "identity_exception_register_path": "docs/data/ADM1_IDENTITY_EXCEPTIONS.csv",
       "identity_exception_register_sha256": "e835e4bbe39b1d907ca1b29c1155adee4272167af61c1900cdea2a9ba387264d",
-      "canonical_identity_registry_path": "docs\\data\\NEIGHBOR_ADM1_REGISTRY.csv",
+      "canonical_identity_registry_path": "docs/data/NEIGHBOR_ADM1_REGISTRY.csv",
       "canonical_identity_registry_sha256": "fd44b3e3e561642a53309a22264182999cec172a2761140b8ebd196269b7e8f5",
       "import_id_fields": {
         "adm1_code": "Natural Earth feature key",

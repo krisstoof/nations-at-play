@@ -21,6 +21,7 @@ The main game scene uses a reproducible composite dataset. Import PRG and Natura
 python tools/gis/import_prg.py --download --adm1-only
 python tools/gis/import_europe.py --download
 python tools/gis/import_bdot10k_water.py --verify-coastal-subset
+python tools/gis/download_neighbor_adm1_sources.py
 python tools/gis/import_neighbor_adm1.py --replace-existing
 python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1 --adm1-dir data/generated/natural-earth-admin1-5.1.1 --natural-earth-archive data/raw/ne_10m_admin_0_countries.zip
 ```

@@ -35,18 +35,19 @@ func _run() -> void:
 		_finish()
 		return
 	_check(data.get_metadata().get("projected_crs") == "EPSG:3035", "Poland and Europe use EPSG:3035")
-	_check(data.get_region_ids().size() == 200,
-		"16 Polish regions, 43 European ADM0 fallbacks and 141 visible European ADM1 regions are present")
+	_check(data.get_region_ids().size() == 208,
+		"16 Polish regions, 42 European ADM0 fallbacks and 150 visible European ADM1 regions are present")
 	_check(data.get_catalog().get_region_ids_at_level("PL", 1).size() == 16,
 		"Polish campaign retains all 16 ADM1 simulation regions")
-	_check(data.get_catalog().get_region_ids_at_level("BY", 1).size() == 7
+	_check(data.get_catalog().get_region_ids_at_level("AT", 1).size() == 9
+		and data.get_catalog().get_region_ids_at_level("BY", 1).size() == 7
 		and data.get_catalog().get_region_ids_at_level("DE", 1).size() == 16
 		and data.get_catalog().get_region_ids_at_level("CZ", 1).size() == 14
 		and data.get_catalog().get_region_ids_at_level("LT", 1).size() == 10
 		and data.get_catalog().get_region_ids_at_level("RU", 1).size() == 61
 		and data.get_catalog().get_region_ids_at_level("SK", 1).size() == 8
 		and data.get_catalog().get_region_ids_at_level("UA", 1).size() == 25,
-		"the seven European batch countries have complete in-view ADM1 coverage")
+		"the eight European ADM1 countries have complete in-view ADM1 coverage")
 	var composite_file := FileAccess.open(directory.path_join("composite_map_metadata.json"), FileAccess.READ)
 	var composite: Variant = JSON.parse_string(composite_file.get_as_text()) if composite_file != null else null
 	if composite is Dictionary and composite.get("neighbor_adm1") is Dictionary:
@@ -60,7 +61,7 @@ func _run() -> void:
 			and not russian_audit.get("out_of_view_region_ids", []).is_empty(),
 			"Russia keeps all source ADM1 units and reports units outside the Europe viewport")
 	_check(data.get_catalog().get_country("DE") != null, "foreign country identity is available")
-	_test_country_display_names(data)
+	_test_country_display_names(directory, data)
 	var germany = data.get_catalog().get_region("DE-ADM1-DE3")
 	_check(germany != null and germany.admin_level == 1 and germany.country_id == "DE"
 		and germany.parent_id == "DE" and germany.source_code == "DE3"
@@ -99,7 +100,10 @@ func _run() -> void:
 	_finish()
 
 
-func _test_country_display_names(data: MapData) -> void:
+func _test_country_display_names(directory: String, data: MapData) -> void:
+	var catalog_file := FileAccess.open(directory.path_join("region_catalog.json"), FileAccess.READ)
+	var catalog: Variant = JSON.parse_string(catalog_file.get_as_text()) if catalog_file != null else null
+	_check_austrian_names(catalog, "generated catalog")
 	var names := CountryDisplayNames.load_names()
 	var expected := {"PL": "Polska", "DE": "Niemcy", "CZ": "Czechy",
 		"SK": "Słowacja", "LT": "Litwa", "UA": "Ukraina"}
@@ -114,6 +118,34 @@ func _test_country_display_names(data: MapData) -> void:
 			"country display name uses stable ID %s and Polish diacritics" % country_id)
 	_check(CountryDisplayNames.resolve("GG", "Guernsey", names) == "Guernsey",
 		"proper source names without a separate Polish equivalent are preserved")
+
+
+func _check_austrian_names(catalog: Variant, context: String) -> void:
+	var expected := {
+		"AT-ADM1-AT-1": {"name": "Burgenland", "name_pl": "Burgenland", "source_name": "Burgenland"},
+		"AT-ADM1-AT-2": {"name": "Kärnten", "name_pl": "Karyntia", "source_name": "Kärnten"},
+		"AT-ADM1-AT-3": {"name": "Niederösterreich", "name_pl": "Dolna Austria", "source_name": "Niederösterreich"},
+		"AT-ADM1-AT-4": {"name": "Oberösterreich", "name_pl": "Górna Austria", "source_name": "Oberösterreich"},
+		"AT-ADM1-AT-5": {"name": "Salzburg", "name_pl": "Salzburg", "source_name": "Salzburg"},
+		"AT-ADM1-AT-6": {"name": "Steiermark", "name_pl": "Styria", "source_name": "Steiermark"},
+		"AT-ADM1-AT-7": {"name": "Tirol", "name_pl": "Tyrol", "source_name": "Tirol"},
+		"AT-ADM1-AT-8": {"name": "Vorarlberg", "name_pl": "Vorarlberg", "source_name": "Vorarlberg"},
+		"AT-ADM1-AT-9": {"name": "Wien", "name_pl": "Wiedeń", "source_name": "Wien"},
+	}
+	var regions: Dictionary = {}
+	if catalog is Dictionary:
+		for row in catalog.get("regions", []):
+			if row is Dictionary:
+				regions[str(row.get("id", ""))] = row
+	for region_id in expected:
+		var region: Dictionary = regions.get(region_id, {})
+		var matches := not region.is_empty()
+		if region.is_empty():
+			_check(false, "%s contains %s" % [context, region_id])
+			continue
+		for field in expected[region_id]:
+			matches = matches and str(region.get(field, "")) == expected[region_id][field]
+		_check(matches, "%s preserves name, Polish name and source name for %s" % [context, region_id])
 
 
 func _test_capitals(directory: String, data: MapData, hit_tester: HitTester) -> void:
@@ -259,6 +291,7 @@ func _test_main_game_scene(directory: String) -> void:
 	_check(selection.get_selected_region_id() == "PL-ADM1-02", "map mode preserves the selected region")
 	_test_legacy_save(main, poland_bounds)
 	await _test_foreign_lazy_save_restore(main, directory)
+	await _test_vienna_selection(directory, loaded_data, renderer, selection, camera)
 	main.queue_free()
 
 
@@ -279,6 +312,41 @@ func _check_berlin_selection_at_zoom(camera: CameraController, selection: Varian
 	_check(selection.get_selected_region_id() == expected_id,
 		"Berlin click at %.1fx selects %s (got %s)" % [
 			zoom, expected_id, selection.get_selected_region_id()])
+
+
+func _test_vienna_selection(directory: String, data: MapData, renderer: Variant,
+		selection: Variant, camera: CameraController) -> void:
+	var label_loader := Labels.new()
+	var label_status: Error = label_loader.load_from_directory(directory, data.get_metadata(), data.get_catalog())
+	var vienna := Vector2.ZERO
+	for label in label_loader.get_labels():
+		if label.get("country_id") == "AT" and label.get("role") == "country_capital":
+			vienna = Vector2(label.map_position[0], label.map_position[1])
+			break
+	_check(label_status == OK and vienna != Vector2.ZERO, "Vienna capital anchor is available")
+	if label_status != OK or vienna == Vector2.ZERO:
+		return
+	var state = camera.camera_state
+	var position: Vector2 = state.fit_rect.get_center() - vienna * state.base_scale * 5.0
+	_check(camera.restore_view(position, 5.0), "camera zooms to Vienna")
+	_check(not data.is_adm1_country_loaded("AT") and renderer.get_region("ADM0-AT") != null,
+		"Vienna remains on the Austrian ADM0 until ADM1 finishes loading")
+	await process_frame
+	var austria_ready := await _wait_for_adm1_country(data, "AT")
+	_check(austria_ready, "Austrian ADM1 package loads for the Vienna view")
+	if not austria_ready:
+		return
+	_check(renderer.get_region("AT-ADM1-AT-9") != null and renderer.get_region("ADM0-AT") == null,
+		"Austrian ADM1 replaces ADM0 in the focused view")
+	camera.click_requested.emit(camera.map_to_screen(vienna))
+	_check(selection.get_selected_region_id() == "AT-ADM1-AT-9",
+		"Vienna selects AT-ADM1-AT-9")
+	state = camera.camera_state
+	position = state.fit_rect.get_center() - vienna * state.base_scale
+	_check(camera.restore_view(position, 1.0), "camera zooms out from Vienna")
+	camera.click_requested.emit(camera.map_to_screen(vienna))
+	_check(selection.get_selected_region_id() == "ADM0-AT",
+		"Vienna returns to ADM0-AT after zooming out")
 
 
 func _test_foreign_lazy_save_restore(main: Control, directory: String) -> void:
@@ -667,7 +735,7 @@ func _check_adm1_index_fallback(directory: String, failed_country: String,
 			failed_adm1_count += 1
 	_check(status == OK and region_ids.has("ADM0-" + failed_country) and failed_adm1_count == 0,
 			"%s ADM1 index entry keeps its ADM0 active" % failed_country)
-	var expected_counts := {"BY": 7, "DE": 16, "CZ": 14, "LT": 10, "RU": 61, "SK": 8, "UA": 25}
+	var expected_counts := {"AT": 9, "BY": 7, "DE": 16, "CZ": 14, "LT": 10, "RU": 61, "SK": 8, "UA": 25}
 	for country_id in expected_counts:
 		if country_id == failed_country:
 			continue
