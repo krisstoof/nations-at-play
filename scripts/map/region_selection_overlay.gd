@@ -1,6 +1,8 @@
 extends Node2D
 class_name RegionSelectionOverlay
 
+signal outline_cached(region_id: String, charge_bytes: int)
+
 const OUTLINE_SHADER = preload("res://shaders/region_selection_outline.gdshader")
 const GOLD := Color("f2c66d")
 const OUTLINE_WIDTH := 3.0
@@ -52,6 +54,7 @@ func cache_outline(region_id: String, rings: Array[PackedVector2Array]) -> bool:
 	_ring_count_cache[region_id] = rings.size()
 	_build_count += 1
 	_built_vertex_count += mesh.surface_get_array_len(0)
+	outline_cached.emit(region_id, get_cached_byte_count(region_id))
 	return true
 
 
@@ -60,6 +63,15 @@ func clear_selection() -> void:
 	_mesh_instance.mesh = null
 	_mesh_instance.hide()
 	name = "RegionSelectionOverlay"
+
+
+func discard_regions(region_ids: Array) -> void:
+	for region_id in region_ids:
+		if _mesh_instance != null and _mesh_instance.mesh != null \
+				and _mesh_instance.mesh == _mesh_cache.get(region_id):
+			clear_selection()
+		_mesh_cache.erase(region_id)
+		_ring_count_cache.erase(region_id)
 
 
 func has_cached_region(region_id: String) -> bool:
@@ -72,6 +84,14 @@ func get_cached_region_count() -> int:
 
 func get_cached_ring_count(region_id: String) -> int:
 	return int(_ring_count_cache.get(region_id, 0))
+
+
+func get_cached_byte_count(region_id: String) -> int:
+	var mesh: ArrayMesh = _mesh_cache.get(region_id)
+	if mesh == null:
+		return 0
+	# Two floats for position, four for the miter, 32-bit indices and a GPU copy.
+	return 2 * (mesh.surface_get_array_len(0) * 24 + mesh.surface_get_array_index_len(0) * 4)
 
 
 func get_mesh_build_count() -> int:

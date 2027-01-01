@@ -2016,7 +2016,6 @@ func _schedule_selected_region_reveal() -> void:
 
 func _reveal_selected_region_after_layout(selected_id: String, generation: int,
 		use_click_point: bool, map_point: Vector2, bounds: Rect2) -> void:
-	await get_tree().process_frame
 	if generation != _reveal_generation or region_info_controller == null or not region_info_controller.is_open():
 		return
 	if selection_controller.get_selected_region_id() != selected_id:
@@ -2436,6 +2435,9 @@ func _on_game_loaded() -> void:
 	_cached_save_thumbnail = null
 	_set_campaign_dirty(false)
 	_on_decision_guide_campaign_changed()
+	if renderer != null and camera != null:
+		renderer.invalidate_adm1_stream_requests()
+		renderer.request_visible_adm1_packages(camera.get_visible_map_rect())
 	if simulation_runner != null:
 		simulation_runner.synchronize_after_load()
 	if _region_comparison_panel != null:

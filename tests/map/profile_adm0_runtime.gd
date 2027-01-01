@@ -34,8 +34,10 @@ var _engine_snapshot: Dictionary = {}
 var _clock_snapshot: Dictionary = {}
 var _last_panel_action_kind := ""
 var _map_load_ms := 0.0
+var _detail_trace := {}
 var _route_manifest: Dictionary = {}
 var _route_waypoints_by_id: Dictionary = {}
+var _ui_counter_entries: Array[Dictionary] = []
 var _startup_scene_instantiate_ms := 0.0
 var _startup_first_interactive_frame_ms := 0.0
 var _startup_profile_timings: Dictionary = {}
@@ -87,6 +89,7 @@ func _run() -> void:
 	_renderer.terrain_relief.set_enabled(str(_settings.relief) == "on")
 	_label_layer = _main.get("map_label_layer")
 	_comparison_panel = _main.get("_region_comparison_panel")
+	_build_ui_counter_cache()
 	if _camera == null or _renderer == null:
 		printerr("ADM0 runtime profile could not find the camera or renderer")
 		_main.queue_free()
@@ -218,6 +221,8 @@ func _run() -> void:
 			engine_for_case.reset_performance_diagnostics()
 		var summary := await _measure_scenario(str(test_case.get("scenario", _settings.profile_scenario)),
 			int(test_case.get("duration_ms", _settings.duration_ms)))
+		if not _detail_trace.is_empty():
+			_finish_detail_trace(route_metrics)
 		summary.merge(route_metrics, true)
 		summary["measurement_phase"] = "stabilized"
 		summary["startup_scene_instantiate_ms"] = _startup_scene_instantiate_ms
@@ -616,6 +621,45 @@ func _saved_route_camera(view_id: String, width: int, height: int) -> Dictionary
 	return saved if saved is Dictionary else {}
 
 
+func _sample_detail_frame(now: int) -> void:
+	if _detail_trace.is_empty() or _detail_trace.ready:
+		return
+	var trace := _detail_trace
+	trace.frame_ms.append(float(now - trace.previous_usec) / 1000.0)
+	trace.previous_usec = now
+	var stream: Dictionary = _renderer.get_adm1_stream_diagnostics()
+	var elapsed_ms := float(now - trace.start_usec) / 1000.0
+	for country_id in trace.requested:
+		if stream.loaded_country_ids.has(country_id) and not trace.ready_ms.has(country_id):
+			trace.ready_ms[country_id] = elapsed_ms
+	if trace.ready_ms.size() == trace.requested.size():
+		trace.ready = true
+		trace.wait_ms = elapsed_ms
+		trace.main_ms = stream.main_total_ms - trace.main_before_ms
+		trace.worker_ms = stream.worker_total_ms - trace.worker_before_ms
+		trace.countries = _renderer.get_last_adm1_load_diagnostics().get("adm1_country_timings", {})
+
+
+func _finish_detail_trace(metrics: Dictionary) -> void:
+	var trace := _detail_trace
+	if not trace.ready:
+		printerr("Incomplete ADM1 transition: ", trace.requested, " ready: ", trace.ready_ms)
+	metrics["adm1_detail_complete"] = trace.ready
+	metrics["adm1_detail_frame_ms"] = trace.frame_ms
+	metrics["adm1_detail_frame_max_ms"] = _maximum(trace.frame_ms)
+	metrics["adm1_detail_wait_ms"] = trace.get("wait_ms", -1.0)
+	metrics["adm1_detail_main_ms"] = trace.get("main_ms", -1.0) + metrics.view_transition_sync_ms
+	metrics["adm1_detail_worker_ms"] = trace.get("worker_ms", -1.0)
+	metrics["adm1_detail_requested"] = trace.requested
+	metrics["adm1_detail_ready_ms"] = trace.ready_ms
+	metrics["adm1_detail_country_timings"] = trace.get("countries", {})
+	metrics["adm1_loaded_country_ids"] = _renderer.get_loaded_adm1_country_ids()
+	metrics["adm1_cache_phase"] = _classify_adm1_cache_phase(
+		metrics.adm1_loaded_country_ids_before_transition, metrics.adm1_loaded_country_ids)
+	metrics["adm1_transition_diagnostics"] = _renderer.get_last_adm1_load_diagnostics()
+	_detail_trace = {}
+
+
 func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 	var from_view := str(test_case.from_view)
 	var target_view := str(test_case.view)
@@ -628,6 +672,7 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 		if _renderer.has_method("get_hydrography_lod") else -1
 	var country_view_before := bool(_renderer.call("is_country_view")) \
 		if _renderer.has_method("is_country_view") else false
+	var before: Dictionary = _renderer.get_adm1_stream_diagnostics()
 	var transition_started_usec := Time.get_ticks_usec()
 	var lod_started_usec := Time.get_ticks_usec()
 	if _renderer.has_method("set_lod_zoom"):
@@ -645,15 +690,28 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 	var adm1_transition_diagnostics: Dictionary = {}
 	if _renderer.has_method("get_last_adm1_load_diagnostics"):
 		adm1_transition_diagnostics = _renderer.get_last_adm1_load_diagnostics()
+	var frames: Array[float] = []
+	_detail_trace = {"start_usec": transition_started_usec, "previous_usec": transition_started_usec,
+		"frame_ms": frames, "ready": false, "ready_ms": {},
+		"main_before_ms": before.main_total_ms, "worker_before_ms": before.worker_total_ms,
+		"requested": _renderer.get_adm1_stream_diagnostics().desired_country_ids}
 	var first_frame_started_usec := Time.get_ticks_usec()
 	await RenderingServer.frame_pre_draw
 	await RenderingServer.frame_post_draw
 	var first_frame_after_transition_ms := float(Time.get_ticks_usec() - first_frame_started_usec) / 1000.0
+	_sample_detail_frame(Time.get_ticks_usec())
 	var transition_to_first_render_ms := view_transition_sync_ms + first_frame_after_transition_ms
 	var transition_stalls_over_50_ms := int(view_transition_sync_ms > 50.0
 		or transition_to_first_render_ms > 50.0)
+	var stabilization_frames: Array[float] = [transition_to_first_render_ms]
+	var previous_draw := Time.get_ticks_usec()
 	for _frame in range(maxi(STABILIZATION_FRAMES - 1, 0)):
 		await RenderingServer.frame_post_draw
+		var draw := Time.get_ticks_usec()
+		stabilization_frames.append(float(draw - previous_draw) / 1000.0)
+		_sample_detail_frame(draw)
+		previous_draw = draw
+	transition_stalls_over_50_ms = _count_above(stabilization_frames, 50.0)
 	var adm1_transition_diagnostics_after_stabilization: Dictionary = {}
 	if _renderer.has_method("get_last_adm1_load_diagnostics"):
 		adm1_transition_diagnostics_after_stabilization = _renderer.get_last_adm1_load_diagnostics()
@@ -698,7 +756,9 @@ func _apply_route_transition(test_case: Dictionary) -> Dictionary:
 		"first_frame_after_transition_ms": first_frame_after_transition_ms,
 		"transition_to_first_render_ms": transition_to_first_render_ms,
 		"transition_stalls_over_50_ms": transition_stalls_over_50_ms,
-		"transition_measurement_phase": "synchronous-change-to-first-render",
+		"transition_measurement_phase": "change-through-stabilization",
+		"stabilization_frame_ms": stabilization_frames,
+		"adm1_loaded_country_ids_after_stabilization": adm1_loaded_country_ids_after_stabilization,
 		"adm1_cache_phase": _classify_adm1_cache_phase(
 			loaded_adm1_before, adm1_loaded_country_ids_after_stabilization),
 		"adm1_transition_diagnostics": adm1_transition_diagnostics,
@@ -820,6 +880,7 @@ func _measure_scenario(scenario: String, duration_ms: int) -> Dictionary:
 		var pre_draw_usec := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		var current_frame_usec := Time.get_ticks_usec()
+		_sample_detail_frame(current_frame_usec)
 		wall_frame_ms.append(float(current_frame_usec - previous_frame_usec) / 1000.0)
 		main_loop_gap_ms.append(float(pre_draw_usec - before_frame_usec) / 1000.0)
 		render_phase_ms.append(float(current_frame_usec - pre_draw_usec) / 1000.0)
@@ -1333,18 +1394,38 @@ func _has_hidden_canvas_ancestor(node: Node) -> bool:
 
 func _ui_refresh_counters() -> Dictionary:
 	var result := {}
+	for entry in _ui_counter_entries:
+		var node: Node = entry.node
+		if not is_instance_valid(node):
+			continue
+		for property_name in entry.properties:
+			var value := int(node.get(property_name))
+			if value > 0:
+				result[str(entry.path) + ":" + str(property_name)] = value
+	return result
+
+
+func _build_ui_counter_cache() -> void:
+	_ui_counter_entries.clear()
+	var counter_properties := {
+		"_ui_update_count": true,
+		"_layout_refresh_count": true,
+		"_row_update_count": true,
+		"_refresh_count": true,
+	}
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
 		var node: Node = stack.pop_back()
-		for property_name in ["_ui_update_count", "_layout_refresh_count", "_row_update_count",
-				"_refresh_count"]:
-			var value := _counter_value(node, property_name)
-			if value > 0:
-				var key: String = str(node.get_path()) + ":" + str(property_name)
-				result[key] = value
+		var node_path := ""
+		for property in node.get_property_list():
+			var property_name := str(property.name)
+			if counter_properties.has(property_name):
+				if node_path.is_empty():
+					node_path = str(node.get_path())
+					_ui_counter_entries.append({"node": node, "path": node_path, "properties": []})
+				_ui_counter_entries.back().properties.append(property_name)
 		for child in node.get_children():
 			stack.append(child)
-	return result
 
 
 func _counter_delta(before: Dictionary, after: Dictionary) -> Dictionary:

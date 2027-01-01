@@ -61,11 +61,18 @@ var terrain_relief: TerrainRelief
 var _last_adm1_load_diagnostics := {}
 var _relief_material: ShaderMaterial
 var _adm1_stream_worker := Adm1StreamWorker.new()
-var _adm1_cache_budget_bytes := ADM1_CACHE_BUDGET_BYTES
+var _adm1_cache_budget_bytes := ADM1_CACHE_BUDGET_BYTES:
+	set(value):
+		var increased := value > _adm1_cache_budget_bytes
+		_adm1_cache_budget_bytes = value
+		if increased:
+			_retry_budget_blocked_adm1_requests()
 var _adm1_stream_thread: Thread
 var _adm1_worker_active := false
 var _adm1_worker_country_id := ""
 var _adm1_worker_generation := -1
+var _adm1_worker_data_generation := -1
+var _adm1_data_generation := 0
 var _adm1_worker_planned_peak_bytes := 0
 var _adm1_stream_generation := 0
 var _adm1_stream_signature := ""
@@ -82,6 +89,8 @@ var _adm1_cache_evictions := 0
 var _adm1_stale_results := 0
 var _adm1_stream_failures := 0
 var _adm1_work_frame_max_ms := 0.0
+var _adm1_main_total_ms := 0.0
+var _adm1_worker_total_ms := 0.0
 
 
 func _set_relief_material(value: ShaderMaterial) -> void:
@@ -134,7 +143,10 @@ func get_loaded_adm1_country_ids() -> Array[String]:
 
 
 func get_last_adm1_load_diagnostics() -> Dictionary:
-	return _last_adm1_load_diagnostics.duplicate(true)
+	var diagnostics := _last_adm1_load_diagnostics.duplicate(true)
+	diagnostics["stream"] = get_adm1_stream_diagnostics()
+	diagnostics["loaded_country_ids"] = get_loaded_adm1_country_ids()
+	return diagnostics
 
 
 func reset_adm1_load_diagnostics() -> void:
@@ -190,7 +202,6 @@ func request_visible_adm1_packages(visible_map_rect: Rect2) -> void:
 		_adm1_queued_country_ids[country_id] = true
 	if not _adm1_stage.is_empty() and not desired.has(str(_adm1_stage.country_id)):
 		_discard_adm1_stage()
-	_update_adm1_stream_diagnostics()
 
 
 ## Compatibility entry point. Requests are queued and processed asynchronously.
@@ -200,6 +211,7 @@ func load_visible_adm1_packages(visible_map_rect: Rect2) -> bool:
 
 
 func invalidate_adm1_stream_requests() -> void:
+	_adm1_desired_country_ids.clear()
 	_adm1_stream_signature = ""
 	_adm1_stream_generation += 1
 	_adm1_stream_queue.clear()
@@ -207,7 +219,6 @@ func invalidate_adm1_stream_requests() -> void:
 	_adm1_budget_blocked_country_ids.clear()
 	if not _adm1_stage.is_empty():
 		_discard_adm1_stage()
-	_update_adm1_stream_diagnostics()
 
 
 func get_adm1_stream_diagnostics() -> Dictionary:
@@ -217,6 +228,7 @@ func get_adm1_stream_diagnostics() -> Dictionary:
 		"cache_budget_bytes": _adm1_cache_budget_bytes,
 		"resident_charge_bytes": _adm1_cache_resident_bytes,
 		"cache_high_water_bytes": _adm1_cache_high_water_bytes,
+		"request_generation": _adm1_stream_generation,
 		"cache_entries": _adm1_cache_entries.duplicate(true),
 		"queue_depth": _adm1_stream_queue.size() + (1 if _adm1_worker_active \
 			or not _adm1_stage.is_empty() else 0),
@@ -231,17 +243,22 @@ func get_adm1_stream_diagnostics() -> Dictionary:
 		"stale_results_discarded": _adm1_stale_results,
 		"load_failures": _adm1_stream_failures,
 		"max_main_thread_slice_ms": _adm1_work_frame_max_ms,
+		"main_total_ms": _adm1_main_total_ms,
+		"worker_total_ms": _adm1_worker_total_ms,
+		"desired_country_ids": _adm1_desired_country_ids.keys(),
 	}
 
 
 func _process(_delta: float) -> void:
+	if not _adm1_worker_active and _adm1_stage.is_empty() and _adm1_stream_queue.is_empty():
+		return
 	var frame_started_usec := Time.get_ticks_usec()
 	_poll_adm1_worker()
 	_process_adm1_stage()
 	_start_next_adm1_job()
 	var slice_ms := float(Time.get_ticks_usec() - frame_started_usec) / 1000.0
+	_adm1_main_total_ms += slice_ms
 	_adm1_work_frame_max_ms = maxf(_adm1_work_frame_max_ms, slice_ms)
-	_update_adm1_stream_diagnostics()
 
 
 func _exit_tree() -> void:
@@ -273,7 +290,7 @@ func _start_next_adm1_job() -> void:
 			_fail_adm1_package(country_id, "package byte estimate is invalid")
 			continue
 		if planned_peak_bytes > _adm1_cache_budget_bytes:
-			_fail_adm1_package(country_id, "package exceeds the byte cache budget")
+			_adm1_budget_blocked_country_ids[country_id] = true
 			continue
 		var evictions_before := _adm1_cache_evictions
 		if not _make_adm1_cache_room(planned_peak_bytes):
@@ -286,6 +303,7 @@ func _start_next_adm1_job() -> void:
 		_adm1_stream_thread = Thread.new()
 		_adm1_worker_country_id = country_id
 		_adm1_worker_generation = _adm1_stream_generation
+		_adm1_worker_data_generation = _adm1_data_generation
 		_adm1_worker_planned_peak_bytes = planned_peak_bytes
 		var start_status := _adm1_stream_thread.start(
 			Callable(_adm1_stream_worker, "read_package").bind(job))
@@ -294,7 +312,6 @@ func _start_next_adm1_job() -> void:
 			_fail_adm1_package(country_id, "background worker could not start")
 			continue
 		_adm1_worker_active = true
-		_update_adm1_stream_diagnostics()
 		return
 
 
@@ -343,6 +360,34 @@ func _country_is_selected(country_id: String) -> bool:
 	return _country_id_for_selection(_selected_id) == country_id
 
 
+func _retry_budget_blocked_adm1_requests() -> void:
+	if _map_data == null or _adm1_budget_blocked_country_ids.is_empty():
+		return
+	var blocked_ids: Array = _adm1_budget_blocked_country_ids.keys()
+	blocked_ids.sort()
+	_adm1_budget_blocked_country_ids.clear()
+	for raw_country_id in blocked_ids:
+		var country_id := str(raw_country_id)
+		if not _adm1_desired_country_ids.has(country_id) \
+				or _map_data.is_adm1_country_loaded(country_id) \
+				or _map_data.is_adm1_country_failed(country_id) \
+				or _adm1_queued_country_ids.has(country_id):
+			continue
+		_adm1_stream_queue.append(country_id)
+		_adm1_queued_country_ids[country_id] = true
+
+
+func _charge_adm1_outline(region_id: String, charge_bytes: int) -> void:
+	var country_id := str(_region_country_ids.get(region_id, ""))
+	if not _adm1_cache_entries.has(country_id) or not region_id.begins_with(country_id + "-ADM1-"):
+		return
+	var entry: Dictionary = _adm1_cache_entries[country_id]
+	entry.outline_resident_charge_bytes += charge_bytes
+	entry.resident_charge_bytes += charge_bytes
+	_adm1_cache_resident_bytes += charge_bytes
+	_adm1_cache_high_water_bytes = maxi(_adm1_cache_high_water_bytes, _adm1_cache_resident_bytes)
+
+
 func _poll_adm1_worker() -> void:
 	if not _adm1_worker_active or _adm1_stream_thread == null or _adm1_stream_thread.is_alive():
 		return
@@ -353,20 +398,25 @@ func _poll_adm1_worker() -> void:
 	var planned_peak_bytes := _adm1_worker_planned_peak_bytes
 	_adm1_worker_country_id = ""
 	_adm1_worker_planned_peak_bytes = 0
-	if not result is Dictionary:
-		_fail_adm1_package(country_id, "background worker returned invalid data")
-		return
+	_adm1_stream_thread = null
+	if result is Dictionary and _adm1_worker_data_generation == _adm1_data_generation:
+		_adm1_worker_total_ms += float(result.get("background_work_ms", 0.0))
+	_adm1_worker_data_generation = -1
 	if request_generation != _adm1_stream_generation \
 			or not _adm1_desired_country_ids.has(country_id):
 		_adm1_stale_results += 1
-		_update_adm1_stream_diagnostics()
+		return
+	if not result is Dictionary:
+		_fail_adm1_package(country_id, "background worker returned invalid data")
 		return
 	if not result.get("success", false):
 		_fail_adm1_package(country_id, str(result.get("error", "package read failed")))
 		return
 	var peak_charge := int(result.get("peak_charge_bytes", 0))
-	if peak_charge <= 0 or peak_charge > _adm1_cache_budget_bytes \
-			or not _make_adm1_cache_room(peak_charge):
+	if peak_charge > 0 and not _make_adm1_cache_room(peak_charge):
+		_adm1_budget_blocked_country_ids[country_id] = true
+		return
+	if peak_charge <= 0:
 		_fail_adm1_package(country_id, "package and temporary buffers exceed the cache budget")
 		return
 	_adm1_cache_high_water_bytes = maxi(_adm1_cache_high_water_bytes,
@@ -497,13 +547,18 @@ func _activate_adm1_stage() -> void:
 			payload.get("region_neighbors", {}))
 	_refresh_administrative_styles()
 	_administrative_borders.visible = not _lod_state.country_view
+	var package_resident_charge_bytes := int(payload.get("resident_charge_bytes", 0))
+	_adm1_cache_entries[country_id] = {
+		"package_resident_charge_bytes": package_resident_charge_bytes,
+		"outline_resident_charge_bytes": 0,
+		"resident_charge_bytes": package_resident_charge_bytes,
+		"last_used": Time.get_ticks_msec(),
+	}
+	_adm1_cache_resident_bytes += package_resident_charge_bytes
+	_adm1_cache_high_water_bytes = maxi(_adm1_cache_high_water_bytes, _adm1_cache_resident_bytes)
 	_sync_selected_region_visuals()
 	_sync_operational_front_overlays()
-	var resident_charge_bytes := int(payload.get("resident_charge_bytes", 0))
-	_adm1_cache_entries[country_id] = {"resident_charge_bytes": resident_charge_bytes,
-		"last_used": Time.get_ticks_msec()}
-	_adm1_cache_resident_bytes += resident_charge_bytes
-	_adm1_cache_high_water_bytes = maxi(_adm1_cache_high_water_bytes, _adm1_cache_resident_bytes)
+	var resident_charge_bytes := int(_adm1_cache_entries[country_id].resident_charge_bytes)
 	var country_diagnostics: Dictionary = _last_adm1_load_diagnostics.get(
 		"adm1_country_timings", {}).duplicate(true)
 	country_diagnostics[country_id] = {
@@ -525,7 +580,6 @@ func _activate_adm1_stage() -> void:
 	_last_adm1_load_diagnostics["renderer_rebuild_ms"] = 0.0
 	_last_adm1_load_diagnostics["renderer_incremental_view_build_ms"] = view_build_ms
 	_last_adm1_load_diagnostics["background_work_ms"] = float(payload.get("background_work_ms", 0.0))
-	_last_adm1_load_diagnostics["stream"] = get_adm1_stream_diagnostics()
 	_adm1_stage.clear()
 	emit_signal("adm1_country_ready", country_id, payload.get("hit_test_regions", {}))
 
@@ -540,6 +594,8 @@ func _discard_adm1_stage() -> void:
 
 
 func _unload_adm1_country(country_id: String) -> bool:
+	if _country_is_selected(country_id):
+		return false
 	if _map_data == null or _mesh_data == null or not _map_data.is_adm1_country_loaded(country_id):
 		return false
 	var base_id := "ADM0-" + country_id
@@ -552,7 +608,8 @@ func _unload_adm1_country(country_id: String) -> bool:
 		return false
 	base_view.material = _relief_material
 	_layer.add_child(base_view)
-	for region_id in _map_data.get_adm1_geometry_resources().get(country_id, {}).get("region_ids", []):
+	var region_ids := _map_data.get_adm1_region_ids(country_id)
+	for region_id in region_ids:
 		var region_key := str(region_id)
 		var view: RegionView = _views.get(region_key)
 		if view != null:
@@ -575,14 +632,14 @@ func _unload_adm1_country(country_id: String) -> bool:
 	_region_admin_levels[base_id] = 0
 	if _country_border_layer != null:
 		_country_border_layer.replace_country_region_neighbors(country_id, {})
-	var cache_entry: Dictionary = _adm1_cache_entries.get(country_id, {})
-	_adm1_cache_resident_bytes = maxi(0, _adm1_cache_resident_bytes \
-		- int(cache_entry.get("resident_charge_bytes", 0)))
+	_selection_overlay.discard_regions(region_ids)
+	_adm1_cache_resident_bytes -= int(_adm1_cache_entries.get(country_id, {}).get("resident_charge_bytes", 0))
 	_adm1_cache_entries.erase(country_id)
 	_adm1_cache_evictions += 1
 	_refresh_administrative_styles()
 	_sync_selected_region_visuals()
 	_sync_operational_front_overlays()
+	_retry_budget_blocked_adm1_requests()
 	emit_signal("adm1_country_unloaded", country_id)
 	return true
 
@@ -595,45 +652,6 @@ func _fail_adm1_package(country_id: String, reason: String) -> void:
 		_map_data.mark_adm1_country_failed(country_id, reason)
 	push_warning("ADM1 %s package was not loaded; retaining ADM0: %s" % [country_id, reason])
 	emit_signal("adm1_package_failed", country_id, reason)
-	_update_adm1_stream_diagnostics()
-
-
-func _update_adm1_stream_diagnostics() -> void:
-	if _last_adm1_load_diagnostics.is_empty():
-		_last_adm1_load_diagnostics = {}
-	_last_adm1_load_diagnostics["stream"] = get_adm1_stream_diagnostics()
-
-
-func _rebuild_loaded_regions() -> void:
-	var renderer_rebuild_started_usec := Time.get_ticks_usec()
-	var prior_renderer_rebuild_ms := float(_last_adm1_load_diagnostics.get("renderer_rebuild_ms", 0.0))
-	var selected_id := _selected_id
-	var selected_scale := _selected_effective_scale
-	var country_view := _lod_state.country_view
-	var lod_level := _lod_state.level
-	var alliances := _alliance_country_ids.duplicate()
-	var relief_enabled := terrain_relief != null and terrain_relief._enabled
-	if build(_map_data, _mesh_data, _context_data) != OK:
-		_last_adm1_load_diagnostics["renderer_rebuild_ms"] = prior_renderer_rebuild_ms + float(
-			Time.get_ticks_usec() - renderer_rebuild_started_usec) / 1000.0
-		push_error("Unable to rebuild the map after an ADM1 package became ready")
-		return
-	set_alliance_country_ids(alliances)
-	_lod_state.country_view = country_view
-	_lod_state.level = lod_level
-	if _administrative_borders != null:
-		_administrative_borders.visible = not country_view
-	if _administrative_mode_active:
-		_apply_current_administrative_view_colors()
-	for index in _hydrography_layers.size():
-		_hydrography_layers[index].visible = index == lod_level
-	if terrain_relief != null:
-		terrain_relief.set_enabled(relief_enabled)
-	if not selected_id.is_empty():
-		set_selected_region(selected_id, selected_scale, _get_region_rings(selected_id))
-	_sync_operational_front_overlays()
-	_last_adm1_load_diagnostics["renderer_rebuild_ms"] = prior_renderer_rebuild_ms + float(
-		Time.get_ticks_usec() - renderer_rebuild_started_usec) / 1000.0
 
 
 func _get_region_rings(region_id: String) -> Array[PackedVector2Array]:
@@ -713,6 +731,7 @@ func _sync_operational_front_overlays() -> void:
 			continue
 		var overlay: SelectionOverlay = _operational_front_overlays[operation_id]
 		if is_instance_valid(overlay):
+			overlay.clear_selection()
 			overlay.queue_free()
 		_operational_front_overlays.erase(operation_id)
 
@@ -809,13 +828,16 @@ func needs_selection_geometry(id: String) -> bool:
 
 func set_selected_region(id: String, effective_scale: float, rings: Array[PackedVector2Array] = []) -> void:
 	_selected_effective_scale = effective_scale
+	var selection_changed := id != _selected_id
 	var selected_country_id := _country_id_for_selection(id)
 	var valid_id := _views.has(id) or _is_indexed_adm1_selection(id) \
 		or (_is_country_selection(id) and _country_fill_colors.has(selected_country_id))
-	if id != _selected_id:
+	if selection_changed:
 		_clear_selected_visuals()
 		_selected_id = id if valid_id else ""
 	_sync_selected_region_visuals(rings)
+	if selection_changed:
+		_retry_budget_blocked_adm1_requests()
 
 
 func fit(area: Vector2, margin: float = 24.0) -> void:
@@ -1004,9 +1026,38 @@ func _is_country_selection(id: String) -> bool:
 	return id.begins_with("ADM0-")
 
 
+func _reset_adm1_state_for_build() -> void:
+	_adm1_data_generation += 1
+	invalidate_adm1_stream_requests()
+	# Only streamed packages belong to this cache. Preserve eagerly loaded input.
+	if _map_data != null and _mesh_data != null:
+		for country_value in _adm1_cache_entries.keys():
+			var country_id := str(country_value)
+			var had_streamed_data: bool = _map_data.is_adm1_country_loaded(country_id) \
+				or _mesh_data.is_adm1_country_loaded(country_id)
+			if _map_data.is_adm1_country_loaded(country_id):
+				_map_data.unload_adm1_country(country_id)
+			if _mesh_data.is_adm1_country_loaded(country_id):
+				_mesh_data.unload_adm1_country(country_id)
+			if had_streamed_data:
+				adm1_country_unloaded.emit(country_id)
+	_adm1_main_total_ms = 0.0
+	_adm1_worker_total_ms = 0.0
+	_adm1_cache_entries.clear()
+	_adm1_cache_resident_bytes = 0
+	_adm1_cache_high_water_bytes = 0
+	_adm1_cache_hits = 0
+	_adm1_cache_evictions = 0
+	_adm1_stale_results = 0
+	_adm1_stream_failures = 0
+	_adm1_work_frame_max_ms = 0.0
+	_last_adm1_load_diagnostics.clear()
+
+
 func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> Error:
 	if data == null or meshes == null or not meshes.matches(data):
 		return ERR_INVALID_DATA
+	_reset_adm1_state_for_build()
 	var pending := Node2D.new()
 	var pending_context: ContextLandLayer
 	if context != null:
@@ -1094,6 +1145,9 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		_layer.free()
 	if _selection_overlay != null:
 		_selection_overlay.free()
+		_selection_overlay = null
+	_selected_id = ""
+	_relief_material = null
 	_layer = pending
 	terrain_relief = TerrainRelief.new()
 	terrain_relief.configure(data.get_metadata())
@@ -1118,6 +1172,7 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	set_lod_zoom(1.0)
 	_refresh_administrative_styles()
 	_selection_overlay = SelectionOverlay.new()
+	_selection_overlay.outline_cached.connect(_charge_adm1_outline)
 	_selection_overlay.name = "RegionSelectionOverlay"
 	_selection_overlay.z_index = 2
 	_prebuild_country_selection_outlines(data, meshes, _selection_overlay)

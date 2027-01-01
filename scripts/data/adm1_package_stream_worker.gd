@@ -1,6 +1,7 @@
 extends RefCounted
 
 const MapDataLoader = preload("res://scripts/data/map_data_loader.gd")
+const Adm1PackageValidator = preload("res://scripts/data/adm1_package_validator.gd")
 const MapMeshLoader = preload("res://scripts/data/map_mesh_loader.gd")
 const CountryBorderLayer = preload("res://scripts/map/country_border_layer.gd")
 const RegionHitTester = preload("res://scripts/map/region_hit_tester.gd")
@@ -21,7 +22,7 @@ func read_package(job: Dictionary) -> Dictionary:
 		return _failure(country_id, "geometry " + str(geometry_read.get("error", "read failed")), started_usec)
 	var geometry_root: Dictionary = geometry_read.root
 	var geometry_validation_started_usec := Time.get_ticks_usec()
-	var geometry_validation := _validate_geometry_package(country_id, resource, metadata, geometry_root)
+	var geometry_validation := Adm1PackageValidator.validate_geometry_package(country_id, resource, metadata, geometry_root)
 	var geometry_validation_ms := float(Time.get_ticks_usec() - geometry_validation_started_usec) / 1000.0
 	if not geometry_validation.get("success", false):
 		return _failure(country_id, "geometry " + str(geometry_validation.get("error", "invalid data")), started_usec)
@@ -112,38 +113,6 @@ func _read_json(path: String, expected_sha256: String) -> Dictionary:
 		"file_io_ms": file_io_ms, "json_parse_ms": json_parse_ms}
 
 
-func _validate_geometry_package(country_id: String, resource: Dictionary,
-		metadata: Dictionary, root: Dictionary) -> Dictionary:
-	var expected_ids: Variant = resource.get("region_ids", [])
-	var expected_datasets: Variant = resource.get("identity_dataset_ids", [])
-	if root.get("schema_version") != 1 or root.get("country_id") != country_id \
-			or root.get("dataset_id") != metadata.get("adm1_source_dataset_id", "") \
-			or root.get("source_archive_sha256") != metadata.get("adm1_source_archive_sha256", "") \
-			or root.get("source_crs") != metadata.get("adm1_source_crs", "") \
-			or root.get("projected_crs") != metadata.get("projected_crs", "") \
-			or root.get("base_geometry_sha256") != metadata.get("source_geometry_sha256", "") \
-			or root.get("identity_reference_date") != resource.get("identity_reference_date") \
-			or not expected_ids is Array or expected_ids.is_empty() \
-			or not expected_datasets is Array or expected_datasets.is_empty() \
-			or not root.get("regions") is Array or root.regions.size() != expected_ids.size():
-		return {"success": false, "error": "header or region index is invalid"}
-	var regions := {}
-	for source_row in root.regions:
-		if not source_row is Dictionary or not source_row.get("region_id") is String:
-			return {"success": false, "error": "region record is invalid"}
-		var region_id: String = source_row.region_id
-		if not expected_ids.has(region_id) or regions.has(region_id) \
-				or not expected_datasets.has(source_row.get("identity_dataset_id")) \
-				or source_row.get("identity_reference_date") != resource.get("identity_reference_date") \
-				or not _valid_geometry(source_row):
-			return {"success": false, "error": "region geometry is invalid"}
-		regions[region_id] = source_row
-	for region_id in expected_ids:
-		if not regions.has(region_id):
-			return {"success": false, "error": "region set is incomplete"}
-	return {"success": true, "regions": regions}
-
-
 func _decode_mesh_package(country_id: String, resource: Dictionary, metadata: Dictionary,
 		geometry_regions: Dictionary, root: Dictionary) -> Dictionary:
 	if not _valid_mesh_header(root, metadata) or root.get("country_id") != country_id \
@@ -190,60 +159,6 @@ func _valid_mesh_header(root: Dictionary, metadata: Dictionary) -> bool:
 				or typeof(root[key]) != typeof(metadata[field]) or root[key] != metadata[field]:
 			return false
 	return true
-
-
-func _valid_geometry(row: Dictionary) -> bool:
-	var bounds: Variant = row.get("bbox")
-	if not _numbers(bounds, 4) or bounds[0] >= bounds[2] or bounds[1] >= bounds[3] \
-			or not _number(row.get("projected_area_m2")) or row.projected_area_m2 <= 0 \
-			or not row.get("polygons") is Array or row.polygons.is_empty() \
-			or not row.get("source_geometry_type") is String \
-			or row.source_geometry_type not in ["Polygon", "MultiPolygon"] \
-			or (row.source_geometry_type == "Polygon" and row.polygons.size() != 1):
-		return false
-	var actual_bounds := [INF, INF, -INF, -INF]
-	for polygon in row.polygons:
-		if not polygon is Dictionary or not polygon.get("holes") is Array \
-				or not _ring(polygon.get("exterior"), true, actual_bounds):
-			return false
-		for hole in polygon.holes:
-			if not _ring(hole, false, actual_bounds):
-				return false
-	return actual_bounds == bounds
-
-
-func _ring(ring: Variant, exterior: bool, bounds: Array) -> bool:
-	if not ring is Array or ring.size() < 4:
-		return false
-	var twice_area := 0.0
-	for index in ring.size():
-		var point: Variant = ring[index]
-		if not _numbers(point, 2):
-			return false
-		bounds[0] = minf(bounds[0], float(point[0]))
-		bounds[1] = minf(bounds[1], float(point[1]))
-		bounds[2] = maxf(bounds[2], float(point[0]))
-		bounds[3] = maxf(bounds[3], float(point[1]))
-		if index > 0:
-			twice_area += (float(ring[index - 1][0]) - float(ring[0][0])) \
-				* (float(point[1]) - float(ring[0][1]))
-			twice_area -= (float(ring[index - 1][1]) - float(ring[0][1])) \
-				* (float(point[0]) - float(ring[0][0]))
-	return ring[0] == ring[-1] and is_finite(twice_area) \
-		and (twice_area < 0.0 if exterior else twice_area > 0.0)
-
-
-func _numbers(value: Variant, count: int) -> bool:
-	if not value is Array or value.size() != count:
-		return false
-	for item in value:
-		if not _number(item):
-			return false
-	return true
-
-
-func _number(value: Variant) -> bool:
-	return (value is int or value is float) and is_finite(float(value))
 
 
 func _failure(country_id: String, reason: String, started_usec: int) -> Dictionary:
