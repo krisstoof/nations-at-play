@@ -88,6 +88,8 @@ func _run() -> void:
 	var transactional_preferences := UserPreferencesScript.new(_transactional_path)
 	var transactional_settings: Dictionary = UserPreferencesScript.default_settings()
 	transactional_settings.graphics.ui_scale = 1.2
+	transactional_settings.graphics.animate_menu = false
+	transactional_settings.audio = {"music": 0, "effects": 100}
 	transactional_settings.map.labels = false
 	transactional_settings.shortcuts.time_step = KEY_P
 	_check(transactional_preferences.persist_settings(transactional_settings) == OK,
@@ -100,6 +102,12 @@ func _run() -> void:
 		and persisted_transaction.persist_settings(invalid_transaction) == ERR_INVALID_DATA
 		and persisted_transaction.get_settings() == transactional_settings,
 		"invalid full settings snapshots are rejected without changing saved preferences")
+	for level in [-1, 101, "loud", 0.4]:
+		invalid_transaction = transactional_settings.duplicate(true)
+		invalid_transaction.audio.music = level
+		_check(persisted_transaction.persist_settings(invalid_transaction) == ERR_INVALID_DATA
+			and persisted_transaction.get_settings() == transactional_settings,
+			"volume must be an integer percentage")
 	_check(restarted_preferences.reset_to_defaults() == OK,
 		"restore all preferences succeeds")
 	var reset_preferences := UserPreferencesScript.new(_settings_path)

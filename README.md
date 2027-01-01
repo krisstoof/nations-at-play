@@ -78,7 +78,9 @@ Skrót Home oraz ustawienia mapy są dostępne w **Ustawienia → Sterowanie** i
 
 ### Sterowanie symulacją
 
-Skróty można zmienić w **Ustawienia → Sterowanie**. Preferencje ekranu, mapy, sterowania i automatycznych pauz zapisują się osobno od kampanii; ten sam ekran ustawień jest dostępny z menu pauzy.
+Skróty można zmienić w **Ustawienia → Sterowanie**. Preferencje zapisują się osobno od kampanii. Te same ustawienia są dostępne w menu pauzy.
+
+W **Ustawienia → Dźwięk** ustaw osobno głośność muzyki i efektów. Poziom 0% wycisza wybrany kanał. W **Ustawienia → Ekran** możesz wyłączyć obrót globu. Zatwierdź zmiany przyciskiem **Zastosuj**. Po rozpoczęciu lub wczytaniu gry motyw menu ustępuje muzyce kampanii. Otwarcie pauzy nie przerywa utworu.
 
 - **Raport państwa** w Dzienniku pokazuje zamknięty miesiąc oraz ostatni raport roczny z rzeczywiście rozliczonych dni i miesięcy. Raport roczny zestawia migawki regionów, projekty, stan programu i uzgodnioną księgę środków. Podatki modelowe pozostają oddzielone od wpływu przydzielonego do budżetu; oba widoki i przejście do regionu nie wymuszają pauzy. Zasady: [raport roczny państwa](docs/architecture/ANNUAL_COUNTRY_REPORT.md).
 

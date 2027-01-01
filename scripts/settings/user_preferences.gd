@@ -206,7 +206,9 @@ static func default_settings() -> Dictionary:
 			"fps_limit": 0,
 			"ui_scale": 1.0,
 			"texture_filter": "linear",
+			"animate_menu": true,
 		},
+		"audio": {"music": 65, "effects": 55},
 		"map": {"labels": true, "effects": true, "animate_effects": true, "terrain_relief": true},
 		"shortcuts": default_shortcuts(),
 		"auto_pause": default_auto_pause(),
@@ -252,6 +254,11 @@ func _sanitize_settings(raw: Dictionary) -> Dictionary:
 				_mark_invalid_value()
 		else:
 			_mark_invalid_value()
+		var animate_menu: Variant = raw_graphics.get("animate_menu", true)
+		if animate_menu is bool:
+			result.graphics.animate_menu = animate_menu
+		else:
+			_mark_invalid_value()
 		var vsync: Variant = raw_graphics.get("vsync", true)
 		if vsync is bool:
 			result.graphics.vsync = vsync
@@ -272,6 +279,17 @@ func _sanitize_settings(raw: Dictionary) -> Dictionary:
 			result.graphics.texture_filter = texture_filter
 		else:
 			_mark_invalid_value()
+	else:
+		_mark_invalid_value()
+
+	var raw_audio: Variant = raw.get("audio", {})
+	if raw_audio is Dictionary:
+		for key in result.audio:
+			var level: Variant = raw_audio.get(key, result.audio[key])
+			if level is int and level >= 0 and level <= 100:
+				result.audio[key] = level
+			else:
+				_mark_invalid_value()
 	else:
 		_mark_invalid_value()
 
@@ -333,7 +351,7 @@ func is_valid_graphics_value(key: String, value: Variant) -> bool:
 			return value is String and value in WINDOW_MODES
 		"resolution":
 			return value is Vector2i and _is_supported_resolution(value)
-		"vsync":
+		"vsync", "animate_menu":
 			return value is bool
 		"fps_limit":
 			return value is int and value in FPS_LIMITS
