@@ -167,6 +167,54 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(len(product["lakes"]), len(lakes))
         self.assertTrue(rivers["river-vistula"]["geometry"])
         self.assertGreater(sum(len(line) for line in rivers["river-vistula"]["geometry"]), 100)
+        self.assertEqual(product["existing_surface_water_mask"], "bdot10k-ot-ptwp-a")
+        active_land = sh.union_all([polygonal(row) for row in self.active_by_id.values()])
+        selected_lake_water = sh.union_all([
+            Polygon(polygon["exterior"], polygon["holes"])
+            for lake in lakes.values() for polygon in lake["geometry"]
+        ])
+        navigable_surface = sh.union_all([active_land, selected_lake_water])
+        local_origin = (product["origin_easting_m"], product["origin_northing_m"])
+        river_lines = {}
+        for river_id, river in rivers.items():
+            lines = [sh.LineString(line) for line in river["geometry"] if len(line) >= 2]
+            river_lines[river_id] = lines
+            self.assertLessEqual(sh.union_all(lines).difference(navigable_surface).length, 0.05,
+                                 f"{river_id} stays on land or selected lake water")
+        for river_id in ("river-oder", "river-danube"):
+            connected = sh.union_all([line.buffer(0.005) for line in river_lines[river_id]])
+            connected_parts = [part for part in sh.get_parts(connected)
+                               if part.geom_type in {"Polygon", "MultiPolygon"} and part.area > 0]
+            self.assertEqual(len(connected_parts), 1,
+                             f"{river_id} remains connected across the composite country seams")
+        vistula = sh.union_all(river_lines["river-vistula"])
+        self.assertLess(vistula.distance(active_land.boundary), 1.0,
+                        "Vistula reaches its Baltic delta / coast")
+
+        geographic_to_projected = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
+        def lake_covers(lake_id, longitude, latitude):
+            east, north = geographic_to_projected.transform(longitude, latitude)
+            point = Point((east - local_origin[0]) / 1000, (local_origin[1] - north) / 1000)
+            return any(Polygon(row["exterior"], row["holes"]).covers(point)
+                       for row in lakes[lake_id]["geometry"])
+
+        self.assertTrue(lake_covers("lake-geneva", 6.215, 46.315)
+                        and lake_covers("lake-geneva", 6.14, 46.21),
+                        "Lake Geneva spans its French and Swiss shores")
+        self.assertTrue(lake_covers("lake-peipus", 27.2, 58.605)
+                        and lake_covers("lake-peipus", 27.414, 58.75),
+                        "Lake Peipus spans its Estonian and Russian shores")
+        for lake_id, country_ids in {
+                "lake-geneva": ("FR", "CH"), "lake-peipus": ("EE", "RU")}.items():
+            lake_water = sh.union_all([
+                Polygon(row["exterior"], row["holes"])
+                for row in lakes[lake_id]["geometry"]
+            ])
+            for country_id in country_ids:
+                country_id_row = next(row for row in self.geometry["regions"]
+                                      if row["region_id"] == "ADM0-" + country_id)
+                self.assertLessEqual(polygonal(country_id_row).distance(lake_water), 0.1,
+                                     f"{lake_id} touches the {country_id} shore")
         for lake in lakes.values():
             self.assertTrue(lake["geometry"], lake["id"])
             for polygon in lake["geometry"]:
@@ -496,9 +544,13 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(mask["extent_lon_lat"], [18.0, 54.0, 20.2, 55.0])
         self.assertEqual(mask["simplification_tolerance_m"], 1.0)
         self.assertEqual(mask["minimum_rendered_feature_area_m2"], 10_000.0)
+        self.assertEqual(mask["vistula_mouth_generalization"]["radius_m"], 20_000.0)
+        self.assertEqual(mask["vistula_mouth_generalization"]["minimum_feature_area_m2"],
+                         1_000_000.0)
+        self.assertGreater(mask["vistula_mouth_generalization"]["suppressed_component_count"], 0)
         self.assertGreater(mask["water_area_m2"], 0)
         self.assertGreater(mask["source_features_in_clip_extent"], 0)
-        self.assertGreater(mask["retained_water_features"], 0)
+        self.assertGreater(mask["retained_water_components"], 0)
 
         by_id = {key: polygonal(row) for key, row in self.active_by_id.items()}
         rows_by_id = self.active_by_id

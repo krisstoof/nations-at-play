@@ -71,14 +71,17 @@ func _hydrography_mesh_is_valid(mesh: Variant) -> bool:
 		if not _number(value):
 			return false
 	for index in indices:
-		if not _hydrography_integer(index) or index < 0 or index >= vertices.size() / 2:
+		if not _hydrography_integer(index) or index < 0 or index >= (vertices.size() >> 1):
 			return false
+	var batch_index_total := 0
 	for batch in mesh.batches:
 		if not batch is Dictionary or not _numbers(batch.get("origin"), 2) \
 				or not _hydrography_integer(batch.get("index_count")) or batch.index_count <= 0 \
-				or int(batch.index_count) % 3 != 0:
+				or int(batch.index_count) % 3 != 0 \
+				or batch_index_total + int(batch.index_count) > indices.size():
 			return false
-	return true
+		batch_index_total += int(batch.index_count)
+	return batch_index_total == indices.size()
 
 
 func _load_hydrography(path: String) -> Dictionary:

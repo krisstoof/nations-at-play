@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REAL_GODOT_TESTS = (
     "tests/data/run_map_data_tests.gd",
+    "tests/data/run_hydrography_loader_tests.gd",
     "tests/map/run_hydrography_style_tests.gd",
     "tests/map/run_map_label_tests.gd",
     "tests/map/run_map_render_tests.gd",

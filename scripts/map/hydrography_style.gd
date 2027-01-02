@@ -2,8 +2,7 @@ extends RefCounted
 class_name HydrographyStyle
 
 const HYSTERESIS_RATIO := 1.12
-const ADMIN_RIVER_LIMIT_M_PER_PIXEL := 2_500.0
-const TERRAIN_RIVER_LIMIT_M_PER_PIXEL := 4_500.0
+const TERRAIN_RIVER_LIMIT_M_PER_PIXEL := 6_000.0
 const TERRAIN_REGIONAL_LAKE_LIMIT_M_PER_PIXEL := 3_000.0
 const ANALYTICAL_LIMIT_M_PER_PIXEL := 1_200.0
 
@@ -22,7 +21,7 @@ static func threshold_for(mode: String, kind: String, feature_threshold: float) 
 			return TERRAIN_REGIONAL_LAKE_LIMIT_M_PER_PIXEL
 		return feature_threshold
 	if kind == "river":
-		return minf(feature_threshold, ADMIN_RIVER_LIMIT_M_PER_PIXEL)
+		return feature_threshold
 	return feature_threshold
 
 

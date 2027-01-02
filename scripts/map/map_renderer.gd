@@ -14,6 +14,12 @@ const TerrainRelief = preload("res://scripts/map/terrain_relief.gd")
 const HydrographyLayer = preload("res://scripts/map/hydrography_layer.gd")
 const Adm1StreamWorker = preload("res://scripts/data/adm1_package_stream_worker.gd")
 
+const LAND_Z_INDEX := 0
+const HYDROGRAPHY_Z_INDEX := 1
+const BORDER_Z_INDEX := 2
+const ALLIANCE_Z_INDEX := 3
+const SELECTION_Z_INDEX := 4
+
 signal adm1_country_ready(country_id: String, prepared_hit_regions: Dictionary)
 signal adm1_country_unloaded(country_id: String)
 signal adm1_package_failed(country_id: String, reason: String)
@@ -578,6 +584,7 @@ func _process_adm1_stage() -> void:
 			view.free()
 			_fail_adm1_package(country_id, "region view could not be built")
 			return
+		view.z_index = LAND_Z_INDEX
 		view.material = _relief_material
 		view.hide()
 		_adm1_stage.container.add_child(view)
@@ -639,6 +646,8 @@ func _activate_adm1_stage() -> void:
 		var border_tint := CountryBorderLayer.BORDER_COLOR
 		border_tint.a = 1.0 if country_id == _player_country_id else 0.5
 		border_layer.modulate = border_tint
+		# The AdministrativeBorders parent already owns the border depth.
+		border_layer.z_index = 0
 		_administrative_borders.add_child(border_layer)
 		border_layer.show()
 		_administrative_border_layers[country_id] = border_layer
@@ -708,6 +717,7 @@ func _unload_adm1_country(country_id: String) -> bool:
 	if base_view.build(base_id, base_components, get_country_fill_color(country_id)) != OK:
 		base_view.free()
 		return false
+	base_view.z_index = LAND_Z_INDEX
 	base_view.material = _relief_material
 	_layer.add_child(base_view)
 	var region_ids := _map_data.get_adm1_region_ids(country_id)
@@ -1205,18 +1215,18 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	var country_colors := _build_country_colors(data, meshes,
 		pending_country_borders.get_country_neighbors())
 	pending_country_borders.visible = true
-	pending_country_borders.z_index = 1
+	pending_country_borders.z_index = BORDER_Z_INDEX
 	pending.add_child(pending_country_borders)
 	var pending_alliance_overlay := MeshInstance2D.new()
 	pending_alliance_overlay.name = "AllianceBorderOverlay"
-	pending_alliance_overlay.z_index = 2
+	pending_alliance_overlay.z_index = ALLIANCE_Z_INDEX
 	pending_alliance_overlay.modulate = Color("62d9c2")
 	pending_alliance_overlay.hide()
 	pending.add_child(pending_alliance_overlay)
 	var pending_administrative_borders := Node2D.new()
 	pending_administrative_borders.name = "AdministrativeBorders"
 	pending_administrative_borders.visible = false
-	pending_administrative_borders.z_index = 1
+	pending_administrative_borders.z_index = BORDER_Z_INDEX
 	var administrative_border_layers := {}
 	var internal_border_vertices: Dictionary = pending_country_borders.get_administrative_vertices_by_country()
 	var border_country_ids: Array = internal_border_vertices.keys()
@@ -1259,6 +1269,7 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		if view.build(id, meshes.get_region_mesh_data(id), color) != OK:
 			pending.free()
 			return ERR_CANT_CREATE
+		view.z_index = LAND_Z_INDEX
 		views[id] = view
 		region_country_ids[id] = definition.country_id
 		region_admin_levels[id] = definition.admin_level
@@ -1269,6 +1280,7 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		if pending_water_hydrography.build(hydrography_product) != OK:
 			pending.free()
 			return ERR_INVALID_DATA
+		pending_water_hydrography.z_index = HYDROGRAPHY_Z_INDEX
 		pending.add_child(pending_water_hydrography)
 	if _layer != null:
 		_layer.free()
@@ -1306,7 +1318,7 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		Callable(self, "_release_adm1_outline_admission"))
 	_selection_overlay.outline_cached.connect(_charge_adm1_outline)
 	_selection_overlay.name = "RegionSelectionOverlay"
-	_selection_overlay.z_index = 2
+	_selection_overlay.z_index = SELECTION_Z_INDEX
 	_prebuild_country_selection_outlines(data, meshes, _selection_overlay)
 	add_child(_selection_overlay)
 	_selected_id = ""

@@ -15,7 +15,7 @@ var _river_segment_count := 0
 
 func build(product: Dictionary) -> Error:
 	name = "MapHydrography"
-	z_index = 0
+	z_index = 1
 	for river in product.get("rivers", []):
 		var vertices := PackedVector2Array()
 		for line in river.get("geometry", []):
@@ -51,17 +51,31 @@ func _append_polygon_mesh(parent: Node2D, mesh_data: Dictionary) -> bool:
 	var source_vertices: Array = mesh_data.get("vertices", [])
 	var source_indices: Array = mesh_data.get("indices", [])
 	var source_batches: Array = mesh_data.get("batches", [])
-	if source_vertices.size() < 6 or source_indices.is_empty() or source_batches.is_empty():
+	if source_vertices.size() < 6 or source_vertices.size() % 2 != 0 \
+			or source_indices.is_empty() or source_indices.size() % 3 != 0 or source_batches.is_empty():
 		return false
 	var start := 0
 	for batch in source_batches:
-		var count := int(batch.get("index_count", 0))
+		if not batch is Dictionary or not batch.get("origin") is Array \
+				or batch.origin.size() != 2 or not _is_integer(batch.get("index_count")):
+			return false
+		var count := int(batch.index_count)
+		if count <= 0 or count % 3 != 0 or start + count > source_indices.size():
+			return false
 		var origin := Vector2(batch.origin[0], batch.origin[1])
+		if not origin.is_finite() or not is_finite(float(batch.origin[0])) \
+				or not is_finite(float(batch.origin[1])):
+			return false
 		var vertices := PackedVector2Array()
 		var indices := PackedInt32Array()
 		var vertex_remap := {}
 		for offset in count:
-			var source_index := int(source_indices[start + offset])
+			var raw_index: Variant = source_indices[start + offset]
+			if not _is_integer(raw_index):
+				return false
+			var source_index := int(raw_index)
+			if source_index < 0 or source_index >= (source_vertices.size() >> 1):
+				return false
 			if not vertex_remap.has(source_index):
 				vertex_remap[source_index] = vertices.size()
 				vertices.append(Vector2(source_vertices[source_index * 2] - origin.x,
@@ -80,10 +94,13 @@ func _append_polygon_mesh(parent: Node2D, mesh_data: Dictionary) -> bool:
 		var instance := MeshInstance2D.new()
 		instance.mesh = array_mesh
 		instance.position = origin
-		instance.modulate = Style.lake_color(_mode)
 		parent.add_child(instance)
 		_lake_mesh_count += 1
 	return start == source_indices.size()
+
+
+func _is_integer(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(value) and int(value) == value
 
 
 func set_view(meters_per_pixel: float, mode: String) -> void:

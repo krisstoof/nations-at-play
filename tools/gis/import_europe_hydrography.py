@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools.gis.europe_hydrography import (  # noqa: E402
-    LAKE_CATALOG, RIVER_CATALOG, build_hydrography_product, _key,
+    LAKE_CATALOG, RIVER_CATALOG, build_hydrography_product, _key, _polygon_parts,
 )
 
 MANIFEST_PATH = ROOT / "data/manifests/natural-earth-europe-hydrography-5.0.0.json"
@@ -116,13 +116,14 @@ def read_natural_earth(path: Path, target_crs: str) -> list[dict]:
 
 
 def _is_curated(names: list[str]) -> bool:
-    lookup = {_key(alias) for entry in (*RIVER_CATALOG, *LAKE_CATALOG) for alias in entry["aliases"]}
-    return any(_key(name) in lookup for name in names)
+    lookup = {_key(alias) for entry in (*RIVER_CATALOG, *LAKE_CATALOG)
+              for alias in entry["aliases"] if _key(alias)}
+    return any(_key(name) in lookup for name in names if _key(name))
 
 
 def read_bdot_lakes(paths: list[Path], target_crs: str, clip_geometry) -> list[dict]:
     project = Transformer.from_crs("EPSG:2180", target_crs, always_xy=True).transform
-    lookup = {_key(alias) for lake in LAKE_CATALOG for alias in lake["aliases"]}
+    lookup = {_key(alias) for lake in LAKE_CATALOG for alias in lake["aliases"] if _key(alias)}
     records = []
     source_clip = sh.transform(clip_geometry,
         Transformer.from_crs(target_crs, "EPSG:2180", always_xy=True).transform,
@@ -155,7 +156,8 @@ def read_bdot_lakes(paths: list[Path], target_crs: str, clip_geometry) -> list[d
 
 
 def build_product(archives: dict, bdot_sources: list[Path], bounds_lon_lat: list[float],
-                  origin_easting_m: float, origin_northing_m: float) -> dict:
+                  origin_easting_m: float, origin_northing_m: float,
+                  land_mask=None, existing_water_mask=None) -> dict:
     west, south, east, north = bounds_lon_lat
     wgs84_to_target = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True).transform
     extent = sh.transform(sh.segmentize(box(west, south, east, north), 0.1),
@@ -165,12 +167,25 @@ def build_product(archives: dict, bdot_sources: list[Path], bounds_lon_lat: list
     lake_records = read_natural_earth(archives["lakes"], "EPSG:3035")
     lake_records.extend(read_natural_earth(archives["lakes_europe"], "EPSG:3035"))
     lake_records.extend(read_bdot_lakes(bdot_sources, "EPSG:3035", extent))
+    selected_lake_surfaces = [part for record in lake_records
+                              for part in _polygon_parts(record["geometry"])]
+    river_clip_geometry = None
+    if land_mask is not None:
+        land_surface = land_mask
+        if existing_water_mask is not None:
+            land_surface = land_surface.difference(existing_water_mask)
+        if selected_lake_surfaces:
+            land_surface = sh.union_all([land_surface, sh.union_all(selected_lake_surfaces)])
+        river_clip_geometry = land_surface
 
     def to_local(point):
         return ((point[0] - origin_easting_m) / 1000.0,
                 (origin_northing_m - point[1]) / 1000.0)
 
-    product = build_hydrography_product(river_records, lake_records, extent, to_local)
+    product = build_hydrography_product(
+        river_records, lake_records, extent, to_local,
+        river_clip_geometry=river_clip_geometry,
+        lake_exclusion_geometry=existing_water_mask)
     product.update({"dataset_id": "europe-main-hydrography-192",
                     "extent_bounds_lon_lat": bounds_lon_lat,
                     "origin_easting_m": origin_easting_m,
@@ -179,6 +194,7 @@ def build_product(archives: dict, bdot_sources: list[Path], bounds_lon_lat: list
                     "source_archive_sha256": {name: sha256(path) for name, path in sorted(archives.items())},
                     "bdot10k_source_sha256": {str(path): sha256(path) for path in bdot_sources},
                     "bdot10k_source_crs": "EPSG:2180",
+                    "existing_surface_water_mask": "bdot10k-ot-ptwp-a" if existing_water_mask is not None else None,
                     "attribution": "Natural Earth; BDOT10k, GUGiK"})
     return product
 

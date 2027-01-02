@@ -41,7 +41,7 @@ RIVER_CATALOG = (
     {"id": "river-vistula", "name": "Vistula", "aliases": ("Vistula", "Wisła", "Wisla"),
      "minimum_length_m": 250_000, "show_at_or_below_m_per_pixel": 2_500,
      "simplification_tolerance_m": 60},
-    {"id": "river-volga", "name": "Volga", "aliases": ("Volga", "Волга"),
+    {"id": "river-volga", "name": "Volga", "aliases": ("Volga", "Волга", "Wołga", "Wołgę"),
      "minimum_length_m": 250_000, "show_at_or_below_m_per_pixel": 4_500,
      "simplification_tolerance_m": 100},
 )
@@ -79,13 +79,18 @@ LAKE_CATALOG = (
 
 
 def _key(value: str) -> str:
-    normalized = unicodedata.normalize("NFKD", value.casefold())
-    ascii_name = "".join(character for character in normalized if not unicodedata.combining(character))
-    return re.sub(r"[^a-z0-9]+", " ", ascii_name).strip()
+    normalized = unicodedata.normalize("NFC", unicodedata.normalize("NFKC", value).casefold())
+    return " ".join(re.findall(r"[^\W_]+", normalized, flags=re.UNICODE))
 
 
 def _catalog_lookup(catalog: tuple[dict, ...]) -> dict[str, dict]:
-    return {_key(alias): entry for entry in catalog for alias in entry["aliases"]}
+    lookup = {}
+    for entry in catalog:
+        for alias in entry["aliases"]:
+            key = _key(alias)
+            if key:
+                lookup[key] = entry
+    return lookup
 
 
 def _line_parts(geometry) -> list:
@@ -113,7 +118,8 @@ def _polygon_parts(geometry) -> list:
 def _record_entry(record: dict, lookup: dict[str, dict]):
     values = [record.get("name", ""), *record.get("names", [])]
     for value in values:
-        entry = lookup.get(_key(str(value)))
+        key = _key(str(value))
+        entry = lookup.get(key) if key else None
         if entry is not None:
             return entry
     return None
@@ -124,7 +130,8 @@ def _local_ring(ring, to_local) -> list[list[float]]:
 
 
 def build_hydrography_product(river_records: list[dict], lake_records: list[dict], clip_geometry,
-                              to_local=None, projected_crs: str = "EPSG:3035") -> dict:
+                              to_local=None, projected_crs: str = "EPSG:3035",
+                              river_clip_geometry=None, lake_exclusion_geometry=None) -> dict:
     """Select curated rivers and lakes, simplify in metres, then clip to map extent.
 
     Input geometry must already use the projected metric CRS. ``to_local`` converts
@@ -132,6 +139,10 @@ def build_hydrography_product(river_records: list[dict], lake_records: list[dict
     """
     if to_local is None:
         to_local = lambda point: point
+    river_clip = clip_geometry if river_clip_geometry is None else clip_geometry.intersection(
+        river_clip_geometry)
+    lake_clip = clip_geometry if lake_exclusion_geometry is None else clip_geometry.difference(
+        lake_exclusion_geometry)
     # The continental local coordinate extent is large. Mesh vertices are
     # rebased into small batches and allow the same 1 m float32 budget as map meshes.
     mesh_builder.POSITION_EPS = max(mesh_builder.POSITION_EPS, 0.001)
@@ -155,7 +166,7 @@ def build_hydrography_product(river_records: list[dict], lake_records: list[dict
         if original_length < entry["minimum_length_m"]:
             continue
         simplified = sh.simplify(merged, entry["simplification_tolerance_m"], preserve_topology=True)
-        clipped = simplified.intersection(clip_geometry)
+        clipped = simplified.intersection(river_clip)
         coordinates = []
         for line in _line_parts(clipped):
             points = [to_local(point) for point in line.coords]
@@ -189,7 +200,7 @@ def build_hydrography_product(river_records: list[dict], lake_records: list[dict
         if original_area < entry["minimum_area_m2"]:
             continue
         simplified = sh.simplify(merged, entry["simplification_tolerance_m"], preserve_topology=True)
-        clipped = simplified.intersection(clip_geometry)
+        clipped = simplified.intersection(lake_clip)
         geometry = []
         for component_index, polygon in enumerate(_polygon_parts(clipped)):
             exterior = _local_ring(polygon.exterior, to_local)

@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 import pyarrow.compute as pc
 import shapely as sh
 import shapefile
-from shapely.geometry import box, shape
+from shapely.geometry import Point, box, shape
 from pyproj import CRS, Transformer
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,6 +43,9 @@ TARGET_CRS = "EPSG:3035"
 SCALE = 1000
 COASTAL_WATER_SIMPLIFICATION_M = 1.0
 MIN_RENDERED_WATER_FEATURE_AREA_M2 = 10_000.0
+VISTULA_MOUTH_GENERALIZATION_CENTER_LON_LAT = (18.95, 54.40)
+VISTULA_MOUTH_GENERALIZATION_RADIUS_M = 20_000.0
+VISTULA_MOUTH_MIN_WATER_FEATURE_AREA_M2 = 1_000_000.0
 EUROPE_VIEWPORT_LON_LAT = [-25.0, 30.0, 60.0, 72.0]
 COASTAL_MASK_EXTENT_LON_LAT = [18.0, 54.0, 20.2, 55.0]
 COUNTRY_NAMES_PL = ROOT / "data/europe/country_names_pl.json"
@@ -112,6 +115,11 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
     target = CRS.from_user_input(target_crs)
     to_target = Transformer.from_crs(source_crs, target, always_xy=True).transform
     to_source = Transformer.from_crs(target, source_crs, always_xy=True).transform
+    wgs84_to_target = Transformer.from_crs("EPSG:4326", target, always_xy=True)
+    mouth_easting, mouth_northing = wgs84_to_target.transform(
+        *VISTULA_MOUTH_GENERALIZATION_CENTER_LON_LAT)
+    mouth_generalization_area = Point(mouth_easting, mouth_northing).buffer(
+        VISTULA_MOUTH_GENERALIZATION_RADIUS_M)
     clip_source = sh.transform(clip_geometry, to_source, interleaved=False)
     source_window = clip_source.envelope
     row_groups = list(range(parquet.metadata.num_row_groups))
@@ -135,7 +143,8 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
         columns_to_read.insert(0, "TERYT")
     water_features = []
     source_features_in_clip_extent = 0
-    retained_water_features = 0
+    retained_water_components = 0
+    vistula_mouth_suppressed_components = 0
     for batch in parquet.iter_batches(columns=columns_to_read, row_groups=row_groups,
                                       batch_size=2048, use_threads=True):
         if teryt_prefixes:
@@ -154,10 +163,16 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
             continue
         projected = sh.transform(candidates, to_target, interleaved=False)
         source_features_in_clip_extent += len(projected)
-        projected = projected[sh.area(projected) >= MIN_RENDERED_WATER_FEATURE_AREA_M2]
+        projected = sh.get_parts(projected)
+        areas = sh.area(projected)
+        near_vistula_mouth = sh.intersects(projected, mouth_generalization_area)
+        keep = (areas >= MIN_RENDERED_WATER_FEATURE_AREA_M2) & (
+            ~near_vistula_mouth | (areas >= VISTULA_MOUTH_MIN_WATER_FEATURE_AREA_M2))
+        vistula_mouth_suppressed_components += int((near_vistula_mouth & ~keep).sum())
+        projected = projected[keep]
         if not len(projected):
             continue
-        retained_water_features += len(projected)
+        retained_water_components += len(projected)
         water_features.extend(projected)
     require(water_features, "BDOT10k water layer has no polygons inside the Polish land extent")
     water = sh.simplify(sh.union_all(water_features).intersection(clip_geometry),
@@ -168,7 +183,8 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
         "target_crs": target.to_string(),
         "teryt_prefixes": list(teryt_prefixes),
         "source_features_in_clip_extent": source_features_in_clip_extent,
-        "retained_water_features": retained_water_features,
+        "retained_water_components": retained_water_components,
+        "vistula_mouth_suppressed_components": vistula_mouth_suppressed_components,
         "water_area_m2": water.area,
     }
 
@@ -880,9 +896,16 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         require(digest(hydro_bdot_sources[0]) == water_manifest["coastal_subset"]["sha256"]
                 and digest(hydro_bdot_sources[1]) == water_manifest["mazury_lake_subset"]["sha256"],
                 "BDOT10k bundled lake subset SHA-256 mismatch")
+    hydro_land_parts = [display_poland, *country_geometries.values()]
+    hydro_land_parts.extend(
+        item["display_geometry"] for regions in neighbor_adm1.values()
+        for item in regions.values() if item["display_geometry"] is not None)
+    hydro_land_mask = sh.union_all(hydro_land_parts)
     hydrography = import_europe_hydrography.build_product(
-        hydro_archives, hydro_bdot_sources, EUROPE_VIEWPORT_LON_LAT, west, north)
-    hydrography["administrative_river_meters_per_pixel"] = 2_500
+        hydro_archives, hydro_bdot_sources, EUROPE_VIEWPORT_LON_LAT, west, north,
+        land_mask=hydro_land_mask, existing_water_mask=water_mask)
+    hydrography["administrative_river_meters_per_pixel"] = 4_500
+    hydrography["administrative_regional_river_meters_per_pixel"] = 2_500
     hydrography["administrative_large_lake_meters_per_pixel"] = 4_500
     hydrography["terrain_regional_lake_meters_per_pixel"] = 3_000
     hydrography["analytical_meters_per_pixel"] = 1_200
@@ -1193,10 +1216,17 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 "administrative_regions": coastal_regions,
                 "extent_lon_lat": COASTAL_MASK_EXTENT_LON_LAT,
                 "source_features_in_clip_extent": water_statistics["source_features_in_clip_extent"],
-                "retained_water_features": water_statistics["retained_water_features"],
+                "retained_water_components": water_statistics["retained_water_components"],
                 "water_area_m2": water_statistics["water_area_m2"],
                 "simplification_tolerance_m": COASTAL_WATER_SIMPLIFICATION_M,
                 "minimum_rendered_feature_area_m2": MIN_RENDERED_WATER_FEATURE_AREA_M2,
+                "vistula_mouth_generalization": {
+                    "center_lon_lat": list(VISTULA_MOUTH_GENERALIZATION_CENTER_LON_LAT),
+                    "radius_m": VISTULA_MOUTH_GENERALIZATION_RADIUS_M,
+                    "minimum_feature_area_m2": VISTULA_MOUTH_MIN_WATER_FEATURE_AREA_M2,
+                    "suppressed_component_count": water_statistics[
+                        "vistula_mouth_suppressed_components"],
+                },
                 "geometry_policy": "Rendered region surfaces subtract official BDOT10k water polygons; administrative PRG area, region IDs, and source geometry remain preserved.",
             },
             "extent_bounds_epsg3035": [west, south, east, north],

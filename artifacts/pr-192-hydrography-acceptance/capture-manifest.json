@@ -1,0 +1,144 @@
+{
+	"captures": [
+		{
+			"active_lod": 0,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/europe.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"river_segments": 5041,
+			"view": "europe"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/mazury.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"river_segments": 37289,
+			"view": "mazury"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/gdansk_bay.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"river_segments": 37289,
+			"view": "gdansk_bay"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/vistula_spit.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"river_segments": 37289,
+			"view": "vistula_spit"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/hel.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"river_segments": 37289,
+			"view": "hel"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/vistula_mouth.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"river_segments": 37289,
+			"view": "vistula_mouth"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/poland_border.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"river_segments": 37289,
+			"view": "poland_border"
+		},
+		{
+			"active_lod": 0,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/europe.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"river_segments": 5041,
+			"view": "europe"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/mazury.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"river_segments": 37289,
+			"view": "mazury"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/gdansk_bay.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"river_segments": 37289,
+			"view": "gdansk_bay"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/vistula_spit.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"river_segments": 37289,
+			"view": "vistula_spit"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/hel.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"river_segments": 37289,
+			"view": "hel"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/vistula_mouth.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"river_segments": 37289,
+			"view": "vistula_mouth"
+		},
+		{
+			"active_lod": 2,
+			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/poland_border.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"river_segments": 37289,
+			"view": "poland_border"
+		}
+	]
+}

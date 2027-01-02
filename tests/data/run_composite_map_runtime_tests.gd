@@ -74,7 +74,7 @@ func _run() -> void:
 		"analytical mode suppresses large lakes while retaining nearby regional lakes")
 
 	_check(not data.is_adm1_country_loaded("DE"), "Germany starts with its ADM1 package unloaded")
-	_test_invalid_stream_packages(data, data_directory, renderer)
+	_test_invalid_stream_packages(data, data_directory, renderer, main)
 	var berlin := Vector2(2759.6840, 2663.9009)
 	var state = camera.camera_state
 	var berlin_position: Vector2 = state.fit_rect.get_center() - berlin * state.base_scale * 5.0
@@ -235,6 +235,7 @@ func _run() -> void:
 	_check(data.is_adm1_country_loaded("DE")
 		and renderer.get_region("DE-ADM1-DE3") != null,
 		"first Germany detail view loads and renders Berlin ADM1")
+	_check_render_layer_order(renderer, main, "DE-ADM1-DE3", "after Germany ADM1 load")
 	_check(save_during_return_load == engine.export_save_state()
 		and clock_save_during_return_load == clock.export_save_state(),
 		"simulation and clock snapshots saved during the successful stream stay unchanged after activation")
@@ -721,7 +722,7 @@ func _test_duplicate_request_with_budget_block(main, data, renderer, camera) -> 
 	renderer._adm1_budget_blocked_country_ids.erase(blocked_id)
 
 
-func _test_invalid_stream_packages(data, data_directory: String, renderer) -> void:
+func _test_invalid_stream_packages(data, data_directory: String, renderer, main: Control) -> void:
 	var worker := Adm1StreamWorker.new()
 	var coverage_job: Dictionary = data.create_adm1_stream_job("DE")
 	coverage_job.resource.reconciliation.after_reconciliation.coverage_valid = false
@@ -780,6 +781,7 @@ func _test_invalid_stream_packages(data, data_directory: String, renderer) -> vo
 		DirAccess.remove_absolute(fixture_directory)
 	_check(renderer.get_region("ADM0-DE") != null and not data.is_adm1_country_loaded("DE"),
 		"rejected Germany geometry leaves ADM0 rendered and available for selection")
+	_check_render_layer_order(renderer, main, "ADM0-DE", "after Germany ADM1 unload")
 	renderer.set_selected_region("ADM0-DE", 1.0)
 	_check(str(renderer.get("_selected_id")) == "ADM0-DE",
 		"rejected Germany geometry keeps ADM0 selection available")
@@ -800,6 +802,19 @@ func _check_invalid_geometry(data, geometry: Dictionary, path: String, expected_
 	var result: Dictionary = Adm1StreamWorker.new().read_package(job)
 	_check(not result.success and result.error.contains(expected_error),
 		"background worker rejects checksum-valid package with " + description)
+
+
+func _check_render_layer_order(renderer, main: Control, land_region_id: String,
+		phase: String) -> void:
+	var land = renderer.get_region(land_region_id)
+	var water = renderer.get("_water_hydrography_layer")
+	var borders = renderer.get("_administrative_borders")
+	var selection = renderer.get_selection_overlay()
+	var labels = main.get("map_label_layer")
+	_check(land != null and water != null and borders != null and selection != null and labels != null
+		and land.z_index < water.z_index and water.z_index < borders.z_index
+		and borders.z_index < selection.z_index and selection.z_index < labels.z_index,
+		"stable land, hydrography, borders, selection and labels order " + phase)
 
 
 func _fail(message: String) -> void:
