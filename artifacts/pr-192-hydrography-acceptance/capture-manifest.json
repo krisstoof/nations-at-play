@@ -3,142 +3,399 @@
 		{
 			"active_lod": 0,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/europe.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 2001.94334185295,
 			"resolution": [
 				1600,
 				900
 			],
-			"river_segments": 184,
-			"view": "europe"
+			"river_segments": 181,
+			"view": "europe",
+			"visible_labels": [
+				"AT:capital",
+				"AT:country",
+				"BE:capital",
+				"BY:capital",
+				"BY:country",
+				"CH:capital",
+				"CZ:capital",
+				"CZ:country",
+				"DE:capital",
+				"DE:country",
+				"DK:capital",
+				"DK:country",
+				"EE:country",
+				"FR:capital",
+				"FR:country",
+				"GB:capital",
+				"HR:capital",
+				"HU:capital",
+				"HU:country",
+				"IT:country",
+				"LI:capital",
+				"LT:capital",
+				"LT:country",
+				"LU:capital",
+				"LV:capital",
+				"LV:country",
+				"MD:capital",
+				"NL:capital",
+				"PL-PRNG-144333",
+				"PL:country",
+				"RO:capital",
+				"RO:country",
+				"RS:capital",
+				"SE:capital",
+				"SE:country",
+				"SI:capital",
+				"SK:country",
+				"UA:capital",
+				"UA:country"
+			],
+			"visible_lakes": [
+				"lake-balaton",
+				"lake-geneva",
+				"lake-peipus",
+				"lake-vanern"
+			],
+			"visible_rivers": [
+				"river-danube",
+				"river-dnieper",
+				"river-don",
+				"river-elbe",
+				"river-loire",
+				"river-oder",
+				"river-po",
+				"river-rhine",
+				"river-seine",
+				"river-vistula",
+				"river-volga"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/mazury.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 250.242972488038,
 			"resolution": [
 				1600,
 				900
 			],
-			"river_segments": 3331,
-			"view": "mazury"
+			"river_segments": 3330,
+			"view": "mazury",
+			"visible_labels": [],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/gdansk_bay.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 250.242972488038,
 			"resolution": [
 				1600,
 				900
 			],
-			"river_segments": 3331,
-			"view": "gdansk_bay"
+			"river_segments": 3330,
+			"view": "gdansk_bay",
+			"visible_labels": [],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/vistula_spit.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 250.242972488038,
 			"resolution": [
 				1600,
 				900
 			],
-			"river_segments": 3331,
-			"view": "vistula_spit"
+			"river_segments": 3330,
+			"view": "vistula_spit",
+			"visible_labels": [],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/hel.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 250.242919921875,
 			"resolution": [
 				1600,
 				900
 			],
-			"river_segments": 3331,
-			"view": "hel"
+			"river_segments": 3330,
+			"view": "hel",
+			"visible_labels": [],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/vistula_mouth.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 250.242767333984,
 			"resolution": [
 				1600,
 				900
 			],
-			"river_segments": 3331,
-			"view": "vistula_mouth"
+			"river_segments": 3330,
+			"view": "vistula_mouth",
+			"visible_labels": [],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1600x900/poland_border.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 500.48583984375,
 			"resolution": [
 				1600,
 				900
 			],
-			"river_segments": 3331,
-			"view": "poland_border"
+			"river_segments": 3330,
+			"view": "poland_border",
+			"visible_labels": [
+				"DE:capital",
+				"DE:country",
+				"PL:country"
+			],
+			"visible_lakes": [],
+			"visible_rivers": [
+				"river-elbe",
+				"river-oder",
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 0,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/europe.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 1668.28609791093,
 			"resolution": [
 				1920,
 				1080
 			],
-			"river_segments": 184,
-			"view": "europe"
+			"river_segments": 181,
+			"view": "europe",
+			"visible_labels": [
+				"AT:country",
+				"BY:country",
+				"CZ:country",
+				"DE:capital",
+				"DE:country",
+				"DK:country",
+				"EE:country",
+				"FR:country",
+				"HU:country",
+				"IT:country",
+				"LT:country",
+				"LV:country",
+				"PL:country",
+				"RO:country",
+				"SE:country",
+				"SK:country",
+				"UA:country"
+			],
+			"visible_lakes": [
+				"lake-balaton",
+				"lake-geneva",
+				"lake-mamry",
+				"lake-peipus",
+				"lake-sniardwy",
+				"lake-vanern"
+			],
+			"visible_rivers": [
+				"river-danube",
+				"river-dnieper",
+				"river-don",
+				"river-elbe",
+				"river-loire",
+				"river-oder",
+				"river-po",
+				"river-rhine",
+				"river-seine",
+				"river-vistula",
+				"river-volga"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/mazury.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 208.535807869215,
 			"resolution": [
 				1920,
 				1080
 			],
-			"river_segments": 3331,
-			"view": "mazury"
+			"river_segments": 3330,
+			"view": "mazury",
+			"visible_labels": [
+				"PL-PRNG-92776"
+			],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/gdansk_bay.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 208.535807869215,
 			"resolution": [
 				1920,
 				1080
 			],
-			"river_segments": 3331,
-			"view": "gdansk_bay"
+			"river_segments": 3330,
+			"view": "gdansk_bay",
+			"visible_labels": [
+				"PL-PRNG-92776"
+			],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/vistula_spit.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 208.535807869215,
 			"resolution": [
 				1920,
 				1080
 			],
-			"river_segments": 3331,
-			"view": "vistula_spit"
+			"river_segments": 3330,
+			"view": "vistula_spit",
+			"visible_labels": [
+				"PL-PRNG-92776"
+			],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/hel.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 208.535753343216,
 			"resolution": [
 				1920,
 				1080
 			],
-			"river_segments": 3331,
-			"view": "hel"
+			"river_segments": 3330,
+			"view": "hel",
+			"visible_labels": [
+				"PL-PRNG-92776"
+			],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/vistula_mouth.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 208.535626186649,
 			"resolution": [
 				1920,
 				1080
 			],
-			"river_segments": 3331,
-			"view": "vistula_mouth"
+			"river_segments": 3330,
+			"view": "vistula_mouth",
+			"visible_labels": [
+				"PL-PRNG-92776"
+			],
+			"visible_lakes": [
+				"lake-mamry",
+				"lake-sniardwy"
+			],
+			"visible_rivers": [
+				"river-vistula"
+			]
 		},
 		{
 			"active_lod": 2,
 			"capture": "artifacts/pr-192-hydrography-acceptance/1920x1080/poland_border.png",
+			"data_directory": "res://data/generated/europe-game-5.1.1-prg-2025",
+			"meters_per_pixel": 417.071506686433,
 			"resolution": [
 				1920,
 				1080
 			],
-			"river_segments": 3331,
-			"view": "poland_border"
+			"river_segments": 3330,
+			"view": "poland_border",
+			"visible_labels": [
+				"DE:capital",
+				"DE:country",
+				"PL-ADM1-02",
+				"PL-ADM1-04",
+				"PL-ADM1-08",
+				"PL-ADM1-10",
+				"PL-ADM1-16",
+				"PL-ADM1-24",
+				"PL-ADM1-30",
+				"PL-ADM1-32",
+				"PL-PRNG-109574",
+				"PL-PRNG-134621",
+				"PL-PRNG-13957",
+				"PL-PRNG-151543",
+				"PL-PRNG-161263",
+				"PL-PRNG-35181",
+				"PL-PRNG-73598",
+				"PL-PRNG-92776",
+				"PL-PRNG-93352",
+				"PL:country"
+			],
+			"visible_lakes": [],
+			"visible_rivers": [
+				"river-elbe",
+				"river-oder",
+				"river-vistula"
+			]
 		}
 	]
 }

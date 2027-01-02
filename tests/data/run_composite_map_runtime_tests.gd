@@ -5,6 +5,7 @@ const Adm1StreamWorker = preload("res://scripts/data/adm1_package_stream_worker.
 const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 const SimulationEngineScript = preload("res://scripts/simulation/simulation_engine.gd")
 const SaveRepository = preload("res://scripts/save/save_game_repository.gd")
+const MainScript = preload("res://scripts/main.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 
 var _failures := 0
@@ -15,6 +16,16 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_check(MainScript._coastal_map_data_warning_for({"surface_water_mask": {
+		"coastal_water_selection": {"display_policy_version": 1,
+			"retained_component_count": 7}}}).is_empty(),
+		"current generalized coastal map metadata passes the stale-data check")
+	_check(not MainScript._coastal_map_data_warning_for({"surface_water_mask": {}}).is_empty(),
+		"missing coastal selection metadata reports the GIS rebuild command")
+	_check(not MainScript._coastal_map_data_warning_for({"surface_water_mask": {
+		"coastal_water_selection": {"display_policy_version": 0,
+			"retained_component_count": 7}}}).is_empty(),
+		"older coastal policy versions are detected as stale")
 	var data_directory := OS.get_environment("NATIONS_GAME_MAP_DIR")
 	if data_directory.is_empty():
 		data_directory = DEFAULT_DATA_DIRECTORY
@@ -584,7 +595,13 @@ func _run() -> void:
 	# Restart the campaign while Germany is still being read. The new scene
 	# replays the same decisions at its unchanged initial camera position.
 	renderer.request_visible_adm1_packages(Rect2())
-	_check(renderer._unload_adm1_country("DE"), "evict Germany before campaign restart")
+	_check(renderer._unload_adm1_country("DE"), "evict loaded Germany before campaign restart")
+	_check(not data.is_adm1_country_loaded("DE")
+		and renderer.get_region("ADM0-DE") != null
+		and main.selection_controller.get_hit_tester().get_region_rings("DE-ADM1-DE3").is_empty()
+		and main.selection_controller.get_hit_tester().find_region(berlin) == "ADM0-DE",
+		"Germany unload restores the ADM0 hit-test fallback and releases ADM1 hit-test geometry")
+	_check_render_layer_order(renderer, main, "ADM0-DE", "after actual Germany ADM1 unload")
 	renderer.request_visible_adm1_packages(Rect2(berlin, Vector2(5, 5)))
 	await process_frame
 	_check(renderer._adm1_worker_active and renderer._adm1_worker_country_id == "DE",

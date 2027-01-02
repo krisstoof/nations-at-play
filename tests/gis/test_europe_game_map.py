@@ -8,7 +8,8 @@ import shapely as sh
 from pyproj import Transformer
 from shapely.geometry import Polygon, MultiPolygon, Point
 from tools.gis.build_europe_game_map import (_geometry_row, append_neighbor_adm1_labels,
-                                             fill_small_coastal_water_holes, load_country_names,
+                                             fill_small_coastal_water_holes,
+                                             remove_open_water_linework, load_country_names,
                                              read_surface_water, viewport_clip_audit)
 from tools.gis.mesh_builder import component as build_mesh_component
 
@@ -127,6 +128,17 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertTrue(displayed.covers(Point(2_500, 2_500)))
         self.assertFalse(displayed.covers(Point(14_000, 14_000)))
         self.assertTrue(displayed.is_valid)
+
+    def test_linework_removes_open_water_chords_and_keeps_real_shoreline(self):
+        water = sh.box(0, 0, 10_000, 10_000)
+        chord = sh.LineString([(-1000, 5000), (11_000, 5000)])
+        shoreline = sh.LineString([(0, 1000), (0, 9000)])
+        land = sh.box(-1000, -1000, 0, 11_000)
+        clipped = remove_open_water_linework(sh.union_all([chord, shoreline]), water,
+                                             coastal_extent=sh.box(-2000, -2000, 12_000, 12_000),
+                                             land_geometry=land)
+        self.assertLess(clipped.intersection(water.buffer(-500)).length, 1.0)
+        self.assertGreater(clipped.intersection(shoreline).length, 7_900)
 
     def test_polish_country_name_catalog_uses_stable_ids_and_keeps_native_names(self):
         names = load_country_names()
@@ -569,6 +581,7 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(mask["coastal_water_selection"]["display_hole_fill_area_m2"],
                          50_000_000.0)
         self.assertEqual(mask["coastal_water_selection"]["retained_component_count"], 7)
+        self.assertEqual(mask["coastal_water_selection"]["display_policy_version"], 1)
         self.assertGreater(mask["coastal_water_selection"]["omitted_unselected_component_count"], 0)
         self.assertGreater(mask["water_area_m2"], 0)
         self.assertGreater(mask["source_features_in_clip_extent"], 0)
@@ -607,20 +620,30 @@ class CompositeEuropeMapTests(unittest.TestCase):
         mask_path = ROOT / bdot_manifest["coastal_subset"]["path"]
         coastal_water, _statistics = read_surface_water(mask_path, extent, "EPSG:3035",
                                                         ("22", "28"))
-        admin_values = outlines["administrative"]
-        admin_segments = [
-            sh.LineString([
-                (admin_values[offset] * 1000 + self.geometry["origin_easting_m"],
-                 self.geometry["origin_northing_m"] - admin_values[offset + 1] * 1000),
-                (admin_values[offset + 2] * 1000 + self.geometry["origin_easting_m"],
-                 self.geometry["origin_northing_m"] - admin_values[offset + 3] * 1000),
-            ])
-            for offset in range(0, len(admin_values), 4)
-        ]
-        administrative_lines = sh.union_all(admin_segments)
-        open_water = coastal_water.buffer(-500.0)
-        self.assertLess(administrative_lines.intersection(open_water).length, 1.0,
-                        "administrative outlines do not cut across open coastal water")
+        active_land = sh.transform(sh.union_all(list(by_id.values())),
+                                   lambda x, y: (x * 1000 + self.geometry["origin_easting_m"],
+                                                 self.geometry["origin_northing_m"] - y * 1000),
+                                   interleaved=False)
+        coastal_extent_m = sh.transform(sh.box(18.0, 54.0, 20.2, 55.0), to_map,
+                                        interleaved=False)
+        open_water = sh.union_all([coastal_water.buffer(-500.0),
+                                   coastal_extent_m.difference(active_land.buffer(500.0))])
+        for layer_name, values in [("country", outlines["country"]),
+                                   ("administrative", outlines["administrative"]),
+                                   *[(f"hydrography LOD {index}", lines)
+                                     for index, lines in enumerate(outlines["hydrography"])]]:
+            segments = [
+                sh.LineString([
+                    (values[offset] * 1000 + self.geometry["origin_easting_m"],
+                     self.geometry["origin_northing_m"] - values[offset + 1] * 1000),
+                    (values[offset + 2] * 1000 + self.geometry["origin_easting_m"],
+                     self.geometry["origin_northing_m"] - values[offset + 3] * 1000),
+                ])
+                for offset in range(0, len(values), 4)
+            ]
+            linework = sh.union_all(segments)
+            self.assertLess(linework.intersection(open_water).length, 1.0,
+                            f"{layer_name} outlines do not cut across open coastal water")
 
         land_points = {
             "Władysławowo": (18.406, 54.79, "PL-ADM1-22"),

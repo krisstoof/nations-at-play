@@ -283,13 +283,38 @@ def line_vertices(geometry) -> list[float]:
     return vertices
 
 
-def build_polish_outlines(provinces, display_poland, water_mask, countries, local) -> dict:
+def remove_open_water_linework(geometry, water_mask, clearance_m: float = 500.0,
+                               coastal_extent=None, land_geometry=None):
+    """Remove line fragments that traverse mapped or country-free coastal water."""
+    open_water_parts = [water_mask.buffer(-clearance_m)]
+    if coastal_extent is not None and land_geometry is not None:
+        open_water_parts.append(coastal_extent.difference(land_geometry.buffer(clearance_m)))
+    open_water_core = sh.union_all([part for part in open_water_parts if not part.is_empty])
+    if open_water_core.is_empty:
+        return geometry
+    return geometry.difference(open_water_core)
+
+
+def build_polish_outlines(provinces, display_poland, water_mask, countries, local,
+                          coastal_extent=None) -> dict:
     administrative = sh.union_all([g.boundary for g in provinces.values()])
     administrative = administrative.difference(display_poland.boundary)
     # Cut-water edges are classified from the actual drawn boundary. A tenth
     # of a millimetre absorbs overlay rounding at coincident edges.
     hydro = display_poland.boundary.intersection(water_mask.boundary.buffer(0.0001))
     country = display_poland.boundary.difference(hydro)
+    coastal_land = sh.union_all([display_poland, *countries.values()])
+    if coastal_extent is not None:
+        coastal_land = coastal_land.intersection(coastal_extent.buffer(1000.0))
+    administrative = remove_open_water_linework(administrative, water_mask,
+                                                coastal_extent=coastal_extent,
+                                                land_geometry=coastal_land)
+    country = remove_open_water_linework(country, water_mask,
+                                         coastal_extent=coastal_extent,
+                                         land_geometry=coastal_land)
+    hydro = remove_open_water_linework(hydro, water_mask,
+                                       coastal_extent=coastal_extent,
+                                       land_geometry=coastal_land)
     hydro = sh.get_parts(sh.line_merge(sh.union_all([part for part in sh.get_parts(hydro)
                                                     if part.geom_type == "LineString"])))
     tolerances = [300, 80, 10]
@@ -693,10 +718,8 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     coastal_regions = ["PL-ADM1-22", "PL-ADM1-28"]
     coastal_window = sh.segmentize(box(*COASTAL_MASK_EXTENT_LON_LAT), 0.05)
     coastal_window = sh.transform(coastal_window, wgs84_to_3035, interleaved=False)
-    coastal_land_extent = validate("PL coastal window", sh.union_all([
-        prg_geometries[region_id].intersection(coastal_window) for region_id in coastal_regions]))
     water_mask, water_statistics = read_surface_water(
-        coastal_water_archive, coastal_land_extent, TARGET_CRS, ("22", "28"))
+        coastal_water_archive, coastal_window, TARGET_CRS, ("22", "28"))
     require(water_statistics["source_crs"] == water_manifest.get("source_crs"),
             "BDOT10k source CRS does not match its manifest")
     display_prg_geometries = {}
@@ -1062,7 +1085,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                                                        *neighbor_active_land]),
                                          sh.union_all([coastal_window, *coastline_discrepancies]), origin)
     outlines = build_polish_outlines(display_prg_geometries, display_poland,
-                                    water_mask, country_geometries, local)
+                                    water_mask, country_geometries, local, coastal_window)
     mesh_input = dict(**metadata, regions=[
         {"region_id": row["region_id"], "polygons": row["polygons"]}
         for row in composite_map["regions"]])
@@ -1251,6 +1274,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 "water_area_m2": water_statistics["water_area_m2"],
                 "simplification_tolerance_m": COASTAL_WATER_SIMPLIFICATION_M,
                 "coastal_water_selection": {
+                    "display_policy_version": 1,
                     "anchor_points_lon_lat": {
                         name: list(coordinates)
                         for name, coordinates in COASTAL_WATER_ANCHORS_LON_LAT.items()
