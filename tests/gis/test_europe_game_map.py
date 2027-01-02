@@ -8,7 +8,8 @@ import shapely as sh
 from pyproj import Transformer
 from shapely.geometry import Polygon, MultiPolygon, Point
 from tools.gis.build_europe_game_map import (_geometry_row, append_neighbor_adm1_labels,
-                                             load_country_names, viewport_clip_audit)
+                                             fill_small_coastal_water_holes, load_country_names,
+                                             read_surface_water, viewport_clip_audit)
 from tools.gis.mesh_builder import component as build_mesh_component
 
 
@@ -109,6 +110,23 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(row["projected_area_m2"], 12_345)
         self.assertEqual(cleanup["omitted_component_count"], 1)
         self.assertAlmostEqual(cleanup["omitted_area_m2"], 0.01)
+
+    def test_small_coastal_water_holes_are_filled_and_major_bays_remain_open(self):
+        source = Polygon(
+            [(0, 0), (30_000, 0), (30_000, 30_000), (0, 30_000), (0, 0)],
+            holes=[
+                [(2_000, 2_000), (3_000, 2_000), (3_000, 3_000), (2_000, 3_000),
+                 (2_000, 2_000)],
+                [(10_000, 10_000), (18_000, 10_000), (18_000, 18_000), (10_000, 18_000),
+                 (10_000, 10_000)],
+            ],
+        )
+
+        displayed = fill_small_coastal_water_holes(source, 50_000_000.0)
+
+        self.assertTrue(displayed.covers(Point(2_500, 2_500)))
+        self.assertFalse(displayed.covers(Point(14_000, 14_000)))
+        self.assertTrue(displayed.is_valid)
 
     def test_polish_country_name_catalog_uses_stable_ids_and_keeps_native_names(self):
         names = load_country_names()
@@ -501,7 +519,7 @@ class CompositeEuropeMapTests(unittest.TestCase):
             (19.517603286, 54.410848546, []),  # Baltic water in the former red strip
             (19.580627851, 54.435976855, []),
             (19.609245273, 54.449388490, []),
-            (19.312, 54.357, []),  # canal
+            (19.312, 54.357, []),  # existing PRG water gap is not extended by BDOT mask data
             (19.4444, 54.3825, ["PL-ADM1-22"]),  # Krynica Morska
             (19.58, 54.43, ["PL-ADM1-22"]),  # Piaski
             (19.65, 54.46, ["RU-ADM1-RU-KGD"]),  # Russian ADM1 land on the other side of the border
@@ -543,11 +561,15 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(mask["administrative_regions"], ["PL-ADM1-22", "PL-ADM1-28"])
         self.assertEqual(mask["extent_lon_lat"], [18.0, 54.0, 20.2, 55.0])
         self.assertEqual(mask["simplification_tolerance_m"], 1.0)
-        self.assertEqual(mask["minimum_rendered_feature_area_m2"], 10_000.0)
-        self.assertEqual(mask["vistula_mouth_generalization"]["radius_m"], 20_000.0)
-        self.assertEqual(mask["vistula_mouth_generalization"]["minimum_feature_area_m2"],
-                         1_000_000.0)
-        self.assertGreater(mask["vistula_mouth_generalization"]["suppressed_component_count"], 0)
+        anchors = mask["coastal_water_selection"]["anchor_points_lon_lat"]
+        self.assertEqual(set(anchors), {"puck_bay", "gulf_of_gdansk", "vistula_mouth",
+                                       "vistula_lagoon_west", "vistula_lagoon_east"})
+        self.assertEqual(mask["coastal_water_selection"]["minimum_component_area_m2"],
+                         50_000_000.0)
+        self.assertEqual(mask["coastal_water_selection"]["display_hole_fill_area_m2"],
+                         50_000_000.0)
+        self.assertEqual(mask["coastal_water_selection"]["retained_component_count"], 7)
+        self.assertGreater(mask["coastal_water_selection"]["omitted_unselected_component_count"], 0)
         self.assertGreater(mask["water_area_m2"], 0)
         self.assertGreater(mask["source_features_in_clip_extent"], 0)
         self.assertGreater(mask["retained_water_components"], 0)
@@ -570,12 +592,35 @@ class CompositeEuropeMapTests(unittest.TestCase):
             "Vistula Lagoon": (19.4833, 54.3167),
             "Puck Bay": (18.62, 54.65),
             "Eastern Vistula Lagoon": (19.63, 54.36),
-            "Vistula Spit canal": (19.312, 54.357),
+            "Gdańsk Bay": (18.90, 54.55),
+            "Natural Vistula mouth": (18.95, 54.40),
         }
         for label, coordinates in water_points.items():
             point = point_in_map(*coordinates)
             hits = [region_id for region_id, geometry in polish.items() if geometry.covers(point)]
             self.assertEqual(hits, [], f"{label} stays open water for rendering and hit tests")
+
+        outlines = json.loads((self.directory / "map_polish_outlines.json").read_text(encoding="utf-8"))
+        extent = sh.transform(sh.box(18.0, 54.0, 20.2, 55.0), to_map, interleaved=False)
+        manifest_path = ROOT / "data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json"
+        bdot_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        mask_path = ROOT / bdot_manifest["coastal_subset"]["path"]
+        coastal_water, _statistics = read_surface_water(mask_path, extent, "EPSG:3035",
+                                                        ("22", "28"))
+        admin_values = outlines["administrative"]
+        admin_segments = [
+            sh.LineString([
+                (admin_values[offset] * 1000 + self.geometry["origin_easting_m"],
+                 self.geometry["origin_northing_m"] - admin_values[offset + 1] * 1000),
+                (admin_values[offset + 2] * 1000 + self.geometry["origin_easting_m"],
+                 self.geometry["origin_northing_m"] - admin_values[offset + 3] * 1000),
+            ])
+            for offset in range(0, len(admin_values), 4)
+        ]
+        administrative_lines = sh.union_all(admin_segments)
+        open_water = coastal_water.buffer(-500.0)
+        self.assertLess(administrative_lines.intersection(open_water).length, 1.0,
+                        "administrative outlines do not cut across open coastal water")
 
         land_points = {
             "Władysławowo": (18.406, 54.79, "PL-ADM1-22"),

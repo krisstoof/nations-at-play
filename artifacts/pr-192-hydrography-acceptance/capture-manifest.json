@@ -7,7 +7,7 @@
 				1600,
 				900
 			],
-			"river_segments": 5041,
+			"river_segments": 184,
 			"view": "europe"
 		},
 		{
@@ -17,7 +17,7 @@
 				1600,
 				900
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "mazury"
 		},
 		{
@@ -27,7 +27,7 @@
 				1600,
 				900
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "gdansk_bay"
 		},
 		{
@@ -37,7 +37,7 @@
 				1600,
 				900
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "vistula_spit"
 		},
 		{
@@ -47,7 +47,7 @@
 				1600,
 				900
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "hel"
 		},
 		{
@@ -57,7 +57,7 @@
 				1600,
 				900
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "vistula_mouth"
 		},
 		{
@@ -67,7 +67,7 @@
 				1600,
 				900
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "poland_border"
 		},
 		{
@@ -77,7 +77,7 @@
 				1920,
 				1080
 			],
-			"river_segments": 5041,
+			"river_segments": 184,
 			"view": "europe"
 		},
 		{
@@ -87,7 +87,7 @@
 				1920,
 				1080
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "mazury"
 		},
 		{
@@ -97,7 +97,7 @@
 				1920,
 				1080
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "gdansk_bay"
 		},
 		{
@@ -107,7 +107,7 @@
 				1920,
 				1080
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "vistula_spit"
 		},
 		{
@@ -117,7 +117,7 @@
 				1920,
 				1080
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "hel"
 		},
 		{
@@ -127,7 +127,7 @@
 				1920,
 				1080
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "vistula_mouth"
 		},
 		{
@@ -137,7 +137,7 @@
 				1920,
 				1080
 			],
-			"river_segments": 37289,
+			"river_segments": 3331,
 			"view": "poland_border"
 		}
 	]

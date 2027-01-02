@@ -56,6 +56,23 @@ func _capture_all() -> void:
 		return
 	manifest.store_string(JSON.stringify({"captures": _records}, "\t"))
 	manifest.close()
+	var comparison := FileAccess.open(output_root.path_join("comparison-manifest.json"),
+		FileAccess.WRITE)
+	if comparison == null:
+		printerr("HYDROGRAPHY_CAPTURE_COMPARISON_MANIFEST_FAILED ", output_root)
+		get_tree().quit(1)
+		return
+	var comparison_records: Array[Dictionary] = []
+	for resolution in RESOLUTIONS:
+		for view_id in ["gdansk_bay", "vistula_mouth"]:
+			comparison_records.append({"resolution": [resolution.x, resolution.y],
+				"view": view_id,
+				"before": OUTPUT.path_join("before").path_join("%dx%d" % [resolution.x,
+					resolution.y]).path_join(str(view_id) + ".png"),
+				"after": OUTPUT.path_join("%dx%d" % [resolution.x, resolution.y]).path_join(
+					str(view_id) + ".png")})
+	comparison.store_string(JSON.stringify({"comparisons": comparison_records}, "\t"))
+	comparison.close()
 	print("HYDROGRAPHY_CAPTURE_COMPLETE resolutions=1600x900,1920x1080 views=%d" % VIEWS.size())
 	get_tree().quit(0)
 
