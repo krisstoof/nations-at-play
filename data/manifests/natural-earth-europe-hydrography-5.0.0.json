@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "dataset_id": "natural-earth-europe-hydrography-5.0.0",
+  "source": "Natural Earth",
+  "source_release": "5.0.0",
+  "acquired_date": "2027-01-01",
+  "geometry_snapshot_date": null,
+  "date_note": "Natural Earth publishes release 5.0.0 but no exact geometry snapshot date for these physical layers.",
+  "source_crs": "EPSG:4326",
+  "target_crs": "EPSG:3035",
+  "license": "Public domain",
+  "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
+  "redistribution_scope": "Natural Earth base layers are public domain. The Europe river and lake supplements are also public domain. Redistribution and modification are permitted; project attribution is retained.",
+  "attribution": "Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com. Europe supplements derive in part from the European Commission JRC CCM Database 2.1, July 2008.",
+  "archives": {
+    "rivers": {
+      "url": "https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_rivers_lake_centerlines.zip",
+      "path": "data/raw/natural-earth-10m-hydrography/rivers.zip",
+      "sha256": "ded71b01870855ccfe19b51f2ec14c9bb48fae23c0e9f3c11974d426433b5c38"
+    },
+    "rivers_europe": {
+      "url": "https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_rivers_europe.zip",
+      "path": "data/raw/natural-earth-10m-hydrography/rivers-europe.zip",
+      "sha256": "c730ccb4cbe21c1f03d006de4032a0dc69ade342de941d10aa1facab59019dbf"
+    },
+    "lakes": {
+      "url": "https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_lakes.zip",
+      "path": "data/raw/natural-earth-10m-hydrography/lakes.zip",
+      "sha256": "0803a06f9c3cb4671d89b68c48b142aad9366ba40f665245e12a913fbc61722a"
+    },
+    "lakes_europe": {
+      "url": "https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_lakes_europe.zip",
+      "path": "data/raw/natural-earth-10m-hydrography/lakes-europe.zip",
+      "sha256": "c0b1f0da4dce6af3b27c49b3ed11a664d801ff3d140ca5b9814e7e85a35c1de1"
+    }
+  },
+  "selection": {
+    "rivers": "Curated named major rivers at least 250 km long; source rows are merged before simplification and clipping.",
+    "lakes": "Curated characteristic lakes at least 40 km²; lake polygons retain holes and islands through topology-preserving simplification.",
+    "poland_local_lakes": "Śniardwy and Mamry are separately selected from named BDOT10k OT_PTWP_A water surfaces, using the same area rule and the existing EPSG:2180 source geometry."
+  }
+}

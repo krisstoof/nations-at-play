@@ -5,6 +5,7 @@ const Adm1StreamWorker = preload("res://scripts/data/adm1_package_stream_worker.
 const MapMode = preload("res://scripts/map/modes/map_mode_controller.gd")
 const SimulationEngineScript = preload("res://scripts/simulation/simulation_engine.gd")
 const SaveRepository = preload("res://scripts/save/save_game_repository.gd")
+const MainScript = preload("res://scripts/main.gd")
 const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025"
 
 var _failures := 0
@@ -15,6 +16,16 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_check(MainScript._coastal_map_data_warning_for({"surface_water_mask": {
+		"coastal_water_selection": {"display_policy_version": 1,
+			"retained_component_count": 7}}}).is_empty(),
+		"current generalized coastal map metadata passes the stale-data check")
+	_check(not MainScript._coastal_map_data_warning_for({"surface_water_mask": {}}).is_empty(),
+		"missing coastal selection metadata reports the GIS rebuild command")
+	_check(not MainScript._coastal_map_data_warning_for({"surface_water_mask": {
+		"coastal_water_selection": {"display_policy_version": 0,
+			"retained_component_count": 7}}}).is_empty(),
+		"older coastal policy versions are detected as stale")
 	var data_directory := OS.get_environment("NATIONS_GAME_MAP_DIR")
 	if data_directory.is_empty():
 		data_directory = DEFAULT_DATA_DIRECTORY
@@ -53,9 +64,28 @@ func _run() -> void:
 		main.queue_free()
 		_finish()
 		return
+	var hydrography: Dictionary = data.get_hydrography()
+	var water_hydrography = renderer.get("_water_hydrography_layer")
+	_check(hydrography.get("rivers", []).size() == 11
+		and hydrography.get("lakes", []).size() == 8 and water_hydrography != null,
+		"one curated European rivers and lakes product loads with the map")
+	water_hydrography.set_view(2_000.0, "administrative")
+	var hydro_river_ids: Array = water_hydrography.get_visible_river_ids()
+	var admin_lake_ids: Array = water_hydrography.get_visible_lake_ids()
+	_check(hydro_river_ids.has("river-vistula") and hydro_river_ids.has("river-danube")
+		and not admin_lake_ids.has("lake-mamry") and admin_lake_ids.has("lake-ladoga"),
+		"administrative mode shares European rivers and large lakes with scale-aware regional detail")
+	water_hydrography.set_view(2_000.0, "terrain")
+	var terrain_lake_ids: Array = water_hydrography.get_visible_lake_ids()
+	_check(terrain_lake_ids.has("lake-mamry"),
+		"terrain mode reveals named regional lakes earlier")
+	water_hydrography.set_view(1_000.0, "analytical")
+	var analytical_lake_ids: Array = water_hydrography.get_visible_lake_ids()
+	_check(not analytical_lake_ids.has("lake-ladoga") and analytical_lake_ids.has("lake-mamry"),
+		"analytical mode suppresses large lakes while retaining nearby regional lakes")
 
 	_check(not data.is_adm1_country_loaded("DE"), "Germany starts with its ADM1 package unloaded")
-	_test_invalid_stream_packages(data, data_directory, renderer)
+	_test_invalid_stream_packages(data, data_directory, renderer, main)
 	var berlin := Vector2(2759.6840, 2663.9009)
 	var state = camera.camera_state
 	var berlin_position: Vector2 = state.fit_rect.get_center() - berlin * state.base_scale * 5.0
@@ -216,6 +246,7 @@ func _run() -> void:
 	_check(data.is_adm1_country_loaded("DE")
 		and renderer.get_region("DE-ADM1-DE3") != null,
 		"first Germany detail view loads and renders Berlin ADM1")
+	_check_render_layer_order(renderer, main, "DE-ADM1-DE3", "after Germany ADM1 load")
 	_check(save_during_return_load == engine.export_save_state()
 		and clock_save_during_return_load == clock.export_save_state(),
 		"simulation and clock snapshots saved during the successful stream stay unchanged after activation")
@@ -564,7 +595,13 @@ func _run() -> void:
 	# Restart the campaign while Germany is still being read. The new scene
 	# replays the same decisions at its unchanged initial camera position.
 	renderer.request_visible_adm1_packages(Rect2())
-	_check(renderer._unload_adm1_country("DE"), "evict Germany before campaign restart")
+	_check(renderer._unload_adm1_country("DE"), "evict loaded Germany before campaign restart")
+	_check(not data.is_adm1_country_loaded("DE")
+		and renderer.get_region("ADM0-DE") != null
+		and main.selection_controller.get_hit_tester().get_region_rings("DE-ADM1-DE3").is_empty()
+		and main.selection_controller.get_hit_tester().find_region(berlin) == "ADM0-DE",
+		"Germany unload restores the ADM0 hit-test fallback and releases ADM1 hit-test geometry")
+	_check_render_layer_order(renderer, main, "ADM0-DE", "after actual Germany ADM1 unload")
 	renderer.request_visible_adm1_packages(Rect2(berlin, Vector2(5, 5)))
 	await process_frame
 	_check(renderer._adm1_worker_active and renderer._adm1_worker_country_id == "DE",
@@ -702,7 +739,7 @@ func _test_duplicate_request_with_budget_block(main, data, renderer, camera) -> 
 	renderer._adm1_budget_blocked_country_ids.erase(blocked_id)
 
 
-func _test_invalid_stream_packages(data, data_directory: String, renderer) -> void:
+func _test_invalid_stream_packages(data, data_directory: String, renderer, main: Control) -> void:
 	var worker := Adm1StreamWorker.new()
 	var coverage_job: Dictionary = data.create_adm1_stream_job("DE")
 	coverage_job.resource.reconciliation.after_reconciliation.coverage_valid = false
@@ -761,6 +798,7 @@ func _test_invalid_stream_packages(data, data_directory: String, renderer) -> vo
 		DirAccess.remove_absolute(fixture_directory)
 	_check(renderer.get_region("ADM0-DE") != null and not data.is_adm1_country_loaded("DE"),
 		"rejected Germany geometry leaves ADM0 rendered and available for selection")
+	_check_render_layer_order(renderer, main, "ADM0-DE", "after Germany ADM1 unload")
 	renderer.set_selected_region("ADM0-DE", 1.0)
 	_check(str(renderer.get("_selected_id")) == "ADM0-DE",
 		"rejected Germany geometry keeps ADM0 selection available")
@@ -781,6 +819,19 @@ func _check_invalid_geometry(data, geometry: Dictionary, path: String, expected_
 	var result: Dictionary = Adm1StreamWorker.new().read_package(job)
 	_check(not result.success and result.error.contains(expected_error),
 		"background worker rejects checksum-valid package with " + description)
+
+
+func _check_render_layer_order(renderer, main: Control, land_region_id: String,
+		phase: String) -> void:
+	var land = renderer.get_region(land_region_id)
+	var water = renderer.get("_water_hydrography_layer")
+	var borders = renderer.get("_administrative_borders")
+	var selection = renderer.get_selection_overlay()
+	var labels = main.get("map_label_layer")
+	_check(land != null and water != null and borders != null and selection != null and labels != null
+		and land.z_index < water.z_index and water.z_index < borders.z_index
+		and borders.z_index < selection.z_index and selection.z_index < labels.z_index,
+		"stable land, hydrography, borders, selection and labels order " + phase)
 
 
 func _fail(message: String) -> void:

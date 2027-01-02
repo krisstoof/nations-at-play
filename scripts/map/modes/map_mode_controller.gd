@@ -135,6 +135,9 @@ func _apply_mode(mode: int) -> Error:
 		view.set_fill_color(colors[region_id])
 	if _renderer.has_method("set_administrative_mode_active"):
 		_renderer.set_administrative_mode_active(mode == Mode.ADMINISTRATIVE)
+	if _renderer.has_method("set_hydrography_style_mode"):
+		_renderer.set_hydrography_style_mode(
+			"administrative" if mode == Mode.ADMINISTRATIVE else "analytical")
 	_mode_refresh_count += 1
 	_legend = legend
 	_labels = pending.get("labels", {})

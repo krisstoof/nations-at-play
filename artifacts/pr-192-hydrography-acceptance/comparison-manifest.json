@@ -1,0 +1,40 @@
+{
+	"comparisons": [
+		{
+			"after": "artifacts/pr-192-hydrography-acceptance/1600x900/gdansk_bay.png",
+			"before": "artifacts/pr-192-hydrography-acceptance/before/1600x900/gdansk_bay.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "gdansk_bay"
+		},
+		{
+			"after": "artifacts/pr-192-hydrography-acceptance/1600x900/vistula_mouth.png",
+			"before": "artifacts/pr-192-hydrography-acceptance/before/1600x900/vistula_mouth.png",
+			"resolution": [
+				1600,
+				900
+			],
+			"view": "vistula_mouth"
+		},
+		{
+			"after": "artifacts/pr-192-hydrography-acceptance/1920x1080/gdansk_bay.png",
+			"before": "artifacts/pr-192-hydrography-acceptance/before/1920x1080/gdansk_bay.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "gdansk_bay"
+		},
+		{
+			"after": "artifacts/pr-192-hydrography-acceptance/1920x1080/vistula_mouth.png",
+			"before": "artifacts/pr-192-hydrography-acceptance/before/1920x1080/vistula_mouth.png",
+			"resolution": [
+				1920,
+				1080
+			],
+			"view": "vistula_mouth"
+		}
+	]
+}

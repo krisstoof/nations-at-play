@@ -56,8 +56,10 @@ jobs:
           python tools/gis/import_neighbor_adm1.py --archive data/raw/ne_10m_admin_1_states_provinces.zip --nuts-register data/raw/NUTS_AT_2024.csv --adm0-archive data/raw/ne_10m_admin_0_countries.zip
           python tools/country_catalog.py --write
           python tools/gis/import_bdot10k_water.py --verify-coastal-subset
+          python tools/gis/export_bdot10k_lakes_subset.py --verify
+          python tools/gis/import_europe_hydrography.py --download --verify-only
           python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1
-          for f in region_catalog map_geometry map_meshes map_labels; do
+          for f in region_catalog map_geometry map_meshes map_labels map_hydrography; do
             test -s "data/generated/europe-game-5.1.1-prg-2025/$f.json"
           done
       - name: Import, test and export

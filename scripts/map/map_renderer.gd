@@ -11,7 +11,14 @@ const BorderTiles = preload("res://scripts/map/border_mesh_tiles.gd")
 const MapLodState = preload("res://scripts/map/map_lod_state.gd")
 const RegionStyle = preload("res://scripts/map/map_region_style.gd")
 const TerrainRelief = preload("res://scripts/map/terrain_relief.gd")
+const HydrographyLayer = preload("res://scripts/map/hydrography_layer.gd")
 const Adm1StreamWorker = preload("res://scripts/data/adm1_package_stream_worker.gd")
+
+const LAND_Z_INDEX := 0
+const HYDROGRAPHY_Z_INDEX := 1
+const BORDER_Z_INDEX := 2
+const ALLIANCE_Z_INDEX := 3
+const SELECTION_Z_INDEX := 4
 
 signal adm1_country_ready(country_id: String, prepared_hit_regions: Dictionary)
 signal adm1_country_unloaded(country_id: String)
@@ -41,6 +48,9 @@ var _alliance_country_ids: Array[String] = []
 var _administrative_borders: Node2D
 var _hydrography_layers: Array[Node2D] = []
 var _hydrography_segment_counts: Array[int] = []
+var _water_hydrography_layer: HydrographyLayer
+var _hydrography_style_mode := "administrative"
+var _current_meters_per_pixel := INF
 var _context_land_layer: ContextLandLayer
 var _country_fill_colors := {}
 var _region_country_ids := {}
@@ -574,6 +584,7 @@ func _process_adm1_stage() -> void:
 			view.free()
 			_fail_adm1_package(country_id, "region view could not be built")
 			return
+		view.z_index = LAND_Z_INDEX
 		view.material = _relief_material
 		view.hide()
 		_adm1_stage.container.add_child(view)
@@ -635,6 +646,8 @@ func _activate_adm1_stage() -> void:
 		var border_tint := CountryBorderLayer.BORDER_COLOR
 		border_tint.a = 1.0 if country_id == _player_country_id else 0.5
 		border_layer.modulate = border_tint
+		# The AdministrativeBorders parent already owns the border depth.
+		border_layer.z_index = 0
 		_administrative_borders.add_child(border_layer)
 		border_layer.show()
 		_administrative_border_layers[country_id] = border_layer
@@ -704,6 +717,7 @@ func _unload_adm1_country(country_id: String) -> bool:
 	if base_view.build(base_id, base_components, get_country_fill_color(country_id)) != OK:
 		base_view.free()
 		return false
+	base_view.z_index = LAND_Z_INDEX
 	base_view.material = _relief_material
 	_layer.add_child(base_view)
 	var region_ids := _map_data.get_adm1_region_ids(country_id)
@@ -893,8 +907,25 @@ func get_hydrography_segment_count(lod: int) -> int:
 	return _hydrography_segment_counts[lod] if lod >= 0 and lod < _hydrography_segment_counts.size() else 0
 
 
+func get_visible_main_river_ids() -> Array[String]:
+	return _water_hydrography_layer.get_visible_river_ids() if _water_hydrography_layer != null else []
+
+
+func get_visible_lake_ids() -> Array[String]:
+	return _water_hydrography_layer.get_visible_lake_ids() if _water_hydrography_layer != null else []
+
+
+func set_hydrography_style_mode(mode: String) -> void:
+	_hydrography_style_mode = mode if mode in ["administrative", "terrain", "analytical"] else "administrative"
+	if _water_hydrography_layer != null:
+		_water_hydrography_layer.set_view(_current_meters_per_pixel, _hydrography_style_mode)
+
+
 func set_lod_scale(zoom: float, meters_per_pixel: float,
 		detail_enter_meters_per_pixel: float, reset_visibility: bool = false) -> bool:
+	_current_meters_per_pixel = meters_per_pixel
+	if _water_hydrography_layer != null:
+		_water_hydrography_layer.set_view(meters_per_pixel, _hydrography_style_mode)
 	var was_country_view := _lod_state.country_view
 	var previous_level := _lod_state.level
 	_lod_state.update_country_view_meters_per_pixel(meters_per_pixel,
@@ -1184,18 +1215,18 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	var country_colors := _build_country_colors(data, meshes,
 		pending_country_borders.get_country_neighbors())
 	pending_country_borders.visible = true
-	pending_country_borders.z_index = 1
+	pending_country_borders.z_index = BORDER_Z_INDEX
 	pending.add_child(pending_country_borders)
 	var pending_alliance_overlay := MeshInstance2D.new()
 	pending_alliance_overlay.name = "AllianceBorderOverlay"
-	pending_alliance_overlay.z_index = 2
+	pending_alliance_overlay.z_index = ALLIANCE_Z_INDEX
 	pending_alliance_overlay.modulate = Color("62d9c2")
 	pending_alliance_overlay.hide()
 	pending.add_child(pending_alliance_overlay)
 	var pending_administrative_borders := Node2D.new()
 	pending_administrative_borders.name = "AdministrativeBorders"
 	pending_administrative_borders.visible = false
-	pending_administrative_borders.z_index = 1
+	pending_administrative_borders.z_index = BORDER_Z_INDEX
 	var administrative_border_layers := {}
 	var internal_border_vertices: Dictionary = pending_country_borders.get_administrative_vertices_by_country()
 	var border_country_ids: Array = internal_border_vertices.keys()
@@ -1238,9 +1269,19 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		if view.build(id, meshes.get_region_mesh_data(id), color) != OK:
 			pending.free()
 			return ERR_CANT_CREATE
+		view.z_index = LAND_Z_INDEX
 		views[id] = view
 		region_country_ids[id] = definition.country_id
 		region_admin_levels[id] = definition.admin_level
+	var pending_water_hydrography: HydrographyLayer
+	var hydrography_product := data.get_hydrography()
+	if not hydrography_product.is_empty():
+		pending_water_hydrography = HydrographyLayer.new()
+		if pending_water_hydrography.build(hydrography_product) != OK:
+			pending.free()
+			return ERR_INVALID_DATA
+		pending_water_hydrography.z_index = HYDROGRAPHY_Z_INDEX
+		pending.add_child(pending_water_hydrography)
 	if _layer != null:
 		_layer.free()
 	if _selection_overlay != null:
@@ -1268,6 +1309,7 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 	_administrative_borders = pending_administrative_borders
 	_hydrography_layers = hydrography_layers
 	_hydrography_segment_counts = hydrography_segment_counts
+	_water_hydrography_layer = pending_water_hydrography
 	_lod_state.reset()
 	set_lod_zoom(1.0)
 	_refresh_administrative_styles()
@@ -1276,7 +1318,7 @@ func build(data: MapData, meshes: MeshData, context: MapContextData = null) -> E
 		Callable(self, "_release_adm1_outline_admission"))
 	_selection_overlay.outline_cached.connect(_charge_adm1_outline)
 	_selection_overlay.name = "RegionSelectionOverlay"
-	_selection_overlay.z_index = 2
+	_selection_overlay.z_index = SELECTION_Z_INDEX
 	_prebuild_country_selection_outlines(data, meshes, _selection_overlay)
 	add_child(_selection_overlay)
 	_selected_id = ""

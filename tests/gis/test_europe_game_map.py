@@ -8,7 +8,9 @@ import shapely as sh
 from pyproj import Transformer
 from shapely.geometry import Polygon, MultiPolygon, Point
 from tools.gis.build_europe_game_map import (_geometry_row, append_neighbor_adm1_labels,
-                                             load_country_names, viewport_clip_audit)
+                                             fill_small_coastal_water_holes,
+                                             remove_open_water_linework, load_country_names,
+                                             read_surface_water, viewport_clip_audit)
 from tools.gis.mesh_builder import component as build_mesh_component
 
 
@@ -110,6 +112,34 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(cleanup["omitted_component_count"], 1)
         self.assertAlmostEqual(cleanup["omitted_area_m2"], 0.01)
 
+    def test_small_coastal_water_holes_are_filled_and_major_bays_remain_open(self):
+        source = Polygon(
+            [(0, 0), (30_000, 0), (30_000, 30_000), (0, 30_000), (0, 0)],
+            holes=[
+                [(2_000, 2_000), (3_000, 2_000), (3_000, 3_000), (2_000, 3_000),
+                 (2_000, 2_000)],
+                [(10_000, 10_000), (18_000, 10_000), (18_000, 18_000), (10_000, 18_000),
+                 (10_000, 10_000)],
+            ],
+        )
+
+        displayed = fill_small_coastal_water_holes(source, 50_000_000.0)
+
+        self.assertTrue(displayed.covers(Point(2_500, 2_500)))
+        self.assertFalse(displayed.covers(Point(14_000, 14_000)))
+        self.assertTrue(displayed.is_valid)
+
+    def test_linework_removes_open_water_chords_and_keeps_real_shoreline(self):
+        water = sh.box(0, 0, 10_000, 10_000)
+        chord = sh.LineString([(-1000, 5000), (11_000, 5000)])
+        shoreline = sh.LineString([(0, 1000), (0, 9000)])
+        land = sh.box(-1000, -1000, 0, 11_000)
+        clipped = remove_open_water_linework(sh.union_all([chord, shoreline]), water,
+                                             coastal_extent=sh.box(-2000, -2000, 12_000, 12_000),
+                                             land_geometry=land)
+        self.assertLess(clipped.intersection(water.buffer(-500)).length, 1.0)
+        self.assertGreater(clipped.intersection(shoreline).length, 7_900)
+
     def test_polish_country_name_catalog_uses_stable_ids_and_keeps_native_names(self):
         names = load_country_names()
         expected = {"PL": "Polska", "DE": "Niemcy", "CZ": "Czechy",
@@ -146,6 +176,86 @@ class CompositeEuropeMapTests(unittest.TestCase):
                       if row["region_id"].startswith("ADM0-")}
         self.assertTrue(adm0_by_id["ADM0-DE"]["viewport_clipped"] is False)
         self.assertTrue(adm0_by_id["ADM0-RU"]["viewport_clipped"] is True)
+
+    def test_hydrography_product_is_curated_topological_and_provenanced(self):
+        path = self.directory / "map_hydrography.json"
+        manifest_path = self.directory / "source/hydrography/natural-earth-manifest.json"
+        self.assertTrue(path.is_file(), "composite package includes shared hydrography product")
+        self.assertTrue(manifest_path.is_file(), "hydrography source manifest is packaged")
+        product = json.loads(path.read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(product["projected_crs"], "EPSG:3035")
+        self.assertIn(manifest["source_release"], product["source_release"])
+        self.assertEqual(product["source_archive_sha256"],
+                         {name: archive["sha256"] for name, archive in manifest["archives"].items()})
+        rivers = {row["id"]: row for row in product["rivers"]}
+        lakes = {row["id"]: row for row in product["lakes"]}
+        self.assertTrue({"river-danube", "river-dnieper", "river-don", "river-elbe", "river-loire", "river-oder",
+                         "river-po", "river-rhine", "river-seine", "river-vistula", "river-volga"}.issubset(rivers))
+        self.assertTrue({"lake-balaton", "lake-geneva", "lake-ladoga", "lake-mamry", "lake-onega", "lake-peipus",
+                         "lake-sniardwy", "lake-vanern"}.issubset(lakes))
+        self.assertEqual(len(product["lakes"]), len(lakes))
+        self.assertTrue(rivers["river-vistula"]["geometry"])
+        self.assertGreater(sum(len(line) for line in rivers["river-vistula"]["geometry"]), 100)
+        self.assertEqual(product["existing_surface_water_mask"], "bdot10k-ot-ptwp-a")
+        active_land = sh.union_all([polygonal(row) for row in self.active_by_id.values()])
+        selected_lake_water = sh.union_all([
+            Polygon(polygon["exterior"], polygon["holes"])
+            for lake in lakes.values() for polygon in lake["geometry"]
+        ])
+        navigable_surface = sh.union_all([active_land, selected_lake_water])
+        local_origin = (product["origin_easting_m"], product["origin_northing_m"])
+        river_lines = {}
+        for river_id, river in rivers.items():
+            lines = [sh.LineString(line) for line in river["geometry"] if len(line) >= 2]
+            river_lines[river_id] = lines
+            self.assertLessEqual(sh.union_all(lines).difference(navigable_surface).length, 0.05,
+                                 f"{river_id} stays on land or selected lake water")
+        for river_id in ("river-oder", "river-danube"):
+            connected = sh.union_all([line.buffer(0.005) for line in river_lines[river_id]])
+            connected_parts = [part for part in sh.get_parts(connected)
+                               if part.geom_type in {"Polygon", "MultiPolygon"} and part.area > 0]
+            self.assertEqual(len(connected_parts), 1,
+                             f"{river_id} remains connected across the composite country seams")
+        vistula = sh.union_all(river_lines["river-vistula"])
+        self.assertLess(vistula.distance(active_land.boundary), 1.0,
+                        "Vistula reaches its Baltic delta / coast")
+
+        geographic_to_projected = Transformer.from_crs("EPSG:4326", "EPSG:3035", always_xy=True)
+        def lake_covers(lake_id, longitude, latitude):
+            east, north = geographic_to_projected.transform(longitude, latitude)
+            point = Point((east - local_origin[0]) / 1000, (local_origin[1] - north) / 1000)
+            return any(Polygon(row["exterior"], row["holes"]).covers(point)
+                       for row in lakes[lake_id]["geometry"])
+
+        self.assertTrue(lake_covers("lake-geneva", 6.215, 46.315)
+                        and lake_covers("lake-geneva", 6.14, 46.21),
+                        "Lake Geneva spans its French and Swiss shores")
+        self.assertTrue(lake_covers("lake-peipus", 27.2, 58.605)
+                        and lake_covers("lake-peipus", 27.414, 58.75),
+                        "Lake Peipus spans its Estonian and Russian shores")
+        for lake_id, country_ids in {
+                "lake-geneva": ("FR", "CH"), "lake-peipus": ("EE", "RU")}.items():
+            lake_water = sh.union_all([
+                Polygon(row["exterior"], row["holes"])
+                for row in lakes[lake_id]["geometry"]
+            ])
+            for country_id in country_ids:
+                country_id_row = next(row for row in self.geometry["regions"]
+                                      if row["region_id"] == "ADM0-" + country_id)
+                self.assertLessEqual(polygonal(country_id_row).distance(lake_water), 0.1,
+                                     f"{lake_id} touches the {country_id} shore")
+        for lake in lakes.values():
+            self.assertTrue(lake["geometry"], lake["id"])
+            for polygon in lake["geometry"]:
+                mesh = polygon["mesh"]
+                vertices = mesh["vertices"]
+                indices = mesh["indices"]
+                self.assertEqual(len(indices) % 3, 0, lake["id"])
+                self.assertTrue(all(0 <= index < len(vertices) // 2 for index in indices), lake["id"])
+                self.assertEqual(sum(batch["index_count"] for batch in mesh["batches"]),
+                                 len(indices), lake["id"])
+        self.assertGreater(sum(len(polygon["holes"]) for polygon in lakes["lake-ladoga"]["geometry"]), 0)
 
     def test_active_regions_publish_viewport_clip_audits(self):
         for region_id, row in self.active_by_id.items():
@@ -421,7 +531,7 @@ class CompositeEuropeMapTests(unittest.TestCase):
             (19.517603286, 54.410848546, []),  # Baltic water in the former red strip
             (19.580627851, 54.435976855, []),
             (19.609245273, 54.449388490, []),
-            (19.312, 54.357, []),  # canal
+            (19.312, 54.357, []),  # existing PRG water gap is not extended by BDOT mask data
             (19.4444, 54.3825, ["PL-ADM1-22"]),  # Krynica Morska
             (19.58, 54.43, ["PL-ADM1-22"]),  # Piaski
             (19.65, 54.46, ["RU-ADM1-RU-KGD"]),  # Russian ADM1 land on the other side of the border
@@ -463,10 +573,19 @@ class CompositeEuropeMapTests(unittest.TestCase):
         self.assertEqual(mask["administrative_regions"], ["PL-ADM1-22", "PL-ADM1-28"])
         self.assertEqual(mask["extent_lon_lat"], [18.0, 54.0, 20.2, 55.0])
         self.assertEqual(mask["simplification_tolerance_m"], 1.0)
-        self.assertEqual(mask["minimum_rendered_feature_area_m2"], 10_000.0)
+        anchors = mask["coastal_water_selection"]["anchor_points_lon_lat"]
+        self.assertEqual(set(anchors), {"puck_bay", "gulf_of_gdansk", "vistula_mouth",
+                                       "vistula_lagoon_west", "vistula_lagoon_east"})
+        self.assertEqual(mask["coastal_water_selection"]["minimum_component_area_m2"],
+                         50_000_000.0)
+        self.assertEqual(mask["coastal_water_selection"]["display_hole_fill_area_m2"],
+                         50_000_000.0)
+        self.assertEqual(mask["coastal_water_selection"]["retained_component_count"], 7)
+        self.assertEqual(mask["coastal_water_selection"]["display_policy_version"], 1)
+        self.assertGreater(mask["coastal_water_selection"]["omitted_unselected_component_count"], 0)
         self.assertGreater(mask["water_area_m2"], 0)
         self.assertGreater(mask["source_features_in_clip_extent"], 0)
-        self.assertGreater(mask["retained_water_features"], 0)
+        self.assertGreater(mask["retained_water_components"], 0)
 
         by_id = {key: polygonal(row) for key, row in self.active_by_id.items()}
         rows_by_id = self.active_by_id
@@ -486,12 +605,45 @@ class CompositeEuropeMapTests(unittest.TestCase):
             "Vistula Lagoon": (19.4833, 54.3167),
             "Puck Bay": (18.62, 54.65),
             "Eastern Vistula Lagoon": (19.63, 54.36),
-            "Vistula Spit canal": (19.312, 54.357),
+            "Gdańsk Bay": (18.90, 54.55),
+            "Natural Vistula mouth": (18.95, 54.40),
         }
         for label, coordinates in water_points.items():
             point = point_in_map(*coordinates)
             hits = [region_id for region_id, geometry in polish.items() if geometry.covers(point)]
             self.assertEqual(hits, [], f"{label} stays open water for rendering and hit tests")
+
+        outlines = json.loads((self.directory / "map_polish_outlines.json").read_text(encoding="utf-8"))
+        extent = sh.transform(sh.box(18.0, 54.0, 20.2, 55.0), to_map, interleaved=False)
+        manifest_path = ROOT / "data/manifests/bdot10k-ot-ptwp-a-2026-12-23.json"
+        bdot_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        mask_path = ROOT / bdot_manifest["coastal_subset"]["path"]
+        coastal_water, _statistics = read_surface_water(mask_path, extent, "EPSG:3035",
+                                                        ("22", "28"))
+        active_land = sh.transform(sh.union_all(list(by_id.values())),
+                                   lambda x, y: (x * 1000 + self.geometry["origin_easting_m"],
+                                                 self.geometry["origin_northing_m"] - y * 1000),
+                                   interleaved=False)
+        coastal_extent_m = sh.transform(sh.box(18.0, 54.0, 20.2, 55.0), to_map,
+                                        interleaved=False)
+        open_water = sh.union_all([coastal_water.buffer(-500.0),
+                                   coastal_extent_m.difference(active_land.buffer(500.0))])
+        for layer_name, values in [("country", outlines["country"]),
+                                   ("administrative", outlines["administrative"]),
+                                   *[(f"hydrography LOD {index}", lines)
+                                     for index, lines in enumerate(outlines["hydrography"])]]:
+            segments = [
+                sh.LineString([
+                    (values[offset] * 1000 + self.geometry["origin_easting_m"],
+                     self.geometry["origin_northing_m"] - values[offset + 1] * 1000),
+                    (values[offset + 2] * 1000 + self.geometry["origin_easting_m"],
+                     self.geometry["origin_northing_m"] - values[offset + 3] * 1000),
+                ])
+                for offset in range(0, len(values), 4)
+            ]
+            linework = sh.union_all(segments)
+            self.assertLess(linework.intersection(open_water).length, 1.0,
+                            f"{layer_name} outlines do not cut across open coastal water")
 
         land_points = {
             "Władysławowo": (18.406, 54.79, "PL-ADM1-22"),

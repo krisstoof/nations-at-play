@@ -46,6 +46,8 @@ const DEFAULT_DATA_DIRECTORY := "res://data/generated/europe-game-5.1.1-prg-2025
 const LEGACY_POLAND_DATA_DIRECTORY := "res://data/generated/prg-pl-2025"
 const POPULATION_METADATA_PATH := "res://data/population/index.json"
 const LEGACY_POPULATION_METADATA_PATH := "res://data/population/pl-adm1-2024/metadata.json"
+const COASTAL_WATER_POLICY_VERSION := 1
+const MAP_REBUILD_COMMAND := "python tools/gis/build_europe_game_map.py --prg-dir data/generated/prg-pl-2025 --europe-dir data/generated/europe-5.1.1"
 const REGION_SAFE_MARGIN := 40.0
 const CAMERA_LAYOUT_MARGIN := 24.0
 const COUNTRY_LABEL_MAX_AREA_M2 := 4.0e12
@@ -120,6 +122,16 @@ func get_startup_profile_diagnostics() -> Dictionary:
 	return _startup_profile_diagnostics.duplicate(true)
 
 
+static func _coastal_map_data_warning_for(metadata: Dictionary) -> String:
+	var water_mask: Dictionary = metadata.get("surface_water_mask", {})
+	var selection: Dictionary = water_mask.get("coastal_water_selection", {})
+	if int(selection.get("display_policy_version", -1)) == COASTAL_WATER_POLICY_VERSION \
+			and int(selection.get("retained_component_count", -1)) == 7:
+		return ""
+	return "Wygenerowana mapa wybrzeża jest nieaktualna. Przebuduj dane poleceniem: " \
+		+ MAP_REBUILD_COMMAND
+
+
 func _ready() -> void:
 	$Background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$TopBar.resized.connect(_layout_hud)
@@ -144,6 +156,7 @@ func _ready() -> void:
 	var environment_data_directory := OS.get_environment("NATIONS_GAME_MAP_DIR")
 	if not environment_data_directory.is_empty():
 		data_directory = environment_data_directory
+	var check_default_coastal_policy := data_directory == DEFAULT_DATA_DIRECTORY
 	var data := MapData.new()
 	var meshes := MeshData.new()
 	if not FileAccess.file_exists(data_directory.path_join("region_catalog.json")) \
@@ -161,6 +174,17 @@ func _ready() -> void:
 		_failed(data.get_last_error())
 		campaign_initialization_finished.emit(false)
 		return
+	var coastal_map_metadata: Variant = {}
+	var coastal_map_metadata_path := data_directory.path_join("composite_map_metadata.json")
+	if FileAccess.file_exists(coastal_map_metadata_path):
+		coastal_map_metadata = JSON.parse_string(
+			FileAccess.get_file_as_string(coastal_map_metadata_path))
+	var coastal_map_warning := _coastal_map_data_warning_for(
+		coastal_map_metadata if coastal_map_metadata is Dictionary else {}) \
+		if check_default_coastal_policy else ""
+	if not coastal_map_warning.is_empty():
+		push_warning(coastal_map_warning)
+		status.show_warning("Nieaktualne dane wybrzeża", coastal_map_warning)
 	var optional_layer_warnings: Array[String] = []
 	var unavailable_layers: PackedStringArray = []
 	if not data.get_population_error().is_empty():
@@ -215,6 +239,8 @@ func _ready() -> void:
 		var message := "Warstwy opcjonalne wymagają ponownego importu:\n" + "\n".join(optional_layer_warnings)
 		push_warning(message)
 		status.show_warning("Niedostępne: " + ", ".join(unavailable_layers), message)
+		_layout_hud()
+	if not coastal_map_warning.is_empty():
 		_layout_hud()
 	var data_timing: Dictionary = data.get_load_timing_diagnostics()
 	var mesh_timing: Dictionary = meshes.get_load_timing_diagnostics()

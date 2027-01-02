@@ -16,13 +16,13 @@ import pyarrow.parquet as pq
 import pyarrow.compute as pc
 import shapely as sh
 import shapefile
-from shapely.geometry import box, shape
+from shapely.geometry import Point, Polygon, box, shape
 from pyproj import CRS, Transformer
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from tools.gis import geojson_converter, mesh_builder, map_label_data
+from tools.gis import geojson_converter, mesh_builder, map_label_data, import_europe_hydrography
 from tools.gis.geometry_validation import AREA_TOLERANCE_M2, require, validate
 from tools import country_catalog as country_catalog_tool
 from tools.gis.strategic_geometry import (
@@ -42,7 +42,19 @@ CONTEXT_DATASET = "natural-earth-context-land-5.1.1"
 TARGET_CRS = "EPSG:3035"
 SCALE = 1000
 COASTAL_WATER_SIMPLIFICATION_M = 1.0
-MIN_RENDERED_WATER_FEATURE_AREA_M2 = 10_000.0
+COASTAL_WATER_ANCHORS_LON_LAT = {
+    "puck_bay": (18.62, 54.65),
+    "gulf_of_gdansk": (18.90, 54.55),
+    "vistula_mouth": (18.95, 54.40),
+    "vistula_lagoon_west": (19.4833, 54.3167),
+    "vistula_lagoon_east": (19.63, 54.36),
+}
+COASTAL_SUPPORT_ENVELOPES_LON_LAT = (
+    [17.5, 54.42, 19.35, 55.2],
+    [19.35, 54.28, 20.5, 55.2],
+)
+COASTAL_WATER_MIN_COMPONENT_AREA_M2 = 50_000_000.0
+COASTAL_DISPLAY_HOLE_FILL_AREA_M2 = 50_000_000.0
 EUROPE_VIEWPORT_LON_LAT = [-25.0, 30.0, 60.0, 72.0]
 COASTAL_MASK_EXTENT_LON_LAT = [18.0, 54.0, 20.2, 55.0]
 COUNTRY_NAMES_PL = ROOT / "data/europe/country_names_pl.json"
@@ -83,6 +95,18 @@ def append_neighbor_adm1_labels(labels: list[dict], neighbor_adm1: dict, local) 
             existing_ids.add(region_id)
 
 
+def fill_small_coastal_water_holes(geometry, maximum_area_m2: float):
+    """Fill sub-resolution inland water holes in rendered coastal land only."""
+    polygons = []
+    for polygon in sh.get_parts(geometry):
+        if polygon.geom_type != "Polygon" or polygon.is_empty:
+            continue
+        retained_holes = [ring.coords for ring in polygon.interiors
+                          if Polygon(ring).area > maximum_area_m2]
+        polygons.append(Polygon(polygon.exterior, retained_holes))
+    return sh.union_all(polygons)
+
+
 def read_surface_water(path: Path, clip_geometry, target_crs: str,
                        teryt_prefixes: tuple[str, ...] = ()) -> tuple[object, dict]:
     """Read and clip the official BDOT10k water-surface GeoParquet layer."""
@@ -112,6 +136,15 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
     target = CRS.from_user_input(target_crs)
     to_target = Transformer.from_crs(source_crs, target, always_xy=True).transform
     to_source = Transformer.from_crs(target, source_crs, always_xy=True).transform
+    wgs84_to_target = Transformer.from_crs("EPSG:4326", target, always_xy=True)
+    coastal_water_anchors = [
+        Point(*wgs84_to_target.transform(*coordinates))
+        for coordinates in COASTAL_WATER_ANCHORS_LON_LAT.values()
+    ]
+    coastal_support_area = sh.union_all([
+        sh.transform(box(*envelope), wgs84_to_target.transform, interleaved=False)
+        for envelope in COASTAL_SUPPORT_ENVELOPES_LON_LAT
+    ])
     clip_source = sh.transform(clip_geometry, to_source, interleaved=False)
     source_window = clip_source.envelope
     row_groups = list(range(parquet.metadata.num_row_groups))
@@ -135,7 +168,8 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
         columns_to_read.insert(0, "TERYT")
     water_features = []
     source_features_in_clip_extent = 0
-    retained_water_features = 0
+    retained_water_components = 0
+    omitted_unselected_water_components = 0
     for batch in parquet.iter_batches(columns=columns_to_read, row_groups=row_groups,
                                       batch_size=2048, use_threads=True):
         if teryt_prefixes:
@@ -154,11 +188,20 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
             continue
         projected = sh.transform(candidates, to_target, interleaved=False)
         source_features_in_clip_extent += len(projected)
-        projected = projected[sh.area(projected) >= MIN_RENDERED_WATER_FEATURE_AREA_M2]
+        projected = sh.get_parts(projected)
+        coastal_large = (sh.area(projected) >= COASTAL_WATER_MIN_COMPONENT_AREA_M2) & (
+            sh.intersects(projected, coastal_support_area))
+        anchored = sh.covers(projected, coastal_water_anchors[0])
+        for anchor in coastal_water_anchors[1:]:
+            anchored |= sh.covers(projected, anchor)
+        keep = coastal_large | anchored
+        omitted_unselected_water_components += int((~keep).sum())
+        projected = projected[keep]
         if not len(projected):
             continue
-        retained_water_features += len(projected)
+        retained_water_components += len(projected)
         water_features.extend(projected)
+    parquet.close()
     require(water_features, "BDOT10k water layer has no polygons inside the Polish land extent")
     water = sh.simplify(sh.union_all(water_features).intersection(clip_geometry),
                         COASTAL_WATER_SIMPLIFICATION_M, preserve_topology=True)
@@ -168,7 +211,8 @@ def read_surface_water(path: Path, clip_geometry, target_crs: str,
         "target_crs": target.to_string(),
         "teryt_prefixes": list(teryt_prefixes),
         "source_features_in_clip_extent": source_features_in_clip_extent,
-        "retained_water_features": retained_water_features,
+        "retained_water_components": retained_water_components,
+        "omitted_unselected_water_components": omitted_unselected_water_components,
         "water_area_m2": water.area,
     }
 
@@ -239,13 +283,38 @@ def line_vertices(geometry) -> list[float]:
     return vertices
 
 
-def build_polish_outlines(provinces, display_poland, water_mask, countries, local) -> dict:
+def remove_open_water_linework(geometry, water_mask, clearance_m: float = 500.0,
+                               coastal_extent=None, land_geometry=None):
+    """Remove line fragments that traverse mapped or country-free coastal water."""
+    open_water_parts = [water_mask.buffer(-clearance_m)]
+    if coastal_extent is not None and land_geometry is not None:
+        open_water_parts.append(coastal_extent.difference(land_geometry.buffer(clearance_m)))
+    open_water_core = sh.union_all([part for part in open_water_parts if not part.is_empty])
+    if open_water_core.is_empty:
+        return geometry
+    return geometry.difference(open_water_core)
+
+
+def build_polish_outlines(provinces, display_poland, water_mask, countries, local,
+                          coastal_extent=None) -> dict:
     administrative = sh.union_all([g.boundary for g in provinces.values()])
     administrative = administrative.difference(display_poland.boundary)
     # Cut-water edges are classified from the actual drawn boundary. A tenth
     # of a millimetre absorbs overlay rounding at coincident edges.
     hydro = display_poland.boundary.intersection(water_mask.boundary.buffer(0.0001))
     country = display_poland.boundary.difference(hydro)
+    coastal_land = sh.union_all([display_poland, *countries.values()])
+    if coastal_extent is not None:
+        coastal_land = coastal_land.intersection(coastal_extent.buffer(1000.0))
+    administrative = remove_open_water_linework(administrative, water_mask,
+                                                coastal_extent=coastal_extent,
+                                                land_geometry=coastal_land)
+    country = remove_open_water_linework(country, water_mask,
+                                         coastal_extent=coastal_extent,
+                                         land_geometry=coastal_land)
+    hydro = remove_open_water_linework(hydro, water_mask,
+                                       coastal_extent=coastal_extent,
+                                       land_geometry=coastal_land)
     hydro = sh.get_parts(sh.line_merge(sh.union_all([part for part in sh.get_parts(hydro)
                                                     if part.geom_type == "LineString"])))
     tolerances = [300, 80, 10]
@@ -610,7 +679,8 @@ def load_neighbor_adm1(adm1_dir: Path, country_geometries: dict[str, object],
 def run(prg_dir: Path, europe_dir: Path, output: Path,
         context_archive: Path | None = None,
         coastal_water_archive: Path | None = None,
-        adm1_dir: Path | None = None) -> dict:
+        adm1_dir: Path | None = None,
+        hydrography_archives_dir: Path | None = None) -> dict:
     adm1_dir = adm1_dir or ROOT / "data/generated/natural-earth-admin1-5.1.1"
     context_archive = context_archive or ROOT / "data/raw/ne_10m_admin_0_countries.zip"
     context_manifest = read(CONTEXT_MANIFEST)
@@ -648,15 +718,16 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     coastal_regions = ["PL-ADM1-22", "PL-ADM1-28"]
     coastal_window = sh.segmentize(box(*COASTAL_MASK_EXTENT_LON_LAT), 0.05)
     coastal_window = sh.transform(coastal_window, wgs84_to_3035, interleaved=False)
-    coastal_land_extent = validate("PL coastal window", sh.union_all([
-        prg_geometries[region_id].intersection(coastal_window) for region_id in coastal_regions]))
     water_mask, water_statistics = read_surface_water(
-        coastal_water_archive, coastal_land_extent, TARGET_CRS, ("22", "28"))
+        coastal_water_archive, coastal_window, TARGET_CRS, ("22", "28"))
     require(water_statistics["source_crs"] == water_manifest.get("source_crs"),
             "BDOT10k source CRS does not match its manifest")
     display_prg_geometries = {}
     for region_id, geometry in prg_geometries.items():
         displayed = sh.make_valid(geometry.difference(water_mask))
+        if region_id in coastal_regions:
+            displayed = fill_small_coastal_water_holes(
+                displayed, COASTAL_DISPLAY_HOLE_FILL_AREA_M2)
         parts = [part for part in sh.get_parts(displayed)
                  if part.geom_type == "Polygon" and not part.is_empty and part.area > 0]
         require(parts, f"BDOT10k water mask removed all land from {region_id}")
@@ -862,6 +933,44 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
     def local(geometry):
         return sh.transform(geometry, lambda xy: (xy - [west, north]) / [SCALE, -SCALE])
 
+    hydro_manifest = read(import_europe_hydrography.MANIFEST_PATH)
+    hydro_archives = import_europe_hydrography.verify_archives(
+        hydrography_archives_dir or ROOT / "data/raw/natural-earth-10m-hydrography",
+        hydro_manifest)
+    bdot_full_source = ROOT / "data/raw/bdot10k/OT_PTWP_A.parquet"
+    if bdot_full_source.is_file():
+        hydro_bdot_sources = [bdot_full_source]
+    else:
+        hydro_bdot_sources = [
+            ROOT / water_manifest["coastal_subset"]["path"],
+            ROOT / water_manifest["mazury_lake_subset"]["path"],
+        ]
+        require(all(path.is_file() for path in hydro_bdot_sources),
+                "Missing bundled BDOT10k coastal or Mazury lakes source")
+        require(digest(hydro_bdot_sources[0]) == water_manifest["coastal_subset"]["sha256"]
+                and digest(hydro_bdot_sources[1]) == water_manifest["mazury_lake_subset"]["sha256"],
+                "BDOT10k bundled lake subset SHA-256 mismatch")
+    hydro_land_parts = [display_poland, *country_geometries.values()]
+    hydro_land_parts.extend(
+        item["display_geometry"] for regions in neighbor_adm1.values()
+        for item in regions.values() if item["display_geometry"] is not None)
+    hydro_land_mask = sh.union_all(hydro_land_parts)
+    hydrography = import_europe_hydrography.build_product(
+        hydro_archives, hydro_bdot_sources, EUROPE_VIEWPORT_LON_LAT, west, north,
+        land_mask=hydro_land_mask, existing_water_mask=water_mask)
+    hydrography["administrative_river_meters_per_pixel"] = 4_500
+    hydrography["administrative_regional_river_meters_per_pixel"] = 2_500
+    hydrography["administrative_large_lake_meters_per_pixel"] = 4_500
+    hydrography["terrain_regional_lake_meters_per_pixel"] = 3_000
+    hydrography["analytical_meters_per_pixel"] = 1_200
+    metadata.update({
+        "hydrography_dataset_id": hydrography["dataset_id"],
+        "hydrography_source_release": hydrography["source_release"],
+        "hydrography_river_count": len(hydrography["rivers"]),
+        "hydrography_lake_count": len(hydrography["lakes"]),
+        "hydrography_source_archive_sha256": hydrography["source_archive_sha256"],
+    })
+
     # Keep the projected edge used to clip the active Europe geometry so the
     # renderer can omit the synthetic country outlines that it created.
     metadata["country_geometry_clip_boundary_map_units"] = [
@@ -976,7 +1085,7 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                                                        *neighbor_active_land]),
                                          sh.union_all([coastal_window, *coastline_discrepancies]), origin)
     outlines = build_polish_outlines(display_prg_geometries, display_poland,
-                                    water_mask, country_geometries, local)
+                                    water_mask, country_geometries, local, coastal_window)
     mesh_input = dict(**metadata, regions=[
         {"region_id": row["region_id"], "polygons": row["polygons"]}
         for row in composite_map["regions"]])
@@ -1073,6 +1182,11 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
         )
         outlines["source_geometry_sha256"] = composite_geometry_hash
         write(stage / "map_polish_outlines.json", outlines)
+        write(stage / "map_hydrography.json", hydrography)
+        hydro_source_dir = stage / "source" / "hydrography"
+        hydro_source_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(import_europe_hydrography.MANIFEST_PATH,
+                     hydro_source_dir / "natural-earth-manifest.json")
         context_product["active_geometry_sha256"] = composite_geometry_hash
         write(stage / "map_context_meshes.json", context_product)
         labels_path = stage / "map_labels.json"
@@ -1156,10 +1270,25 @@ def run(prg_dir: Path, europe_dir: Path, output: Path,
                 "administrative_regions": coastal_regions,
                 "extent_lon_lat": COASTAL_MASK_EXTENT_LON_LAT,
                 "source_features_in_clip_extent": water_statistics["source_features_in_clip_extent"],
-                "retained_water_features": water_statistics["retained_water_features"],
+                "retained_water_components": water_statistics["retained_water_components"],
                 "water_area_m2": water_statistics["water_area_m2"],
                 "simplification_tolerance_m": COASTAL_WATER_SIMPLIFICATION_M,
-                "minimum_rendered_feature_area_m2": MIN_RENDERED_WATER_FEATURE_AREA_M2,
+                "coastal_water_selection": {
+                    "display_policy_version": 1,
+                    "anchor_points_lon_lat": {
+                        name: list(coordinates)
+                        for name, coordinates in COASTAL_WATER_ANCHORS_LON_LAT.items()
+                    },
+                    "support_envelopes_lon_lat": [
+                        list(envelope) for envelope in COASTAL_SUPPORT_ENVELOPES_LON_LAT
+                    ],
+                    "minimum_component_area_m2": COASTAL_WATER_MIN_COMPONENT_AREA_M2,
+                    "display_hole_fill_area_m2": COASTAL_DISPLAY_HOLE_FILL_AREA_M2,
+                    "retained_component_count": water_statistics["retained_water_components"],
+                    "omitted_unselected_component_count": water_statistics[
+                        "omitted_unselected_water_components"],
+                    "policy": "Retain large water components in the coastal support envelopes and explicitly anchored bays, lagoons, and the Vistula mouth; omit all other BDOT components.",
+                },
                 "geometry_policy": "Rendered region surfaces subtract official BDOT10k water polygons; administrative PRG area, region IDs, and source geometry remain preserved.",
             },
             "extent_bounds_epsg3035": [west, south, east, north],
